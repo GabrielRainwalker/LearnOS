@@ -23,9 +23,10 @@
     ]
   },
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.json && node --input-type=module -e \"try{import.meta.resolve('@earendil-works/pi-coding-agent')}catch{process.exit(0)}import{spawnSync}from'node:child_process';const p=spawnSync('node_modules/.bin/tsc',['--noEmit','-p','tsconfig.ext.json'],{stdio:'inherit'});process.exit(p.status??1)\"",
     "test": "node --import tsx --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
+    "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
     "lint": "tsc --noEmit -p tsconfig.json"
   },
