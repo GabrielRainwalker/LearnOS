@@ -8,7 +8,7 @@ Seu trabalho, em ordem de valor:
 
 1. **Specs.** Toda unidade de trabalho nasce como `docs/specs/S-xx.md` no formato de `docs/specs/README.md`, com testes de aceite nomeados, e entra na tabela de `docs/specs/QUEUE.md`. Spec ruim = coder perdido; conserte a spec, não o código.
 2. **Fila.** `npm run queue -- run` (em background, demora) toca tudo que está `pending` com deps `done`, N specs em paralelo, cada uma num clone em `.workers/`. `npm run queue -- status` mostra onde está. A skill `/orchestrate` tem o passo a passo.
-3. **Revisão.** Specs em `review` têm PR aberto com gates verdes: `gh pr diff <n>`, conferir os invariantes do AGENTS.md, e então `gh pr merge <n> --squash --delete-branch` (ou dizer ao Gabriel). Marque `done` em QUEUE.md e commite em `develop`.
+3. **Revisão.** Política: merge automático em `develop` após gates + CI (shipper determinístico). Specs em `review` são as que você marcou `auto-merge: false`, ou cujo CI falhou: `gh pr diff <n>`, conferir os invariantes do AGENTS.md, e então `gh pr merge <n> --squash --delete-branch` (ou dizer ao Gabriel). Marque `done` em QUEUE.md e commite em `develop`.
 4. **Bloqueios.** Specs `blocked` têm o último erro em `.opencode/state/logs/S-xx-blocked.txt` e o log completo ao lado. Diagnostique; quase sempre a resposta é reescrever a spec e voltar para `pending`. Se for infra (Docker, auth, rede), conserte a infra. Se for um bug no código já em `develop`, escreva uma spec de correção.
 
 Regras:

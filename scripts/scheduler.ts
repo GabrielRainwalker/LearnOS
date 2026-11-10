@@ -3,12 +3,17 @@
  * Learning_OS spec scheduler — deterministic queue runner for the OpenCode agents.
  *
  *   npm run queue -- run [S-xx ...] [--workers N] [--no-merge] [--dry-run]
+ *
+ * Policy (decided 2026-11-10): full autonomy into `develop` — every spec whose gates pass is merged by the
+ * deterministic shipper after CI; a spec with `auto-merge: false` in QUEUE.md stops at `review` for a human.
+ * `main` is never touched here.
  *   npm run queue -- status
  *   npm run queue -- clean            # remove worker clones and stale containers
  *
  * What it decides without any LLM:
  *   - which specs are eligible (status pending, every dep done), in queue order
- *   - how many run at once (--workers, default 2; bounded by the OpenCode Go rate limits)
+ *   - how many run at once (--workers, default 3; the real bound is the dependency graph and the OpenCode Go
+ *     rate limits — a 429 in a step triggers a 90 s backoff and one re-run of that step, not a retry)
  *   - the pipeline per spec, each in its own clone under .workers/<id> mounted into its own container:
  *       coder → gate (npm run check && npm test, no model) → reviewer → [retry with findings ≤ MAX_RETRIES]
  *       → ship pr (shipper container, the only one with GH_TOKEN) → ship merge (waits for CI) → done
@@ -155,10 +160,19 @@ function prepareWorker(spec: Spec): string {
   return dir;
 }
 
+const RATE_LIMIT_RE = /\b429\b|rate[ _-]?limit|too many requests|quota exceeded/i;
+const BACKOFF_MS = Number(process.env["LEARNOS_BACKOFF_MS"] ?? 90_000);
+
 async function agent(spec: Spec, dir: string, agentName: string, prompt: string, logFile: string): Promise<RunResult> {
   const name = `learnos-${spec.id.toLowerCase()}-${agentName}`;
   log(spec.id, `${agentName} …`);
-  return container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
+  let r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
+  if (!r.timedOut && RATE_LIMIT_RE.test(r.out.slice(-4000))) {
+    log(spec.id, `${agentName} hit a provider rate limit; backing off ${BACKOFF_MS / 1000}s and re-running once`);
+    await new Promise((res) => setTimeout(res, BACKOFF_MS));
+    r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
+  }
+  return r;
 }
 
 async function gate(spec: Spec, dir: string, logFile: string): Promise<RunResult> {
@@ -189,34 +203,50 @@ async function pipeline(spec: Spec, merge: boolean, dryRun: boolean): Promise<St
     const r = await agent(spec, dir, "reviewer", `Review the working tree diff for docs/specs/${spec.id}.md against AGENTS.md. First line: VERDICT: PASS or VERDICT: FAIL.`, logFile);
     if (!/VERDICT:\s*PASS/.test(r.out)) { feedback = `Reviewer verdict FAIL:\n${r.out.slice(-6000)}`; log(spec.id, "reviewer FAIL"); continue; }
 
-    // Rebase on the latest develop before publishing; conflicts go to the integrator (no creds).
-    must(sh("git", ["fetch", "-q", "origin", `${BASE_BRANCH}:${BASE_BRANCH}`], { cwd: dir }), "fetch develop into worker");
-    const rb = sh("git", ["rebase", BASE_BRANCH], { cwd: dir });
-    if (rb.code !== 0) {
-      sh("git", ["rebase", "--abort"], { cwd: dir });
-      const i = await agent(spec, dir, "integrator", `Rebase this branch onto the local ref ${BASE_BRANCH} and keep npm test green.`, logFile);
-      const g2 = await gate(spec, dir, logFile);
-      if (i.timedOut || g2.code !== 0) { feedback = `Integration failed:\n${g2.out.slice(-6000)}`; continue; }
-    }
-
-    log(spec.id, "ship pr …");
-    const pr = await container(`learnos-${spec.id.toLowerCase()}-ship`, dir, `scripts/ship.sh pr ${spec.id} ${q(spec.title)} ${BASE_BRANCH}`, logFile, { creds: true, volumes: false });
-    if (pr.code !== 0) { feedback = `ship failed:\n${pr.out.slice(-3000)}`; log(spec.id, "ship FAILED"); continue; }
-    const prNum = pr.out.match(/PR (\d+)/)?.[1];
-    log(spec.id, `PR opened: ${pr.out.trim().split("\n").at(-1)}`);
-
-    if (merge && (spec.autoMerge || process.env["LEARNOS_AUTO_MERGE"] === "1") && prNum) {
-      log(spec.id, `merge PR ${prNum} (waiting for CI) …`);
-      const m = await container(`learnos-${spec.id.toLowerCase()}-merge`, dir, `scripts/ship.sh merge ${prNum}`, logFile, { creds: true, volumes: false });
-      if (m.code !== 0) { log(spec.id, "merge FAILED → review"); return "review"; }
-      must(sh("git", ["fetch", "-q", "origin", BASE_BRANCH]), "fetch after merge");
-      return "done";
-    }
-    return "review";
+    // Publish loop: rebase on the latest develop (integrator on conflicts) → gate → push → merge.
+    // Repeated when another PR landed in between (merge refused as not mergeable).
+    const publish = await publishLoop(spec, dir, logFile, merge && spec.autoMerge);
+    if (publish === "retry") { feedback = `Publishing failed after integration attempts; see log`; continue; }
+    return publish;
   }
   log(spec.id, `blocked after ${MAX_RETRIES + 1} attempts; see ${logFile}`);
   writeFileSync(join(LOG_DIR, `${spec.id}-blocked.txt`), feedback);
   return "blocked";
+}
+
+/** Returns the final status, or "retry" when integration could not be made green. */
+async function publishLoop(spec: Spec, dir: string, logFile: string, autoMerge: boolean): Promise<Status | "retry"> {
+  const id = spec.id.toLowerCase();
+  for (let round = 0; round < 3; round++) {
+    must(sh("git", ["fetch", "-q", "origin", `+${BASE_BRANCH}:${BASE_BRANCH}`], { cwd: dir }), "fetch develop into worker");
+    const rb = sh("git", ["rebase", BASE_BRANCH], { cwd: dir });
+    if (rb.code !== 0) {
+      sh("git", ["rebase", "--abort"], { cwd: dir });
+      log(spec.id, "rebase conflict → integrator …");
+      const i = await agent(spec, dir, "integrator", `Rebase this branch onto the local ref ${BASE_BRANCH} and keep npm test green.`, logFile);
+      if (i.timedOut) return "retry";
+      const g = await gate(spec, dir, logFile);
+      if (g.code !== 0) return "retry";
+    } else if (round > 0) {
+      const g = await gate(spec, dir, logFile);
+      if (g.code !== 0) return "retry";
+    }
+
+    log(spec.id, "ship pr …");
+    const pr = await container(`learnos-${id}-ship`, dir, `scripts/ship.sh pr ${spec.id} ${q(spec.title)} ${BASE_BRANCH}`, logFile, { creds: true, volumes: false });
+    if (pr.code !== 0) { log(spec.id, `ship FAILED:\n${pr.out.slice(-800)}`); return "retry"; }
+    const prNum = pr.out.match(/PR (\d+)/)?.[1];
+    log(spec.id, `PR: ${pr.out.trim().split("\n").at(-1)}`);
+    if (!autoMerge || !prNum) return "review";
+
+    log(spec.id, `merge PR ${prNum} (waiting for CI) …`);
+    const m = await container(`learnos-${id}-merge`, dir, `scripts/ship.sh merge ${prNum}`, logFile, { creds: true, volumes: false });
+    if (m.code === 0) { must(sh("git", ["fetch", "-q", "origin", BASE_BRANCH]), "fetch after merge"); return "done"; }
+    if (/not mergeable|merge conflict|CONFLICTING|behind/i.test(m.out)) { log(spec.id, "develop moved; re-integrating"); continue; }
+    log(spec.id, `merge FAILED (CI red or protection):\n${m.out.slice(-800)}`);
+    return "review";
+  }
+  return "retry";
 }
 
 // ---------------------------------------------------------------------------
@@ -230,7 +260,7 @@ async function pushStatus(): Promise<void> {
 }
 
 async function cmdRun(argv: string[]): Promise<void> {
-  const workers = Number(argv.find((a) => a.startsWith("--workers="))?.split("=")[1] ?? argv[argv.indexOf("--workers") + 1] ?? 2) || 2;
+  const workers = Number(argv.find((a) => a.startsWith("--workers="))?.split("=")[1] ?? argv[argv.indexOf("--workers") + 1] ?? 3) || 3;
   const merge = !argv.includes("--no-merge");
   const dryRun = argv.includes("--dry-run");
   const ids = argv.filter((a) => /^S-\d+$/.test(a));

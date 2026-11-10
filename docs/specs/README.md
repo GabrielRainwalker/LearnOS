@@ -8,7 +8,7 @@ One file per unit of work, `S-xx.md`, small enough to land in one PR. A spec wit
 # S-xx — <title>
 status: pending | running | review | done | blocked
 deps: [S-yy]
-auto-merge: false
+auto-merge: true   # policy: merge into develop automatically after gates + CI; set false to stop at review
 
 ## Goal
 One sentence.

@@ -34,7 +34,7 @@ case "$cmd" in
 
 Implemented by the OpenCode coder agent from docs/specs/${spec}.md; gated by npm run check + npm test."
     fi
-    git push -q -u origin "$branch"
+    git push -q --force-with-lease -u origin "$branch"
     body="$(mktemp)"
     {
       echo "Spec: \`docs/specs/${spec}.md\`"; echo
