@@ -93,7 +93,7 @@ function eligible(specs: Spec[], only: Set<string> | null): Spec[] {
 interface RunResult { code: number; out: string; timedOut: boolean }
 
 function sh(cmd: string, args: string[], opts: { cwd?: string } = {}): RunResult {
-  const r = spawnSync(cmd, args, { cwd: opts.cwd ?? ROOT, encoding: "utf8", shell: process.platform === "win32" });
+  const r = spawnSync(cmd, args, { cwd: opts.cwd ?? ROOT, encoding: "utf8" });
   return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, timedOut: false };
 }
 
@@ -104,7 +104,7 @@ function must(r: RunResult, what: string): string {
 
 function runAsync(cmd: string, args: string[], log: string, timeoutS: number, onTimeout: () => void): Promise<RunResult> {
   return new Promise((res) => {
-    const child = spawn(cmd, args, { cwd: ROOT, shell: process.platform === "win32" });
+    const child = spawn(cmd, args, { cwd: ROOT });
     let out = "";
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; onTimeout(); child.kill("SIGKILL"); }, timeoutS * 1000);
@@ -115,7 +115,7 @@ function runAsync(cmd: string, args: string[], log: string, timeoutS: number, on
   });
 }
 
-function dockerRm(name: string): void { spawnSync("docker", ["rm", "-f", name], { stdio: "ignore", shell: process.platform === "win32" }); }
+function dockerRm(name: string): void { spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" }); }
 
 function q(s: string): string { return `'${s.replace(/'/g, `'\\''`)}'`; }
 
