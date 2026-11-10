@@ -3,7 +3,7 @@
 | id | title | status | deps | auto-merge |
 |---|---|---|---|---|
 | S-01 | Extension loads in Pi and smoke test passes | done | — | false |
-| S-02 | Core: `vary` items and `select_model` sets from the pack | running | — | true |
+| S-02 | Core: `vary` items and `select_model` sets from the pack | blocked | — | true |
 | S-03 | SQLite LearnerStore (node:sqlite) + data dir resolution | blocked | — | true |
 | S-04 | Evidence store + `source_read` tool + context stripping | pending | S-03 | true |
 | S-05 | Exercise catalog and `/study` target authoring | pending | S-02, S-03 | true |
