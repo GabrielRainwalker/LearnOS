@@ -22,6 +22,8 @@ RUN useradd -m -s /bin/bash agent \
  && chown -R agent:agent /home/agent
 USER agent
 ENV PATH=/home/agent/.opencode/bin:$PATH
+# bash -l (entrypoint) resets PATH via /etc/profile; re-add it for login shells.
+RUN echo 'export PATH="$HOME/.opencode/bin:$PATH"' >> /home/agent/.profile
 
 # OpenCode V2 (pin with --build-arg OPENCODE_VERSION=2.x.y when you want reproducible builds).
 RUN if [ -n "${OPENCODE_VERSION}" ]; then VERSION="${OPENCODE_VERSION}"; fi; \
