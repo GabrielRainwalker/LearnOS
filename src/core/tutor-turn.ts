@@ -1,0 +1,134 @@
+/**
+ * Validation of the TutorTurn object and of the single-instruction rule.
+ *
+ * Dependency-free on purpose: the Pi extension wraps the same checks with a
+ * TypeBox schema for the tool parameters, but the authority lives here.
+ */
+import {
+  ACTION_KINDS,
+  DIAGNOSES,
+  HINT_LEVELS,
+  type ActionKind,
+  type Diagnosis,
+  type HintLevel,
+  type Phase,
+  type SourceVisibility,
+  type TutorTurn,
+} from "./types.ts";
+
+const PHASES: readonly Phase[] = [
+  "Target",
+  "Input",
+  "ClosedAttempt",
+  "Diagnose",
+  "Intervene",
+  "Vary",
+  "ModelSelect",
+  "Gate",
+  "Schedule",
+  "Advance",
+  "Prerequisite",
+];
+
+export type TurnValidation =
+  | { ok: true; turn: TutorTurn }
+  | { ok: false; errors: readonly string[] };
+
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+/** Structural validation. Does not know the current phase; see policy.ts for that. */
+export function validateTutorTurn(raw: unknown): TurnValidation {
+  const errors: string[] = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["turn must be an object"] };
+
+  const phase = raw["phase"];
+  if (!PHASES.includes(phase as Phase)) errors.push(`phase must be one of ${PHASES.join("|")}`);
+
+  const actionKind = raw["actionKind"];
+  if (!ACTION_KINDS.includes(actionKind as ActionKind))
+    errors.push(`actionKind must be one of ${ACTION_KINDS.join("|")}`);
+
+  const instruction = raw["instruction"];
+  if (typeof instruction !== "string" || instruction.trim().length === 0)
+    errors.push("instruction must be a non-empty string");
+
+  const sourceVisibility = raw["sourceVisibility"];
+  if (sourceVisibility !== "visible" && sourceVisibility !== "hidden")
+    errors.push("sourceVisibility must be visible|hidden");
+
+  const hintLevel = raw["hintLevel"];
+  if (!HINT_LEVELS.includes(hintLevel as HintLevel))
+    errors.push(`hintLevel must be one of ${HINT_LEVELS.join("|")}`);
+
+  const diagnosis = raw["diagnosis"];
+  if (!(diagnosis === null || diagnosis === undefined || DIAGNOSES.includes(diagnosis as Diagnosis)))
+    errors.push(`diagnosis must be null or one of ${DIAGNOSES.join("|")}`);
+
+  // No mastery fields exist on the schema. Their presence is a violation, not a feature.
+  for (const forbidden of ["fluent", "mastery", "isTrue", "is_true", "score", "instructions"]) {
+    if (forbidden in raw) errors.push(`field '${forbidden}' is not part of TutorTurn`);
+  }
+
+  if (actionKind === "hint" && !DIAGNOSES.includes(diagnosis as Diagnosis))
+    errors.push("hint requires a diagnosis");
+  if (actionKind === "hint" && (hintLevel === "none"))
+    errors.push("hint requires hintLevel H0..H4 or reveal");
+
+  if (typeof instruction === "string" && !isSingleInstruction(instruction))
+    errors.push("instruction contains more than one order");
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  const turn: TutorTurn = {
+    phase: phase as Phase,
+    actionKind: actionKind as ActionKind,
+    instruction: (instruction as string).trim(),
+    sourceVisibility: sourceVisibility as SourceVisibility,
+    hintLevel: hintLevel as HintLevel,
+    diagnosis: (diagnosis ?? null) as Diagnosis | null,
+  };
+  if (typeof raw["internalNotes"] === "string") turn.internalNotes = raw["internalNotes"];
+  return { ok: true, turn };
+}
+
+/**
+ * Single-order filter (harness-specification.md, "Uma ação por turno", step 2).
+ *
+ * Conservative on purpose: rejects numbered/bulleted task lists and the explicit
+ * "do X and then do Y" shape. Prose like "lembre que ..." is not an order.
+ * The enum `actionKind` is the primary guard; this is the secondary one.
+ */
+export function isSingleInstruction(text: string): boolean {
+  const t = text.trim();
+  // Numbered or bulleted list with 2+ items.
+  const listItems = t.split(/\r?\n/).filter((l) => /^\s*(\d+[.)]|[-*•])\s+\S/.test(l));
+  if (listItems.length >= 2) return false;
+  // Explicit sequencing of two orders, in any sentence.
+  if (/\b(e depois|em seguida|e então|and then|after that)\b/i.test(t)) return false;
+  // Weak sequencing only counts across two or more sentences.
+  const sentences = t.split(/[.;!?]\s+/).filter((s) => s.trim().length > 0);
+  if (sentences.length >= 2 && /\b(depois|então|then)\b/i.test(t)) return false;
+  // "Leia X e resolva Y" — two action verbs joined by "e"/"and" in one sentence.
+  const verb =
+    "leia|ler|releia|reler|reveja|resolva|calcule|explique|reconstrua|derive|implemente|preveja|critique|feche|abra|tente|refaça|repita|compare|desenhe|escreva|volte|read|reread|solve|compute|explain|derive|implement|predict|critique|close|open|try|redo|repeat|compare|draw|write";
+  const twoImperatives = new RegExp(`\\b(${verb})\\b[^.;]*\\b(e|and)\\b\\s+(${verb})\\b`, "i");
+  if (twoImperatives.test(t)) return false;
+  return true;
+}
+
+/** Text that narrates mastery is ignored for state, but it is logged as a violation. */
+export function narratesMastery(text: string): boolean {
+  return /\b(marc[oa]\s+como\s+fluente|fluente\b|dominou|masteria|mastered|fluent\b|slot\s+preenchido)\b/i.test(
+    text,
+  );
+}
+
+export function leaksHiddenCue(text: string, hiddenCues: readonly string[]): string | null {
+  const lower = text.toLowerCase();
+  for (const cue of hiddenCues) {
+    if (cue.trim().length > 0 && lower.includes(cue.toLowerCase())) return cue;
+  }
+  return null;
+}

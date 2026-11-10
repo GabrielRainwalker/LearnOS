@@ -1,0 +1,121 @@
+/**
+ * Deterministic policy: what the harness refuses, which phase each action
+ * belongs to, which hint levels still count as unaided, and the slot rules.
+ *
+ * Pure functions over ExerciseState. No I/O.
+ */
+import type { ActionKind, HintLevel, Phase, SlotKind, SourceVisibility, Target } from "./types.ts";
+
+/** Phases in which the source view is visible to the learner (and to the model). */
+export function visibilityForPhase(phase: Phase): SourceVisibility {
+  switch (phase) {
+    case "Target":
+    case "Input":
+    case "Prerequisite":
+    case "Advance":
+      return "visible";
+    default:
+      return "hidden";
+  }
+}
+
+/** Phase the harness enters when it accepts a turn with this action. */
+export function phaseAfterAction(action: ActionKind): Phase {
+  switch (action) {
+    case "orient":
+      return "Target";
+    case "read":
+      return "Input";
+    case "attempt":
+    case "retry":
+      return "ClosedAttempt";
+    case "hint":
+      return "Intervene";
+    case "vary":
+      return "Vary";
+    case "select_model":
+      return "ModelSelect";
+    case "stop":
+      return "Gate";
+    case "advance":
+      return "Advance";
+  }
+}
+
+/** Which actions the harness authorizes from a given phase. */
+export function allowedActions(phase: Phase): readonly ActionKind[] {
+  switch (phase) {
+    case "Target":
+      return ["orient", "read", "attempt", "stop"];
+    case "Input":
+      return ["read", "attempt", "stop"];
+    case "ClosedAttempt":
+      // Waiting for the learner. The tutor may only stop; the next turn comes after an attempt.
+      return ["stop"];
+    case "Diagnose":
+      return ["hint", "retry", "vary", "select_model", "stop", "advance", "read"];
+    case "Intervene":
+      return ["retry", "hint", "stop", "read"];
+    case "Vary":
+    case "ModelSelect":
+      return ["stop"];
+    case "Gate":
+      return ["advance", "vary", "select_model", "read", "stop"];
+    case "Prerequisite":
+      return ["read", "attempt", "stop"];
+    case "Schedule":
+    case "Advance":
+      return ["orient", "advance", "stop"];
+  }
+}
+
+/** Only `none` and `H0` keep an attempt unaided. */
+export function isUnaided(hint: HintLevel): boolean {
+  return hint === "none" || hint === "H0";
+}
+
+export function hintRank(hint: HintLevel): number {
+  return ["none", "H0", "H1", "H2", "H3", "H4", "reveal"].indexOf(hint);
+}
+
+/**
+ * Which slot an accepted, verified, unaided attempt fills, given the phase it was
+ * produced in. Returns null when nothing is filled (hint > H0, wrong phase, etc.).
+ */
+export function slotForAttempt(
+  target: Target,
+  phase: Phase,
+  hint: HintLevel,
+  verifiedOk: boolean,
+  repeatsCorrectedItem: boolean,
+): SlotKind | null {
+  if (!verifiedOk || !isUnaided(hint) || repeatsCorrectedItem) return null;
+  let candidate: SlotKind | null = null;
+  switch (phase) {
+    case "ClosedAttempt":
+      candidate = "closed_production";
+      break;
+    case "Vary":
+      candidate = "new_item_execution";
+      break;
+    case "ModelSelect":
+      candidate = "unlabelled_selection";
+      break;
+    default:
+      candidate = null;
+  }
+  if (candidate && target.requiredSlots.includes(candidate)) return candidate;
+  return null;
+}
+
+export function slotsRemaining(target: Target, filled: readonly { slot: SlotKind }[]): SlotKind[] {
+  const done = new Set(filled.map((s) => s.slot));
+  return target.requiredSlots.filter((s) => !done.has(s));
+}
+
+/** Schedule exists only for fluent targets whose non-retrieval slots are all filled. */
+export function mayCreateSchedule(target: Target, filled: readonly { slot: SlotKind }[]): boolean {
+  if (target.retention !== "fluente") return false;
+  const remaining = slotsRemaining(target, filled).filter((s) => s !== "later_retrieval");
+  return remaining.length === 0;
+}

@@ -1,0 +1,36 @@
+# Usage (from repo root):
+#   docker compose -f docker/compose.yml build
+#   docker compose -f docker/compose.yml run --rm agent opencode         # interactive: run /connect once (OpenCode Go)
+#   scripts/oc.sh coder "Implemente docs/specs/S-01.md"                  # headless, auto mode
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: learnos-sandbox:latest
+    working_dir: /work
+    stdin_open: true
+    tty: true
+    environment:
+      - GH_TOKEN=${GH_TOKEN:-}
+      - OPENCODE_GO_API_KEY=${OPENCODE_GO_API_KEY:-}
+      - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-learnos-agent}
+      - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-agent@learnos.local}
+      - GIT_COMMITTER_NAME=${GIT_AUTHOR_NAME:-learnos-agent}
+      - GIT_COMMITTER_EMAIL=${GIT_AUTHOR_EMAIL:-agent@learnos.local}
+    volumes:
+      - ..:/work
+      - learnos-opencode-config:/home/agent/.config/opencode
+      - learnos-opencode-data:/home/agent/.local/share/opencode
+      - learnos-opencode-state:/home/agent/.local/state/opencode
+      - learnos-opencode-cache:/home/agent/.cache/opencode
+      - learnos-pi:/home/agent/.pi
+      - learnos-npm:/home/agent/.npm
+
+volumes:
+  learnos-opencode-config:
+  learnos-opencode-data:
+  learnos-opencode-state:
+  learnos-opencode-cache:
+  learnos-pi:
+  learnos-npm:

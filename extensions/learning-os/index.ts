@@ -1,0 +1,273 @@
+/**
+ * Learning_OS — Pi extension (the bridge; thin by design).
+ *
+ * The authority lives in ../../src (no Pi imports there). This file only:
+ *  - registers the tutor's single output channel (`tutor_turn`) and the
+ *    read-only helpers (`study_status`, `verify_attempt`, `source_read`),
+ *  - vetoes tools and strips source context while the source is hidden,
+ *  - re-injects the structured state every turn,
+ *  - turns learner messages into attempts while the source is closed,
+ *  - exposes /study, /close, /status, /contest.
+ *
+ * Status: M0 skeleton. Each `TODO(S-xx)` points at the spec that completes it.
+ */
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+import { Harness, MemoryStore, type LearnerStore } from "../../src/core/controller.ts";
+import { allowedActions } from "../../src/core/policy.ts";
+import type { Target } from "../../src/core/types.ts";
+import { getPack } from "../../src/packs/registry.ts";
+
+const TOOLS_BLOCKED_WHILE_HIDDEN = new Set(["read", "bash", "grep", "find", "ls", "source_read"]);
+
+interface Session {
+  harness: Harness;
+  target: Target;
+}
+
+export default function learningOs(pi: ExtensionAPI) {
+  // TODO(S-03): replace MemoryStore with the SQLite LearnerStore (node:sqlite) at LEARNING_OS_DATA_DIR.
+  const store: LearnerStore = new MemoryStore();
+  let session: Session | null = null;
+
+  const stateLine = () => {
+    if (!session) return "Learning_OS: sem alvo ativo. Use /study.";
+    const s = session.harness.snapshot();
+    return `fase=${s.phase} · fonte=${s.sourceVisibility} · hint=${s.hintLevel} · slots=${s.slots.length}/${s.target.requiredSlots.length}`;
+  };
+
+  const refreshUi = (ctx: ExtensionContext) => {
+    if (!ctx.hasUI) return;
+    ctx.ui.setStatus("learning-os", stateLine());
+    if (!session) {
+      ctx.ui.setWidget("learning-os", []);
+      return;
+    }
+    const s = session.harness.snapshot();
+    const remaining = s.target.requiredSlots.filter((slot) => !s.slots.some((f) => f.slot === slot));
+    // Minimal panel from the manual: NOW / GAP / NEXT / LATER.
+    ctx.ui.setWidget("learning-os", [
+      `NOW   ${s.target.statement}`,
+      `GAP   ${s.lastDiagnosis ?? "—"}`,
+      `NEXT  ${allowedActions(s.phase).join(" | ")}`,
+      `LATER ${s.schedule ? `retrieval ${s.schedule.dueAt}` : remaining.length ? `slots: ${remaining.join(", ")}` : "—"}`,
+    ]);
+  };
+
+  // ---- the only output channel of the tutor --------------------------------
+  pi.registerTool({
+    name: "tutor_turn",
+    label: "Tutor turn",
+    description:
+      "Emit the single pedagogical action of this turn. The harness validates it, decides phase and source visibility, and renders only `instruction` to the learner. Exactly one order per turn.",
+    promptSnippet: "tutor_turn: the only way to speak to the learner; one action, one instruction.",
+    parameters: Type.Object({
+      phase: Type.String({ description: "Phase you believe the harness is in." }),
+      actionKind: Type.Union(
+        ["orient", "read", "attempt", "hint", "retry", "vary", "select_model", "stop", "advance"].map((v) => Type.Literal(v)),
+      ),
+      instruction: Type.String({ description: "The one order, in the learner's language." }),
+      sourceVisibility: Type.Union([Type.Literal("visible"), Type.Literal("hidden")]),
+      hintLevel: Type.Union(["none", "H0", "H1", "H2", "H3", "H4", "reveal"].map((v) => Type.Literal(v))),
+      diagnosis: Type.Union([
+        Type.Null(),
+        ...["sem_modelo", "sem_acesso", "sem_execucao", "sem_selecao"].map((v) => Type.Literal(v)),
+      ]),
+      internalNotes: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      if (!session) {
+        return { content: [{ type: "text", text: "REJECTED: no active target. Ask the learner to run /study." }], details: {} };
+      }
+      const decision = session.harness.acceptTurn(params);
+      refreshUi(ctx);
+      switch (decision.status) {
+        case "accepted":
+        case "replaced":
+          return {
+            content: [{ type: "text", text: `ACCEPTED (${decision.status}). Rendered to learner: "${decision.instruction}". ${stateLine()}` }],
+            details: { decision },
+          };
+        case "rejected":
+          return {
+            content: [{ type: "text", text: `REJECTED. Fix and emit one tutor_turn again.\n- ${decision.errors.join("\n- ")}` }],
+            details: { decision },
+          };
+        case "terminate":
+          return {
+            content: [{ type: "text", text: `SESSION ENDED by the harness: ${decision.errors.join("; ")}` }],
+            details: { decision },
+            terminate: true,
+          };
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "study_status",
+    label: "Study status",
+    description: "Read the structured learner state (phase, visibility, hint, slots, last verification). Read-only.",
+    parameters: Type.Object({}),
+    async execute() {
+      if (!session) return { content: [{ type: "text", text: "no active target" }], details: {} };
+      const s = session.harness.snapshot();
+      const last = s.attempts.at(-1);
+      const view = {
+        target: s.target.statement,
+        retention: s.target.retention,
+        phase: s.phase,
+        sourceVisibility: s.sourceVisibility,
+        hintLevel: s.hintLevel,
+        allowedActions: allowedActions(s.phase),
+        slotsFilled: s.slots.map((x) => x.slot),
+        slotsRequired: s.target.requiredSlots,
+        lastAttempt: last ? { verification: last.verification, hintLevel: last.hintLevel, diagnosis: last.diagnosis ?? null } : null,
+        lastDiagnosis: s.lastDiagnosis,
+      };
+      return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }], details: view };
+    },
+  });
+
+  // TODO(S-04): source_read — serves one verbatim block (locator + text) from the evidence store.
+  // Blocked by tool_call while sourceVisibility === "hidden".
+
+  // ---- hooks ---------------------------------------------------------------
+
+  // Veto: nothing that could show the source runs while the source is hidden.
+  pi.on("tool_call", async (event) => {
+    if (!session) return undefined;
+    const s = session.harness.snapshot();
+    if (s.sourceVisibility === "hidden" && TOOLS_BLOCKED_WHILE_HIDDEN.has(event.toolName)) {
+      return { block: true, reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.` };
+    }
+    return undefined;
+  });
+
+  // Re-inject the structured state every turn. The transcript is not the state.
+  pi.on("before_agent_start", async () => {
+    if (!session) return undefined;
+    const s = session.harness.snapshot();
+    const last = s.attempts.at(-1);
+    const lines = [
+      "<learning_os_state>",
+      `target: ${s.target.statement}`,
+      `retention: ${s.target.retention}`,
+      `phase: ${s.phase}`,
+      `source_visibility: ${s.sourceVisibility}`,
+      `hint_in_force: ${s.hintLevel}`,
+      `allowed_actions: ${allowedActions(s.phase).join(", ")}`,
+      `slots_required: ${s.target.requiredSlots.join(", ")}`,
+      `slots_filled: ${s.slots.map((x) => x.slot).join(", ") || "none"}`,
+      last?.verification
+        ? `last_attempt_verification: ${last.verification.ok ? "ok" : "failed fields " + last.verification.failedFields.join(", ")} (under hint ${last.hintLevel})`
+        : "last_attempt_verification: none",
+      `last_diagnosis: ${s.lastDiagnosis ?? "none"}`,
+      "rules: emit exactly one tutor_turn; one order; never state mastery; the harness writes slots.",
+      "</learning_os_state>",
+    ];
+    return { message: { customType: "learning-os-state", content: lines.join("\n"), display: false } };
+  });
+
+  // Close the source in the model's context too: drop source blocks while hidden.
+  // TODO(S-04): mark source_read results with details.learningOsSource = true and filter them here.
+  pi.on("context", async (event) => {
+    if (!session) return undefined;
+    const s = session.harness.snapshot();
+    if (s.sourceVisibility !== "hidden") return undefined;
+    const messages = event.messages.filter((m: unknown) => {
+      const d = (m as { details?: { learningOsSource?: boolean } }).details;
+      return !d?.learningOsSource;
+    });
+    return { messages };
+  });
+
+  // While the source is closed, the learner's message IS the attempt.
+  pi.on("input", async (event, ctx) => {
+    if (!session) return undefined;
+    const text = typeof event.text === "string" ? event.text : "";
+    if (!text || text.startsWith("/")) return undefined;
+    const s = session.harness.snapshot();
+    if (s.sourceVisibility !== "hidden") return undefined;
+    try {
+      const outcome = session.harness.submitAttempt(text);
+      refreshUi(ctx);
+      const v = outcome.verification;
+      const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
+      return { action: "transform", text: `${text}\n\n${summary}` };
+    } catch (err) {
+      if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
+      return undefined;
+    }
+  });
+
+  // ---- commands ------------------------------------------------------------
+
+  pi.registerCommand("study", {
+    description: "Start a target: /study <frase com verbo> [--pack crystallography.cubic-bragg] [--retention fluente|consultar|descartar]",
+    handler: async (args, ctx) => {
+      const { statement, packId, retention } = parseStudyArgs(args ?? "");
+      if (!statement) {
+        ctx.ui.notify("Uso: /study <alvo em uma frase com verbo> [--pack id] [--retention fluente]", "error");
+        return;
+      }
+      const pack = getPack(packId);
+      // TODO(S-05): target/item authoring; public parameters come from the exercise catalog, not from the CLI.
+      const target: Target = {
+        targetId: `t-${Date.now().toString(36)}`,
+        statement,
+        domainId: pack.id,
+        domainVersion: pack.version,
+        retention,
+        requiredSlots: pack.defaultSlots(retention),
+        hiddenCues: [],
+        publicParameters: { a_nm: "0.3615", hkl: [1, 1, 1], wavelength_nm: "0.1542", order: 1 },
+      };
+      const sessionId = `s-${Date.now().toString(36)}`;
+      session = { harness: Harness.begin(pack, store, sessionId, target), target };
+      refreshUi(ctx);
+      pi.sendUserMessage(
+        `Novo alvo (${retention}): ${statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
+      );
+    },
+  });
+
+  pi.registerCommand("close", {
+    description: "Close the source and open a closed attempt (fecha a fonte; a próxima mensagem é a tentativa).",
+    handler: async (_args, ctx) => {
+      if (!session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
+      session.harness.closeSource();
+      refreshUi(ctx);
+      ctx.ui.notify("Fonte fechada. Escreva sua tentativa no formato do alvo.", "info");
+    },
+  });
+
+  pi.registerCommand("status", {
+    description: "Show the learner panel (NOW / GAP / NEXT / LATER).",
+    handler: async (_args, ctx) => {
+      refreshUi(ctx);
+      ctx.ui.notify(stateLine(), "info");
+    },
+  });
+
+  // TODO(S-06): /contest — learner disputes a verification or diagnosis; recorded with justification.
+  // TODO(S-07): /retrieve — later-retrieval sessions driven by the schedule.
+
+  pi.on("session_start", async (_event, ctx) => refreshUi(ctx));
+}
+
+function parseStudyArgs(args: string): { statement: string; packId: string; retention: Target["retention"] } {
+  let packId = "crystallography.cubic-bragg";
+  let retention: Target["retention"] = "fluente";
+  const words: string[] = [];
+  const tokens = args.trim().split(/\s+/);
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i] ?? "";
+    if (t === "--pack" && tokens[i + 1]) packId = tokens[++i] ?? packId;
+    else if (t === "--retention" && tokens[i + 1]) {
+      const r = tokens[++i];
+      if (r === "fluente" || r === "consultar" || r === "descartar") retention = r;
+    } else if (t) words.push(t);
+  }
+  return { statement: words.join(" "), packId, retention };
+}

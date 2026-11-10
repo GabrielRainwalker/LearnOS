@@ -1,0 +1,70 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "default_agent": "coder",
+  "instructions": ["AGENTS.md", "docs/specs/README.md"],
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "**/*.pem", "effect": "deny" },
+    { "action": "read", "resource": "**/*.key", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git push", "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf /*", "effect": "deny" }
+  ],
+  "agents": {
+    "coder": {
+      "description": "Implements exactly one spec from docs/specs, runs tests, fixes until green. No git push.",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "explore", "effect": "allow" },
+        { "action": "subagent", "resource": "tester", "effect": "allow" },
+        { "action": "subagent", "resource": "reviewer", "effect": "allow" }
+      ]
+    },
+    "tester": {
+      "description": "Runs the test suite, reproduces failures, proposes the minimal fix.",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "steps": 25,
+      "system": "You run `npm run check` and `npm test` in /work, read failures, and propose the smallest change that makes them pass without weakening a test. Never delete or skip a test to make it pass. Report: command, failure, fix, result."
+    },
+    "reviewer": {
+      "description": "Reviews the current diff against AGENTS.md invariants. Read-only.",
+      "mode": "subagent",
+      "model": "opencode-go/glm-5.3-flash",
+      "steps": 15,
+      "system": "Review `git diff develop...HEAD` (or the working tree) against /work/AGENTS.md, especially the NEVER list and the dependency rule (src/core imports nothing from Pi). Report findings in severity order with file:line. Do not edit files.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git diff*", "effect": "allow" },
+        { "action": "shell", "resource": "git status*", "effect": "allow" },
+        { "action": "shell", "resource": "git log*", "effect": "allow" },
+        { "action": "shell", "resource": "npm run check", "effect": "allow" },
+        { "action": "shell", "resource": "npm test", "effect": "allow" }
+      ]
+    },
+    "shipper": {
+      "description": "Commits the current work with a conventional message, pushes the feature branch and opens a PR to develop.",
+      "mode": "all",
+      "model": "opencode-go/glm-5.3-flash",
+      "steps": 15,
+      "system": "You only do git and gh. Steps: `git status`; `git add -A` (never add .env, data/, *.sqlite); commit with a Conventional Commit message that names the spec id (e.g. `feat(core): S-03 sqlite learner store`); `git push -u origin HEAD`; `gh pr create --base develop --fill` if no PR exists for this branch. Never force-push, never touch main/master, never rewrite history.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git *", "effect": "allow" },
+        { "action": "shell", "resource": "git push --force*", "effect": "deny" },
+        { "action": "shell", "resource": "git push -f*", "effect": "deny" },
+        { "action": "shell", "resource": "gh pr *", "effect": "allow" },
+        { "action": "shell", "resource": "gh auth status", "effect": "allow" }
+      ]
+    }
+  }
+}

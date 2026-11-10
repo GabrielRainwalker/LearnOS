@@ -1,4 +1,0 @@
-name: learning-os-harness
-version: 0.1.0
-description: "Offline deterministic Ponder harness. Learner-facing activation is disabled."
-manifest_version: 1

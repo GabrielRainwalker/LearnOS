@@ -1,1 +1,0 @@
-Stopped with pricing_review_expired in an offline fixture using wall time after the pricing review window ended. No production pricing rule changed. No dispatch in the failed test. This partial run cannot authorize activation.

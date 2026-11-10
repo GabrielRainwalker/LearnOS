@@ -19,6 +19,7 @@ O índice provisório anterior numerava doze itens sem arquivo, e juntava estado
 - [ADR-009](ADR-009-classes-de-figura.md) — `original_source_figure`, `reconstructed_figure`, `ai_generated_figure`, com proveniência. Accepted.
 - [ADR-010](ADR-010-harness-e-julgamento.md) — O harness decide forma e consequência. O modelo julga redação, hipótese de gargalo, texto do hint e qualidade de isomorfo. Accepted.
 - [ADR-011](ADR-011-acerto-sob-hint-nao-e-maestria.md) — Fixture `ponder_bragg_2theta`: acerto sob hint não concede fluência nem agenda. Accepted.
+- [ADR-012](ADR-012-pi-typescript-v2.md) — V2 sobre o Pi, em TypeScript; Hermes retirado; fonte fechada também no contexto do modelo. Accepted. Supera o ADR-004 no ponto do runtime.
 
 ## Na arquitetura, ainda sem arquivo ADR
 
