@@ -96,7 +96,12 @@ export class Harness {
     initial?: ExerciseState,
   ) {
     if (!initial) throw new HarnessError("no_state", "use Harness.begin or Harness.resume");
-    this.state = initial;
+    this.state = initial.currentItem
+      ? initial
+      : {
+          ...initial,
+          currentItem: { itemId: initial.target.targetId, publicParameters: initial.target.publicParameters, kind: "original" },
+        };
   }
 
   /** Trusted host operation: binds a target to a session. Never a model tool. */
@@ -113,6 +118,7 @@ export class Harness {
       phase: "Target",
       sourceVisibility: "visible",
       hintLevel: "none",
+      currentItem: { itemId: target.targetId, publicParameters: target.publicParameters, kind: "original" },
       attempts: [],
       slots: [],
       violations: [],
@@ -154,7 +160,9 @@ export class Harness {
       throw new HarnessError("attempt_with_source_visible");
     }
     const parsed = this.pack.parseSubmission(raw);
-    const verification = this.pack.verify(this.state.target, parsed.values);
+    // The verifier checks the item the learner is actually solving, not the original target.
+    const itemTarget: Target = { ...this.state.target, publicParameters: this.state.currentItem.publicParameters };
+    const verification = this.pack.verify(itemTarget, parsed.values);
     const attempt: Attempt = {
       attemptId: this.clock.id(),
       targetId: this.state.target.targetId,
@@ -280,6 +288,13 @@ export class Harness {
     } else if (turn.actionKind === "vary" || turn.actionKind === "select_model") {
       this.state.hintLevel = "none";
       this.itemTainted = false;
+      // The pack, never the model, defines the new item's public parameters.
+      const produced = this.pack.varyItem(this.state.currentItem.publicParameters, this.state.attempts.length);
+      this.state.currentItem = {
+        itemId: this.clock.id(),
+        publicParameters: produced.publicParameters,
+        kind: turn.actionKind === "vary" ? "isomorph" : "selection",
+      };
     } else if (turn.actionKind === "attempt" || turn.actionKind === "read" || turn.actionKind === "advance") {
       // A fresh attempt on the same item keeps the hint in force; reading resets nothing.
     }

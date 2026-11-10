@@ -43,6 +43,103 @@ export function expectedValues(p: BraggParameters): { dhkl_nm: number; theta_deg
   return { dhkl_nm: dhkl, theta_deg: theta, two_theta_deg: 2 * theta };
 }
 
+/** FCC metals only: every hkl below satisfies the FCC reflection condition. */
+const FCC_MATERIALS: ReadonlyArray<{ symbol: string; a_nm: number }> = [
+  { symbol: "Cu", a_nm: 0.3615 },
+  { symbol: "Al", a_nm: 0.4049 },
+  { symbol: "Ni", a_nm: 0.3524 },
+  { symbol: "Ag", a_nm: 0.4086 },
+  { symbol: "Au", a_nm: 0.4078 },
+  { symbol: "Pt", a_nm: 0.3924 },
+];
+
+const HKL_CHOICES: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 1, 1],
+  [2, 0, 0],
+  [2, 2, 0],
+  [3, 1, 1],
+  [2, 2, 2],
+  [4, 0, 0],
+];
+
+const WAVELENGTHS_NM: readonly number[] = [0.1542, 0.179, 0.0711];
+
+/** Deterministic PRNG (mulberry32): the same seed always yields the same item. */
+function seeded(seed: number): () => number {
+  let s = (Number.isFinite(seed) ? Math.floor(seed) : 0) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sameCell(candidate: BraggParameters, base: BraggParameters): boolean {
+  return candidate.hkl[0] === base.hkl[0] && candidate.hkl[1] === base.hkl[1] && candidate.hkl[2] === base.hkl[2] && Math.abs(candidate.a_nm - base.a_nm) < 1e-9;
+}
+
+function diffracts(p: BraggParameters): boolean {
+  const [h, k, l] = p.hkl;
+  const dhkl = p.a_nm / Math.sqrt(h * h + k * k + l * l);
+  return p.order * p.wavelength_nm < 2 * dhkl;
+}
+
+/** True only when the verifier would not accept the old answer on the new item. */
+function differsEnough(candidate: BraggParameters, base: BraggParameters): boolean {
+  if (!diffracts(candidate)) return false;
+  if (!diffracts(base)) return true;
+  const next = expectedValues(candidate);
+  const original = expectedValues(base);
+  return (
+    Math.abs(next.dhkl_nm - original.dhkl_nm) > TOLERANCE_D_NM ||
+    Math.abs(next.theta_deg - original.theta_deg) > TOLERANCE_DEG ||
+    Math.abs(next.two_theta_deg - original.two_theta_deg) > TOLERANCE_DEG
+  );
+}
+
+/**
+ * An isomorphic cubic item: another material, plane or wavelength, chosen
+ * deterministically from `seed`. Always a numerically different item (the old
+ * answer no longer verifies) and always physical (nλ < 2d).
+ */
+export function varyItem(base: Readonly<Record<string, unknown>>, seed: number): { publicParameters: Record<string, unknown>; summary: string } {
+  const baseParameters = readParameters(base);
+  const total = FCC_MATERIALS.length * HKL_CHOICES.length * WAVELENGTHS_NM.length;
+  const start = Math.floor(seeded(seed)() * total);
+
+  for (let i = 0; i < total; i++) {
+    const index = (start + i) % total;
+    const lambdaIndex = index % WAVELENGTHS_NM.length;
+    const hklIndex = Math.floor(index / WAVELENGTHS_NM.length) % HKL_CHOICES.length;
+    const materialIndex = Math.floor(index / (WAVELENGTHS_NM.length * HKL_CHOICES.length)) % FCC_MATERIALS.length;
+
+    const material = FCC_MATERIALS[materialIndex];
+    const choice = HKL_CHOICES[hklIndex];
+    const wavelength = WAVELENGTHS_NM[lambdaIndex];
+    if (!material || !choice || wavelength === undefined) continue;
+
+    const parameters: BraggParameters = { a_nm: material.a_nm, hkl: [choice[0], choice[1], choice[2]], wavelength_nm: wavelength, order: 1 };
+    if (sameCell(parameters, baseParameters) || !differsEnough(parameters, baseParameters)) continue;
+
+    const plane = parameters.hkl.join("");
+    return {
+      publicParameters: {
+        material: material.symbol,
+        structure: "CFC",
+        a_nm: parameters.a_nm,
+        hkl: parameters.hkl,
+        wavelength_nm: parameters.wavelength_nm,
+        order: parameters.order,
+      },
+      summary: `Novo item: difração cúbica de ${material.symbol} (CFC, plano ${plane}), a = ${parameters.a_nm} nm, λ = ${parameters.wavelength_nm} nm, n = 1. Calcule d_hkl, θ e 2θ com a fonte fechada.`,
+    };
+  }
+
+  throw new Error("crystallography: no isomorphic item available");
+}
+
 const FIELD_PATTERNS: Array<{ field: "dhkl_nm" | "theta_deg" | "two_theta_deg"; re: RegExp }> = [
   { field: "two_theta_deg", re: /(?:2\s*θ|2\s*theta|2θ|two[_\s-]?theta)\s*[=≈:]\s*(-?\d+(?:[.,]\d+)?)/i },
   { field: "theta_deg", re: /(?<![0-9]\s*)(?:θ|theta)\s*[=≈:]\s*(-?\d+(?:[.,]\d+)?)/i },
@@ -133,4 +230,5 @@ export const crystallographyPack: DomainPack = {
   verify,
   defaultSlots,
   canonicalInstruction,
+  varyItem,
 };
