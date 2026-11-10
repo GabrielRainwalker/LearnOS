@@ -2,19 +2,66 @@
   "$schema": "https://opencode.ai/config.json",
   "share": "disabled",
   "default_agent": "coder",
-  "instructions": ["AGENTS.md", "docs/specs/README.md"],
+  "instructions": [
+    "AGENTS.md",
+    "docs/specs/README.md"
+  ],
   "permissions": [
-    { "action": "*", "resource": "*", "effect": "allow" },
-    { "action": "read", "resource": "*.env", "effect": "deny" },
-    { "action": "read", "resource": "*.env.*", "effect": "deny" },
-    { "action": "read", "resource": "*.env.example", "effect": "allow" },
-    { "action": "read", "resource": "**/*.pem", "effect": "deny" },
-    { "action": "read", "resource": "**/*.key", "effect": "deny" },
-    { "action": "shell", "resource": "git push *", "effect": "deny" },
-    { "action": "shell", "resource": "git push", "effect": "deny" },
-    { "action": "shell", "resource": "gh *", "effect": "deny" },
-    { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
-    { "action": "shell", "resource": "rm -rf /*", "effect": "deny" }
+    {
+      "action": "*",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "read",
+      "resource": "*.env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env.*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env.example",
+      "effect": "allow"
+    },
+    {
+      "action": "read",
+      "resource": "**/*.pem",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/*.key",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "gh *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git reset --hard*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "rm -rf /*",
+      "effect": "deny"
+    }
   ],
   "agents": {
     "coder": {
@@ -22,10 +69,48 @@
       "mode": "primary",
       "model": "opencode-go/deepseek-v4.1-flash",
       "permissions": [
-        { "action": "subagent", "resource": "*", "effect": "deny" },
-        { "action": "subagent", "resource": "explore", "effect": "allow" },
-        { "action": "subagent", "resource": "tester", "effect": "allow" },
-        { "action": "subagent", "resource": "reviewer", "effect": "allow" }
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "explore",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tester",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "reviewer",
+          "effect": "allow"
+        }
+      ]
+    },
+    "coder-pro": {
+      "description": "Escalation coder: same job as coder, stronger model, used by the scheduler only after the flash model failed all retries. Small monthly quota.",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4-pro",
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "explore",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tester",
+          "effect": "allow"
+        }
       ]
     },
     "tester": {
@@ -42,13 +127,41 @@
       "steps": 15,
       "system": "Review `git diff develop...HEAD` (or the working tree) against /work/AGENTS.md, especially the NEVER list and the dependency rule (src/core imports nothing from Pi). First line of your answer must be exactly `VERDICT: PASS` or `VERDICT: FAIL`. Then findings in severity order with file:line. Do not edit files.",
       "permissions": [
-        { "action": "edit", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git diff*", "effect": "allow" },
-        { "action": "shell", "resource": "git status*", "effect": "allow" },
-        { "action": "shell", "resource": "git log*", "effect": "allow" },
-        { "action": "shell", "resource": "npm run check", "effect": "allow" },
-        { "action": "shell", "resource": "npm test", "effect": "allow" }
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git diff*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git status*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git log*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm test",
+          "effect": "allow"
+        }
       ]
     },
     "integrator": {
@@ -58,7 +171,11 @@
       "steps": 30,
       "system": "The branch in /work must be rebased onto the local `develop` ref (already fetched). Run `git rebase develop`; resolve every conflict preserving BOTH the intent of develop and of this branch; never discard tests; after `git rebase --continue` run `npm run check && npm test` until green. Never push. Never force anything on develop. Report what was conflicting and how you resolved it.",
       "permissions": [
-        { "action": "shell", "resource": "git push*", "effect": "deny" }
+        {
+          "action": "shell",
+          "resource": "git push*",
+          "effect": "deny"
+        }
       ]
     }
   }

@@ -18,7 +18,8 @@
  *       coder → gate (npm run check && npm test, no model) → reviewer → [retry with findings ≤ MAX_RETRIES]
  *       → ship pr (shipper container, the only one with GH_TOKEN) → ship merge (waits for CI) → done
  *   - recovery: a failed gate/review re-enters the coder with the failure text; a timeout kills the
- *     container; after MAX_RETRIES the spec is marked blocked with the log path, and the queue goes on.
+ *     container; after MAX_RETRIES one escalation attempt runs with `coder-pro` (stronger model,
+ *     LEARNOS_ESCALATE=0 disables); then the spec is marked blocked with the log path, and the queue goes on.
  *
  * Claude Code's job shrinks to: write specs, look at `review`/`blocked`, approve merges when auto-merge is off.
  * Node built-ins only. Works from PowerShell and Git Bash (docker CLI must be on PATH).
@@ -35,6 +36,8 @@ const LOG_DIR = join(ROOT, ".opencode", "state", "logs");
 const IMAGE = process.env["LEARNOS_IMAGE"] ?? "learnos-sandbox:latest";
 const BASE_BRANCH = "develop";
 const MAX_RETRIES = Number(process.env["LEARNOS_MAX_RETRIES"] ?? 1);
+/** After the flash coder exhausts its retries, one extra attempt with `coder-pro` (DeepSeek V4 Pro, $15/mo quota). */
+const ESCALATE = process.env["LEARNOS_ESCALATE"] !== "0";
 const STEP_TIMEOUT_S = Number(process.env["OC_TIMEOUT"] ?? 2700);
 const AGENT_VOLUMES = [
   "learnos-opencode-config:/home/agent/.config/opencode",
@@ -189,12 +192,15 @@ async function pipeline(spec: Spec, merge: boolean, dryRun: boolean): Promise<St
 
   const dir = prepareWorker(spec);
   let feedback = "";
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  const lastAttempt = MAX_RETRIES + (ESCALATE ? 1 : 0);
+  for (let attempt = 0; attempt <= lastAttempt; attempt++) {
+    const coderAgent = ESCALATE && attempt === lastAttempt ? "coder-pro" : "coder";
+    if (coderAgent === "coder-pro") log(spec.id, "escalating to coder-pro (stronger model) …");
     const coderPrompt =
       `Implement docs/specs/${spec.id}.md exactly. Read AGENTS.md first. Write the acceptance tests named in the spec, then make npm run check and npm test pass. ` +
       `Do not touch files outside the spec's 'Files touched' list and never edit docs/specs/QUEUE.md. Stop when green.` +
-      (feedback ? `\n\nPrevious attempt failed. Fix exactly this:\n${feedback.slice(-6000)}` : "");
-    const c = await agent(spec, dir, "coder", coderPrompt, logFile);
+      (feedback ? `\n\nPrevious attempt${coderAgent === "coder-pro" ? " (by a weaker model)" : ""} failed. Fix exactly this:\n${feedback.slice(-6000)}` : "");
+    const c = await agent(spec, dir, coderAgent, coderPrompt, logFile);
     if (c.timedOut) { feedback = "coder timed out"; continue; }
 
     const g = await gate(spec, dir, logFile);
@@ -209,7 +215,7 @@ async function pipeline(spec: Spec, merge: boolean, dryRun: boolean): Promise<St
     if (publish === "retry") { feedback = `Publishing failed after integration attempts; see log`; continue; }
     return publish;
   }
-  log(spec.id, `blocked after ${MAX_RETRIES + 1} attempts; see ${logFile}`);
+  log(spec.id, `blocked after ${lastAttempt + 1} attempts${ESCALATE ? " (incl. coder-pro escalation)" : ""}; see ${logFile}`);
   writeFileSync(join(LOG_DIR, `${spec.id}-blocked.txt`), feedback);
   return "blocked";
 }
