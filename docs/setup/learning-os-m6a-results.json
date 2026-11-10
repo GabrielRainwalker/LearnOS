@@ -1,0 +1,69 @@
+{
+  "phase": "6A only",
+  "focused_verification_passed": true,
+  "full_certification_performed": false,
+  "new_domain_tests": {
+    "tests": 11,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 0.00439
+  },
+  "new_catalog_migration_tests": {
+    "tests": 39,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 2.459684
+  },
+  "focused_python_tests": 224,
+  "existing_focused_python_tests": 174,
+  "new_python_tests": 50,
+  "original_regressions": {
+    "core_adapter_tests": 38,
+    "installed_hermes_tests": 8,
+    "passed": true,
+    "overlap_with_focused_tests": 38
+  },
+  "distinct_python_tests_executed": 232,
+  "final_failures": 0,
+  "final_errors": 0,
+  "final_skips": 0,
+  "browser_checks_run": 0,
+  "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+  "application_fingerprint": "1d6b89b35fe6fda414ce266d0caec10a2890f9cad073f4fa32f3f090a846fd94",
+  "same_application_snapshot_across_test_runs": true,
+  "complete_dependency_certification_performed": false,
+  "git_diff_check_exit_code": 0,
+  "new_file_whitespace_errors": [],
+  "diff_reviewed": true,
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "real_learner_database_migrated": false,
+  "live_activation_permitted": false,
+  "catalog_activation_permitted": false,
+  "new_grants": 0,
+  "integrity": {
+    "unexpected_protected_changes": [],
+    "learner_files_unchanged": true,
+    "financial_journals_and_historical_reports_unchanged": true,
+    "verifiers_unchanged": true,
+    "adrs_and_skills_unchanged": true,
+    "prior_complete_certification_artifact_unchanged": true,
+    "policy_file_delta": "one v4-only session binding guard; canonical/transition/mastery logic unchanged",
+    "verified_file_counts": {
+      "learner_files": 2,
+      "financial_journals_and_historical_reports": 6,
+      "verifiers": 2,
+      "adrs_and_skills": 14,
+      "prior_complete_certification_artifact": 1
+    },
+    "path_separator_normalization": "Windows baseline keys normalized before comparison and grouping"
+  },
+  "remaining_gates": [
+    "Phase 6B integration authorization",
+    "Phase 6C browser lifecycle authorization",
+    "Phase 6D complete offline certification authorization and passing mandatory aggregate"
+  ],
+  "retained_future_v1_requirement": "Normal Windows startup without repeating full development certification; separately approved release/integrity design required. Current gates unchanged."
+}

@@ -1,0 +1,70 @@
+{
+  "name": "test_milestone6_certification",
+  "snapshot": "dd454d72f0a1bc38d7b03333af7f38662c0c3c8190457d399a2928b402085bc8",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "eab2eb0e802a432a99ad898817254b02",
+  "pid": 2860,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "1213b443f9c9e6e8fb5114dd02810883c1e92e850875665291d9f5f5cca0b574",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_absent_extra_reordered_or_duplicate_stage_fails",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_all_prior_and_phase6_tests_are_included_once",
+        "outcome": "passed",
+        "seconds": 0.219,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_complete_runner_script_has_no_activation_or_smoke_path",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_no_activation_report_override_or_state_path",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_protected_integrity_never_opens_sqlite_connections",
+        "outcome": "passed",
+        "seconds": 0.093,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_stale_failed_incomplete_and_unclean_stage_fails",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_certification.Milestone6CertificationTests.test_success_requires_actual_complete_test_rows",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "eab2eb0e802a432a99ad898817254b02",
+    "exit_code": 0,
+    "seconds": 0.578
+  },
+  "scratch_removed": true,
+  "seconds": 0.765
+}

@@ -1,0 +1,41 @@
+{
+  "name": "live_runtime_checks_06",
+  "snapshot": "ece387359208fce1bc9198b9c8b842c2f86639cc5ad0045ac563071381d5ab1e",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 9912,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "3debe4714d1ac29d03ef40145c3d6d4dc312436db111cedfa03ee769203f8d41",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_worker_network_profile_source_process_and_sqlite_still_denied",
+        "outcome": "passed",
+        "seconds": 4.64,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 8804,
+        "exit_code": 0,
+        "seconds": 4.047
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 4.812
+  },
+  "result": {
+    "gate_a_runtime_tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "actual_sdk_measurements": [],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 5.015
+}

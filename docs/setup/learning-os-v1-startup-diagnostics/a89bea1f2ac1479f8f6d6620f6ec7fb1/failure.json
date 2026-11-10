@@ -1,0 +1,22 @@
+{
+  "failure": {
+    "type": "RuntimeError",
+    "frames": [
+      {
+        "file": "<stdin>",
+        "line": 18,
+        "function": "<module>"
+      },
+      {
+        "file": "offline_stages.py",
+        "line": 172,
+        "function": "run_stage"
+      },
+      {
+        "file": "offline_stages.py",
+        "line": 69,
+        "function": "validate_stage"
+      }
+    ]
+  }
+}

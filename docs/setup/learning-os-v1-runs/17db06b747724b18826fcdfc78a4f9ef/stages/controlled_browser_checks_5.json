@@ -1,0 +1,65 @@
+{
+  "name": "controlled_browser_checks_5",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 11796,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "f49a878e0133d2d5610491923a14877e672489b2b0d18d0ad1ce1c6ca9211669",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.controlled_browser_checks.ControlledBrowserTests.test_F_catalog_metadata_must_be_ready_before_owned_context_is_ready",
+        "outcome": "passed",
+        "seconds": 5.828,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 1736,
+        "exit_code": 0,
+        "seconds": 1.406
+      },
+      {
+        "kind": "test_child",
+        "pid": 15640,
+        "exit_code": 0,
+        "seconds": 3.328
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 6.078
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 8,
+    "scenarios": [
+      {
+        "scenario": "test_F_catalog_metadata_must_be_ready_before_owned_context_is_ready",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "authoritative_phase",
+          "navigation_reconciled"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 6.281
+}

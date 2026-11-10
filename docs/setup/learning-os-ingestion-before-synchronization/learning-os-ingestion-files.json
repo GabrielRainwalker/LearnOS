@@ -1,0 +1,447 @@
+{
+  "milestone": 5,
+  "certification_application_sha256": "93c8e5ccff0ff80ff0f3d575a73e81614e78465ea343b094f0462553cd305c05",
+  "source_changes": [
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\.gitignore",
+      "sha256": "752ea02b617b6d7ec455c3b6686e59370fe2617f8832095b72933ce9c3816f9d"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-development-snapshot-restart.json",
+      "sha256": "a05c0cae663d40ae2470a1d4e5ba3eecf33675e01273029444961c5b2e63a568"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-files.json",
+      "sha256": null
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-provenance.json",
+      "sha256": "cf58f0a939d2754c45f0f67de0e520a0f4d924b4835309f435dbf2fabb41f336"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-results.md",
+      "sha256": "4b8f1c54b183352fa2e3e74f4c9924961f7a6e8447f07c496a2569f0dbb11e7a"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion.md",
+      "sha256": "42a8b17b40b1bb31a3bfd21d2413d62d7768cf2030c2ba5723cce74986c1d64c"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\domains\\arithmetic.py",
+      "sha256": "1117f9d3cc6d2ae4eb1c75098c3004a51c1ac892a1df6e3e2a0f12807a987865"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\harness\\contracts.py",
+      "sha256": "e6d4217fdbf2341efe00b060d531e3b74d1c7e88dd8d97cb5edfbc6abde1087c"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\harness\\imported_session.py",
+      "sha256": "f7a3f5aa3a7b4bd0b847023e77ea1ea10362430ae8a33499a4c5f96c81ae4332"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\harness\\policy.py",
+      "sha256": "af35b8a9b7b97b3859f91c1ef3e111bf3c97a98ea4140fbcd863824cd052e857"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\harness\\session_lifecycle.py",
+      "sha256": "1c6c274799aa98bc261924c946a15994f10a05668e003ce3ca9593b1e90bc6ee"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\harness\\store.py",
+      "sha256": "95b6bbf29ef96bfe54dde9e4b62c2a412125707ea7dd4e751968f7ed6dbbd64d"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\ingestion\\__init__.py",
+      "sha256": "c944756fc1e5bd688ee5f3cbdf1c361f08ff9f9e351958823a1d1575897fb6cb"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\ingestion\\catalog.py",
+      "sha256": "bdabb81130cd41631d6df0578f6dd47568f4d0219113af48134e7fde03f879d6"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\ingestion\\pdf.py",
+      "sha256": "2b00fff1bb321d57ef54d81aa3c2212fc44ec652d3bd28d6b1033fb3e59372b0"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\ingestion\\storage.py",
+      "sha256": "54ab5a58cd15aec31091b6e7ad0b04b8cbed8936c086d32ee85a7ffada9028f1"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\browser_owner.py",
+      "sha256": "febc358bf3c07d384014f08eda1d25bf24db8e47477b981cdb0d01efe6e30460"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\catalog_review.py",
+      "sha256": "2a22e44c715b78d238b383fd751c359efa65168e40b4bed18071bcaa15f7935a"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\catalog_ui.cjs",
+      "sha256": "0933c49538e3a997ac317372e52ff5ee34ae71c39fac87dbd3ecb002cda81d4a"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\certification.py",
+      "sha256": "ff4b7836e6daf5252d93c1249f6b1982f00b72cb7f4dc0a26f9537e1933767cb"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\ingestion_certification.py",
+      "sha256": "893ca7cbdb2b8d4b820523ae26e7684d049e26c187e2833c25e14c535c2a7a31"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\instruction_selection.py",
+      "sha256": "add24515bf956d570993fd2e6780ab8e9afd167be6e7521a47ecbcb8388d2383"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\live_transport.py",
+      "sha256": "2793e69c192308dbc17e411d997329aba2e04d2cfd49eecf199a518cf9c9b832"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\offline_provider.py",
+      "sha256": "5db9cea57e97b09e847486f84d7fcc8df1cfa98d9747d052adf603731f3995e9"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\offline_stages.py",
+      "sha256": "ef009998b89562104ad2f0979fbaf994837cec743b1b5057bb22fb8153c70bd8"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\projection.py",
+      "sha256": "961cc19135685866893fc0c72bc2c452b5932381182753b4b4b26dcc20616b89"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\server.py",
+      "sha256": "55f47c635e055fd60c780ca21b0d2b6cd3afc750aa0d53abefdcf977f22904db"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\session.py",
+      "sha256": "f054aece92a7412c3fab35895a1001ca5f13fd4c445088e21277213117f32dc5"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\learning_os\\surface\\session_ui.cjs",
+      "sha256": "ac48588689d42121fff74e8a586565ec138f3b1f7ad06f0d73963b69c3cb25f0"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\scripts\\start-learning-os-arithmetic.ps1",
+      "sha256": "0d85e49266ac35bf0098405abba0edfc7b9485e7d79ce3718466baa430f76606"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\tests\\learning_os\\ingestion_browser_checks.py",
+      "sha256": "f7c65110bb9b3071c7a05f9e6b99cbb307c52bb1e568efb86839ddf4c6fcba95"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\tests\\learning_os\\ingestion_browser_driver.cjs",
+      "sha256": "77827fe43ea01c011e0c4c8cdc43e36ac5978630227e5dba4fd9a4aa1739513c"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\tests\\learning_os\\ingestion_runtime_checks.py",
+      "sha256": "3afe21bce5a09e1d1768e9f87a90bd5261ca81db414ef02ea0390545648cb4d0"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\tests\\learning_os\\test_ingestion.py",
+      "sha256": "003009ec8b6d547e994add75590677613e50296d74ef31abd827835fee7bcffb"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\tests\\learning_os\\test_ingestion_activation.py",
+      "sha256": "afcec8318d6b594da6c3183793601413d0f26024240da83f58317a029ea25173"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\tests\\learning_os\\test_ingestion_storage.py",
+      "sha256": "6190fdd8f5819d58dc9a6c8f577a809630681ee837c0b4eee72dd3dd61275995"
+    }
+  ],
+  "generated_evidence_files": [
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-results.json",
+      "sha256": "cf0b80c01664832f264c60b18732d33110ce0510b63404c39cefa14c81a07bea"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\browser_forwarded.json",
+      "sha256": "0ad4744577da11dd2ffb19fa1a845644c3303f5174261bbf1cf6c76742b04cc4"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\browser_original.json",
+      "sha256": "6751030396834fa58252fce1be566c03f4e8cddb34644210d4602a06ad6f3cbf"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\ingestion_browser_checks_01.json",
+      "sha256": "e2e5b1fb0e09a76eca5bb90c438d5d11a719493a6e653e246f7ece9a0687c36e"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\ingestion_browser_checks_02.json",
+      "sha256": "5f80d7c75b8d7f0376d04ff18305a1128f628c287cd03de4ad3abf32c06acb2d"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\ingestion_runtime_checks_01.json",
+      "sha256": "e299b8a9a6226a0045cd2ced85843b46727e3da1f815d6f5376042d35e76e3b2"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\ingestion_runtime_checks_02.json",
+      "sha256": "45a65935642a3a1e1fb0f0b2901667c676fe227e264d504510250e2d6eeb8b36"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\live_runtime_checks_01.json",
+      "sha256": "bdc1988105499421e23572fe73288931fb415c9a99feccf16ce0c029e4ef5d8c"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\live_runtime_checks_02.json",
+      "sha256": "4929acd9399941ab1ffdc86edfaa3d116578e49a1a109eb220d08f138efc8361"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\live_runtime_checks_03.json",
+      "sha256": "c6514c3b557e8c08ae68e12b3cffbe83f6fcf2e5ec46267d12fbd8f55cf90e65"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\live_runtime_checks_04.json",
+      "sha256": "5dc3e9adc4825fb81dee54bfaa27e0e0c168bb75d699cd6ba9dbeb12a47b304b"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\live_runtime_checks_05.json",
+      "sha256": "5c27d00877802d3ae6c5012ca95202bff1cf42884fd73d15d4fd486cb93ef9e2"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\live_runtime_checks_06.json",
+      "sha256": "99d7af3460c6cc2768f993e5d69f5ea343a34c42b053e21bbfb3338570e8fb43"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\original.json",
+      "sha256": "e121fa79f58742cd6a404bdfe6f70c169f27363d9cfa539d9ff308c7267ff16a"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\second_runtime_checks_01.json",
+      "sha256": "8e6a1901c3198d5714bde400b8c5d1eb3fb1a5f173df7151f139f9074d496fae"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\second_runtime_checks_02.json",
+      "sha256": "01e75366aac4603e2d3c2924b4d21f5c696416d886265822afac90f5b63815a2"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\second_runtime_checks_03.json",
+      "sha256": "d4f57df1cd0febd023284520e9b895c4cea8d1b378a43e68eb68b663ab818323"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\second_runtime_checks_04.json",
+      "sha256": "e1ce403d630ab415e6597a3054e07df64cf1fca4829f11962dd7807206706f77"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_browser_checks_01.json",
+      "sha256": "4ccf9405631c83d0af56406574ef267af69e9cb4b47aad50fd7ef5a9d6a24eee"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_browser_checks_02.json",
+      "sha256": "f24c7bfd8a5a3090b9c22eb80b09c9c227ca2b3297af8d38b2c5d526ad07bd3a"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_browser_checks_03.json",
+      "sha256": "b2b140eafbb7fd1bf912e2b53c7f2df04acf2aba5e4ba57aa9f661d4239df9ef"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_browser_checks_04.json",
+      "sha256": "a730d276915c8c4c06ca94635f4186c68b25c4b7c13a417ca6d7cc55edb33f9b"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_runtime_checks_01.json",
+      "sha256": "a5be951cf8a855f68111afdbef11122c85012af3d037b99c0fc8bc4916da2a9c"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_runtime_checks_02.json",
+      "sha256": "b153196487b64fb6d6ef88fd54a3599f48b6edb382841ca34515675cc495f91a"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\session_runtime_checks_03.json",
+      "sha256": "2a96b2e90f4484da723853f83653d8c21397679d160d216b2076a6c7cb8a3028"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_01.json",
+      "sha256": "46cb5a74ffc08a4efbe8308f6b4067875b958a533273ac8f2d91199c128b7426"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_02.json",
+      "sha256": "2e39d75ca89ba8b441b83de3cd29a3bb98d738fd3a23a6e323fec058f23eb55f"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_03.json",
+      "sha256": "6398b3b1ece9c7b7296bcc59f99df4d050add16fe31a21b661d0d6c58b6e5338"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_04.json",
+      "sha256": "9e2c2fa607721906c763257b4176a7fdb29ddb50a1236ae7a02e86d0dbb3564b"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_05.json",
+      "sha256": "d3bb533f2dd38ba91398a58e54b0026431990a51807dda8304151a0109409067"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_06.json",
+      "sha256": "382792446cfdafe2160875afb51c673bd884aa2770179959e13a734359d6ae52"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_07.json",
+      "sha256": "6d6ad3ebfa3b2e0d57bb6be2a93f021480f1bb43d8ca5ea789be72d368f6a3d7"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_08.json",
+      "sha256": "efb03b07002d4fae487da3896e8a8d8e65583a769aca75715b75b6b5191697ef"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_09.json",
+      "sha256": "37be16e20ab4d23eee395504c920bbdb7052f6c9bc28df99dd748e9941a5e508"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_10.json",
+      "sha256": "e706ece93f4a428d87df84d990f596824b8739cf8c123821add2e7c8941cdfe8"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_11.json",
+      "sha256": "62332a9368802d8b3dc25c6f0a0b3294c85e1fa9c1de1a0ff885737d631736c0"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\smoke_runtime_checks_12.json",
+      "sha256": "46bfca8480e6e63460b4e382975776a027118eb3c9768fa6caf7877d8e1e65a0"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\surface_runtime_checks_01.json",
+      "sha256": "8c1a5c0d5c09d06de542fb6e17d709c03bc9dd7ad3893f75ed7e42c60ca0a53e"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\surface_runtime_checks_02.json",
+      "sha256": "5d49333644ad2a1c55434df8f2aa902471a7a3f7d220e6141b4df5d6882e3c66"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\surface_runtime_checks_03.json",
+      "sha256": "ed917947175cb9c8373666b6f08b7a4eaca72817359209e59fa9ad88b6ace858"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\surface_runtime_checks_04.json",
+      "sha256": "bae8d170fcd6e2f3257b472cd38e52a0de4e5a12ece8fc26e6164c89f62e7e62"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\surface_runtime_checks_05.json",
+      "sha256": "686ee7745eac04aeaba51eb5bc8228c301f264a4eeabae58fcc9a85d1cc3c237"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_authorization.json",
+      "sha256": "e6adfef5f07bc7d757b043638009adda29e07fc0f79b8f2338e015d537912357"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_browser_runner.json",
+      "sha256": "79f3651eaa82a2c6f956498d0bc25a1802e5cfa23ee761dbe391beb761c730a4"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_complete_session.json",
+      "sha256": "f2fe314415a278ffa2b4dfda3439503bf3408db236da4e88377af0e54e295aaa"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_ingestion.json",
+      "sha256": "51c02d322f537758b4125f4c53cb96265ba959ea89908e62494868b40b230366"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_ingestion_activation.json",
+      "sha256": "71939904c4d11c1df73c5ba70c05d0ba498a99b368b4be8b5c9080a0a04af738"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_ingestion_storage.json",
+      "sha256": "edc81aee1d91a75ea491e77ecb84f77c7ef765f245f3e21e4e64e2c612c187b3"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_instruction_selection.json",
+      "sha256": "2ce8e1a5c73f055dc69ad2f213994ff12806985cb860b0e45cd70cda25239f7e"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_live_transport.json",
+      "sha256": "5f62e2298deb9db4c1c8e6eac4949ed91799f4a3cf20a655b278aaad89d29dac"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_live_usage.json",
+      "sha256": "3e66672297efeee438907b751049b644a0407da0343016cf1003111a88f93f2c"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_offline_stages.json",
+      "sha256": "95dde8b1e5de337552da66d28107b1a473dc347afd262d3e077769a1b3351275"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_response_validation.json",
+      "sha256": "790471618d0df2776ab2535f9e2787879c7dbc22991cba400bb7620f33ce9758"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_second_smoke.json",
+      "sha256": "784d9339fb4a0bf5c410792b469c021ec482fe2281388f333ab4f51e262b2327"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_session_launcher.json",
+      "sha256": "9bf992c7689c185064304b7d11172cf67f389063e159769a3ec696e20ba7501f"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_session_sources.json",
+      "sha256": "5fb8eebbc94f02690e548b29bedd6c4dbf6c107f02b115d2547f9d8a2a496683"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_session_surface.json",
+      "sha256": "b6ce5a3e02bf0eacebc5e3b3ce8c56abdee154d8ed03adb9fa6f9e2da989d657"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_smoke.json",
+      "sha256": "06348ae2e253353c4578d61d054986e1271f36aef99f96a80551f7471ef4a2df"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_surface.json",
+      "sha256": "21f5a7de7675fab5c8e24c5a9b16c786d9f9d422e177a4637a9c59df24951c55"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_surface_activation.json",
+      "sha256": "dd8ace6410fb01dca7bd61ec34bb594286f713090355a8cc320f83b054f50185"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\test_third_smoke.json",
+      "sha256": "7f5bb82ebbb8bc75298adfde8c07519908c577155553130f235f508522623325"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_01.json",
+      "sha256": "bde333e0a9fff74a0bd0a9ed5704f2449c4e52f9c283b6462790a3831fcb9549"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_02.json",
+      "sha256": "f62c61b0a277a53c4a731e3f583c2e5aa34fc7bc93c3296928bf86d316b80787"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_03.json",
+      "sha256": "98a7b44c6f6795641e562652d5a8f812a6e36e6ad758d2aaf6287ebc64b451ce"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_04.json",
+      "sha256": "0faefc240a6f85999433c010a616b1919e415f8fa15cbdbe9b76fc4eb243a26f"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_05.json",
+      "sha256": "4b3f9caf0e55c26760bfe3e13a7b07eeebe31ee244884a8c950acc6c6c2073fb"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_06.json",
+      "sha256": "6f1cc56e28053a80cef2ef887f533bd65366302c8c520ea340dd4ecccd595388"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_07.json",
+      "sha256": "65fdcdf073114dbe8b47ad66680c8c417488d82c7f56927822f1117e81eeb7b6"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_08.json",
+      "sha256": "999f87ff7e6d53a9b2445253ab1c4217e57c91a2aafa71f43f976cc3590ba502"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_09.json",
+      "sha256": "f117e0e88007c8bacccd5cead37dd015cdaa42c18e4efad7ca29415c39ec8a62"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_10.json",
+      "sha256": "35662ad6d1fd906943f05905a9db1084fdbd805bba8bb19d14d3d2bc6121da43"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_11.json",
+      "sha256": "9c72e8cc4f0af6ae7ec1ab4a4484ae4fed7ec221126f4699741a6ce9754b34a8"
+    },
+    {
+      "path": "C:\\Users\\GabrielD\\Documents\\2. Áreas\\Educação\\Agent\\docs\\setup\\learning-os-ingestion-stage-results\\third_runtime_checks_12.json",
+      "sha256": "8c9723195b7565c568ce4dacfaa14d23121d44dbd244cde5a870b4decbe93334"
+    }
+  ],
+  "original_pdf_committed": false,
+  "historical_journals_modified": false,
+  "previous_mandatory_test_files_modified": false
+}

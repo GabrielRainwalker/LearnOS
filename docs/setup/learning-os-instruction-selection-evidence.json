@@ -1,0 +1,76 @@
+{
+  "review_date": "2026-10-16",
+  "read_only": true,
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "journals": [
+    {
+      "file": "surface.sqlite3",
+      "sha256": "6c93730a5f88eadc74b9663c4bd95f3e0372d02997024182389b086dd73164a7",
+      "authority": [
+        {
+          "id": 1,
+          "status": "consumed",
+          "reservation": "5b18463b09564d57bad48cb4988d807d"
+        }
+      ],
+      "reservations": [
+        {
+          "id": "5b18463b09564d57bad48cb4988d807d",
+          "request_id": "9107f78ee949340e077e180c742da306d161b98017f03988",
+          "status": "unresolved",
+          "reserved_micro_usd": 44070,
+          "cost_micro_usd": null,
+          "reason": "provider_timeout"
+        }
+      ]
+    },
+    {
+      "file": "second.sqlite3",
+      "sha256": "c31bcbbc25121ec17657677824a7ea0e1b7709b1363f3bbd60e31efb3137d8e1",
+      "authority": [
+        {
+          "id": "0520fe7ee2a04273bbf57f9ddae7ca7e",
+          "status": "consumed",
+          "reservation": "16c394adf3364ad9bf9bbeaef1d97d99"
+        }
+      ],
+      "reservations": [
+        {
+          "id": "16c394adf3364ad9bf9bbeaef1d97d99",
+          "request_id": "e9d76f70acfa7b920d6bec542f7e0ba67ed2ba95fb1c07a2",
+          "status": "settled",
+          "reserved_micro_usd": 44070,
+          "cost_micro_usd": 6378,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "file": "third.sqlite3",
+      "sha256": "1b4905d5a8c61652e99bf09a798547e5aeca2f1ef6e6b1ce8149ab79ffcea29b",
+      "authority": [
+        {
+          "id": "a2e22c3fa20547e38e6904aa83dbf4e4",
+          "status": "consumed",
+          "reservation": "2ed93e4a7d0c42dd8db32930f2f995af"
+        }
+      ],
+      "reservations": [
+        {
+          "id": "2ed93e4a7d0c42dd8db32930f2f995af",
+          "request_id": "9adefa0fb4519c6b2f064d13a77a0217a2ba841ed2009f0e",
+          "status": "settled",
+          "reserved_micro_usd": 44070,
+          "cost_micro_usd": 6543,
+          "reason": null
+        }
+      ]
+    }
+  ],
+  "reports": {
+    "learning-os-kimi-smoke-results.json": "ee3a3cd519dfe54be56db4296a26288f5648f27dec256fcd3f5569361e646647",
+    "learning-os-kimi-second-smoke-results.json": "e261e867893a9e9e280db8f357f7c5445a48b25ddd8d4ef0e9f57f90f3f8f5cf",
+    "learning-os-kimi-third-smoke-results.json": "48c2e5a42cd265bec1a8ef30be27d7c06b6ba23a6a7a59bdc317d6006616b6a3"
+  }
+}

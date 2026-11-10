@@ -1,0 +1,266 @@
+{
+  "name": "test_second_smoke",
+  "snapshot": "65af1678e2f359977811e9dd048fd1908ffaa050e56fd9f46c81c1d3638876e4",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "ea8925eb50b744fcadef4d5efed1744e",
+  "pid": 11188,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "653d613454f83066bd8ac98ae8ea065849dc17d0f8681ac130b6a6619e0b1760",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_1024_output_and_request_budget_unchanged",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_accounting_audit_is_atomic_on_storage_failure",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_audit_and_authority_cannot_be_reset",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_cancelled_confirmation_does_not_create_grant",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_changed_plan_prevents_consumption",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_competing_authorizations_have_one_winner",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_competing_consumers_have_one_winner",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_competing_reservations_have_one_winner",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_cross_day_carries_full_unknown_hold_and_count",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_daily_count_carries_old_dispatch_across_midnight",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_day_budget_includes_cross_day_hold",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_fingerprint_mismatch_prevents_consumption",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_guard_allows_only_read_only_original_connection",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_guard_refuses_key_until_irreversible_consumption",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_launcher_fixed_path_and_no_existing_sidecar",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_launcher_requires_live_capability_three_flags_and_tty",
+        "outcome": "passed",
+        "seconds": 0.046,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_legacy_alias_cannot_be_used_as_writable_sidecar",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_maximum_combined_reservation",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_missing_authority_cannot_reserve",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_missing_certification_or_wrong_fingerprint",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_no_automatic_reauthorization_after_crash_at_any_stage",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_non_quiescent_historical_journal_refused",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_original_consumed_authority_cannot_reuse",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_original_generic_guard_remains_closed",
+        "outcome": "passed",
+        "seconds": 0.046,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_original_request_or_different_session_denies",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_other_unresolved_hold_not_exempted",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_out_of_order_altered_wire_and_identity_fail_closed",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_persistent_cooldown_preserved",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_rpm_and_cooldown_preserved",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_second_once_fresh_ids_and_immutable_old_bytes",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_session_overspending_before_reservation",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_third_grant_denied_even_after_success",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_uncertain_usage_does_not_release_reservation",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_unexpected_history_hash_denies",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_second_smoke.SecondSmokeTests.test_unknown_accounting_shape_fails_closed",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "ea8925eb50b744fcadef4d5efed1744e",
+    "exit_code": 0,
+    "seconds": 2.172
+  },
+  "scratch_removed": true,
+  "seconds": 2.359
+}

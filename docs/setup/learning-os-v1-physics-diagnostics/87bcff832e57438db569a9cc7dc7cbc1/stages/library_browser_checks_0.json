@@ -1,0 +1,153 @@
+{
+  "name": "library_browser_checks_0",
+  "snapshot": "e87dbf4f0f4e1d29cad3e251e84afb4a64b12e7acc1bbb8393032616da01c8b7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "87bcff832e57438db569a9cc7dc7cbc1",
+  "pid": 2140,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "9512fc7e6229275f7ad1c78a47beb71fcdf0238ffa57bbfa694eef5579813d7e",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_draft_refresh_switch_and_restart_preserve_domain_and_attempt",
+        "outcome": "passed",
+        "seconds": 24.359,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 6768,
+        "exit_code": 0,
+        "seconds": 0.547
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 10840,
+        "exit_code": 0,
+        "seconds": 0.516
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 9920,
+        "exit_code": 0,
+        "seconds": 0.516
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 14564,
+        "exit_code": 0,
+        "seconds": 0.516
+      },
+      {
+        "kind": "test_child",
+        "pid": 6368,
+        "exit_code": 0,
+        "seconds": 2.281
+      },
+      {
+        "kind": "test_child",
+        "pid": 2068,
+        "exit_code": 0,
+        "seconds": 3.265
+      },
+      {
+        "kind": "test_child",
+        "pid": 932,
+        "exit_code": 0,
+        "seconds": 7.078
+      },
+      {
+        "kind": "test_child",
+        "pid": 15496,
+        "exit_code": 0,
+        "seconds": 3.344
+      },
+      {
+        "kind": "test_child",
+        "pid": 16080,
+        "exit_code": 0,
+        "seconds": 3.265
+      },
+      {
+        "kind": "test_child",
+        "pid": 6040,
+        "exit_code": 0,
+        "seconds": 3.266
+      }
+    ],
+    "run_id": "87bcff832e57438db569a9cc7dc7cbc1",
+    "exit_code": 0,
+    "seconds": 26.938
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 48,
+    "scenarios": [
+      {
+        "scenario": "test_draft_refresh_switch_and_restart_preserve_domain_and_attempt",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "draft_confirmed",
+          "refresh_authoritative",
+          "specific_library_form",
+          "no_unauthorized_physics_formula",
+          "legacy_form_absent",
+          "library_draft_restored",
+          "no_private_solution",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "public_reference_code_only",
+          "prediction_not_execution",
+          "no_private_solution",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "no_unauthorized_physics_formula",
+          "legacy_form_absent",
+          "library_draft_restored",
+          "no_private_solution",
+          "specific_library_form",
+          "no_unauthorized_physics_formula",
+          "legacy_form_absent",
+          "library_draft_restored",
+          "no_private_solution",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 27.156
+}

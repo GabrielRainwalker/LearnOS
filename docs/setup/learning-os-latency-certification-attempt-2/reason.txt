@@ -1,0 +1,1 @@
+Synthetic-install real-credential-branch test still used the wall clock inside its test-only DNS/CA interpreter. Expired production preflight correctly denied. No real profile or WAN was used.

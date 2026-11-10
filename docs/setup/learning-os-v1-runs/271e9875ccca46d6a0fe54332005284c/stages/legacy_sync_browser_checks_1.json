@@ -1,0 +1,85 @@
+{
+  "name": "legacy_sync_browser_checks_1",
+  "snapshot": "651b9fda7d7d379e76727bc9d31d6122c172798ad3452a6c6394c9f92ec4b67e",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "271e9875ccca46d6a0fe54332005284c",
+  "pid": 1200,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "edae9430908c12c5a69b8b53dd810795fe098f9dcdf3327fc5973ebb4fa0a329",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.legacy_sync_browser_checks.LegacySyncBrowserTests.test_denied_source_read_reconciles_without_start_and_recovers_read_only",
+        "outcome": "passed",
+        "seconds": 3.562,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 10024,
+        "exit_code": 0,
+        "seconds": 1.531
+      },
+      {
+        "kind": "test_child",
+        "pid": 5680,
+        "exit_code": 0,
+        "seconds": 1.344
+      }
+    ],
+    "run_id": "271e9875ccca46d6a0fe54332005284c",
+    "exit_code": 0,
+    "seconds": 3.782
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 28,
+    "scenarios": [
+      {
+        "scenario": "test_denied_source_read_reconciles_without_start_and_recovers_read_only",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "start_refused_stays_input",
+          "bad_evidence_not_rendered",
+          "start_disabled_after_source_failure",
+          "source_recovery_offered",
+          "source_read_restored",
+          "read_did_not_start_attempt",
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "denied_source_not_pending_forever",
+          "no_start_from_denied_source",
+          "explicit_read_only_source_recovery",
+          "one_attempt_after_separate_closure"
+        ],
+        "mock_generations": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 3.953
+}

@@ -1,0 +1,411 @@
+{
+  "scope": "Milestone 4 implementation and diagnostic artifacts only; pre-existing untracked reference directories excluded",
+  "modified_count": 13,
+  "added_count": 86,
+  "modified": [
+    {
+      "path": "learning_os/harness/policy.py",
+      "sha256": "d483afea454e1c09e7408e7fe4fcba9b7cde90c7d15ec1a5f446ea2eaa0b495d"
+    },
+    {
+      "path": "learning_os/harness/store.py",
+      "sha256": "0a34f48497c4499378e792b15f758da27a8d5222a2ac2a01e4b7017af0660842"
+    },
+    {
+      "path": "learning_os/surface/certification.py",
+      "sha256": "29cef512135d5e877d469dc5930ac65824f24b935224394632c7963d934ee59f"
+    },
+    {
+      "path": "learning_os/surface/index.html",
+      "sha256": "cac1dd9074ce6b5b8e182b58582a0938293b997631c68f2a6cf57c55b971dcc1"
+    },
+    {
+      "path": "learning_os/surface/instruction_selection.py",
+      "sha256": "d5b7ae5a8276f732adfa52a360e5f309b4474a3691e9802ba1f2ca1ffb2cfdc6"
+    },
+    {
+      "path": "learning_os/surface/live_transport.py",
+      "sha256": "c78239ff030887095cbf4a76b5db27f6858fce319263632251f002439f09bb49"
+    },
+    {
+      "path": "learning_os/surface/offline_stages.py",
+      "sha256": "1b953c8d72449d1b19304c89de91aee05026479c4bfbd9cbcfffeb286468a86e"
+    },
+    {
+      "path": "learning_os/surface/process_tree.py",
+      "sha256": "e259075ef7dd5601dd87b33e1e85a5867ab4d0c3d2ed272b3a9701b469163cb6"
+    },
+    {
+      "path": "learning_os/surface/projection.py",
+      "sha256": "4e3bfea5b278da29b8503d46bb6e26056d50c3d925ad191bc34b2d7386ac387b"
+    },
+    {
+      "path": "learning_os/surface/server.py",
+      "sha256": "b268d118bf54484dcbe52e49e28dccb9c02db020ee88c9f1498f678ca69f5f66"
+    },
+    {
+      "path": "learning_os/surface/session.py",
+      "sha256": "162a0975a7e7803659572d26220905deff7bdccbb1920cda9f15782826971311"
+    },
+    {
+      "path": "tests/learning_os/live_mock.py",
+      "sha256": "405b270608077c2fd78f54813886bb2c3387b6e746b17f10542adae75eb47922"
+    },
+    {
+      "path": "tests/learning_os/test_harness.py",
+      "sha256": "c486f9201d0e6cab798ae28bce5408ff28ff798a485149f5ba19748c5cc5d15f"
+    }
+  ],
+  "added": [
+    {
+      "path": "docs/fixtures/ponder-reading.json",
+      "sha256": "bea9a74ae740ddec02ee14a09e24d7146186c0ae22975e8ae846afa5c0a51ded"
+    },
+    {
+      "path": "docs/setup/learning-os-session-browser-development.json",
+      "sha256": "10391d92ddce122153d7a9f71a25abfd65e2f8242938cb6400c123a51fe0de07"
+    },
+    {
+      "path": "docs/setup/learning-os-session-files.json"
+    },
+    {
+      "path": "docs/setup/learning-os-session-results.json",
+      "sha256": "4b4414b2373a45acbb48560da5ad8cc7016152dcff831497acaefcedc63aba33"
+    },
+    {
+      "path": "docs/setup/learning-os-session-snapshot-development.json",
+      "sha256": "fb053abc3920e4ca3fe8cc3d451612b1e186a587dc946b0dcc3de75e9c8d20b3"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/browser_forwarded.json",
+      "sha256": "06dded60526353b97b90c5bc7bedc0b17cc78603611a437abd5dbb9edf472f26"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/browser_original.json",
+      "sha256": "632f5fb5c500045cf10dec04984dec6b0d5b846230ec4c160697fec5fd4f94b2"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/live_runtime_checks_01.json",
+      "sha256": "4e9c7993c0ff0d6935fe89cdbb071e02a4a048bbdf4fc92260c38559b39ed446"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/live_runtime_checks_02.json",
+      "sha256": "686b42d831db83cb822444c6e56444a838bec29532aa3fb90ca093225fc4e23e"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/live_runtime_checks_03.json",
+      "sha256": "fdf6e6d5322de2448e90de17efba32e21aaa7db329e48b507a3af79fac65f1e8"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/live_runtime_checks_04.json",
+      "sha256": "5b7b6a9689d66441899324cb3258b307e4acc01e98f1032c33baf47c57adcd50"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/live_runtime_checks_05.json",
+      "sha256": "7d368b51a782c9de17bad7a862c1ee2928ca18eedd6a89f2da264c52da7c7f74"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/live_runtime_checks_06.json",
+      "sha256": "04e45c263ad726da469633742eb77b7d2b2361d0c664137d9aa73fe517c4e5b4"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/original.json",
+      "sha256": "c289f574886bb9a9a94e2a01efcbb25aa3fe8f3c1b69720672d0b646534c9454"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/second_runtime_checks_01.json",
+      "sha256": "14d2e61d01a3796ada0afd965844b50a99c6b75a390675322f8aca99570a4192"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/second_runtime_checks_02.json",
+      "sha256": "8eb3a2029ca8737298ac2452769ba9d5fca3b7168ce60bdc09e02338fca8d7cc"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/second_runtime_checks_03.json",
+      "sha256": "eec100c444a5a708e611325d5d0bb60eb0ba05dd311c313a70b4c27139d799e9"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/second_runtime_checks_04.json",
+      "sha256": "7c1c955093f31915df42b7f1b2dd0b95bd0726b806b23a4d4367f6ee84ad8095"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_browser_checks_01.json",
+      "sha256": "dc4616ddf4d422802e02f9e231346ae44ab60e5d984d76e09aac6989fe3e78a7"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_browser_checks_02.json",
+      "sha256": "2e069db05de86206f8ca5025d47c65900d3b9d829e49da9612cadb0881da13ee"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_browser_checks_03.json",
+      "sha256": "ab3cca7b472b546588454185f43e9468e74f95ead0bfb4b37b65cb1684c94f24"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_browser_checks_04.json",
+      "sha256": "fc6e524a30bcba9ede33bd506ffad80eeaef46bb64908ce063f9078d405995da"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_runtime_checks_01.json",
+      "sha256": "11d8636aee6757e9c80fdf99db8a3d29b26bcad806666a6c5e7d61fb90f1598b"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_runtime_checks_02.json",
+      "sha256": "abb78886a42b3ead276f750565beabe456918f490935d46f5f36d001d16f0bbc"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/session_runtime_checks_03.json",
+      "sha256": "f0ae8c4d851216ff4c0827a29f1fadea63dcda3cceb20343e2897108fc4765d8"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_01.json",
+      "sha256": "c9487d2ac970511d5598eda3d6cb218e39e0fd16a61073a7aa034a06dab2f4c5"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_02.json",
+      "sha256": "e169f407bff86ed30e277db264875aa2b7e00a038f7f3702088cd644664a0d46"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_03.json",
+      "sha256": "76dab239ea5ecb857323a0e78396b09fd5cf10ec70664a5718b7c694fc6f778f"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_04.json",
+      "sha256": "911a7be2d43b113732368242e0d5612fc573e7712b6d9dede48697c11d75d2e0"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_05.json",
+      "sha256": "09ae095ef5efd532ec7625b5a25e90fee413294dcca7a799d7e93b9b863bcec6"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_06.json",
+      "sha256": "60a76f94fda7bf518f6b6419f429335994efe9de4dc440ba643a23906547cc69"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_07.json",
+      "sha256": "782e26c4c57a03fca865cabb24cec8b4114383f7313674eff7dc0bf4ecc6c60b"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_08.json",
+      "sha256": "78bfe73e19538e4d5c9cf064af929337f02f542c262d1d3081f993db58e0fd6f"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_09.json",
+      "sha256": "3690672f915cd938704d41f603a589cd8b77d3696d66d8d340c8f93d477df590"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_10.json",
+      "sha256": "17339bb5fa74a3cc0dce97f7e67972c8227a8bc2de0e8f05ea430e683d8ff3d9"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_11.json",
+      "sha256": "fd878d2853efbf33cad4a9f320ece4ed2719706a4b53d9a452dcddfd100d5853"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/smoke_runtime_checks_12.json",
+      "sha256": "d6d0c9e768257343c04d414bc568dab6ab216ca09d7fe3cf74ddcca24cb649f7"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/surface_runtime_checks_01.json",
+      "sha256": "9135f985df9234ffaa70191b14107525789eff65fb84e1ba1653e1eaa3cee4b1"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/surface_runtime_checks_02.json",
+      "sha256": "b33085f857e04cc777dd6c47f801ff29fbe158817e714bd0b8cff7953dbeef64"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/surface_runtime_checks_03.json",
+      "sha256": "f09a87f5033ed1e107df6ff6122645775a4ad36bfc907ac9da68c11a4dd81d46"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/surface_runtime_checks_04.json",
+      "sha256": "6ca2fa25060f718d61add91fb3c45f3c538e1afeded097f90b0a220a36d1c6e4"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/surface_runtime_checks_05.json",
+      "sha256": "423c9af5601118a217e156215ed5c9eb8e99e18de2d74bbdeda2a5727108d9f9"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_authorization.json",
+      "sha256": "3a27ce43149a6e3dac64a98ca7eb93a34668b692e5a1e85275a7d5f75457e9bd"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_browser_runner.json",
+      "sha256": "f69f76cd5c9f62a6a5d4143f1bd1de73726b09ac214e4962e0726f50e6675367"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_complete_session.json",
+      "sha256": "3c176cd6c54309c968699752958aa74762563e50e2253aa3e0d3fe780129ac57"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_instruction_selection.json",
+      "sha256": "f93add8b703f7bca806ff9f4fa8706536819e1036b24be6ead55d27183110606"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_live_transport.json",
+      "sha256": "ff8d55dcdb32f867f6504210a932eca628d76a310ce1f7a46f8c3ccd1122bd34"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_live_usage.json",
+      "sha256": "fc2d3101879d375146a90a4626e0cf1beece8fc021f07b3d3e3af8d3bb364f73"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_offline_stages.json",
+      "sha256": "1496c7d55f401b48ea29e5a37675ee7e04ca656b68521ee7225f526d3a56c0f0"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_response_validation.json",
+      "sha256": "2402e7444900e44021db3114385f94497bda7ddd5a5acbe2aa63e9ad4ce2af99"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_second_smoke.json",
+      "sha256": "0fffcc07e973f8ddf8f4dbd80c7747e0524df6f302e644584be2012b5a6d4aaf"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_session_launcher.json",
+      "sha256": "917ae1fa0137a4bb2fe6e7951b99c51763fc58d7b7842ef9e363d419f1a07a2b"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_session_sources.json",
+      "sha256": "6d60202d179d129f1439a7c733f138b290c401369c64b66497fd1b580c77d3cf"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_session_surface.json",
+      "sha256": "0f20808d7e2d3f966051a8b653e4034c51024b192dfdec23134aea5cf5673fa3"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_smoke.json",
+      "sha256": "1e3595a3b12f34da0a144456f58ce81823b8748d86317c33765e8e4579221a43"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_surface.json",
+      "sha256": "0be938c32d961ac08e85dad1e11355d5c364da22c8e93bb4af7483f4112fe9b7"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_surface_activation.json",
+      "sha256": "a37b130614f5cd950b986a415090ff31f8a1c0d6102176dfd106eff49d7b8522"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/test_third_smoke.json",
+      "sha256": "1693082de06fb2865d80dfed376eaf997538f3a40d2ed483e3b84a3681c99264"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_01.json",
+      "sha256": "9d8585fafd9184948cf88726236d64499e3bd1b39285fc3537164b2405a44fd4"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_02.json",
+      "sha256": "0caf1c801de62019c1fadcbff43144cf0f6247720b1569f900efe828c78d249a"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_03.json",
+      "sha256": "2a617077a05714aceb455b13a5cdb949438410cc081a10ed7c37049d79649e4b"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_04.json",
+      "sha256": "e0c5170802d389ccc90ee9267445b608cce409ff0cea6bc6b19a4dedb6fccc9e"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_05.json",
+      "sha256": "ff8ed56f7d7899c29965b41d0eae89041b6f333a4212d747e25183d73fd426e1"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_06.json",
+      "sha256": "2b88170c7e9ab1c5c031793b4fa767b106688e5aadc07d87224ce44507a4003d"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_07.json",
+      "sha256": "ab0612b169b9951bb12469e06ba3ba76e7270e7a1acf8b73cd58e72a9f3e413a"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_08.json",
+      "sha256": "b49b10aa262529fa80ca67565df6f44a6231ce0b4b31996e52300a61643788d1"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_09.json",
+      "sha256": "0e3ac7f6fa2bfd5f2f0f4d4f24ec8fe277c4a1bcfd8b4aef3568abe6798c508f"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_10.json",
+      "sha256": "4b841b665c6dca42d0ad669889c194aba334dca851671c8adecacab3848efc67"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_11.json",
+      "sha256": "ed4a5703952e08446469af111ae82cd147b4308ec09d3ac5362170b72c843f09"
+    },
+    {
+      "path": "docs/setup/learning-os-session-stage-results/third_runtime_checks_12.json",
+      "sha256": "080b5bc489a850646871c8b9db49c446eb871e55050810a404fc99aa0063c071"
+    },
+    {
+      "path": "docs/setup/learning-os-session.md",
+      "sha256": "e0b15bf79d7d35991ad739c48f97ad7d688a13ef7ea4be9d4670a9bea38d43a9"
+    },
+    {
+      "path": "learning_os/harness/evidence.py",
+      "sha256": "b1de9b2835ce7a27928d5b1c98154657ef873f9d5b96721418b3aabe2b568f00"
+    },
+    {
+      "path": "learning_os/harness/session_lifecycle.py",
+      "sha256": "900713b5148599f83e69e6600d0c92e7a4f38f662f7cb5f19ef7f18ea01577e5"
+    },
+    {
+      "path": "learning_os/surface/browser_owner.py",
+      "sha256": "f7a7c1810197eac99623e56ec1e7106834bee78e8d65f42e230a0afdd6b20cbc"
+    },
+    {
+      "path": "learning_os/surface/offline_provider.py",
+      "sha256": "6badef9861f57a5a8e3f52199daf233d42e77f3addfde4b045bc8c54b8bfe32c"
+    },
+    {
+      "path": "learning_os/surface/owned_browser.cjs",
+      "sha256": "fb5a1c4ad992e00a6a227b76129bec91ce0d2d1a7201a53356f0385ebd6107c9"
+    },
+    {
+      "path": "learning_os/surface/session_certification.py",
+      "sha256": "7dec6cc961d9bf1f04f269bda767f3cd9667e2c49689a72a38aa4f93a5a37d0f"
+    },
+    {
+      "path": "learning_os/surface/session_ui.cjs",
+      "sha256": "9e6d9d4ddcec072ff28cbec0b05704f385dd93203e2b02cf400a55eafdf191a8"
+    },
+    {
+      "path": "scripts/start-learning-os-session.ps1",
+      "sha256": "9492fe0a19698a237bcb60dabb3ad3179ed8cd4dc056a8456d28ecb8552c2020"
+    },
+    {
+      "path": "tests/learning_os/session_browser_checks.py",
+      "sha256": "fe07d70de6ca5e9b412fad187214080ef026d4c5449e125580c37ecbc85520ee"
+    },
+    {
+      "path": "tests/learning_os/session_browser_driver.cjs",
+      "sha256": "6d7a330dc26bf6e53ef30e3a527b31b178b507d2c042fe0ae7fc8793760fbb41"
+    },
+    {
+      "path": "tests/learning_os/session_runtime_checks.py",
+      "sha256": "47aedce1b1319662f6bf0b747982c849a831d240b2be07d14eade36838f28913"
+    },
+    {
+      "path": "tests/learning_os/test_complete_session.py",
+      "sha256": "4e28b4dfd46678d71bc838725e549b988b37200f044b54a3fcebecbed371d757"
+    },
+    {
+      "path": "tests/learning_os/test_session_launcher.py",
+      "sha256": "c1a59f40563fe19ca1cfdc21da7518fc9c4acc45722213e961eac04f1915364b"
+    },
+    {
+      "path": "tests/learning_os/test_session_sources.py",
+      "sha256": "fef5b9a268320c510fdfba68b754dcef18ea71b5dcac36cb69d0ef662d72245a"
+    },
+    {
+      "path": "tests/learning_os/test_session_surface.py",
+      "sha256": "356f38fc4601c2c8f042752ec2c8a72b1b0a416fecdf22d8edfab0b5ebd71e94"
+    }
+  ],
+  "self_hash_omitted": "docs/setup/learning-os-session-files.json",
+  "certification_report": "docs\\setup\\learning-os-session-results.json",
+  "application_fingerprint": "8139626d10b9b6696a7810fdc2dfe02edf262bc2e0d69ae89c7f4a6a6a577eed",
+  "historical_integrity": "unchanged",
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "fourth_grant_permitted": false
+}

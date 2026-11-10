@@ -1,0 +1,8 @@
+[
+  {
+    "stage": "startup_error_launch",
+    "metric": "startup_seconds",
+    "processes": [],
+    "query_exit": 0
+  }
+]

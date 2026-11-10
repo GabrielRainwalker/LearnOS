@@ -1,0 +1,252 @@
+{
+  "name": "domain_runtime_checks_2",
+  "snapshot": "8a0a38797a314f21e50dc7abc3be880100a2818cf2f490745d66b83f8035b37d",
+  "exit_code": 1,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 7844,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "4eddfa03b85ae3e13408ae1bed523cb2421cec5b575059568ac4debb0fde2c2a",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.domain_runtime_checks.DomainRuntimeTests.test_mock_error_does_not_leak_or_retry_or_corrupt_other_exercise",
+        "outcome": "error",
+        "traceback": {
+          "type": "ForwardingError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "domain_runtime_checks.py",
+              "line": 142,
+              "function": "test_mock_error_does_not_leak_or_retry_or_corrupt_other_exercise"
+            },
+            {
+              "file": "domain_runtime_checks.py",
+              "line": 37,
+              "function": "run_action"
+            },
+            {
+              "file": "session.py",
+              "line": 43,
+              "function": "run"
+            },
+            {
+              "file": "session.py",
+              "line": 71,
+              "function": "_run"
+            }
+          ]
+        },
+        "seconds": 9.906,
+        "runtime_timings": {
+          "agent_init_seconds": 2.150493,
+          "conversation_seconds": 2.757964,
+          "prepare_seconds": 1.094526
+        },
+        "forwarder": {
+          "code": "provider_unavailable",
+          "wire_bytes": 1844,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.domain_runtime_checks.DomainRuntimeTests.test_other_domain_response_is_withheld_without_accepted_action",
+        "outcome": "error",
+        "traceback": {
+          "type": "ForwardingError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "domain_runtime_checks.py",
+              "line": 97,
+              "function": "test_other_domain_response_is_withheld_without_accepted_action"
+            },
+            {
+              "file": "domain_runtime_checks.py",
+              "line": 37,
+              "function": "run_action"
+            },
+            {
+              "file": "session.py",
+              "line": 43,
+              "function": "run"
+            },
+            {
+              "file": "session.py",
+              "line": 71,
+              "function": "_run"
+            }
+          ]
+        },
+        "seconds": 9.656,
+        "runtime_timings": {
+          "agent_init_seconds": 2.173441,
+          "conversation_seconds": 2.750124,
+          "prepare_seconds": 1.094137
+        },
+        "forwarder": {
+          "code": "invalid_provider_response",
+          "wire_bytes": 1844,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.domain_runtime_checks.DomainRuntimeTests.test_removed_request_middleware_cannot_forward_other_context",
+        "outcome": "passed",
+        "seconds": 8.219,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.domain_runtime_checks.DomainRuntimeTests.test_request_history_api_content_and_callbacks_are_never_forwarded",
+        "outcome": "failure",
+        "traceback": {
+          "type": "AssertionError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "domain_runtime_checks.py",
+              "line": 122,
+              "function": "test_request_history_api_content_and_callbacks_are_never_forwarded"
+            },
+            {
+              "file": "case.py",
+              "line": 1152,
+              "function": "assertIn"
+            },
+            {
+              "file": "case.py",
+              "line": 715,
+              "function": "fail"
+            }
+          ]
+        },
+        "seconds": 10.219,
+        "runtime_timings": {},
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1838,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.domain_runtime_checks.DomainRuntimeTests.test_stale_binding_fails_before_network",
+        "outcome": "passed",
+        "seconds": 6.703,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 9128,
+        "exit_code": 0,
+        "seconds": 0.063
+      },
+      {
+        "kind": "worker.py",
+        "pid": 7188,
+        "exit_code": 0,
+        "seconds": 8.938
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 2944,
+        "exit_code": 0,
+        "seconds": 1.032
+      },
+      {
+        "kind": "worker.py",
+        "pid": 15696,
+        "exit_code": 0,
+        "seconds": 8.813
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3508,
+        "exit_code": 0,
+        "seconds": 1.032
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 11260,
+        "exit_code": 0,
+        "seconds": 7.797
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 7332,
+        "exit_code": 0,
+        "seconds": 8.984
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 6580,
+        "exit_code": 0,
+        "seconds": 1.031
+      },
+      {
+        "kind": "worker.py",
+        "pid": 4924,
+        "exit_code": 1,
+        "seconds": 5.938
+      }
+    ],
+    "exit_code": 1,
+    "seconds": 44.968
+  },
+  "result": {
+    "tests": 5,
+    "failures": 1,
+    "errors": 2,
+    "skips": 0,
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 45.172
+}

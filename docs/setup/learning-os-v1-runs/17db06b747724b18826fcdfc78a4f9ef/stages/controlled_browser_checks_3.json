@@ -1,0 +1,125 @@
+{
+  "name": "controlled_browser_checks_3",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 2004,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "8b392f5b96c98e2b2b3e0d24050111b5ef51e8e255f5be696e44b3e96eaa2a2b",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.controlled_browser_checks.ControlledBrowserTests.test_D_rejected_hint_recovers_ui_and_preserves_attempt",
+        "outcome": "passed",
+        "seconds": 23.687,
+        "runtime_timings": {
+          "agent_init_seconds": 2.175184,
+          "conversation_seconds": 4.136961,
+          "prepare_seconds": 1.132039
+        },
+        "forwarder": {
+          "code": "invalid_provider_response",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "selection_not_authorized",
+          "http_status": 200,
+          "wire_bytes": 1858,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": false,
+          "assistant_content_present": false,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 11804,
+        "exit_code": 0,
+        "seconds": 1.391
+      },
+      {
+        "kind": "test_child",
+        "pid": 15404,
+        "exit_code": 0,
+        "seconds": 2.5
+      },
+      {
+        "kind": "test_child",
+        "pid": 14428,
+        "exit_code": 0,
+        "seconds": 18.531
+      },
+      {
+        "kind": "sdk_wire.py",
+        "pid": 3400,
+        "exit_code": 0,
+        "seconds": 2.937
+      },
+      {
+        "kind": "worker.py",
+        "pid": 16024,
+        "exit_code": 0,
+        "seconds": 10.234
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 4080,
+        "exit_code": 0,
+        "seconds": 1.187
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 23.937
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 26,
+    "scenarios": [
+      {
+        "scenario": "test_D_rejected_hint_recovers_ui_and_preserves_attempt",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "safe_status",
+          "pending_without_processing",
+          "no_premature_attempt",
+          "pending_has_recovery",
+          "no_browser_approval",
+          "risk_disclosed",
+          "pending_is_not_busy",
+          "automatic_readonly_reconciliation",
+          "no_stuck_processing",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "refresh_authoritative"
+        ],
+        "mock_calls": 1
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 24.141
+}

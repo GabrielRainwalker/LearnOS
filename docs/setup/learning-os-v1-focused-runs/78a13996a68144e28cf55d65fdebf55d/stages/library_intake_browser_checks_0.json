@@ -1,0 +1,147 @@
+{
+  "name": "library_intake_browser_checks_0",
+  "snapshot": "26eb619b61e98dc3a2d87667a7647fa3574223f49ce6c0d3a485e2f5dce5a635",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "78a13996a68144e28cf55d65fdebf55d",
+  "pid": 12372,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "1473cbd6c7211248f810bf94f366c2e66b29c2a46b72b4194c97fc750e47cc38",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_intake_browser_checks.LibraryIntakeBrowserTests.test_intake_review_and_closed_session_preserve_answer_exposure",
+        "outcome": "passed",
+        "seconds": 13.188,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 5592,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 3004,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 4652,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 6824,
+        "exit_code": 0,
+        "seconds": 0.468
+      },
+      {
+        "kind": "test_child",
+        "pid": 12600,
+        "exit_code": 0,
+        "seconds": 1.469
+      },
+      {
+        "kind": "test_child",
+        "pid": 12616,
+        "exit_code": 0,
+        "seconds": 1.391
+      },
+      {
+        "kind": "test_child",
+        "pid": 11464,
+        "exit_code": 0,
+        "seconds": 1.515
+      },
+      {
+        "kind": "test_child",
+        "pid": 13644,
+        "exit_code": 0,
+        "seconds": 2.625
+      },
+      {
+        "kind": "test_child",
+        "pid": 2464,
+        "exit_code": 0,
+        "seconds": 4.203
+      }
+    ],
+    "run_id": "78a13996a68144e28cf55d65fdebf55d",
+    "exit_code": 0,
+    "seconds": 15.547
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 48,
+    "scenarios": [
+      {
+        "scenario": "test_intake_review_and_closed_session_preserve_answer_exposure",
+        "checks": [
+          "original_readonly",
+          "exposure_disclosed",
+          "ranges_recorded",
+          "one_selection_post",
+          "private_text_cleared",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "verbatim_only_statement",
+          "translation_separate",
+          "trusted_parameters_shown",
+          "no_solution_by_default",
+          "no_automatic_image",
+          "one_approval_post",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "no_private_solution",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 15.75
+}

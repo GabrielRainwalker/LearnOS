@@ -1,0 +1,126 @@
+{
+  "name": "test_offline_stages",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 18464,
+  "stdout_sha256": "6024cf692ba825ab31c49e5220d34bd5aca51c71f92785b34afedf7d282c671d",
+  "stderr_sha256": "083c932c37697cf25ef5247bfa401c5590d5b80334cf49ca4d7f25a259fe017f",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_fingerprint_mismatch_denied",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_missing_duplicate_or_wrong_test_identity_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_missing_stage_and_altered_inventory_denied",
+        "outcome": "passed",
+        "seconds": 0.265,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_runtime_partitions_cover_all_methods_exactly_once",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_skips_errors_expected_failures_and_running_tests_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_snapshot_content_or_dependency_metadata_drift_denied",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_timeout_nonzero_leftover_or_cleanup_failure_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_valid_complete_stage",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.ProcessOwnershipTests.test_killing_only_suite_parent_leaves_identified_sqlite_owner",
+        "outcome": "passed",
+        "seconds": 0.14,
+        "runtime_timings": {},
+        "forwarder": {},
+        "resource_owner_proof": {
+          "suite_parent": 10596,
+          "sqlite_owner": 7036,
+          "restart_manager_owners": [
+            7036
+          ],
+          "parent_exit_code": 1
+        }
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.ProcessOwnershipTests.test_normal_job_drains_before_cleanup",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.ProcessOwnershipTests.test_timed_out_stage_reaps_tree_preserves_primary_and_cleans_sqlite",
+        "outcome": "passed",
+        "seconds": 2.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 10596,
+        "exit_code": 1,
+        "seconds": 0.14
+      },
+      {
+        "kind": "test_child",
+        "pid": 6620,
+        "exit_code": 0,
+        "seconds": 0.031
+      },
+      {
+        "kind": "test_child",
+        "pid": 14808,
+        "timeout": true,
+        "exit_code": 124,
+        "seconds": 2.063
+      }
+    ],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 2.687
+  },
+  "scratch_removed": true,
+  "seconds": 2.86
+}

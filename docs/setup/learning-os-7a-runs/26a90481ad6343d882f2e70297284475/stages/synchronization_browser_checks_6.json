@@ -1,0 +1,154 @@
+{
+  "name": "synchronization_browser_checks_6",
+  "snapshot": "4018e5e7012bb5942683add600a347ef56bcf477972636c1fdfd2c7b68b0aa14",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "26a90481ad6343d882f2e70297284475",
+  "pid": 13468,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "144c0f44d5c654b7bcfbb7450461fb2c29a458939abbed22371752dba28c323a",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.synchronization_browser_checks.SynchronizationBrowserTests.test_F_repeated_wrong_after_h1_is_unsupported_without_more_hints",
+        "outcome": "passed",
+        "seconds": 18.094,
+        "runtime_timings": {
+          "agent_init_seconds": 1.465823,
+          "conversation_seconds": 2.032384,
+          "prepare_seconds": 0.744334
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1575,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 6980,
+        "exit_code": 0,
+        "seconds": 0.844
+      },
+      {
+        "kind": "test_child",
+        "pid": 9684,
+        "exit_code": 0,
+        "seconds": 1.36
+      },
+      {
+        "kind": "test_child",
+        "pid": 14560,
+        "exit_code": 0,
+        "seconds": 16.219
+      },
+      {
+        "kind": "worker.py",
+        "pid": 16720,
+        "exit_code": 0,
+        "seconds": 6.36
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 16424,
+        "exit_code": 0,
+        "seconds": 0.687
+      },
+      {
+        "kind": "worker.py",
+        "pid": 17732,
+        "exit_code": 0,
+        "seconds": 6.25
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 14480,
+        "exit_code": 0,
+        "seconds": 0.671
+      }
+    ],
+    "run_id": "26a90481ad6343d882f2e70297284475",
+    "exit_code": 0,
+    "seconds": 19.157
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 22,
+    "scenarios": [
+      {
+        "scenario": "test_F_repeated_wrong_after_h1_is_unsupported_without_more_hints",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "operation_completed",
+          "retry_h1",
+          "operation_completed",
+          "refresh_restores_state",
+          "feedback_restored",
+          "summary_visible",
+          "no_mastery_credit",
+          "exposure_separate_from_h1",
+          "no_conceptual_claim",
+          "no_review_dates",
+          "summary_category",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 2,
+        "persisted_phase": "Diagnose",
+        "persisted_hint": "H1",
+        "runtime_timings": {
+          "agent_init_seconds": 1.465823,
+          "conversation_seconds": 2.032384,
+          "tool_validation_seconds": 0.006385,
+          "harness_transaction_seconds": 0.018118,
+          "harness_commit_seconds": 0.002187,
+          "prepare_seconds": 0.744334
+        },
+        "public_receipt": {
+          "status": "accepted",
+          "instruction": "Encerre esta tentativa."
+        },
+        "worker_error_type": null,
+        "worker_error_location": null,
+        "worker_accepted": true,
+        "worker_guard_events": [],
+        "boundaries": [
+          {
+            "denials": 0,
+            "failure_codes": []
+          },
+          {
+            "denials": 0,
+            "failure_codes": []
+          }
+        ],
+        "journal_statuses": [
+          "done",
+          "done",
+          "done",
+          "done",
+          "done",
+          "issued"
+        ]
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 19.344
+}

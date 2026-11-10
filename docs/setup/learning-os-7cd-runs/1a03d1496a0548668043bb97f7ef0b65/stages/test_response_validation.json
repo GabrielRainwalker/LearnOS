@@ -1,0 +1,259 @@
+{
+  "name": "test_response_validation",
+  "snapshot": "d2f732f7c0f07e390446f110fde54d8c136aa34b75cc98cb1a9719b7683314c3",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "1a03d1496a0548668043bb97f7ef0b65",
+  "pid": 10744,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "b651aea970e480c7c9fc950cbe89a128a11d5a01f84a7c30056a0bfbd15e69f2",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_diagnostic_filter_preserves_only_exact_types_and_enums",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_diagnostic_filter_rejects_forged_unbounded_metadata",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_output_limit_and_unknown_finish_remain_withheld",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_additional_unauthorized_tool",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_bad_arguments_json",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_bad_arguments_schema",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_documented_extensions",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_duplicate_argument_key",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_empty_tools",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_forged_mastery",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_json_in_prose",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_missing_finish",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_missing_tool_id",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_multiple_tools",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_noncanonical_instruction",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_nonobject_call",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_nonobject_choice",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_nonobject_function",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_nonobject_message",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_null_finish",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_null_tools",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_object_arguments",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_optional_missing",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_optional_null",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_private_finish",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_prose_only",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_stop_with_tool",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_truncated",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_valid",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_wrong_model",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_wrong_role",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_wrong_tool",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_response_wrong_tool_type",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_response_validation.ResponseValidationTests.test_tool_count_diagnostic_is_saturated",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "1a03d1496a0548668043bb97f7ef0b65",
+    "exit_code": 0,
+    "seconds": 0.125
+  },
+  "scratch_removed": true,
+  "seconds": 0.282
+}

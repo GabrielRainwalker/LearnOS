@@ -1,0 +1,56 @@
+{
+  "name": "test_ingestion_storage",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 15012,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "f99a6ea8a25ac50c8bf6429fceaff33c661a9675adc5bfa60e8a638a97996228",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_each_interruption_rolls_back",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_existing_state_is_preserved",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_failed_runtime_initialization_does_not_open_ledger",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_opt_in_and_restart_idempotency",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_unknown_version_refused",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 0.312
+  },
+  "scratch_removed": true,
+  "seconds": 0.485
+}

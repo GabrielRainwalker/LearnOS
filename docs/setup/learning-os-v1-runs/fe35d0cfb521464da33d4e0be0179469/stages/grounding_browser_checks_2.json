@@ -1,0 +1,154 @@
+{
+  "name": "grounding_browser_checks_2",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 7504,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "6f3a972b768da52e9e7af298ad422bfaffe8f3a311cf9408b11f115aa5bf447c",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.grounding_browser_checks.GroundingBrowserTests.test_reviewed_comparison_never_enters_actual_hermes_h1_requests",
+        "outcome": "passed",
+        "seconds": 31.0,
+        "runtime_timings": {
+          "agent_init_seconds": 2.170137,
+          "conversation_seconds": 3.165198,
+          "prepare_seconds": 1.154593
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1821,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 12016,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 9500,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "test_child",
+        "pid": 10696,
+        "exit_code": 0,
+        "seconds": 1.531
+      },
+      {
+        "kind": "test_child",
+        "pid": 1740,
+        "exit_code": 0,
+        "seconds": 1.625
+      },
+      {
+        "kind": "test_child",
+        "pid": 15904,
+        "exit_code": 0,
+        "seconds": 2.188
+      },
+      {
+        "kind": "test_child",
+        "pid": 13140,
+        "exit_code": 0,
+        "seconds": 3.329
+      },
+      {
+        "kind": "test_child",
+        "pid": 2668,
+        "exit_code": 0,
+        "seconds": 20.765
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13920,
+        "exit_code": 0,
+        "seconds": 9.437
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15828,
+        "exit_code": 0,
+        "seconds": 1.047
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 32.406
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 47,
+    "scenarios": [
+      {
+        "scenario": "test_reviewed_comparison_never_enters_actual_hermes_h1_requests",
+        "checks": [
+          "private_solution_not_offered",
+          "no_automatic_independence",
+          "one_annotation_post",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "private_solution_absent",
+          "human_review_not_truth",
+          "computed_support_status",
+          "approval_requires_active_checks",
+          "one_exact_approval_post",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "safe_status",
+          "retry_form_automatic",
+          "assistance_kept",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "actual_hermes_request_excludes_comparisons",
+          "actual_hermes_low_nonstreaming_preserved"
+        ],
+        "mock_calls": 1
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 32.594
+}

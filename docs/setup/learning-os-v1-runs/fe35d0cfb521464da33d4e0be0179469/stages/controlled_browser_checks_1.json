@@ -1,0 +1,112 @@
+{
+  "name": "controlled_browser_checks_1",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 16060,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "7cf56ff2a610ce0eaa8082ce62b764eb0a6ca177a6786041dd203876e9f20349",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.controlled_browser_checks.ControlledBrowserTests.test_B_pending_refresh_restart_cancel_no_generation_or_new_attempt",
+        "outcome": "passed",
+        "seconds": 12.328,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 5520,
+        "exit_code": 0,
+        "seconds": 1.375
+      },
+      {
+        "kind": "test_child",
+        "pid": 9876,
+        "exit_code": 0,
+        "seconds": 2.453
+      },
+      {
+        "kind": "test_child",
+        "pid": 5352,
+        "exit_code": 0,
+        "seconds": 5.719
+      },
+      {
+        "kind": "sdk_wire.py",
+        "pid": 1888,
+        "exit_code": 0,
+        "seconds": 2.531
+      },
+      {
+        "kind": "test_child",
+        "pid": 5888,
+        "exit_code": 0,
+        "seconds": 1.672
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 12.562
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 37,
+    "scenarios": [
+      {
+        "scenario": "test_B_pending_refresh_restart_cancel_no_generation_or_new_attempt",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "safe_status",
+          "pending_without_processing",
+          "no_premature_attempt",
+          "pending_has_recovery",
+          "no_browser_approval",
+          "risk_disclosed",
+          "pending_is_not_busy",
+          "refresh_authoritative",
+          "pending_without_processing",
+          "no_premature_attempt",
+          "pending_has_recovery",
+          "no_browser_approval",
+          "risk_disclosed",
+          "pending_is_not_busy",
+          "pending_without_processing",
+          "no_premature_attempt",
+          "pending_has_recovery",
+          "no_browser_approval",
+          "risk_disclosed",
+          "pending_is_not_busy",
+          "cancel_confirmed",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 12.766
+}

@@ -1,0 +1,61 @@
+{
+  "name": "test_ingestion_activation",
+  "snapshot": "991ced765a86d92b8ad7f12c445683d787e70877a101d9bca31c8c8602f58fa5",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 9824,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "bf65c82cb11b35f65e2f5cc3d5d3ec1500c243b5054afb93852c262c5b5ce669",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_every_original_test_is_retained",
+        "outcome": "passed",
+        "seconds": 0.188,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_incomplete_aggregate_is_never_certified",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_legacy_or_historical_report_refused_before_tests",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_mandatory_new_stages_are_unique_and_last_browser_checks_retained",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_private_source_state_cannot_use_unprotected_repository_paths",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_saved_report_never_authorizes_activation",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "exit_code": 0,
+    "seconds": 0.469
+  },
+  "scratch_removed": true,
+  "seconds": 0.641
+}

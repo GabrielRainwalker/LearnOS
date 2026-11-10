@@ -1,0 +1,5 @@
+{
+  "enable_offline_session": false,
+  "offline_only": true,
+  "exit_code": 1
+}

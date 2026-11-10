@@ -1,0 +1,38 @@
+{
+  "scope": "synthetic-library-progress-diagnostic",
+  "public_progress_seconds": [
+    1.107237800002622,
+    1.10242769999968,
+    1.0937500999971235
+  ],
+  "functions": {
+    "library_package": {
+      "calls": 559,
+      "self_seconds": 0.0195986,
+      "cumulative_seconds": 2.737422
+    },
+    "_validate_schema": {
+      "calls": 2355,
+      "self_seconds": 0.051623600000000006,
+      "cumulative_seconds": 1.6357207
+    },
+    "_require": {
+      "calls": 2316,
+      "self_seconds": 0.0063679,
+      "cumulative_seconds": 2.0048128000000003
+    },
+    "_signature": {
+      "calls": 2358,
+      "self_seconds": 0.2189511,
+      "cumulative_seconds": 0.5260143
+    },
+    "_expected_signature": {
+      "calls": 2355,
+      "self_seconds": 0.011032700000000001,
+      "cumulative_seconds": 0.049179400000000005
+    }
+  },
+  "total_profiled_seconds": 6.358768500000003,
+  "real_kimi_calls": 0,
+  "certification": false
+}

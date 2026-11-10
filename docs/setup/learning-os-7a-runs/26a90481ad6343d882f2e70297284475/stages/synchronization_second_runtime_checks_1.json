@@ -1,0 +1,48 @@
+{
+  "name": "synchronization_second_runtime_checks_1",
+  "snapshot": "4018e5e7012bb5942683add600a347ef56bcf477972636c1fdfd2c7b68b0aa14",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "26a90481ad6343d882f2e70297284475",
+  "pid": 15332,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "51d24953db9d25abe09edd2ec2333d56ed56bce7fa5554653acd9c85794db7a7",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.synchronization_second_runtime_checks.SynchronizationSecondRuntimeTests.test_cold_start_preserves_actual_kill_hold_identity_and_no_rearm",
+        "outcome": "passed",
+        "seconds": 40.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 4976,
+        "exit_code": 0,
+        "seconds": 7.25
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 17528,
+        "exit_code": 1,
+        "seconds": 0.813
+      }
+    ],
+    "run_id": "26a90481ad6343d882f2e70297284475",
+    "exit_code": 0,
+    "seconds": 40.407
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 40.61
+}

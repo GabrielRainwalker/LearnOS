@@ -1,0 +1,177 @@
+{
+  "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+  "fingerprints": {
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+    "application": "ad599e8ada33db78d202fade06641217c59744b11067e2b62171ddc0e018d48a",
+    "hermes_code": "051ebe2eeccde8fe6694629b57011c09445462f09df750bedfdc56236aed4f80",
+    "hermes_provider_registry": "866169f7d672d13d632da6e0b0e3d72755729f91ffd14b42c3358f01a77a3023",
+    "hermes_root_code": "1e236a6c08573363a485b24f16769b9bd23013d672a295ee030ec399b3ab5f0b",
+    "dependencies": "0cfdfa21b42076cc5c7e412b3941cdd40822cc8b96fcd9cfc11409cf4802c437",
+    "core_python": "b847bb9f4e48c19f585c8bf7d8b355f3f8c6d2125717ece9c9d7e16fb9f09de8",
+    "hermes_python": "703536cd5d48b90407300079f490247e81244057652895d5a60df1e7d2991962",
+    "browser_node": "3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237",
+    "browser_executable": "4bb4545b4ab80a3cf463a588ce570ca42de38fe6db16e3baeb0798ac75b4648b",
+    "hermes_python_library": "43c626727d8163daccb29ff70647711a2fa501af75f0ce80cf001cd5466594d0",
+    "hermes_python_dlls": "4410e9c4705292e1fdb1d67e9482f844f8072a141b9250ad22374ff71d487824",
+    "core_python_library": "9179ed5d6e8ecc1874ebb3df946601c9e1db876ff9811e5e526030ab193ca38b",
+    "hermes_tls_data": "7fa01534887abed3b1f7e77367ff4aae61348cac9731bba0cf2f24723107f339",
+    "budget_timezone_data": "1d6106f895e704dec810d215f1016744697b0496187d3e2c1fa23024068e0d60",
+    "browser_driver": "0890f06f6d8ebbf3400d62c653f038584fd40105a5e74d4dad372f022b01c817",
+    "browser_api": "6b113be1b650452b87524ec9975533921bbc7df945203bb029e48144043f6624",
+    "runtime_configuration": "f84b938130aece01f2200a24842e4b292fcec6f276abf0c67958d8d202dfa047"
+  },
+  "offline_activation_permitted": true,
+  "kimi_calls": 0,
+  "live_provider_certification": false,
+  "full_v1_acceptance": false,
+  "original_tests": {
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+    "core_adapter_unit_tests": 38,
+    "core_failures": 0,
+    "core_errors": 0,
+    "core_skips": 0,
+    "learner_facing_activation": "disabled",
+    "kimi_calls": 0,
+    "full_v1_acceptance": false,
+    "hermes_boundary_tests": 8,
+    "runtime_failures": 0,
+    "runtime_errors": 0,
+    "runtime_skips": 0,
+    "native_cli_isolation": "failed_negative_probe_activation_disabled",
+    "guard_events": [
+      "socket.getaddrinfo",
+      "credential_file"
+    ],
+    "unexpected_guard_events": [],
+    "guard_details": [
+      [
+        "socket.getaddrinfo",
+        [
+          "__call__",
+          "run",
+          "__call__",
+          "run",
+          "_callTestMethod",
+          "test_network_and_credentials_guards_active",
+          "getaddrinfo",
+          "audit"
+        ]
+      ],
+      [
+        "credential_file",
+        [
+          "run",
+          "__call__",
+          "run",
+          "_callTestMethod",
+          "test_network_and_credentials_guards_active",
+          "read_text",
+          "open",
+          "audit"
+        ]
+      ]
+    ],
+    "offline_tests_passed": true
+  },
+  "surface_unit_tests": 37,
+  "surface_unit_failures": 0,
+  "surface_unit_errors": 0,
+  "surface_unit_skips": 0,
+  "surface_runtime": {
+    "surface_runtime_tests": 21,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "browser": {
+    "browser_checks": 53,
+    "browser_failures": 0,
+    "browser_restart": "passed",
+    "browser_generations": 2,
+    "phases": [
+      {
+        "browser_checks": 28,
+        "checks": [
+          "canonical_public_parameters_visible",
+          "incomplete_initial_browser",
+          "incomplete_has_no_hint",
+          "incomplete_feedback_after_f5",
+          "incomplete_refresh_unassisted",
+          "incomplete_feedback_after_back",
+          "ponder_hint_only",
+          "attempt_fields_cleared",
+          "refresh_safe_history",
+          "back_safe_history",
+          "csp_and_no_store",
+          "no_cors",
+          "unauthenticated_api_denied",
+          "wrong_host_denied",
+          "cross_origin_post_denied",
+          "fixed_error_no_echo",
+          "route_denied_/api/transcript",
+          "route_denied_/api/reasoning",
+          "route_denied_/api/tools",
+          "route_denied_/source",
+          "route_denied_/logs",
+          "route_denied_/config.yaml",
+          "route_denied_/../.env",
+          "no_raw_browser_storage",
+          "no_reasoning_or_stream_elements",
+          "no_private_exercise_data_visible",
+          "negative_leakage_all_browser_paths",
+          "no_external_page_requests"
+        ],
+        "phase": "first",
+        "failures": 0
+      },
+      {
+        "browser_checks": 25,
+        "checks": [
+          "canonical_public_parameters_visible",
+          "restart_preserves_h2",
+          "restart_accepted_history_only",
+          "retry_browser_instruction",
+          "assisted_numeric_correct",
+          "no_browser_mastery_claim",
+          "correction_restart_history_bounded",
+          "csp_and_no_store",
+          "no_cors",
+          "unauthenticated_api_denied",
+          "wrong_host_denied",
+          "cross_origin_post_denied",
+          "fixed_error_no_echo",
+          "route_denied_/api/transcript",
+          "route_denied_/api/reasoning",
+          "route_denied_/api/tools",
+          "route_denied_/source",
+          "route_denied_/logs",
+          "route_denied_/config.yaml",
+          "route_denied_/../.env",
+          "no_raw_browser_storage",
+          "no_reasoning_or_stream_elements",
+          "no_private_exercise_data_visible",
+          "negative_leakage_all_browser_paths",
+          "no_external_page_requests"
+        ],
+        "phase": "resume",
+        "failures": 0
+      }
+    ],
+    "renderer": {
+      "renderer_checks": 6,
+      "checks": [
+        "two_animation_frames_0",
+        "normal_offscreen_click_0",
+        "two_animation_frames_1",
+        "normal_offscreen_click_1",
+        "two_animation_frames_2",
+        "normal_offscreen_click_2"
+      ],
+      "failures": 0
+    }
+  },
+  "model_input_isolation": "passed",
+  "learner_output_isolation": "passed",
+  "activation_scope": "fresh_supervisor_only_offline_stub",
+  "native_cli_activation": "disabled"
+}

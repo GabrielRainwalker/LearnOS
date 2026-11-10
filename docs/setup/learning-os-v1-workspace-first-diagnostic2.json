@@ -1,0 +1,42 @@
+{
+  "tests": 1,
+  "failures": 1,
+  "errors": 1,
+  "skips": 0,
+  "browser_checks": 26,
+  "scenarios": [
+    {
+      "scenario": "test_practice_entry_revokes_source_and_uses_actual_hermes_h1",
+      "checks": [
+        "approved_goal_choices",
+        "approved_material_choices",
+        "supported_activity_choices",
+        "exact_pdf_locator",
+        "regression_authority_disclosed",
+        "no_invented_review_dates",
+        "activity_filter_is_selection_only",
+        "previous_context_destroyed",
+        "descendants_joined",
+        "handles_released",
+        "new_context_opened",
+        "practice_disclosed",
+        "no_formula_in_practice_reading",
+        "server_admitted_closure_control",
+        "not_yet_attempting",
+        "server_practice_source_delivery_denied",
+        "previous_context_destroyed",
+        "descendants_joined",
+        "handles_released",
+        "new_context_opened",
+        "operation_reconciled",
+        "safe_status",
+        "retry_form_automatic",
+        "assistance_kept",
+        "operation_reconciled",
+        "safe_status"
+      ],
+      "mock_calls": 2
+    }
+  ],
+  "real_kimi_calls": 0
+}

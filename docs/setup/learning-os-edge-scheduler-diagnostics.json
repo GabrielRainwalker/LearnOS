@@ -1,0 +1,32 @@
+[
+  {
+    "exit_code": 0,
+    "stdout": "{\"mode\":\"baseline\",\"ok\":true,\"ms\":175,\"metrics\":{\"frames\":3,\"timers\":3,\"scrollY\":67}}\n",
+    "stderr": ""
+  },
+  {
+    "exit_code": 0,
+    "stdout": "{\"mode\":\"baseline\",\"ok\":true,\"ms\":75,\"metrics\":{\"frames\":1,\"timers\":1,\"scrollY\":67}}\n",
+    "stderr": ""
+  },
+  {
+    "exit_code": 0,
+    "stdout": "{\"mode\":\"baseline\",\"ok\":false,\"ms\":5001,\"error\":\"locator.click: Timeout 5000ms exceeded.\\nCall log:\\n\\u001b[2m  - waiting for locator('#b')\\u001b[22m\\n\\u001b[2m    - locator resolved to <button id=\\\"b\\\">submit</button>\\u001b[22m\\n\\u001b[2m  - attempting click action\\u001b[22m\\n\\u001b[2m    - waiting for element to be visible, enabled and stable\\u001b[22m\\n\\n    at [eval]:7:53\",\"metrics\":{\"frames\":0,\"timers\":100,\"scrollY\":0}}\n",
+    "stderr": ""
+  },
+  {
+    "exit_code": 0,
+    "stdout": "{\"mode\":\"frame_limit\",\"ok\":true,\"ms\":88,\"metrics\":{\"frames\":1,\"timers\":1,\"scrollY\":67}}\n",
+    "stderr": ""
+  },
+  {
+    "exit_code": 0,
+    "stdout": "{\"mode\":\"frame_limit\",\"ok\":true,\"ms\":63,\"metrics\":{\"frames\":1,\"timers\":1,\"scrollY\":67}}\n",
+    "stderr": ""
+  },
+  {
+    "exit_code": 0,
+    "stdout": "{\"mode\":\"software_gpu\",\"ok\":true,\"ms\":56,\"metrics\":{\"frames\":0,\"timers\":1,\"scrollY\":67}}\n",
+    "stderr": ""
+  }
+]

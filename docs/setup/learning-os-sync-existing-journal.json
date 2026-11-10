@@ -1,0 +1,47 @@
+{
+  "read_only": true,
+  "found": true,
+  "tables_read": [
+    "requests",
+    "request_sessions"
+  ],
+  "financial_journals_accessed": false,
+  "operations": [
+    {
+      "kind": "start",
+      "journal_status": "done",
+      "receipt_status": "accepted"
+    },
+    {
+      "kind": "draft",
+      "journal_status": "done",
+      "receipt_status": "saved"
+    },
+    {
+      "kind": "attempt",
+      "journal_status": "done",
+      "receipt_status": "incomplete"
+    },
+    {
+      "kind": "attempt",
+      "journal_status": "done",
+      "receipt_status": "accepted"
+    },
+    {
+      "kind": "continue",
+      "journal_status": "done",
+      "receipt_status": "accepted"
+    },
+    {
+      "kind": "finish",
+      "journal_status": "done",
+      "receipt_status": "accepted"
+    },
+    {
+      "kind": null,
+      "journal_status": "issued",
+      "receipt_status": null
+    }
+  ],
+  "file_unchanged": true
+}

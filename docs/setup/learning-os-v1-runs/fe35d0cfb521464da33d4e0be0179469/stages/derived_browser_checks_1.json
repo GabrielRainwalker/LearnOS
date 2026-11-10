@@ -1,0 +1,151 @@
+{
+  "name": "derived_browser_checks_1",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 2392,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "688d452578f01041a6b5dfdd5dce3f138c1392e53c660a3332ee6826d6cab16a",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.derived_browser_checks.DerivedBrowserTests.test_generated_trace_uses_actual_hermes_without_running_code",
+        "outcome": "passed",
+        "seconds": 32.922,
+        "runtime_timings": {
+          "agent_init_seconds": 2.189232,
+          "conversation_seconds": 3.446118,
+          "prepare_seconds": 1.102642
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1781,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 6724,
+        "exit_code": 0,
+        "seconds": 0.5
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 6676,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 13104,
+        "exit_code": 0,
+        "seconds": 0.468
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 9704,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "test_child",
+        "pid": 6964,
+        "exit_code": 0,
+        "seconds": 1.485
+      },
+      {
+        "kind": "test_child",
+        "pid": 9480,
+        "exit_code": 0,
+        "seconds": 2.218
+      },
+      {
+        "kind": "test_child",
+        "pid": 5168,
+        "exit_code": 0,
+        "seconds": 3.406
+      },
+      {
+        "kind": "test_child",
+        "pid": 14176,
+        "exit_code": 0,
+        "seconds": 24.453
+      },
+      {
+        "kind": "worker.py",
+        "pid": 9764,
+        "exit_code": 0,
+        "seconds": 9.735
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15536,
+        "exit_code": 0,
+        "seconds": 1.046
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 35.313
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 38,
+    "scenarios": [
+      {
+        "scenario": "test_generated_trace_uses_actual_hermes_without_running_code",
+        "checks": [
+          "generated_question_labeled",
+          "new_parameters_present",
+          "original_reference_separate",
+          "no_solution_in_review",
+          "no_original_page_button",
+          "one_generated_approval",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "safe_status",
+          "retry_form_automatic",
+          "assistance_kept",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "summary_no_program_execution_claim",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 1
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 35.515
+}

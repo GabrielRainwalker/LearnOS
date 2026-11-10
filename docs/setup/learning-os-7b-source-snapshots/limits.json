@@ -1,0 +1,14 @@
+{
+  "source_url": "https://platform.kimi.ai/docs/pricing/limits",
+  "retrieved_at_utc": "2026-10-23T15:31:45Z",
+  "capture": "facts transcribed from rendered official table",
+  "tier": "Tier0",
+  "top_up_threshold_displayed": "$1",
+  "concurrency": 1,
+  "rpm": 3,
+  "tpm": 500000,
+  "tpd": 1500000,
+  "actual_account_tier_inspected": false,
+  "provider_may_adjust_limits_under_load": true,
+  "application_automatic_retries": 0
+}

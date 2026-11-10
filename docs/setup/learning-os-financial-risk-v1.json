@@ -1,0 +1,34 @@
+{
+  "version": "financial-risk-acceptance-v1",
+  "decision": "accept_residual_billing_risk",
+  "accepted_by": "project_owner_explicit_user_instruction",
+  "authorization_basis": "Milestone 7 Explicit Financial Risk Policy Revision",
+  "recorded_on": "2026-10-23",
+  "requires_external_invoice_cap": false,
+  "authorizes_call": false,
+  "prospective_exception": null,
+  "historical_fourth_smoke_forbidden": true,
+  "risks": [
+    "local_budgets_are_preventive_not_invoice_caps",
+    "project_budgets_and_prepaid_balance_may_allow_debt_or_delayed_charges",
+    "actual_liability_may_exceed_local_request_estimate",
+    "taxes_rounding_cache_delayed_accounting_and_uncertain_dispatch",
+    "every_real_call_requires_separate_explicit_human_approval",
+    "risk_acceptance_does_not_authorize_a_call"
+  ],
+  "limits": {
+    "request_micro_usd": 50000,
+    "session_micro_usd": 250000,
+    "day_micro_usd": 1000000,
+    "requests_per_day": 18,
+    "concurrency": 1,
+    "rpm": 3,
+    "automatic_retries": 0,
+    "fallback": false,
+    "body_bytes": 2560,
+    "completion_tokens": 1024,
+    "reasoning_effort": "low",
+    "stream": false,
+    "one_use_ticket": true
+  }
+}

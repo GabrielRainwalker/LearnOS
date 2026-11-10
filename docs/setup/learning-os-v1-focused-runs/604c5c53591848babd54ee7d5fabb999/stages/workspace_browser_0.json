@@ -1,0 +1,99 @@
+{
+  "name": "workspace_browser_0",
+  "snapshot": "ae1afa87ee123587621fd74e29ff9a15d827a19307184752c15cc78a1a2ea863",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "604c5c53591848babd54ee7d5fabb999",
+  "pid": 12824,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "d92d38194ee31dd1e1f36b0f6bdc911f8dd122bc35afb6a63e5583f92c09e31c",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.workspace_browser_checks.WorkspaceBrowserTests.test_app_profile_permit_uses_existing_browser_and_persists_draft",
+        "outcome": "passed",
+        "seconds": 11.344,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 13184,
+        "exit_code": 0,
+        "seconds": 1.891
+      },
+      {
+        "kind": "test_child",
+        "pid": 15908,
+        "exit_code": 0,
+        "seconds": 1.422
+      },
+      {
+        "kind": "test_child",
+        "pid": 10920,
+        "exit_code": 0,
+        "seconds": 2.391
+      },
+      {
+        "kind": "test_child",
+        "pid": 3192,
+        "exit_code": 0,
+        "seconds": 1.672
+      },
+      {
+        "kind": "test_child",
+        "pid": 12144,
+        "exit_code": 0,
+        "seconds": 2.438
+      }
+    ],
+    "run_id": "604c5c53591848babd54ee7d5fabb999",
+    "exit_code": 0,
+    "seconds": 11.687
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 24,
+    "scenarios": [
+      {
+        "scenario": "test_app_profile_permit_uses_existing_browser_and_persists_draft",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "draft_confirmed",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "confirmed_draft",
+          "navigation_reconciled",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "app_profile_permit_bound",
+          "app_profile_restart_preserves_identity",
+          "no_development_root_adoption"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 11.891
+}

@@ -1,0 +1,124 @@
+{
+  "name": "test_offline_stages",
+  "snapshot": "c1f5a33860eb816ffe0f497337d89f5803331b3339d2a83ae54a266f7d575e23",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 18908,
+  "stdout_sha256": "ab83a179b59563e72de5f4c08555c3f43786bf0c243d608cb4582d092f51498e",
+  "stderr_sha256": "39b2f82beaa1b2beebd5eef9c9672e737ab5941e71ca43ed6ccd4d4a8bd9106f",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_fingerprint_mismatch_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_missing_duplicate_or_wrong_test_identity_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_missing_stage_and_altered_inventory_denied",
+        "outcome": "passed",
+        "seconds": 0.297,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_runtime_partitions_cover_all_methods_exactly_once",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_skips_errors_expected_failures_and_running_tests_denied",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_snapshot_content_or_dependency_metadata_drift_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_timeout_nonzero_leftover_or_cleanup_failure_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.AggregateValidationTests.test_valid_complete_stage",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.ProcessOwnershipTests.test_killing_only_suite_parent_leaves_identified_sqlite_owner",
+        "outcome": "passed",
+        "seconds": 0.172,
+        "runtime_timings": {},
+        "forwarder": {},
+        "resource_owner_proof": {
+          "suite_parent": 17020,
+          "sqlite_owner": 15244,
+          "restart_manager_owners": [
+            15244
+          ],
+          "parent_exit_code": 1
+        }
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.ProcessOwnershipTests.test_normal_job_drains_before_cleanup",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_offline_stages.ProcessOwnershipTests.test_timed_out_stage_reaps_tree_preserves_primary_and_cleans_sqlite",
+        "outcome": "passed",
+        "seconds": 2.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 17020,
+        "exit_code": 1,
+        "seconds": 0.172
+      },
+      {
+        "kind": "test_child",
+        "pid": 11424,
+        "exit_code": 0,
+        "seconds": 0.031
+      },
+      {
+        "kind": "test_child",
+        "pid": 19584,
+        "timeout": true,
+        "exit_code": 124,
+        "seconds": 2.094
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 2.765
+  },
+  "scratch_removed": true,
+  "seconds": 2.984
+}

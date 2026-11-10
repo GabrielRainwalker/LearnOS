@@ -1,0 +1,91 @@
+{
+  "name": "surface_runtime_checks_04",
+  "snapshot": "6c3966d5ce5a7d4889f565a58df16d07afdc0dd3667fef140cfbe5ed4255f356",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 17864,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "25331e107e33d6504fa4db743b6fa6a574f18a36970c07063acc190ce1cc4772",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_input_hook_missing_fails_closed",
+        "outcome": "passed",
+        "seconds": 17.953,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_network_credentials_sources_and_subprocess_guard",
+        "outcome": "passed",
+        "seconds": 14.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_post_projection_mutation_fails_closed",
+        "outcome": "passed",
+        "seconds": 17.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_request_middleware_exception_fails_closed",
+        "outcome": "passed",
+        "seconds": 18.141,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_request_projection_removed_fails_closed",
+        "outcome": "passed",
+        "seconds": 16.437,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 15116,
+        "exit_code": 0,
+        "seconds": 17.797
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 5312,
+        "exit_code": 0,
+        "seconds": 13.687
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 1032,
+        "exit_code": 0,
+        "seconds": 17.406
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 20320,
+        "exit_code": 0,
+        "seconds": 17.937
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 19860,
+        "exit_code": 0,
+        "seconds": 16.234
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 84.344
+  },
+  "result": {
+    "surface_runtime_tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "scratch_removed": true,
+  "seconds": 84.812
+}

@@ -1,0 +1,33 @@
+{
+  "offline_only": true,
+  "initial_browser_failure": {
+    "exception": "PermissionError",
+    "winerror": 32,
+    "resource": "synthetic Edge BITS temporary file",
+    "owner_service": "BITS",
+    "owner_process": "svchost",
+    "observations": 2,
+    "closure_proof_issued": false
+  },
+  "correction": "Wait for verified scratch-file handle release within the original 15-second closure budget; unknown or persistent locks still fail closed. No service or browser-profile changes.",
+  "compatibility_correction": "Preserved the original zero-argument BrowserOwner._release interface; original test unchanged.",
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "refresh_correction": {
+    "defect": "Static HTML received 503 during an active generation, so F5 could not load reconciliation JavaScript.",
+    "fix": "Serve only the static shell without the session lock; authenticated data APIs remain scoped and locked.",
+    "regression": "Actual Hermes/local-HTTPS delayed generation, blocked switch, F5 and automatic authoritative recovery with exactly one mock request."
+  },
+  "intermittent_edge_startup": {
+    "stage": "synchronization_browser_checks_6",
+    "win32_error": "0x3F0",
+    "symptom": "Edge exited before DevTools connection despite an explicit temporary user-data-dir.",
+    "real_provider_requests": 0,
+    "remaining_pids": [],
+    "scratch_removed": true,
+    "isolated_unchanged_rerun_passed": true,
+    "production_retry_added": false,
+    "full_aggregate_restarted": true,
+    "raw_browser_diagnostic": "learning-os-m6c-browser-startup-failure.json"
+  }
+}

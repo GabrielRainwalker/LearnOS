@@ -1,0 +1,112 @@
+{
+  "name": "test_synchronization",
+  "snapshot": "c7d87f53bdcb573048a3559475a723a6478dba7549e3537cb059c54b7844519c",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "55f34943b59b4708a4075834922604ac",
+  "pid": 4580,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "75699cb60d7076ddb71aa2233455d3ba9b686ecded90c873e16ba132a621e6d6",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_both_browser_capabilities_are_required",
+        "outcome": "passed",
+        "seconds": 0.578,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_disconnect_at_body_never_tries_a_second_reply",
+        "outcome": "passed",
+        "seconds": 0.532,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_disconnect_at_headers_never_tries_a_second_reply",
+        "outcome": "passed",
+        "seconds": 0.515,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_foreign_session_identity_is_not_visible",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_fragmented_forbidden_body_delivers_refusal_without_tcp_reset",
+        "outcome": "passed",
+        "seconds": 0.938,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_issued_pending_done_are_the_only_public_fields",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_pending_probe_does_not_wait_for_generation_lock",
+        "outcome": "passed",
+        "seconds": 0.515,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_post_commit_survives_browser_disconnect_without_error_reply",
+        "outcome": "passed",
+        "seconds": 0.563,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_probe_connection_closes_before_directory_cleanup",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_probe_database_failure_is_fixed_error",
+        "outcome": "passed",
+        "seconds": 0.516,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_read_does_not_create_ids_receipts_or_transitions",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_unexpected_write_defects_are_not_suppressed",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_synchronization.SynchronizationTests.test_unknown_and_malformed_identities_fail_closed",
+        "outcome": "passed",
+        "seconds": 0.532,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "55f34943b59b4708a4075834922604ac",
+    "exit_code": 0,
+    "seconds": 7.579
+  },
+  "scratch_removed": true,
+  "seconds": 7.75
+}

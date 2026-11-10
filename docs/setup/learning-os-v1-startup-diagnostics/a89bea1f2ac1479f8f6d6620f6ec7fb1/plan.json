@@ -1,0 +1,39 @@
+{
+  "run_id": "a89bea1f2ac1479f8f6d6620f6ec7fb1",
+  "scope": "owned-browser-startup-diagnostic-not-release",
+  "fingerprints": {
+    "application": "0b4990f6c926851cc3aed1d23ce3efea6d89f1c86e26b032b2867b0bbe7042df",
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696"
+  },
+  "stages": [
+    {
+      "name": "session_browser_checks_03",
+      "kind": "module",
+      "module": "tests.learning_os.session_browser_checks",
+      "arguments": [
+        "--hermes-source",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\hermes-agent",
+        "--hermes-python",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "--hermes-site-packages",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\installs\\c8c4b74a018bf7d9\\environments\\bfcada9252064f09a9112dc8fd97432a\\venv\\Lib\\site-packages",
+        "--browser-node",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
+        "--browser-node-modules",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+        "--browser-executable",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "--test",
+        "test_L_production_browser_broker_protocol",
+        "--test",
+        "test_O_missing_source_evidence_refuses_browser_start"
+      ],
+      "expected": [
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_L_production_browser_broker_protocol",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_O_missing_source_evidence_refuses_browser_start"
+      ],
+      "run_id": "a89bea1f2ac1479f8f6d6620f6ec7fb1",
+      "snapshot": "a786374d3f437d819665731b5fc9681fea9d0afbfb373accf0ae67d660b37e3c"
+    }
+  ]
+}

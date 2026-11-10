@@ -1,0 +1,49 @@
+{
+  "name": "surface_runtime_checks_05",
+  "snapshot": "6c3966d5ce5a7d4889f565a58df16d07afdc0dd3667fef140cfbe5ed4255f356",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 5048,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "bc6480d5fb8aa355e673644a54f6f5d860b035346541406aeafb9ecf55dff793",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_restart_after_hint_before_retry_preserves_assistance",
+        "outcome": "passed",
+        "seconds": 36.032,
+        "runtime_timings": {
+          "agent_init_seconds": 5.429764,
+          "conversation_seconds": 3.426984,
+          "prepare_seconds": 2.313039
+        },
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 10768,
+        "exit_code": 0,
+        "seconds": 17.75
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13772,
+        "exit_code": 0,
+        "seconds": 17.578
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 36.312
+  },
+  "result": {
+    "surface_runtime_tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "scratch_removed": true,
+  "seconds": 36.782
+}

@@ -1,0 +1,180 @@
+{
+  "name": "test_third_smoke",
+  "snapshot": "9a6ad9e9ac1c2d03fa5d05887d265ed928d290770048e02ead4fd8a7b9463d7b",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 14916,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "d53fb0b553e51bdb8d9e4bba206322d9283ca6f4ec1877e532f98745d4dd9778",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_additional_unresolved_is_not_exempted",
+        "outcome": "passed",
+        "seconds": 0.125,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_aggregate_current_day_and_all_time_session",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_changed_second_hash_denied_before_authorization",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_competing_authorizations_and_reservations_have_one_winner",
+        "outcome": "passed",
+        "seconds": 0.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_concurrent_consumers_one_winner",
+        "outcome": "passed",
+        "seconds": 0.11,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_crash_at_each_stage_never_rearms",
+        "outcome": "passed",
+        "seconds": 0.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_daily_count_includes_both_history_files",
+        "outcome": "passed",
+        "seconds": 0.172,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_daily_exhaustion_before_reserve",
+        "outcome": "passed",
+        "seconds": 0.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_diagnostic_outcome_categories_and_http200_not_acceptance",
+        "outcome": "passed",
+        "seconds": 0.125,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_fourth_scope_is_not_supported",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_immutable_grant_and_append_only_audit",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_launcher_refuses_existing_final_journal_without_rearming",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_launcher_requires_current_permit_all_flags_and_interactive_terminal",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_legacy_paths_cannot_be_writable_new_journal",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_mismatched_fingerprint_denied",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_next_day_only_unknown_hold_carries_daily_but_settled_cost_stays_in_session",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_per_request_limits_unchanged",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_prior_confirmation_never_authorizes_third",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_prior_request_and_session_reuse_denied",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_prose_diagnostic_is_presence_only_and_filtered",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_session_exhaustion_before_reserve",
+        "outcome": "passed",
+        "seconds": 0.141,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_third_once_fresh_ids_fourth_denied_after_settlement",
+        "outcome": "passed",
+        "seconds": 0.093,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_third_smoke.ThirdSmokeTests.test_three_rpm_includes_history",
+        "outcome": "passed",
+        "seconds": 0.125,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "exit_code": 0,
+    "seconds": 2.406
+  },
+  "scratch_removed": true,
+  "seconds": 2.562
+}

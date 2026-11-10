@@ -1,0 +1,75 @@
+{
+  "name": "session_runtime_checks_03",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 2548,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "c1a68a20eb7d2a12e60739fe9ab1f1ae8ec77995f77f05913b755627157d7100",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.session_runtime_checks.CompleteSessionRuntimeTests.test_restart_after_hint_keeps_identity_and_assistance",
+        "outcome": "passed",
+        "seconds": 18.047,
+        "runtime_timings": {
+          "agent_init_seconds": 2.168406,
+          "conversation_seconds": 2.715773,
+          "prepare_seconds": 1.093425
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1630,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.session_runtime_checks.CompleteSessionRuntimeTests.test_unsupported_quantities_stop_without_calling_model",
+        "outcome": "passed",
+        "seconds": 0.563,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 5664,
+        "exit_code": 0,
+        "seconds": 8.625
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 10444,
+        "exit_code": 0,
+        "seconds": 1.031
+      },
+      {
+        "kind": "worker.py",
+        "pid": 10684,
+        "exit_code": 0,
+        "seconds": 8.656
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 5336,
+        "exit_code": 0,
+        "seconds": 1.031
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 18.797
+  },
+  "result": {
+    "tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 18.985
+}

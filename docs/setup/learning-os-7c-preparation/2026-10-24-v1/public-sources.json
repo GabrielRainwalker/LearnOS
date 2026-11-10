@@ -1,0 +1,95 @@
+{
+  "capture_kind": "anonymous_public_documentation_http_entity_hashes_no_inference_api",
+  "sources": [
+    {
+      "url": "https://platform.kimi.ai/docs/pricing/chat",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:16.792140+00:00",
+      "entity_bytes": 300661,
+      "entity_sha256": "8b5227c3516c83d3492b2e97284bcfed40bb0374609ec2fe4e2bba22e8d5d407",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/api/balance",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:17.261087+00:00",
+      "entity_bytes": 431920,
+      "entity_sha256": "5ca057cfde7ed20b1f5a5789fc16cf73ad5ec44943e1ebc29d0e3e27be5b5de7",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/agreement/modeluse",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:17.712598+00:00",
+      "entity_bytes": 356132,
+      "entity_sha256": "4c36a277a5456acb41178b938a43690ef51c03c51ba33fdcc0a9ab6082707f3c",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/api/chat",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:18.523901+00:00",
+      "entity_bytes": 899651,
+      "entity_sha256": "22015ab877f02950066c263adcba422ca585fc910a110b4dc1674e140af4c68c",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:18.988106+00:00",
+      "entity_bytes": 581273,
+      "entity_sha256": "884b26b99126e1610604a2326ae6ae68f8d902240e968dce62b0f9f93b557016",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/context-caching",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:19.469339+00:00",
+      "entity_bytes": 405158,
+      "entity_sha256": "5deef5bf1100f920c6ff63f6bfaa13c88064c3548fc98d38b2a70b303c9e8774",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/account-and-payments",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:19.951809+00:00",
+      "entity_bytes": 290246,
+      "entity_sha256": "fadb195c0980aa3c304db4cf411390597f1ece5efe2d10502b590358ec00b491",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/org-best-practice",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:20.413902+00:00",
+      "entity_bytes": 439006,
+      "entity_sha256": "db44b98d60f2abdcd8e836421c6a1d3a0d358386afe494c513e2e584a71e69fa",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/troubleshooting",
+      "status": 200,
+      "retrieved_at_utc": "2026-10-24T13:32:20.902511+00:00",
+      "entity_bytes": 485845,
+      "entity_sha256": "9dd88766f382fbdd54d1473b6cee108fa6066fe3b7a8f0484630cf1b5c954eed",
+      "content_type": "text/html; charset=utf-8",
+      "etag": null,
+      "last_modified": null
+    }
+  ]
+}

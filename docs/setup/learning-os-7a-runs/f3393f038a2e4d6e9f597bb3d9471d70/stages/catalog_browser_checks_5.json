@@ -1,0 +1,163 @@
+{
+  "name": "catalog_browser_checks_5",
+  "snapshot": "4018e5e7012bb5942683add600a347ef56bcf477972636c1fdfd2c7b68b0aa14",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "f3393f038a2e4d6e9f597bb3d9471d70",
+  "pid": 15700,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "619f82227a6ba0a9a02020178eeb9cb061cafa159d4a3f69a35ae380f898a34d",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.catalog_browser_checks.CatalogBrowserTests.test_I_duplicate_click_and_lost_navigation_response",
+        "outcome": "passed",
+        "seconds": 8.375,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.catalog_browser_checks.CatalogBrowserTests.test_J_failed_mock_keeps_progress_private_and_switchable",
+        "outcome": "passed",
+        "seconds": 20.156,
+        "runtime_timings": {
+          "agent_init_seconds": 1.554959,
+          "conversation_seconds": 2.068114,
+          "prepare_seconds": 0.778038
+        },
+        "forwarder": {
+          "code": "provider_unavailable",
+          "wire_bytes": 1844,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 17452,
+        "exit_code": 0,
+        "seconds": 1.343
+      },
+      {
+        "kind": "test_child",
+        "pid": 14936,
+        "exit_code": 0,
+        "seconds": 2.421
+      },
+      {
+        "kind": "test_child",
+        "pid": 17976,
+        "exit_code": 0,
+        "seconds": 3.562
+      },
+      {
+        "kind": "test_child",
+        "pid": 8828,
+        "exit_code": 0,
+        "seconds": 1.36
+      },
+      {
+        "kind": "test_child",
+        "pid": 18148,
+        "exit_code": 0,
+        "seconds": 2.422
+      },
+      {
+        "kind": "test_child",
+        "pid": 11268,
+        "exit_code": 0,
+        "seconds": 10.656
+      },
+      {
+        "kind": "worker.py",
+        "pid": 15628,
+        "exit_code": 0,
+        "seconds": 6.578
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 4324,
+        "exit_code": 0,
+        "seconds": 0.703
+      },
+      {
+        "kind": "test_child",
+        "pid": 1408,
+        "exit_code": 0,
+        "seconds": 2.422
+      },
+      {
+        "kind": "test_child",
+        "pid": 17880,
+        "exit_code": 0,
+        "seconds": 2.438
+      }
+    ],
+    "run_id": "f3393f038a2e4d6e9f597bb3d9471d70",
+    "exit_code": 0,
+    "seconds": 28.766
+  },
+  "result": {
+    "tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 37,
+    "scenarios": [
+      {
+        "scenario": "test_I_duplicate_click_and_lost_navigation_response",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "refresh_authoritative",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "navigation_reconciled"
+        ],
+        "mock_calls": 0
+      },
+      {
+        "scenario": "test_J_failed_mock_keeps_progress_private_and_switchable",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "safe_status",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened"
+        ],
+        "mock_calls": 1
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 28.968
+}

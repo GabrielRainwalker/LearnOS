@@ -1,0 +1,307 @@
+{
+  "name": "test_multi_exercise_storage",
+  "snapshot": "4018e5e7012bb5942683add600a347ef56bcf477972636c1fdfd2c7b68b0aa14",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "0b99b1947ca544479366fc1338547392",
+  "pid": 17784,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "dd4029f91e290ee21b6ca02f649ee35904d8c157609538ad3a0bff0c9f4cf16e",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_all_historical_rows_preserved_and_sessions_bound",
+        "outcome": "passed",
+        "seconds": 0.187,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_approved_manifest_and_private_content_not_in_catalog",
+        "outcome": "passed",
+        "seconds": 0.093,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_binding_replay_conflict_and_unapproved_source",
+        "outcome": "passed",
+        "seconds": 0.188,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_catalog_and_bindings_are_immutable_and_no_new_exercises",
+        "outcome": "passed",
+        "seconds": 0.172,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_changed_domain_fingerprint_is_not_silently_rebound",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_commit_failure_rolls_back",
+        "outcome": "passed",
+        "seconds": 0.171,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_corrupted_legacy_schema_is_rejected",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_corrupted_package_or_session_binding_rolls_back",
+        "outcome": "passed",
+        "seconds": 0.157,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_corrupted_source_cannot_be_migrated_into_authority",
+        "outcome": "passed",
+        "seconds": 0.046,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_domain_target_change_cannot_inherit_catalog_authority",
+        "outcome": "passed",
+        "seconds": 0.141,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_every_checkpoint_rolls_back_schema_records_and_foreign_keys",
+        "outcome": "passed",
+        "seconds": 0.281,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_existing_assistance_and_mastery_guards_remain_after_migration",
+        "outcome": "passed",
+        "seconds": 0.313,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_exposure_scope_preserves_legacy_restrictions_and_new_exposure_is_local",
+        "outcome": "passed",
+        "seconds": 0.14,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_exposure_scopes_are_append_only_and_missing_scope_denies_open",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_financial_schema_cannot_be_migrated_as_a_learner_database",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_incompatible_versions_and_counterfeit_v4_fail_closed",
+        "outcome": "passed",
+        "seconds": 0.093,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_legacy_source_free_ponder_identity_is_retained",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_migration_never_invents_a_source_closure_proof",
+        "outcome": "passed",
+        "seconds": 0.125,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_missing_binding_or_misowned_attempt_cannot_be_certified",
+        "outcome": "passed",
+        "seconds": 0.141,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_missing_foreign_key_is_rejected_even_when_rows_are_valid",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_missing_legacy_trigger_is_rejected_without_repair",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_nested_transaction_and_disabled_foreign_keys_are_refused",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_new_session_creation_is_disabled_until_integration",
+        "outcome": "passed",
+        "seconds": 0.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_new_unrelated_exposure_does_not_contaminate_kiselev",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_old_acceptance_permit_cannot_activate_a_v4_surface",
+        "outcome": "passed",
+        "seconds": 0.172,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_opt_in_and_no_activation",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_package_row_identity_is_preserved_by_rebuild",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_package_uniqueness_is_per_exercise_and_version",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_pending_approval_never_becomes_available",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_process_crash_recovers_the_original_database",
+        "outcome": "passed",
+        "seconds": 0.891,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_restart_and_duplicate_migration_do_not_create_attempts",
+        "outcome": "passed",
+        "seconds": 0.218,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_revoked_package_and_its_history_are_preserved_unavailable",
+        "outcome": "passed",
+        "seconds": 0.188,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_same_exercise_versions_keep_prior_answer_exposure",
+        "outcome": "passed",
+        "seconds": 0.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_source_version_and_binding_are_never_selected_from_model_fields",
+        "outcome": "passed",
+        "seconds": 0.172,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_unattributed_historical_exposure_remains_conservative",
+        "outcome": "passed",
+        "seconds": 0.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_unknown_table_is_not_a_supported_schema",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_unrelated_financial_file_is_never_opened_or_modified",
+        "outcome": "passed",
+        "seconds": 0.079,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_v4_corruption_is_rejected_on_reopen",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_multi_exercise_storage.CatalogMigrationTests.test_v4_surface_cannot_activate_before_later_certification",
+        "outcome": "passed",
+        "seconds": 0.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 7920,
+        "exit_code": 77,
+        "seconds": 0.344
+      },
+      {
+        "kind": "test_child",
+        "pid": 14240,
+        "exit_code": 77,
+        "seconds": 0.344
+      }
+    ],
+    "run_id": "0b99b1947ca544479366fc1338547392",
+    "exit_code": 0,
+    "seconds": 6.281
+  },
+  "scratch_removed": true,
+  "seconds": 6.75
+}

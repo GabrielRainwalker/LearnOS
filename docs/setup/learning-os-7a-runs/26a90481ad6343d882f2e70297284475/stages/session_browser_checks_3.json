@@ -1,0 +1,216 @@
+{
+  "name": "session_browser_checks_3",
+  "snapshot": "4018e5e7012bb5942683add600a347ef56bcf477972636c1fdfd2c7b68b0aa14",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "26a90481ad6343d882f2e70297284475",
+  "pid": 3708,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "bf391fa43a82b34ef661a14c53c92157c6e2148743483dfd00bf038405c214eb",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_K_headed_owner_uses_identical_closure_path",
+        "outcome": "passed",
+        "seconds": 5.079,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_L_production_browser_broker_protocol",
+        "outcome": "passed",
+        "seconds": 4.625,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_M_uncertain_ack_does_not_start_independent_attempt",
+        "outcome": "passed",
+        "seconds": 2.046,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_N_owner_termination_does_not_start_independent_attempt",
+        "outcome": "passed",
+        "seconds": 2.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_O_missing_source_evidence_refuses_browser_start",
+        "outcome": "passed",
+        "seconds": 2.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 16824,
+        "exit_code": 0,
+        "seconds": 1.359
+      },
+      {
+        "kind": "test_child",
+        "pid": 2760,
+        "exit_code": 0,
+        "seconds": 1.438
+      },
+      {
+        "kind": "test_child",
+        "pid": 13040,
+        "exit_code": 0,
+        "seconds": 1.688
+      },
+      {
+        "kind": "test_child",
+        "pid": 16500,
+        "exit_code": 0,
+        "seconds": 1.422
+      },
+      {
+        "kind": "test_child",
+        "pid": 8104,
+        "exit_code": 0,
+        "seconds": 1.25
+      },
+      {
+        "kind": "test_child",
+        "pid": 1436,
+        "exit_code": 0,
+        "seconds": 1.312
+      },
+      {
+        "kind": "test_child",
+        "pid": 9156,
+        "exit_code": 124,
+        "seconds": 1.359
+      },
+      {
+        "kind": "test_child",
+        "pid": 8504,
+        "exit_code": 1,
+        "seconds": 1.157
+      },
+      {
+        "kind": "test_child",
+        "pid": 4304,
+        "exit_code": 0,
+        "seconds": 1.422
+      }
+    ],
+    "run_id": "26a90481ad6343d882f2e70297284475",
+    "exit_code": 0,
+    "seconds": 16.078
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 60,
+    "scenarios": [
+      {
+        "scenario": "test_K_headed_owner_uses_identical_closure_path",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "closed_phase",
+          "no_source_nodes",
+          "source_panel_hidden",
+          "source_endpoint_refused",
+          "fresh_history",
+          "back_has_no_reading",
+          "no_source_cache_in_page",
+          "no_source_storage",
+          "no_private_output",
+          "no_external_requests",
+          "csp_no_store",
+          "no_cors"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_L_production_browser_broker_protocol",
+        "checks": [
+          "production_broker_used",
+          "production_ack_verified",
+          "production_old_capability_refused",
+          "production_closed_phase"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_M_uncertain_ack_does_not_start_independent_attempt",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "uncertain_ack_armed",
+          "uncertain_ack_withheld",
+          "uncertain_ack_has_no_attempt",
+          "uncertain_ack_source_revoked"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_N_owner_termination_does_not_start_independent_attempt",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "terminated_owner_withheld",
+          "terminated_owner_has_no_attempt",
+          "terminated_owner_source_revoked",
+          "terminated_owner_resources_released"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_O_missing_source_evidence_refuses_browser_start",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "start_refused_stays_input",
+          "bad_evidence_not_rendered",
+          "start_disabled_after_source_failure",
+          "missing_evidence_has_no_attempt_or_generation"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 16.266
+}

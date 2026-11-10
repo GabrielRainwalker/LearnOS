@@ -1,0 +1,138 @@
+{
+  "name": "synchronization_browser_checks_4",
+  "snapshot": "44e8a30dc2c2a6a9a9901aa6e1fd5093ceb74ba56b18d0ef1876d2f669cacda4",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 5744,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "a610a10fd3ef91a9d0f4800786975ab277dc99e7f3fffc55ed89c91a555e870e",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.synchronization_browser_checks.SynchronizationBrowserTests.test_D_delayed_actual_worker_pending_refresh_and_duplicate_click",
+        "outcome": "passed",
+        "seconds": 32.328,
+        "runtime_timings": {
+          "agent_init_seconds": 1.701319,
+          "conversation_seconds": 2.297408,
+          "prepare_seconds": 0.824065
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1575,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 9924,
+        "exit_code": 0,
+        "seconds": 0.859
+      },
+      {
+        "kind": "test_child",
+        "pid": 3588,
+        "exit_code": 0,
+        "seconds": 1.422
+      },
+      {
+        "kind": "test_child",
+        "pid": 1712,
+        "exit_code": 0,
+        "seconds": 30.281
+      },
+      {
+        "kind": "worker.py",
+        "pid": 5428,
+        "exit_code": 0,
+        "seconds": 8.157
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 6000,
+        "exit_code": 0,
+        "seconds": 1.765
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13828,
+        "exit_code": 0,
+        "seconds": 7.11
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15696,
+        "exit_code": 0,
+        "seconds": 0.812
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 33.438
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 10,
+    "scenarios": [
+      {
+        "scenario": "test_D_delayed_actual_worker_pending_refresh_and_duplicate_click",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "no_premature_phase",
+          "pending_controls_disabled",
+          "duplicate_click_no_second_post",
+          "authoritative_h1",
+          "accepted_not_processing",
+          "retry_h1"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 2,
+        "persisted_phase": "ClosedAttempt",
+        "persisted_hint": "H1",
+        "runtime_timings": {
+          "agent_init_seconds": 1.701319,
+          "conversation_seconds": 2.297408,
+          "tool_validation_seconds": 0.007312,
+          "harness_transaction_seconds": 0.02079,
+          "harness_commit_seconds": 0.002501,
+          "prepare_seconds": 0.824065
+        },
+        "public_receipt": {
+          "status": "accepted",
+          "instruction": "Apresente sua nova conta."
+        },
+        "worker_error_type": null,
+        "worker_error_location": null,
+        "worker_accepted": true,
+        "worker_guard_events": [],
+        "boundaries": [
+          {
+            "denials": 0,
+            "failure_codes": []
+          },
+          {
+            "denials": 0,
+            "failure_codes": []
+          }
+        ],
+        "journal_statuses": [
+          "done",
+          "done",
+          "done",
+          "issued"
+        ]
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 33.641
+}

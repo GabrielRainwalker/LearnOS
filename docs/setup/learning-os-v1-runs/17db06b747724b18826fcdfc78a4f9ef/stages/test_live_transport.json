@@ -1,0 +1,105 @@
+{
+  "name": "test_live_transport",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 7024,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "9557da8d7bcf30a9565383a186d70cee5fd199ff463db79edac481ab3aee9550",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_live_transport.ForwarderGuardTests.test_foreign_dns_and_all_other_connections_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ForwarderGuardTests.test_path_traversal_cannot_authorize_foreign_profile",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ForwarderGuardTests.test_process_udp_and_external_writes_denied",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ForwarderGuardTests.test_synthetic_profile_only_and_no_other_secret_reads",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_approved_request_fits_without_losing_instructions_state_or_schema",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_explicit_low_completion_limit_and_no_incompatible_parameters",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_forwarding_gate_denies_effort_missing_high_max_streaming_and_extra_fields",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_mock_binding_does_not_enable_native_cli_or_offline_test_flag",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_mock_binding_requires_private_host_capability_not_tool_fields",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_offline_certificate_cannot_activate_mock_forwarding_surface",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_real_endpoints_http_redirect_urls_and_foreign_origins_refused",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_live_transport.ProjectionBoundaryTests.test_source_gold_verifier_and_mastery_are_not_added",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 0.375
+  },
+  "scratch_removed": true,
+  "seconds": 0.562
+}

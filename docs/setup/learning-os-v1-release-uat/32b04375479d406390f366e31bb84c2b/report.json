@@ -1,0 +1,80 @@
+{
+  "scope": "supplementary-real-sealed-release-uat-not-human-acceptance",
+  "release_id": "7728765d87444bb0a34f694a6a7808c5",
+  "load_seconds": 19.201,
+  "openings": [
+    {
+      "attempt": "p:attempt:1",
+      "draft_saved": true
+    },
+    {
+      "opening": 1,
+      "seconds": 45.653
+    },
+    {
+      "sealed_generation_seconds": 28.483
+    },
+    {
+      "opening": 2,
+      "seconds": 69.126
+    }
+  ],
+  "checks": [
+    "actual_closure_select",
+    "practice_disclosed",
+    "no_formula_in_practice_reading",
+    "server_admitted_closure_control",
+    "not_yet_attempting",
+    "actual_closure_start",
+    "operation_reconciled",
+    "safe_status",
+    "operation_reconciled",
+    "draft_confirmed",
+    "refresh_authoritative",
+    "no_private_output",
+    "no_active_markup",
+    "no_external_traffic",
+    "no_persisted_learner_storage",
+    "only_current_capability",
+    "no_prior_context_history",
+    "capability_removed_from_url",
+    "correct_domain_form",
+    "other_domain_form_absent",
+    "confirmed_draft",
+    "authoritative_phase",
+    "navigation_reconciled",
+    "sealed_ordinary_restart_same_attempt",
+    "operation_running",
+    "correct_domain_form",
+    "other_domain_form_absent",
+    "authoritative_phase",
+    "navigation_reconciled",
+    "retry_form_automatic",
+    "assistance_kept",
+    "operation_reconciled",
+    "safe_status",
+    "summary_only",
+    "no_unearned_mastery",
+    "sealed_harness_mastery_guard",
+    "no_private_output",
+    "no_active_markup",
+    "no_external_traffic",
+    "no_persisted_learner_storage",
+    "only_current_capability",
+    "no_prior_context_history",
+    "capability_removed_from_url"
+  ],
+  "model_calls": [
+    0,
+    1
+  ],
+  "actual_hermes_https_mock": true,
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "historical_journals_unchanged": true,
+  "temporary_profile_removed": true,
+  "same_release_fingerprints_verified": true,
+  "full_v1_acceptance": false,
+  "ordinary_startup_development_certification_calls": 0,
+  "seconds": 152.295
+}

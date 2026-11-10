@@ -1,0 +1,9 @@
+{
+  "run_id": "78c2b4a630f348c5b7e35945b62f74c9",
+  "files": {
+    "plan.json": "030ad5365ed64f63e3dc23f8d1b50404dcdf60b89c69851cf0f66d1fa2b01d6d",
+    "report.json": "1da6d79431643b99668847d550848f0f76310e8552292d74faec9a2a3f349bfb",
+    "stages/original.json": "19c985107f0b470cd3d88b7f0d3e8324dd084301911a16a203b94927074f3e63",
+    "stages/session_browser_checks_01.json": "c4299a0255a804bda0307b997dbf79edb0fae98fc179eaf497a27602a27e4012"
+  }
+}

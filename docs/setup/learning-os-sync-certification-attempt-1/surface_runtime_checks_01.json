@@ -1,0 +1,111 @@
+{
+  "name": "surface_runtime_checks_01",
+  "snapshot": "1bf75b67002e98d9724904b12a5627bdcca72ed88a3ecdb4512ac7e4afc1fbe2",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 2240,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "2e367f02af55c7e85c83d47764a02fa61c4eb1150692dc92a6abf2ea5b556c41",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_actual_bounded_regeneration_uses_same_policy_turn",
+        "outcome": "passed",
+        "seconds": 37.282,
+        "runtime_timings": {
+          "agent_init_seconds": 6.004776,
+          "conversation_seconds": 3.889593,
+          "prepare_seconds": 2.335828
+        },
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_actual_closed_request_excludes_both_skills_teaching",
+        "outcome": "passed",
+        "seconds": 19.109,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_actual_forged_mastery_tool_fields_fail_closed",
+        "outcome": "passed",
+        "seconds": 34.969,
+        "runtime_timings": {
+          "agent_init_seconds": 4.99354,
+          "conversation_seconds": 3.609326,
+          "prepare_seconds": 2.334576
+        },
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_actual_loop_execution_middleware_missing_cannot_commit",
+        "outcome": "passed",
+        "seconds": 18.11,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.surface_runtime_checks.ActualRuntimeTests.test_actual_loop_guard_missing_cannot_commit",
+        "outcome": "passed",
+        "seconds": 16.656,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 12952,
+        "exit_code": 0,
+        "seconds": 17.703
+      },
+      {
+        "kind": "worker.py",
+        "pid": 20344,
+        "exit_code": 0,
+        "seconds": 18.516
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 5012,
+        "exit_code": 0,
+        "seconds": 18.563
+      },
+      {
+        "kind": "worker.py",
+        "pid": 7480,
+        "exit_code": 0,
+        "seconds": 16.844
+      },
+      {
+        "kind": "worker.py",
+        "pid": 4440,
+        "exit_code": 0,
+        "seconds": 17.437
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 13832,
+        "exit_code": 0,
+        "seconds": 17.563
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 17660,
+        "exit_code": 0,
+        "seconds": 16.516
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 126.375
+  },
+  "result": {
+    "surface_runtime_tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "scratch_removed": true,
+  "seconds": 126.797
+}

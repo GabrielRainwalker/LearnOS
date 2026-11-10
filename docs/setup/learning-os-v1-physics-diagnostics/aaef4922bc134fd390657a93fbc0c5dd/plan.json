@@ -1,0 +1,36 @@
+{
+  "run_id": "aaef4922bc134fd390657a93fbc0c5dd",
+  "scope": "physics-public-prompt-diagnostic-not-release",
+  "fingerprints": {
+    "application": "213316aef760cb54ea93a1678510fbcc1d212605b152732af2a872fed5e62c06",
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696"
+  },
+  "stages": [
+    {
+      "name": "library_browser_checks_0",
+      "kind": "module",
+      "module": "tests.learning_os.library_browser_checks",
+      "arguments": [
+        "--hermes-source",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\hermes-agent",
+        "--hermes-python",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "--hermes-site-packages",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\installs\\c8c4b74a018bf7d9\\environments\\bfcada9252064f09a9112dc8fd97432a\\venv\\Lib\\site-packages",
+        "--browser-node",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
+        "--browser-node-modules",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+        "--browser-executable",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "--test",
+        "test_draft_refresh_switch_and_restart_preserve_domain_and_attempt"
+      ],
+      "expected": [
+        "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_draft_refresh_switch_and_restart_preserve_domain_and_attempt"
+      ],
+      "run_id": "aaef4922bc134fd390657a93fbc0c5dd",
+      "snapshot": "e26f2e67231a3b6dee9d2212371533434c183571132e5f68b5eb2afe59ca9ee1"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "name": "test_ingestion_storage",
+  "snapshot": "991ced765a86d92b8ad7f12c445683d787e70877a101d9bca31c8c8602f58fa5",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 9520,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "7be0442da6250294474a8bd307286b94b6c00061ef17b1c4c5b878b1a93b1820",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_each_interruption_rolls_back",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_existing_state_is_preserved",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_failed_runtime_initialization_does_not_open_ledger",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_opt_in_and_restart_idempotency",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_storage.IngestionMigrationTests.test_unknown_version_refused",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "exit_code": 0,
+    "seconds": 0.281
+  },
+  "scratch_removed": true,
+  "seconds": 0.437
+}

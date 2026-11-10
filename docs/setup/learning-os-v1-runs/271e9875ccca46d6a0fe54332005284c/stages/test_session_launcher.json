@@ -1,0 +1,112 @@
+{
+  "name": "test_session_launcher",
+  "snapshot": "651b9fda7d7d379e76727bc9d31d6122c172798ad3452a6c6394c9f92ec4b67e",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "271e9875ccca46d6a0fe54332005284c",
+  "pid": 3644,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "aa1e20f34200135c0ec957437c5ad0ff4ee6b9ce85a9557a8ef21a1557888235",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_complete_inventory_cannot_omit_browser_or_original_suites",
+        "outcome": "passed",
+        "seconds": 0.171,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_existing_offline_state_location_is_allowed_without_opening_it",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_historical_report_destination_refused_before_testing",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_json_report_and_no_permit_cannot_launch",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_legacy_activation_flag_refused_before_any_certification",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_old_certificate_and_stage_files_are_read_only_evidence",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_process_crash_releases_state_ownership",
+        "outcome": "passed",
+        "seconds": 0.265,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_protected_profiles_references_and_financial_paths_rejected",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_second_supervisor_denied_then_lock_reusable",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_stopped_reading_resumes_summary_without_reopening_source",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_supervisor_survives_the_owned_window_transition",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_launcher.SessionLauncherTests.test_unknown_mock_scenario_has_no_fallback",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 7692,
+        "exit_code": 17,
+        "seconds": 0.25
+      }
+    ],
+    "run_id": "271e9875ccca46d6a0fe54332005284c",
+    "exit_code": 0,
+    "seconds": 0.735
+  },
+  "scratch_removed": true,
+  "seconds": 0.906
+}

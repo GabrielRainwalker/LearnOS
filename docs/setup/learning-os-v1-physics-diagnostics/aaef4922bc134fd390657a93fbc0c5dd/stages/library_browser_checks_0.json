@@ -1,0 +1,297 @@
+{
+  "name": "library_browser_checks_0",
+  "snapshot": "e26f2e67231a3b6dee9d2212371533434c183571132e5f68b5eb2afe59ca9ee1",
+  "exit_code": 1,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "aaef4922bc134fd390657a93fbc0c5dd",
+  "pid": 2204,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "61d201b43636c7199a993db289e9218da256bd66fb2bd653cd9c44100c1f1daf",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_draft_refresh_switch_and_restart_preserve_domain_and_attempt",
+        "outcome": "error",
+        "traceback": {
+          "type": "AssertionError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "library_browser_checks.py",
+              "line": 75,
+              "function": "test_draft_refresh_switch_and_restart_preserve_domain_and_attempt"
+            },
+            {
+              "file": "workspace_browser_checks.py",
+              "line": 28,
+              "function": "cmd"
+            }
+          ]
+        },
+        "exceptions": [
+          {
+            "outcome": "failure",
+            "traceback": {
+              "type": "AssertionError",
+              "frames": [
+                {
+                  "file": "case.py",
+                  "line": 58,
+                  "function": "testPartExecutor"
+                },
+                {
+                  "file": "case.py",
+                  "line": 634,
+                  "function": "run"
+                },
+                {
+                  "file": "case.py",
+                  "line": 589,
+                  "function": "_callTestMethod"
+                },
+                {
+                  "file": "library_browser_checks.py",
+                  "line": 75,
+                  "function": "test_draft_refresh_switch_and_restart_preserve_domain_and_attempt"
+                },
+                {
+                  "file": "workspace_browser_checks.py",
+                  "line": 28,
+                  "function": "cmd"
+                }
+              ]
+            }
+          },
+          {
+            "outcome": "error",
+            "traceback": {
+              "type": "ExceptionGroup",
+              "frames": [
+                {
+                  "file": "case.py",
+                  "line": 58,
+                  "function": "testPartExecutor"
+                },
+                {
+                  "file": "case.py",
+                  "line": 671,
+                  "function": "doCleanups"
+                },
+                {
+                  "file": "case.py",
+                  "line": 597,
+                  "function": "_callCleanup"
+                },
+                {
+                  "file": "catalog_browser_checks.py",
+                  "line": 46,
+                  "function": "shutdown"
+                }
+              ],
+              "children": [
+                {
+                  "type": "RuntimeError",
+                  "frames": [
+                    {
+                      "file": "catalog_browser_checks.py",
+                      "line": 43,
+                      "function": "shutdown"
+                    },
+                    {
+                      "file": "catalog_browser.py",
+                      "line": 54,
+                      "function": "close"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 321,
+                      "function": "close"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 251,
+                      "function": "dispose"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 194,
+                      "function": "close_verified"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 148,
+                      "function": "wait_event"
+                    }
+                  ],
+                  "owned_browser": {
+                    "closure_seconds": 1.077907,
+                    "owner_pid": 15112,
+                    "owned_pids_before_cleanup": [],
+                    "signalled_members": [
+                      1460,
+                      12068,
+                      11992,
+                      3508,
+                      11412,
+                      9876,
+                      5512,
+                      12040,
+                      2996,
+                      16076,
+                      14024
+                    ],
+                    "owned_exit_codes": [
+                      {
+                        "pid": 15112,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 1460,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 12068,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 11992,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 3508,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 11412,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 9876,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 5512,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 12040,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 2996,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 16076,
+                        "exit_code": 0
+                      },
+                      {
+                        "pid": 14024,
+                        "exit_code": 0
+                      }
+                    ],
+                    "owned_process_roles": []
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "seconds": 14.39,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 1124,
+        "exit_code": 0,
+        "seconds": 0.485
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 13012,
+        "exit_code": 0,
+        "seconds": 0.5
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 2564,
+        "exit_code": 0,
+        "seconds": 0.485
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 2704,
+        "exit_code": 0,
+        "seconds": 0.5
+      },
+      {
+        "kind": "test_child",
+        "pid": 7508,
+        "exit_code": 0,
+        "seconds": 2.219
+      },
+      {
+        "kind": "test_child",
+        "pid": 9396,
+        "exit_code": 0,
+        "seconds": 3.219
+      },
+      {
+        "kind": "test_child",
+        "pid": 15112,
+        "exit_code": 1,
+        "seconds": 7.704
+      }
+    ],
+    "run_id": "aaef4922bc134fd390657a93fbc0c5dd",
+    "exit_code": 1,
+    "seconds": 16.812
+  },
+  "result": {
+    "tests": 1,
+    "failures": 1,
+    "errors": 1,
+    "skips": 0,
+    "browser_checks": 11,
+    "scenarios": [
+      {
+        "scenario": "test_draft_refresh_switch_and_restart_preserve_domain_and_attempt",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "draft_confirmed",
+          "refresh_authoritative"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 17.016
+}

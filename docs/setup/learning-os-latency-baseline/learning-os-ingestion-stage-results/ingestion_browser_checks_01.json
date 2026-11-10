@@ -1,0 +1,319 @@
+{
+  "name": "ingestion_browser_checks_01",
+  "snapshot": "9cc08b775bd4cafcce7944f1175c06e77ab362105d636e12c1e17abb9586bdbf",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 16420,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "e5692cb904b5005da58effca979c6b97cd94b2cd591dc755d41519f54eecf27c",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.ingestion_browser_checks.IngestionBrowserTests.test_A_statement_only_is_not_answer_exposure",
+        "outcome": "passed",
+        "seconds": 2.11,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.ingestion_browser_checks.IngestionBrowserTests.test_B_private_page_solution_approval_and_revocation",
+        "outcome": "passed",
+        "seconds": 4.593,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.ingestion_browser_checks.IngestionBrowserTests.test_C_assisted_session_with_actual_hermes",
+        "outcome": "passed",
+        "seconds": 18.032,
+        "runtime_timings": {
+          "agent_init_seconds": 1.425615,
+          "conversation_seconds": 1.975808,
+          "prepare_seconds": 0.726286
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1575,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.ingestion_browser_checks.IngestionBrowserTests.test_D_success_after_exposure_is_not_independent",
+        "outcome": "passed",
+        "seconds": 3.593,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.ingestion_browser_checks.IngestionBrowserTests.test_E_draft_refresh_restart_incomplete_identity",
+        "outcome": "passed",
+        "seconds": 7.157,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 18356,
+        "exit_code": 0,
+        "seconds": 0.859
+      },
+      {
+        "kind": "test_child",
+        "pid": 6184,
+        "exit_code": 0,
+        "seconds": 1.25
+      },
+      {
+        "kind": "test_child",
+        "pid": 14464,
+        "exit_code": 0,
+        "seconds": 1.438
+      },
+      {
+        "kind": "test_child",
+        "pid": 9868,
+        "exit_code": 0,
+        "seconds": 1.344
+      },
+      {
+        "kind": "test_child",
+        "pid": 6168,
+        "exit_code": 0,
+        "seconds": 1.281
+      },
+      {
+        "kind": "test_child",
+        "pid": 12664,
+        "exit_code": 0,
+        "seconds": 1.421
+      },
+      {
+        "kind": "test_child",
+        "pid": 18032,
+        "exit_code": 0,
+        "seconds": 16.078
+      },
+      {
+        "kind": "worker.py",
+        "pid": 6500,
+        "exit_code": 0,
+        "seconds": 6.25
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 7472,
+        "exit_code": 0,
+        "seconds": 0.671
+      },
+      {
+        "kind": "worker.py",
+        "pid": 1456,
+        "exit_code": 0,
+        "seconds": 6.094
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9288,
+        "exit_code": 0,
+        "seconds": 0.656
+      },
+      {
+        "kind": "test_child",
+        "pid": 11168,
+        "exit_code": 0,
+        "seconds": 1.297
+      },
+      {
+        "kind": "test_child",
+        "pid": 17484,
+        "exit_code": 0,
+        "seconds": 1.641
+      },
+      {
+        "kind": "test_child",
+        "pid": 12876,
+        "exit_code": 0,
+        "seconds": 1.313
+      },
+      {
+        "kind": "test_child",
+        "pid": 16952,
+        "exit_code": 0,
+        "seconds": 1.672
+      },
+      {
+        "kind": "test_child",
+        "pid": 14248,
+        "exit_code": 0,
+        "seconds": 1.765
+      },
+      {
+        "kind": "test_child",
+        "pid": 17572,
+        "exit_code": 0,
+        "seconds": 1.5
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 36.594
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 109,
+    "scenarios": [
+      {
+        "scenario": "test_A_statement_only_is_not_answer_exposure",
+        "checks": [
+          "english_statement_visible",
+          "translation_label",
+          "no_automatic_answer_page",
+          "no_private_solution_in_initial_dom"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 0
+      },
+      {
+        "scenario": "test_B_private_page_solution_approval_and_revocation",
+        "checks": [
+          "english_statement_visible",
+          "translation_label",
+          "no_automatic_answer_page",
+          "no_private_solution_in_initial_dom",
+          "original_page_rendered",
+          "exposure_warning_visible",
+          "deliberate_solution_view",
+          "private_dom_cleared",
+          "reading_phase",
+          "both_languages",
+          "page_provenance",
+          "public_groups_visible",
+          "no_solution",
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "closed_phase",
+          "reading_destroyed",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 0
+      },
+      {
+        "scenario": "test_C_assisted_session_with_actual_hermes",
+        "checks": [
+          "reading_phase",
+          "both_languages",
+          "page_provenance",
+          "public_groups_visible",
+          "no_solution",
+          "source_popup_open",
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "closed_phase",
+          "reading_destroyed",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage",
+          "operation_completed",
+          "retry_h1",
+          "operation_completed",
+          "summary_visible",
+          "no_mastery_credit",
+          "exposure_separate_from_h1",
+          "no_conceptual_claim",
+          "no_review_dates",
+          "summary_category",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage",
+          "no_solution_in_history"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 2
+      },
+      {
+        "scenario": "test_D_success_after_exposure_is_not_independent",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "operation_completed",
+          "summary_visible",
+          "no_mastery_credit",
+          "exposure_separate_from_h1",
+          "no_conceptual_claim",
+          "no_review_dates",
+          "summary_category",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 0
+      },
+      {
+        "scenario": "test_E_draft_refresh_restart_incomplete_identity",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "operation_completed",
+          "refresh_restores_state",
+          "saved_draft_restored",
+          "refresh_restores_state",
+          "saved_draft_restored",
+          "operation_completed",
+          "refresh_restores_state",
+          "feedback_restored",
+          "summary_visible",
+          "no_mastery_credit",
+          "exposure_separate_from_h1",
+          "no_conceptual_claim",
+          "no_review_dates",
+          "summary_category",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 36.766
+}

@@ -1,0 +1,171 @@
+{
+  "completed_stages": 1,
+  "release_issued": false,
+  "real_kimi_calls": 0,
+  "run_id": "d658f06325ad42409223f9afefd4de93",
+  "scope": "physics-public-prompt-diagnostic-not-release",
+  "fingerprints": {
+    "application": "202df3b65bc2538cd634d39d98241a7d60fb3fcae7f3e063bc81d60f7907b204",
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696"
+  },
+  "stages": [
+    {
+      "name": "library_browser_checks_0",
+      "snapshot": "e87dbf4f0f4e1d29cad3e251e84afb4a64b12e7acc1bbb8393032616da01c8b7",
+      "exit_code": 0,
+      "timeout": false,
+      "remaining_pids": [],
+      "run_id": "d658f06325ad42409223f9afefd4de93",
+      "pid": 14848,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "4e7dadf584824905fa5b81ce1efb17ca88980bea926622c999c380033f723d94",
+      "telemetry": {
+        "tests": [
+          {
+            "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_draft_refresh_switch_and_restart_preserve_domain_and_attempt",
+            "outcome": "passed",
+            "seconds": 23.922,
+            "runtime_timings": {},
+            "forwarder": {}
+          }
+        ],
+        "processes": [
+          {
+            "kind": "pdf.py",
+            "pid": 14096,
+            "exit_code": 0,
+            "seconds": 0.484
+          },
+          {
+            "kind": "pdf.py",
+            "pid": 11384,
+            "exit_code": 0,
+            "seconds": 0.61
+          },
+          {
+            "kind": "pdf.py",
+            "pid": 1164,
+            "exit_code": 0,
+            "seconds": 0.485
+          },
+          {
+            "kind": "pdf.py",
+            "pid": 492,
+            "exit_code": 0,
+            "seconds": 0.5
+          },
+          {
+            "kind": "test_child",
+            "pid": 5668,
+            "exit_code": 0,
+            "seconds": 2.266
+          },
+          {
+            "kind": "test_child",
+            "pid": 12080,
+            "exit_code": 0,
+            "seconds": 3.188
+          },
+          {
+            "kind": "test_child",
+            "pid": 1512,
+            "exit_code": 0,
+            "seconds": 6.875
+          },
+          {
+            "kind": "test_child",
+            "pid": 15512,
+            "exit_code": 0,
+            "seconds": 3.235
+          },
+          {
+            "kind": "test_child",
+            "pid": 16288,
+            "exit_code": 0,
+            "seconds": 3.156
+          },
+          {
+            "kind": "test_child",
+            "pid": 2564,
+            "exit_code": 0,
+            "seconds": 3.157
+          }
+        ],
+        "run_id": "d658f06325ad42409223f9afefd4de93",
+        "exit_code": 0,
+        "seconds": 26.453
+      },
+      "result": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "browser_checks": 48,
+        "scenarios": [
+          {
+            "scenario": "test_draft_refresh_switch_and_restart_preserve_domain_and_attempt",
+            "checks": [
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "operation_reconciled",
+              "draft_confirmed",
+              "refresh_authoritative",
+              "specific_library_form",
+              "no_unauthorized_physics_formula",
+              "legacy_form_absent",
+              "library_draft_restored",
+              "no_private_solution",
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "specific_library_form",
+              "legacy_form_absent",
+              "library_authoritative_phase",
+              "public_reference_code_only",
+              "prediction_not_execution",
+              "no_private_solution",
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "specific_library_form",
+              "no_unauthorized_physics_formula",
+              "legacy_form_absent",
+              "library_draft_restored",
+              "no_private_solution",
+              "specific_library_form",
+              "no_unauthorized_physics_formula",
+              "legacy_form_absent",
+              "library_draft_restored",
+              "no_private_solution",
+              "no_private_output",
+              "no_cross_exercise_response",
+              "no_active_markup",
+              "no_external_traffic",
+              "no_persisted_learner_storage",
+              "only_current_capability",
+              "no_prior_context_history",
+              "capability_removed_from_url"
+            ],
+            "mock_calls": 0
+          }
+        ],
+        "real_kimi_calls": 0
+      },
+      "scratch_removed": true,
+      "seconds": 26.657
+    }
+  ],
+  "focused_passed": true,
+  "full_certification": false,
+  "live_activation_permitted": false,
+  "real_state_activation_permitted": false,
+  "fourth_grant_permitted": false
+}

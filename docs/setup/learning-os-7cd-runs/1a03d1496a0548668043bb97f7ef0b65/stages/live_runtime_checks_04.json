@@ -1,0 +1,123 @@
+{
+  "name": "live_runtime_checks_04",
+  "snapshot": "d2f732f7c0f07e390446f110fde54d8c136aa34b75cc98cb1a9719b7683314c3",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "1a03d1496a0548668043bb97f7ef0b65",
+  "pid": 11368,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "0ce9234b6eba2145ed7f1eb90df91099eea3f12c6e122396cdeccfece056c5dc",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_native_high_effort_is_overridden_by_explicit_low",
+        "outcome": "passed",
+        "seconds": 9.375,
+        "runtime_timings": {},
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1894,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_oversized_learner_work_is_persisted_without_truncation_or_dispatch",
+        "outcome": "passed",
+        "seconds": 8.094,
+        "runtime_timings": {
+          "agent_init_seconds": 2.118012,
+          "conversation_seconds": 1.674536,
+          "prepare_seconds": 1.074475
+        },
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_post_projection_mutation_denied_before_upstream",
+        "outcome": "passed",
+        "seconds": 8.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_replay_has_no_provider_call_and_incomplete_stays_same_identity",
+        "outcome": "passed",
+        "seconds": 9.281,
+        "runtime_timings": {
+          "agent_init_seconds": 2.119539,
+          "conversation_seconds": 2.723405,
+          "prepare_seconds": 1.077144
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1894,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_request_middleware_missing_denied_before_upstream",
+        "outcome": "passed",
+        "seconds": 8.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 10568,
+        "exit_code": 0,
+        "seconds": 8.703
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 13036,
+        "exit_code": 0,
+        "seconds": 1.016
+      },
+      {
+        "kind": "worker.py",
+        "pid": 8356,
+        "exit_code": 0,
+        "seconds": 7.562
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 8920,
+        "exit_code": 0,
+        "seconds": 7.563
+      },
+      {
+        "kind": "worker.py",
+        "pid": 4452,
+        "exit_code": 0,
+        "seconds": 8.64
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 7584,
+        "exit_code": 0,
+        "seconds": 1.016
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 3452,
+        "exit_code": 0,
+        "seconds": 7.656
+      }
+    ],
+    "run_id": "1a03d1496a0548668043bb97f7ef0b65",
+    "exit_code": 0,
+    "seconds": 43.078
+  },
+  "result": {
+    "gate_a_runtime_tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "actual_sdk_measurements": [],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 43.25
+}

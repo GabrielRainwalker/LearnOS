@@ -1,0 +1,302 @@
+{
+  "tests": 2,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "browser_checks": 38,
+  "scenarios": [
+    {
+      "scenario": "test_A_sequential_full_verification_baseline",
+      "checks": [
+        "owned_context_destroyed",
+        "descendants_reaped",
+        "handles_released",
+        "capability_rotated",
+        "timed_single_post",
+        "timed_authoritative_phase",
+        "timed_controls_authorized",
+        "timed_no_external_requests",
+        "timed_single_post",
+        "timed_authoritative_phase",
+        "timed_controls_authorized",
+        "timed_no_external_requests",
+        "no_private_solution_output",
+        "no_model_reasoning_or_raw_output",
+        "no_private_assets",
+        "no_browser_errors",
+        "no_external_requests",
+        "only_session_capability_in_storage",
+        "no_source_in_storage"
+      ],
+      "real_provider_requests": 0,
+      "mock_generations": 2,
+      "operations": [
+        {
+          "operation": "attempt",
+          "browser": {
+            "browser_seconds": 38.383,
+            "operation_seconds": 38.33630000000075,
+            "post_wait_seconds": 5.000599999997765,
+            "get_wait_seconds": 0.31009999997541315,
+            "post_count": 1,
+            "get_count": 36
+          },
+          "supervisor": {
+            "lock_wait_seconds": 2.0999978005420417e-06,
+            "source_verification_seconds": 0.001916599998367019,
+            "request_projection_seconds": 0.005191500000364613,
+            "total_seconds": 37.954141599999275,
+            "journal_sqlite_seconds": 0.0065691000017977785,
+            "harness_transaction_seconds": 0.006875099999888334,
+            "harness_commit_seconds": 0.002266899999085581
+          },
+          "runtime": {
+            "verification_seconds": 28.21129899999869,
+            "worker_process_seconds": 9.222262999999657,
+            "envelope_validation_seconds": 2.7899997803615406e-05,
+            "gate_admission_seconds": 0.0001446999995096121,
+            "gate_forwarding_seconds": 1.0806035999994492,
+            "gate_cleanup_seconds": 0.47023260000059963,
+            "total_seconds": 37.91478690000076
+          },
+          "worker": {
+            "agent_init_seconds": 2.242532,
+            "conversation_seconds": 2.830173,
+            "tool_validation_seconds": 0.005946,
+            "harness_transaction_seconds": 0.016666,
+            "harness_commit_seconds": 0.002091,
+            "prepare_seconds": 1.251914
+          },
+          "forwarder": {
+            "accounting_reservation_seconds": 0.005267799999273848,
+            "forwarder_process_seconds": 1.0690116000005219,
+            "child_connect_seconds": 0.0056876999988162424,
+            "child_tls_seconds": 0.005821499999001389,
+            "child_write_headers_seconds": 0.0001846999984991271,
+            "child_write_body_seconds": 8.139999772538431e-05,
+            "child_response_headers_seconds": 0.0006419999990612268,
+            "child_response_body_seconds": 9.74000031419564e-05,
+            "child_response_validation_seconds": 0.00471079999988433,
+            "child_total_seconds": 0.8929392999998527,
+            "accounting_settlement_seconds": 0.003016800001205411
+          },
+          "fingerprints": {
+            "total_seconds": 28.21128299999691
+          }
+        },
+        {
+          "operation": "continue",
+          "browser": {
+            "browser_seconds": 38.291,
+            "operation_seconds": 38.26080000000074,
+            "post_wait_seconds": 5.00020000000298,
+            "get_wait_seconds": 0.24009999999776485,
+            "post_count": 1,
+            "get_count": 36
+          },
+          "supervisor": {
+            "lock_wait_seconds": 1.3999997463542968e-06,
+            "source_verification_seconds": 0.0015686999977333471,
+            "request_projection_seconds": 0.0034407000021019485,
+            "total_seconds": 37.37530269999843,
+            "journal_sqlite_seconds": 0.005719100001442712,
+            "harness_transaction_seconds": 0.0,
+            "harness_commit_seconds": 0.0
+          },
+          "runtime": {
+            "verification_seconds": 27.78133059999891,
+            "worker_process_seconds": 9.0808380999988,
+            "envelope_validation_seconds": 3.3299998904112726e-05,
+            "gate_admission_seconds": 0.00013419999959296547,
+            "gate_forwarding_seconds": 1.0881337999999232,
+            "gate_cleanup_seconds": 0.4811386000001221,
+            "total_seconds": 37.35203900000124
+          },
+          "worker": {
+            "agent_init_seconds": 2.241159,
+            "conversation_seconds": 2.831334,
+            "tool_validation_seconds": 0.005661,
+            "harness_transaction_seconds": 0.016111,
+            "harness_commit_seconds": 0.001836,
+            "prepare_seconds": 1.202923
+          },
+          "forwarder": {
+            "accounting_reservation_seconds": 0.0050735000004351605,
+            "forwarder_process_seconds": 1.0768654999992577,
+            "child_connect_seconds": 0.015379399999801535,
+            "child_tls_seconds": 0.00389530000029481,
+            "child_write_headers_seconds": 0.00018249999993713573,
+            "child_write_body_seconds": 8.27999974717386e-05,
+            "child_response_headers_seconds": 0.0006291999998211395,
+            "child_response_body_seconds": 0.00010069999916595407,
+            "child_response_validation_seconds": 0.002554700000473531,
+            "child_total_seconds": 0.9150891999997839,
+            "accounting_settlement_seconds": 0.0031025999996927567
+          },
+          "fingerprints": {
+            "total_seconds": 27.781316000000515
+          }
+        }
+      ],
+      "sequential_verification": true
+    },
+    {
+      "scenario": "test_B_bounded_parallel_full_verification",
+      "checks": [
+        "owned_context_destroyed",
+        "descendants_reaped",
+        "handles_released",
+        "capability_rotated",
+        "timed_single_post",
+        "timed_authoritative_phase",
+        "timed_controls_authorized",
+        "timed_no_external_requests",
+        "timed_single_post",
+        "timed_authoritative_phase",
+        "timed_controls_authorized",
+        "timed_no_external_requests",
+        "no_private_solution_output",
+        "no_model_reasoning_or_raw_output",
+        "no_private_assets",
+        "no_browser_errors",
+        "no_external_requests",
+        "only_session_capability_in_storage",
+        "no_source_in_storage"
+      ],
+      "real_provider_requests": 0,
+      "mock_generations": 2,
+      "operations": [
+        {
+          "operation": "attempt",
+          "browser": {
+            "browser_seconds": 28.289,
+            "operation_seconds": 28.22879999999702,
+            "post_wait_seconds": 5.00039999999851,
+            "get_wait_seconds": 0.21339999998733405,
+            "post_count": 1,
+            "get_count": 26
+          },
+          "supervisor": {
+            "lock_wait_seconds": 1.2999989849049598e-06,
+            "source_verification_seconds": 0.0016852000007929746,
+            "request_projection_seconds": 0.005399900001066271,
+            "total_seconds": 27.959342899997864,
+            "journal_sqlite_seconds": 0.006320700002106605,
+            "harness_transaction_seconds": 0.006337300001177937,
+            "harness_commit_seconds": 0.002413500002148794
+          },
+          "runtime": {
+            "verification_seconds": 18.465703000001668,
+            "worker_process_seconds": 8.978208399999858,
+            "envelope_validation_seconds": 2.1800002286909148e-05,
+            "gate_admission_seconds": 0.00013609999950858764,
+            "gate_forwarding_seconds": 1.0710975000001781,
+            "gate_cleanup_seconds": 0.4702877999989141,
+            "total_seconds": 27.923033900002338
+          },
+          "worker": {
+            "agent_init_seconds": 2.2376,
+            "conversation_seconds": 2.820281,
+            "tool_validation_seconds": 0.005705,
+            "harness_transaction_seconds": 0.016759,
+            "harness_commit_seconds": 0.001967,
+            "prepare_seconds": 1.114531
+          },
+          "forwarder": {
+            "accounting_reservation_seconds": 0.005426100000477163,
+            "forwarder_process_seconds": 1.0594793999989633,
+            "child_connect_seconds": 0.005730600001697894,
+            "child_tls_seconds": 0.00530820000130916,
+            "child_write_headers_seconds": 0.00018350000027567148,
+            "child_write_body_seconds": 8.490000254823826e-05,
+            "child_response_headers_seconds": 0.0008017000000108965,
+            "child_response_body_seconds": 0.00010820000170497224,
+            "child_response_validation_seconds": 0.004756199999974342,
+            "child_total_seconds": 0.8938980999992054,
+            "accounting_settlement_seconds": 0.0031226999999489635
+          },
+          "fingerprints": {
+            "application_seconds": 0.182657,
+            "hermes_code_seconds": 5.394662,
+            "hermes_provider_registry_seconds": 0.39925,
+            "dependencies_seconds": 18.356951,
+            "hermes_python_library_seconds": 4.686562,
+            "core_python_library_seconds": 10.464495,
+            "hermes_tls_data_seconds": 0.022085,
+            "budget_timezone_data_seconds": 0.772472,
+            "browser_driver_seconds": 0.08934,
+            "browser_api_seconds": 0.062038,
+            "pdf_toolchain_seconds": 0.212367,
+            "total_seconds": 18.465567
+          }
+        },
+        {
+          "operation": "continue",
+          "browser": {
+            "browser_seconds": 29.257,
+            "operation_seconds": 29.211199999999256,
+            "post_wait_seconds": 5.000599999997765,
+            "get_wait_seconds": 0.1922000000067056,
+            "post_count": 1,
+            "get_count": 27
+          },
+          "supervisor": {
+            "lock_wait_seconds": 2.1999985619913787e-06,
+            "source_verification_seconds": 0.0015282999993360136,
+            "request_projection_seconds": 0.003702300000441028,
+            "total_seconds": 28.192269499999384,
+            "journal_sqlite_seconds": 0.005684500003553694,
+            "harness_transaction_seconds": 0.0,
+            "harness_commit_seconds": 0.0
+          },
+          "runtime": {
+            "verification_seconds": 18.615262500003155,
+            "worker_process_seconds": 9.11075979999805,
+            "envelope_validation_seconds": 3.35000004270114e-05,
+            "gate_admission_seconds": 0.00014659999942523427,
+            "gate_forwarding_seconds": 1.112878500000079,
+            "gate_cleanup_seconds": 0.4342802999999549,
+            "total_seconds": 28.169358700000885
+          },
+          "worker": {
+            "agent_init_seconds": 2.204865,
+            "conversation_seconds": 2.981881,
+            "tool_validation_seconds": 0.005865,
+            "harness_transaction_seconds": 0.01685,
+            "harness_commit_seconds": 0.001911,
+            "prepare_seconds": 1.13165
+          },
+          "forwarder": {
+            "accounting_reservation_seconds": 0.00552639999659732,
+            "forwarder_process_seconds": 1.1014127999987977,
+            "child_connect_seconds": 0.015476900000066962,
+            "child_tls_seconds": 0.0037626000012096483,
+            "child_write_headers_seconds": 0.0001951000012923032,
+            "child_write_body_seconds": 8.329999764100648e-05,
+            "child_response_headers_seconds": 0.0006207999977050349,
+            "child_response_body_seconds": 9.990000035031699e-05,
+            "child_response_validation_seconds": 0.0026528999987931456,
+            "child_total_seconds": 0.924111799999082,
+            "accounting_settlement_seconds": 0.0027668000002449844
+          },
+          "fingerprints": {
+            "application_seconds": 0.169474,
+            "hermes_code_seconds": 5.379029,
+            "hermes_provider_registry_seconds": 0.433269,
+            "dependencies_seconds": 18.518196,
+            "hermes_python_library_seconds": 4.612702,
+            "core_python_library_seconds": 10.438584,
+            "hermes_tls_data_seconds": 0.02065,
+            "budget_timezone_data_seconds": 0.750507,
+            "browser_driver_seconds": 0.078097,
+            "browser_api_seconds": 0.062864,
+            "pdf_toolchain_seconds": 0.192582,
+            "total_seconds": 18.614982
+          }
+        }
+      ],
+      "sequential_verification": false
+    }
+  ],
+  "real_kimi_calls": 0
+}

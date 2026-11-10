@@ -1,0 +1,381 @@
+{
+  "name": "original",
+  "snapshot": "57d800b361f761e716c57816a8ccda9541cef51b0cdd28e508821de0572928b5",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 12792,
+  "stdout_sha256": "5596c903e8b93f8fb12af8ca570b6e187f81324e918d2f8d0f7c73e524254fd8",
+  "stderr_sha256": "81f4b9da9d92dea3b000a43a0d4a08d0c554ab8ca4bc570c194fd534ad1abd0b",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_harness.ContractTests.test_duplicate_json_keys_rejected",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.ContractTests.test_schema_has_no_mastery_output",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.ContractTests.test_wrong_types_and_enums_rejected",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_H0_corrected_item_does_not_become_new_evidence",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_all_content_hints_exclude_mastery",
+        "outcome": "passed",
+        "seconds": 0.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_context_omits_oracle_and_production_text",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_duplicate_input_idempotent_and_conflicting_replay_rejected",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_forged_submission_fields_rejected_without_learning_change",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_forged_turn_fields_and_prose_cannot_write_slots",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_format_incomplete_can_be_completed_without_intervention",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_fresh_unaided_positive_control_fills_only_one_slot",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_hint_cannot_be_downgraded",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_incomplete_attempt_identity_and_completion",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_incomplete_wrong_quantity_stays_pending",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_instruction_second_failure_uses_template",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_persistence_has_no_schedule_or_transcript_tables",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_ponder_acceptance",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_prose_early_reveal_and_second_violation_stop",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_repeated_turn_rejected",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_restart_after_hint_and_partial_retry",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_reveal_rejected",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_session_change_cannot_reset_assistance_for_same_item",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.HarnessTests.test_visibility_overridden_and_notes_never_rendered",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.StoreTests.test_ambiguous_database_version_is_rejected",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.StoreTests.test_existing_unrelated_database_is_not_initialized",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.StoreTests.test_unsupported_database_is_rejected_without_schema_changes",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.VerifierTests.test_inclusive_boundaries",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.VerifierTests.test_invalid_numbers_and_unknown_quantities",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.VerifierTests.test_missing_is_incomplete_not_error",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_harness.VerifierTests.test_ponder_numbers",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_changed_arguments_after_guard_cannot_write",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_context_reinjection_after_history_compaction_preserves_assistance",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_default_and_native_activation_fail_closed",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_handler_cannot_bypass_guard_or_runtime_identity",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_other_tools_blocked_and_raw_output_withheld",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_outgoing_wire_requires_exact_offline_admission",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_supported_execution_middleware_authorizes_one_exact_call",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_adapter.AdapterTests.test_unadmitted_source_history_does_not_capture_attempt",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 2356,
+        "exit_code": 0,
+        "seconds": 0.062
+      },
+      {
+        "kind": "runtime_checks.py",
+        "pid": 12640,
+        "exit_code": 0,
+        "seconds": 4.734
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 5.906
+  },
+  "result": {
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+    "core_adapter_unit_tests": 38,
+    "core_failures": 0,
+    "core_errors": 0,
+    "core_skips": 0,
+    "learner_facing_activation": "disabled",
+    "kimi_calls": 0,
+    "full_v1_acceptance": false,
+    "hermes_boundary_tests": 8,
+    "runtime_failures": 0,
+    "runtime_errors": 0,
+    "runtime_skips": 0,
+    "native_cli_isolation": "failed_negative_probe_activation_disabled",
+    "guard_events": [
+      "socket.getaddrinfo",
+      "credential_file"
+    ],
+    "unexpected_guard_events": [],
+    "guard_details": [
+      [
+        "socket.getaddrinfo",
+        [
+          "__call__",
+          "run",
+          "__call__",
+          "run",
+          "_callTestMethod",
+          "test_network_and_credentials_guards_active",
+          "getaddrinfo",
+          "audit"
+        ]
+      ],
+      [
+        "credential_file",
+        [
+          "run",
+          "__call__",
+          "run",
+          "_callTestMethod",
+          "test_network_and_credentials_guards_active",
+          "read_text",
+          "open",
+          "audit"
+        ]
+      ]
+    ],
+    "per_test": [
+      {
+        "id": "__main__.InstalledHermesTests.test_actual_final_transform_refuses_mastery_prose",
+        "seconds": 2.507035
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_actual_hook_after_compacted_history_restores_hint",
+        "seconds": 0.163854
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_actual_wire_clean_admission_and_source_sidecar_rejection",
+        "seconds": 0.155655
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_native_streaming_displays_unvalidated_text_before_final_transform",
+        "seconds": 0.143214
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_network_and_credentials_guards_active",
+        "seconds": 0.146304
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_real_discovery_hooks_dispatch_and_ponder",
+        "seconds": 0.17543
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_real_dispatch_blocks_forgery_and_file_tool",
+        "seconds": 0.164368
+      },
+      {
+        "id": "__main__.InstalledHermesTests.test_real_handler_rejects_registry_bypass",
+        "seconds": 0.159382
+      }
+    ],
+    "offline_tests_passed": true
+  },
+  "scratch_removed": true,
+  "seconds": 6.093
+}

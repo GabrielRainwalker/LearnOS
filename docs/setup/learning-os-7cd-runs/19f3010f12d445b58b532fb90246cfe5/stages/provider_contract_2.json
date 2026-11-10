@@ -1,0 +1,97 @@
+{
+  "name": "provider_contract_2",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 6020,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "b45650ff90e79b89c86972de12806d586142eb3a0711b8a919fb6b82150d4447",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.provider_contract_checks.ProviderContractTests.test_v4_timeout_restart_cannot_reuse_consumed_synthetic_authority",
+        "outcome": "passed",
+        "seconds": 13.0,
+        "runtime_timings": {
+          "agent_init_seconds": 2.178377,
+          "conversation_seconds": 6.065668,
+          "prepare_seconds": 1.121662
+        },
+        "forwarder": {
+          "code": "provider_timeout",
+          "stage": "response_header_wait",
+          "timeout_kind": "read",
+          "dispatch_evidence": "indeterminate",
+          "process_exit_code": 0,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.provider_contract_checks.ProviderContractTests.test_v4_unauthorized_id_is_accounted_but_never_rendered",
+        "outcome": "passed",
+        "seconds": 9.641,
+        "runtime_timings": {
+          "agent_init_seconds": 2.160463,
+          "conversation_seconds": 2.965193,
+          "prepare_seconds": 1.114104
+        },
+        "forwarder": {
+          "code": "invalid_provider_response",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "selection_not_authorized",
+          "http_status": 200,
+          "wire_bytes": 2446,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": false,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 6432,
+        "exit_code": 0,
+        "seconds": 12.14
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9904,
+        "exit_code": 0,
+        "seconds": 4.265
+      },
+      {
+        "kind": "worker.py",
+        "pid": 18092,
+        "exit_code": 0,
+        "seconds": 9.078
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 5264,
+        "exit_code": 0,
+        "seconds": 1.234
+      }
+    ],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 22.875
+  },
+  "result": {
+    "tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 23.078
+}

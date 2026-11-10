@@ -1,0 +1,54 @@
+[
+  {
+    "script": "browser_renderer_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "script": "surface_browser_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "script": "surface_browser_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "script": "live_browser_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "case": "software_rendering",
+    "checks": 61,
+    "renderer_checks": 6,
+    "failures": 0
+  },
+  {
+    "script": "browser_renderer_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "script": "surface_browser_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "script": "surface_browser_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "script": "live_browser_checks.cjs",
+    "exit_code": 0,
+    "stderr": ""
+  },
+  {
+    "case": "software_delayed_refresh",
+    "checks": 61,
+    "renderer_checks": 6,
+    "failures": 0
+  }
+]

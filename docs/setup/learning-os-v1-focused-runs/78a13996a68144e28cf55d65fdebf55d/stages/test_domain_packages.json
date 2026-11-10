@@ -1,0 +1,98 @@
+{
+  "name": "test_domain_packages",
+  "snapshot": "26eb619b61e98dc3a2d87667a7647fa3574223f49ce6c0d3a485e2f5dce5a635",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "78a13996a68144e28cf55d65fdebf55d",
+  "pid": 4812,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "8b9a42d9d8e1822b57fcab10da377f040208040b6336f15450f7f0fa0e2d490b",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_arithmetic_verification_is_exact_existing_oracle",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_canonical_instructions_keep_existing_text_and_levels",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_contract_hash_binds_the_package_implementation_not_only_metadata",
+        "outcome": "passed",
+        "seconds": 0.125,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_descriptors_contain_no_oracle_or_instruction_text",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_exactly_two_trusted_versions_no_programming",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_foreign_fields_and_forged_mastery_rejected",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_input_schema_has_only_the_domain_fields_and_no_mastery_writer",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_ponder_verification_keeps_tolerances_and_numeric_scope",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_registry_and_descriptors_are_immutable",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_strict_submission_contract_uses_existing_numeric_validation",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_domain_packages.DomainPackageTests.test_target_and_slots_are_unchanged",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "78a13996a68144e28cf55d65fdebf55d",
+    "exit_code": 0,
+    "seconds": 0.203
+  },
+  "scratch_removed": true,
+  "seconds": 0.391
+}

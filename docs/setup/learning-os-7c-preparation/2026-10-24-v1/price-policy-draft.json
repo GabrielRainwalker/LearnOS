@@ -1,0 +1,26 @@
+{
+  "billing_granularity": null,
+  "cache_read_usd_per_million": "0.30",
+  "cache_write_usd_per_million": {
+    "1h": "6.00",
+    "5m": "3.00"
+  },
+  "currency": null,
+  "endpoint": "https://api.moonshot.ai/v1/chat/completions",
+  "expires_at": 1792935136,
+  "input_usd_per_million": "3.00",
+  "model": "kimi-k3",
+  "output_usd_per_million": "15.00",
+  "provider_rounding": null,
+  "reasoning_accounting": "included_in_completion_tokens",
+  "retrieved_at": 1792848736,
+  "review": null,
+  "source_snapshots": {
+    "public-sources.json": "b4c7b7ac8c87b35e7513c98d80f45dfbcbfcbbeb5dc53f520e2240f1d3cf31e6",
+    "pricing-observation.json": "c3884af5a3172c54dac74a2b1d12f8d65aadda3f629958b3865b0619bfbabca0"
+  },
+  "tax_bound": null,
+  "tax_treatment": "excluded",
+  "version": "kimi-k3-review-draft-2026-10-24-v1",
+  "write_accounting": "additive_conservative"
+}

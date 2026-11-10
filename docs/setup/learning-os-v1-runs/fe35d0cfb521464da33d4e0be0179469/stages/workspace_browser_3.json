@@ -1,0 +1,70 @@
+{
+  "name": "workspace_browser_3",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 1252,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "d5c600aba554d69c6e5bb0733245db52f108057e6422738cff353b80bfc85a6f",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.workspace_browser_checks.WorkspaceBrowserTests.test_workspace_read_failure_has_explicit_read_only_recovery",
+        "outcome": "passed",
+        "seconds": 2.813,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 8888,
+        "exit_code": 0,
+        "seconds": 1.797
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 3.141
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 19,
+    "scenarios": [
+      {
+        "scenario": "test_workspace_read_failure_has_explicit_read_only_recovery",
+        "checks": [
+          "failed_workspace_read_keeps_selection_disabled",
+          "safe_workspace_failure",
+          "read_only_recovery_restores_workspace",
+          "approved_goal_choices",
+          "approved_material_choices",
+          "supported_activity_choices",
+          "exact_pdf_locator",
+          "regression_authority_disclosed",
+          "no_invented_review_dates",
+          "activity_filter_is_selection_only",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "failed_read_creates_no_attempt",
+          "recovery_generates_no_model_request"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 3.343
+}

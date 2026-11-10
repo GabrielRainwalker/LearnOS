@@ -1,0 +1,49 @@
+{
+  "name": "test_surface_activation",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 17684,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "359b2bf519c354a56444036bf1187eb43f3fcceceb1900065fd8241f393f4baa",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_surface_activation.ActivationTests.test_changed_code_invalidates_fingerprint",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_surface_activation.ActivationTests.test_default_activation_denied",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_surface_activation.ActivationTests.test_json_report_cannot_authorize_surface",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_surface_activation.ActivationTests.test_stale_commit_configuration_or_manifest_denies",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 0.266
+  },
+  "scratch_removed": true,
+  "seconds": 0.453
+}

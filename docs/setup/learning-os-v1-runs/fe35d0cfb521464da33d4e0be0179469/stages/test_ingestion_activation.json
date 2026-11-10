@@ -1,0 +1,63 @@
+{
+  "name": "test_ingestion_activation",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 7328,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "5a58e9547e64048019cc2512471e94a0c48de66a3e48138514815d195a2abaa5",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_every_original_test_is_retained",
+        "outcome": "passed",
+        "seconds": 0.203,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_incomplete_aggregate_is_never_certified",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_legacy_or_historical_report_refused_before_tests",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_mandatory_new_stages_are_unique_and_last_browser_checks_retained",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_private_source_state_cannot_use_unprotected_repository_paths",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_ingestion_activation.IngestionActivationTests.test_saved_report_never_authorizes_activation",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 0.453
+  },
+  "scratch_removed": true,
+  "seconds": 0.625
+}

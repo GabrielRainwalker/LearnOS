@@ -1,0 +1,73 @@
+{
+  "name": "session_runtime_checks_03",
+  "snapshot": "c25da11e8087fc520733b88ee629bc8d7c48c0ff80251d8a877f7deda308dc59",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 16412,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "f68ab16201e6067d8c4bfa53fb8fdd94a6dba216d418a935c09c258236be4580",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.session_runtime_checks.CompleteSessionRuntimeTests.test_restart_after_hint_keeps_identity_and_assistance",
+        "outcome": "passed",
+        "seconds": 13.313,
+        "runtime_timings": {
+          "agent_init_seconds": 1.413454,
+          "conversation_seconds": 1.971583,
+          "prepare_seconds": 0.724468
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1630,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.session_runtime_checks.CompleteSessionRuntimeTests.test_unsupported_quantities_stop_without_calling_model",
+        "outcome": "passed",
+        "seconds": 0.547,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 14852,
+        "exit_code": 0,
+        "seconds": 6.093
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 12400,
+        "exit_code": 0,
+        "seconds": 0.641
+      },
+      {
+        "kind": "worker.py",
+        "pid": 15116,
+        "exit_code": 0,
+        "seconds": 6.093
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15232,
+        "exit_code": 0,
+        "seconds": 0.656
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 14.031
+  },
+  "result": {
+    "tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 14.203
+}

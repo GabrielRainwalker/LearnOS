@@ -1,0 +1,137 @@
+{
+  "name": "preparation_runtime_checks",
+  "snapshot": "8f83852f376f027b8041c77198080a6f39f911f6320abf8396623a7a74d0eb69",
+  "exit_code": 1,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17ce1226f3074d85bb3d9c446f96d7c1",
+  "pid": 10236,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "b4997a607cf907e2756df5fc3aace1bc5b9f2401610680f5218ec22bbc30f04c",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.preparation_runtime_checks.PreparationRuntimeTests.test_current_harness_permitted_set_is_broader_than_future_H1_call_scope",
+        "outcome": "passed",
+        "seconds": 0.625,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.preparation_runtime_checks.PreparationRuntimeTests.test_general_approval_or_draft_exception_never_arms_real_path",
+        "outcome": "passed",
+        "seconds": 0.594,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.preparation_runtime_checks.PreparationRuntimeTests.test_ponder_h1_v4_actual_sdk_specimen_has_complete_public_binding",
+        "outcome": "error",
+        "traceback": {
+          "type": "ForwardingError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "preparation_runtime_checks.py",
+              "line": 73,
+              "function": "test_ponder_h1_v4_actual_sdk_specimen_has_complete_public_binding"
+            },
+            {
+              "file": "m7_runtime_checks.py",
+              "line": 67,
+              "function": "run_action"
+            },
+            {
+              "file": "smoke_transport.py",
+              "line": 83,
+              "function": "run"
+            },
+            {
+              "file": "session.py",
+              "line": 43,
+              "function": "run"
+            },
+            {
+              "file": "session.py",
+              "line": 71,
+              "function": "_run"
+            }
+          ]
+        },
+        "seconds": 9.781,
+        "runtime_timings": {
+          "agent_init_seconds": 2.159532,
+          "conversation_seconds": 2.985078,
+          "prepare_seconds": 1.114915
+        },
+        "forwarder": {
+          "code": "output_limit",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "output_limit",
+          "http_status": 200,
+          "wire_bytes": 2405,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "assistant_content_present": false,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.preparation_runtime_checks.PreparationRuntimeTests.test_request_state_or_body_mutation_fails_before_upstream",
+        "outcome": "passed",
+        "seconds": 6.594,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 2464,
+        "exit_code": 0,
+        "seconds": 9.015
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 11176,
+        "exit_code": 0,
+        "seconds": 1.187
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13852,
+        "exit_code": 1,
+        "seconds": 5.922
+      }
+    ],
+    "run_id": "17ce1226f3074d85bb3d9c446f96d7c1",
+    "exit_code": 1,
+    "seconds": 17.891
+  },
+  "result": {
+    "tests": 4,
+    "failures": 0,
+    "errors": 1,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 18.094
+}

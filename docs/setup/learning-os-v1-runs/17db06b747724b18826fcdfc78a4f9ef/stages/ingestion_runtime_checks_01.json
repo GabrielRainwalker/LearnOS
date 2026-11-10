@@ -1,0 +1,116 @@
+{
+  "name": "ingestion_runtime_checks_01",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 2564,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "bca554bbd1607267c6ad9cdd778489e36b3b65e442352d4875e949eda1a3d749",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.ingestion_runtime_checks.IngestionRuntimeTests.test_actual_hermes_h1_retry_assisted_correction",
+        "outcome": "passed",
+        "seconds": 19.047,
+        "runtime_timings": {
+          "agent_init_seconds": 2.138464,
+          "conversation_seconds": 2.733152,
+          "prepare_seconds": 1.088334
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1575,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.ingestion_runtime_checks.IngestionRuntimeTests.test_actual_wire_excludes_sources_gold_and_crystallography",
+        "outcome": "passed",
+        "seconds": 9.391,
+        "runtime_timings": {
+          "agent_init_seconds": 2.15926,
+          "conversation_seconds": 2.721507,
+          "prepare_seconds": 1.095395
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1601,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.ingestion_runtime_checks.IngestionRuntimeTests.test_correct_exposed_attempt_uses_no_model",
+        "outcome": "passed",
+        "seconds": 0.703,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.ingestion_runtime_checks.IngestionRuntimeTests.test_forged_mastery_and_extra_fields_rejected",
+        "outcome": "passed",
+        "seconds": 0.688,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.ingestion_runtime_checks.IngestionRuntimeTests.test_incomplete_draft_and_restart_preserve_identity",
+        "outcome": "passed",
+        "seconds": 0.671,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 13240,
+        "exit_code": 0,
+        "seconds": 8.922
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 11980,
+        "exit_code": 0,
+        "seconds": 1.047
+      },
+      {
+        "kind": "worker.py",
+        "pid": 15772,
+        "exit_code": 0,
+        "seconds": 8.719
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 2096,
+        "exit_code": 0,
+        "seconds": 1.015
+      },
+      {
+        "kind": "worker.py",
+        "pid": 4880,
+        "exit_code": 0,
+        "seconds": 8.64
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 6652,
+        "exit_code": 0,
+        "seconds": 1.046
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 30.687
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 30.891
+}

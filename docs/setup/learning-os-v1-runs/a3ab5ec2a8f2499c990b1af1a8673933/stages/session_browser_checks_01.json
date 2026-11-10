@@ -1,0 +1,257 @@
+{
+  "name": "session_browser_checks_01",
+  "snapshot": "2dcdf7fda4fe6fd05932259d6999c07067be74c70f24539d5d1ee00645f92ca6",
+  "exit_code": 1,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "a3ab5ec2a8f2499c990b1af1a8673933",
+  "pid": 18480,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "ed493034f5fe5f7df4241c63c64bc6dece68cdd67e99580bc3a5fc9941a1e823",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_A_independent_numerical_success",
+        "outcome": "error",
+        "traceback": {
+          "type": "ExceptionGroup",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 671,
+              "function": "doCleanups"
+            },
+            {
+              "file": "case.py",
+              "line": 597,
+              "function": "_callCleanup"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 52,
+              "function": "shutdown"
+            }
+          ]
+        },
+        "seconds": 3.579,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_B_assisted_correction_and_targeted_hint",
+        "outcome": "error",
+        "traceback": {
+          "type": "ExceptionGroup",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 671,
+              "function": "doCleanups"
+            },
+            {
+              "file": "case.py",
+              "line": 597,
+              "function": "_callCleanup"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 52,
+              "function": "shutdown"
+            }
+          ]
+        },
+        "seconds": 4.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_C_incomplete_attempt_same_identity",
+        "outcome": "passed",
+        "seconds": 5.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_D_invalid_instruction_id_is_withheld",
+        "outcome": "failure",
+        "traceback": {
+          "type": "AssertionError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 121,
+              "function": "test_D_invalid_instruction_id_is_withheld"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 61,
+              "function": "command"
+            },
+            {
+              "file": "case.py",
+              "line": 721,
+              "function": "assertFalse"
+            }
+          ]
+        },
+        "seconds": 9.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_E_refresh_saved_draft_and_unsubmitted_marker",
+        "outcome": "passed",
+        "seconds": 5.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 9752,
+        "exit_code": 1,
+        "seconds": 3.062
+      },
+      {
+        "kind": "test_child",
+        "pid": 20412,
+        "exit_code": 1,
+        "seconds": 3.172
+      },
+      {
+        "kind": "test_child",
+        "pid": 3732,
+        "exit_code": 0,
+        "seconds": 1.797
+      },
+      {
+        "kind": "test_child",
+        "pid": 5892,
+        "exit_code": 0,
+        "seconds": 2.703
+      },
+      {
+        "kind": "test_child",
+        "pid": 20212,
+        "exit_code": 0,
+        "seconds": 2.656
+      },
+      {
+        "kind": "test_child",
+        "pid": 18368,
+        "exit_code": 124,
+        "seconds": 5.641
+      },
+      {
+        "kind": "test_child",
+        "pid": 19460,
+        "exit_code": 0,
+        "seconds": 2.234
+      },
+      {
+        "kind": "test_child",
+        "pid": 14344,
+        "exit_code": 0,
+        "seconds": 2.343
+      }
+    ],
+    "run_id": "a3ab5ec2a8f2499c990b1af1a8673933",
+    "exit_code": 1,
+    "seconds": 27.062
+  },
+  "result": {
+    "tests": 5,
+    "failures": 3,
+    "errors": 2,
+    "skips": 0,
+    "browser_checks": 25,
+    "scenarios": [
+      {
+        "scenario": "test_A_independent_numerical_success",
+        "checks": [],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_B_assisted_correction_and_targeted_hint",
+        "checks": [],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_C_incomplete_attempt_same_identity",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "submission_completed",
+          "reload_preserves_view",
+          "feedback_restored",
+          "submission_completed",
+          "summary_visible",
+          "no_conceptual_inference",
+          "no_mastery_claim",
+          "no_review_dates",
+          "mutating_controls_disabled",
+          "summary_category"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_D_invalid_instruction_id_is_withheld",
+        "checks": [],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_E_refresh_saved_draft_and_unsubmitted_marker",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "unsaved_marked",
+          "draft_acknowledged",
+          "reload_preserves_view",
+          "saved_draft_restored",
+          "all_output_channels_private",
+          "no_executable_learner_markup",
+          "no_external_requests"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 27.297
+}

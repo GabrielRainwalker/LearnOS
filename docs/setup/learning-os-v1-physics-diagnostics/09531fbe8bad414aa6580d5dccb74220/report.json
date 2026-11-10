@@ -1,0 +1,171 @@
+{
+  "completed_stages": 1,
+  "release_issued": false,
+  "real_kimi_calls": 0,
+  "run_id": "09531fbe8bad414aa6580d5dccb74220",
+  "scope": "physics-public-prompt-diagnostic-not-release",
+  "fingerprints": {
+    "application": "31bae3ea786846a6ef5fe3fb62265895930ddf068dc820502ae6480681bcd45a",
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696"
+  },
+  "stages": [
+    {
+      "name": "library_browser_checks_1",
+      "snapshot": "915bf3d385e420bbd720d0ba5857f128e100c89599da5ae3c3ad486ce2667b36",
+      "exit_code": 0,
+      "timeout": false,
+      "remaining_pids": [],
+      "run_id": "09531fbe8bad414aa6580d5dccb74220",
+      "pid": 6096,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "cfb49b869e50541f30bf63b8727b0376e02e26c8f6af0273c13662b85f1df80d",
+      "telemetry": {
+        "tests": [
+          {
+            "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_independent_arithmetic_and_physics_public_parameters",
+            "outcome": "passed",
+            "seconds": 24.828,
+            "runtime_timings": {},
+            "forwarder": {}
+          }
+        ],
+        "processes": [
+          {
+            "kind": "pdf.py",
+            "pid": 2936,
+            "exit_code": 0,
+            "seconds": 0.5
+          },
+          {
+            "kind": "pdf.py",
+            "pid": 14068,
+            "exit_code": 0,
+            "seconds": 0.5
+          },
+          {
+            "kind": "pdf.py",
+            "pid": 6656,
+            "exit_code": 0,
+            "seconds": 0.484
+          },
+          {
+            "kind": "pdf.py",
+            "pid": 5680,
+            "exit_code": 0,
+            "seconds": 0.516
+          },
+          {
+            "kind": "test_child",
+            "pid": 10104,
+            "exit_code": 0,
+            "seconds": 2.235
+          },
+          {
+            "kind": "test_child",
+            "pid": 12068,
+            "exit_code": 0,
+            "seconds": 3.25
+          },
+          {
+            "kind": "test_child",
+            "pid": 16308,
+            "exit_code": 0,
+            "seconds": 7.313
+          },
+          {
+            "kind": "test_child",
+            "pid": 15984,
+            "exit_code": 0,
+            "seconds": 3.25
+          },
+          {
+            "kind": "test_child",
+            "pid": 12392,
+            "exit_code": 0,
+            "seconds": 7.218
+          }
+        ],
+        "run_id": "09531fbe8bad414aa6580d5dccb74220",
+        "exit_code": 0,
+        "seconds": 27.282
+      },
+      "result": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skips": 0,
+        "browser_checks": 54,
+        "scenarios": [
+          {
+            "scenario": "test_independent_arithmetic_and_physics_public_parameters",
+            "checks": [
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "specific_library_form",
+              "legacy_form_absent",
+              "library_authoritative_phase",
+              "no_private_solution",
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "operation_reconciled",
+              "safe_status",
+              "library_summary_visible",
+              "library_summary_result",
+              "library_no_unearned_mastery",
+              "no_private_output",
+              "no_active_markup",
+              "no_external_traffic",
+              "no_persisted_learner_storage",
+              "only_current_capability",
+              "no_prior_context_history",
+              "capability_removed_from_url",
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "specific_library_form",
+              "no_unauthorized_physics_formula",
+              "legacy_form_absent",
+              "library_authoritative_phase",
+              "no_private_solution",
+              "previous_context_destroyed",
+              "descendants_joined",
+              "handles_released",
+              "new_context_opened",
+              "specific_library_form",
+              "no_unauthorized_physics_formula",
+              "legacy_form_absent",
+              "library_authoritative_phase",
+              "no_private_solution",
+              "operation_reconciled",
+              "safe_status",
+              "library_summary_visible",
+              "library_summary_result",
+              "library_no_unearned_mastery",
+              "no_private_output",
+              "no_active_markup",
+              "no_external_traffic",
+              "no_persisted_learner_storage",
+              "only_current_capability",
+              "no_prior_context_history",
+              "capability_removed_from_url"
+            ],
+            "mock_calls": 0
+          }
+        ],
+        "real_kimi_calls": 0
+      },
+      "scratch_removed": true,
+      "seconds": 27.485
+    }
+  ],
+  "focused_passed": true,
+  "full_certification": false,
+  "live_activation_permitted": false,
+  "real_state_activation_permitted": false,
+  "fourth_grant_permitted": false
+}

@@ -1,0 +1,54 @@
+{
+  "kind": "anonymous_public_docs_only_no_api_calls",
+  "sources": [
+    {
+      "url": "https://platform.kimi.ai/docs/pricing/chat",
+      "retrieved_at_utc": "2026-10-25T15:00:46.731957+00:00",
+      "http_status": 200,
+      "entity_bytes": 300661,
+      "entity_sha256": "4c35095bd3220bc284af0e274a5e67869f6f9cc898e56e21ca26c6d9568fd47a"
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/api/chat",
+      "retrieved_at_utc": "2026-10-25T15:00:47.807723+00:00",
+      "http_status": 200,
+      "entity_bytes": 905800,
+      "entity_sha256": "01c52616f12f82b2d9f5bcb2aff38f6a401ad3ba9d39ba9134f86e97ae675a87"
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/api/balance",
+      "retrieved_at_utc": "2026-10-25T15:00:48.355621+00:00",
+      "http_status": 200,
+      "entity_bytes": 431963,
+      "entity_sha256": "61d5b597ef26319486c5971576af53f3c81dbb19853c41e07e353dfdd8a292c6"
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/org-best-practice",
+      "retrieved_at_utc": "2026-10-25T15:00:49.701158+00:00",
+      "http_status": 200,
+      "entity_bytes": 439006,
+      "entity_sha256": "6fed9ab46adc53ed3c9f2fc3b3b953d0548d0ace35605bd24914831caf61f25a"
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart",
+      "retrieved_at_utc": "2026-10-25T15:00:50.201522+00:00",
+      "http_status": 200,
+      "entity_bytes": 581273,
+      "entity_sha256": "ef53ff2cf2e19fcd630c463e21bba56a3f85d961e76f5b5a8dad06459db5ed07"
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/guide/context-caching",
+      "retrieved_at_utc": "2026-10-25T15:00:50.663264+00:00",
+      "http_status": 200,
+      "entity_bytes": 405158,
+      "entity_sha256": "cb7d43bff9482e4841e0ec6f77372bc9a238080380fa13644b7628abf4bc49a5"
+    },
+    {
+      "url": "https://platform.kimi.ai/docs/agreement/modeluse",
+      "retrieved_at_utc": "2026-10-25T15:00:51.743041+00:00",
+      "http_status": 200,
+      "entity_bytes": 356132,
+      "entity_sha256": "8b9413eff15162407d7e75a9effd7edf969d4442156d593c36e1325e0ed3a440"
+    }
+  ]
+}

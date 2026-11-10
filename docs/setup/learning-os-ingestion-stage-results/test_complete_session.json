@@ -1,0 +1,180 @@
+{
+  "name": "test_complete_session",
+  "snapshot": "991ced765a86d92b8ad7f12c445683d787e70877a101d9bca31c8c8602f58fa5",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 15460,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "3643ca729c744b39a6b96ab0ed9db51c709ae6aa7821293c73a35f2212b35774",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_assisted_correction_does_not_grant_mastery",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_both_revocation_and_browser_proof_required",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_capture_clears_draft_in_same_transaction",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_closed_request_has_no_source_or_private_summary",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_draft_extra_fields_and_wrong_phase_rejected",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_draft_restart_replay_and_conflict",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_finish_correct_session_and_restart_summary",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_finish_input_requires_both_boundaries",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_incomplete_identity_survives_restart",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_independent_success_records_only_existing_evidence",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_legacy_resume_never_rewinds_or_changes_attempt",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_missing_or_tampered_persisted_evidence_fails_closed",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_model_ids_remain_state_authorized",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_new_session_input_has_source_and_no_attempt",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_one_targeted_intervention_for_same_gap",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_other_diagnosis_not_rewritten_into_supported_intervention",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_revocation_is_durable_and_duplicate_start_is_idempotent",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_save_draft_does_not_submit_or_grant_evidence",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_source_cannot_reopen_after_attempt_started",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_submitting_while_input_is_forbidden",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_tutor_stop_after_hint_does_not_reclassify_pending_retry",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_tutor_stop_does_not_reclassify_supported_gap",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_complete_session.CompleteSessionTests.test_wrong_other_quantity_has_no_targeted_hint",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "exit_code": 0,
+    "seconds": 0.641
+  },
+  "scratch_removed": true,
+  "seconds": 0.781
+}

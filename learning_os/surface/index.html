@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learning_OS · Ponder offline</title>
+<style>
+body{font:17px system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#18302f;background:#f5f7f4}h1{font-size:26px}label{display:block;margin:16px 0 6px}textarea,input{box-sizing:border-box;width:100%;padding:10px;font:inherit;border:1px solid #829b96;border-radius:5px}textarea{min-height:120px}button{padding:10px 18px;margin:18px 8px 0 0;font:inherit;background:#235f52;color:white;border:0;border-radius:5px}button:disabled{opacity:.45}li{padding:10px 0}#status{min-height:24px}small{color:#49655f}
+</style>
+<h1>Learning_OS</h1><small>Ponder · transporte simulado local</small>
+<p id="target"></p><p id="parameters" aria-label="Dados do exercício"></p><p id="phase"></p><p id="status" role="status"></p>
+<ol id="instructions" aria-label="Instruções aceitas"></ol>
+<section id="reading" hidden><h2>Leitura mínima</h2><div id="source"></div><button id="ready" type="button">Fechar fonte e tentar</button></section>
+<form id="attempt">
+<label for="production">Sua produção: fórmulas e conta</label><textarea id="production" required maxlength="4000"></textarea>
+<label for="dhkl_nm">dhkl (nm)</label><input id="dhkl_nm" inputmode="decimal" autocomplete="off">
+<label for="theta_deg">theta (graus)</label><input id="theta_deg" inputmode="decimal" autocomplete="off">
+<label for="two_theta_deg">2theta (graus)</label><input id="two_theta_deg" inputmode="decimal" autocomplete="off">
+<button id="submit" type="submit">Enviar tentativa</button>
+</form><button id="continue" type="button">Continuar</button><button id="stop" type="button">Encerrar</button>
+<section id="draft-controls" hidden><button id="save-draft" type="button">Salvar rascunho</button><p id="saved" role="status"></p></section>
+<section id="work-panel" hidden><h2>Seu trabalho enviado</h2><div id="work"></div></section>
+<section id="summary-panel" hidden><h2>Resumo da sessão</h2><div id="summary"></div></section>
+<script>
+/* COMPLETE_SESSION_UI */
+if(document.documentElement.dataset.mode!=='complete-offline'){
+const fragment=location.hash.slice(1);
+if(fragment)sessionStorage.setItem('learning-os-session',fragment);
+history.replaceState(null,'','/');
+const capability=sessionStorage.getItem('learning-os-session')||'';
+let state=null,busy=false;
+const el=id=>document.getElementById(id);
+const messages={incomplete:'Tentativa incompleta. Continue sua produção.',correct:'Verificação numérica aceita.',accepted:'Instrução aceita.',withheld:'Resposta retida.',interrupted:'Operação interrompida. Continue explicitamente.'};
+const reasons={budget_exceeded:'Limite de gastos atingido. Sua tentativa foi preservada.',request_too_large:'Produção retida pelo limite de contexto. Sua tentativa foi preservada.',rate_limited:'Limite de requisições atingido. Nenhuma repetição automática.',concurrency_limited:'Uma operação anterior precisa de revisão. Sua tentativa foi preservada.'};
+function controls(){el('submit').disabled=busy||!state||state.stopped||state.phase!=='ClosedAttempt';el('continue').disabled=busy||!state||state.stopped||!(state.phase==='Intervene'||(state.phase==='Diagnose'&&state.attempt_status==='incorrect'));el('stop').disabled=busy||!state||state.stopped;}
+async function refresh(restoreFeedback=true){const response=await fetch('/api/session',{headers:{'X-Learning-OS-Session':capability},cache:'no-store'});if(!response.ok)throw new Error('unavailable');state=await response.json();el('target').textContent=state.target;const p=state.parameters;el('parameters').textContent=`Cobre (${p.material}), estrutura ${p.structure}. a = ${p.a_nm.replace('.',',')} nm; planos (${p.hkl.join('')}); λ = ${p.wavelength_nm.replace('.',',')} nm; n = ${p.order}.`;el('phase').textContent=state.phase+' · '+state.hint_level;if(restoreFeedback)el('status').textContent=state.stopped?'':messages[state.attempt_status]||'';el('instructions').replaceChildren();for(const instruction of state.instructions){const row=document.createElement('li');row.textContent=instruction;el('instructions').append(row);}controls();}
+async function operate(kind,body=''){if(busy||!state)return;busy=true;controls();el('status').textContent='Processando.';try{const response=await fetch('/api/'+kind,{method:'POST',headers:{'Content-Type':'application/json','X-Learning-OS-Session':capability,'X-Learning-OS-Request':state.request_id},body});if(!response.ok)throw new Error('refused');const receipt=await response.json();el('status').textContent=reasons[receipt.reason]||messages[receipt.status]||'Operação concluída.';if(kind==='attempt'){el('production').value='';for(const key of ['dhkl_nm','theta_deg','two_theta_deg'])el(key).value='';}await refresh(false);}catch{el('status').textContent='Operação indisponível.';}finally{busy=false;controls();}}
+el('attempt').addEventListener('submit',event=>{event.preventDefault();const values={};for(const key of ['dhkl_nm','theta_deg','two_theta_deg']){const value=el(key).value.trim();if(value)values[key]=value;}operate('attempt',JSON.stringify({production:el('production').value,values}));});
+el('continue').addEventListener('click',()=>operate('continue'));el('stop').addEventListener('click',()=>operate('stop'));
+refresh().catch(()=>{el('status').textContent='Sessão indisponível.';controls();});
+}
+</script></html>

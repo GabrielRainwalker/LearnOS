@@ -1,0 +1,82 @@
+[
+  {
+    "iteration": 1,
+    "seconds": 3.64,
+    "failed": false,
+    "events": [
+      {
+        "event": "ready"
+      },
+      {
+        "event": "closed"
+      }
+    ]
+  },
+  {
+    "iteration": 2,
+    "seconds": 3.703,
+    "failed": false,
+    "events": [
+      {
+        "event": "ready"
+      },
+      {
+        "event": "closed"
+      }
+    ]
+  },
+  {
+    "iteration": 3,
+    "seconds": 3.485,
+    "failed": false,
+    "events": [
+      {
+        "event": "ready"
+      },
+      {
+        "event": "closed"
+      }
+    ]
+  },
+  {
+    "iteration": 4,
+    "seconds": 3.297,
+    "failed": false,
+    "events": [
+      {
+        "event": "ready"
+      },
+      {
+        "event": "closed"
+      }
+    ]
+  },
+  {
+    "iteration": 5,
+    "seconds": 3.093,
+    "failed": false,
+    "events": [
+      {
+        "event": "ready"
+      },
+      {
+        "event": "closed"
+      }
+    ]
+  },
+  {
+    "iteration": 6,
+    "seconds": 5.313,
+    "failed": true,
+    "events": [
+      {
+        "event": "launch_error"
+      },
+      {
+        "event": "failed",
+        "type": "Error",
+        "stage": "launch"
+      }
+    ]
+  }
+]

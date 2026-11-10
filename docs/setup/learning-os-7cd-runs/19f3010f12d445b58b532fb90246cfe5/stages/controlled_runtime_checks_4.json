@@ -1,0 +1,64 @@
+{
+  "name": "controlled_runtime_checks_4",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 19348,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "a4b9f282ea629caaa24e4b10604a9c3171ea952c5df241578d295c80622ebb58",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.controlled_runtime_checks.ControlledRuntimeTests.test_timeout_consumed_ticket_is_uncertain_after_restart_without_retry",
+        "outcome": "passed",
+        "seconds": 16.25,
+        "runtime_timings": {
+          "agent_init_seconds": 2.148929,
+          "conversation_seconds": 6.478311,
+          "prepare_seconds": 1.119485
+        },
+        "forwarder": {
+          "code": "provider_timeout",
+          "stage": "response_header_wait",
+          "timeout_kind": "read",
+          "dispatch_evidence": "indeterminate",
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "sdk_wire.py",
+        "pid": 17508,
+        "exit_code": 0,
+        "seconds": 2.5
+      },
+      {
+        "kind": "worker.py",
+        "pid": 17784,
+        "exit_code": 0,
+        "seconds": 12.531
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 18664,
+        "exit_code": 0,
+        "seconds": 4.172
+      }
+    ],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 16.453
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 16.625
+}

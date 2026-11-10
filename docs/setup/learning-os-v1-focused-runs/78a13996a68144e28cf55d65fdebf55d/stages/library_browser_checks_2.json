@@ -1,0 +1,158 @@
+{
+  "name": "library_browser_checks_2",
+  "snapshot": "26eb619b61e98dc3a2d87667a7647fa3574223f49ce6c0d3a485e2f5dce5a635",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "78a13996a68144e28cf55d65fdebf55d",
+  "pid": 12432,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "921901f71e3d659deb3cfdd28222812cadaa475b69ca9307e22e9009d303a227",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_trace_h1_retry_is_assisted_prediction_without_execution",
+        "outcome": "passed",
+        "seconds": 36.641,
+        "runtime_timings": {
+          "agent_init_seconds": 2.208268,
+          "conversation_seconds": 2.96662,
+          "prepare_seconds": 1.09325
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1778,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 14856,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 8912,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 7176,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 13484,
+        "exit_code": 0,
+        "seconds": 0.468
+      },
+      {
+        "kind": "test_child",
+        "pid": 9796,
+        "exit_code": 0,
+        "seconds": 2.297
+      },
+      {
+        "kind": "test_child",
+        "pid": 15200,
+        "exit_code": 0,
+        "seconds": 3.516
+      },
+      {
+        "kind": "test_child",
+        "pid": 8168,
+        "exit_code": 0,
+        "seconds": 29.297
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13044,
+        "exit_code": 0,
+        "seconds": 9.25
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 16008,
+        "exit_code": 0,
+        "seconds": 1.063
+      },
+      {
+        "kind": "worker.py",
+        "pid": 5032,
+        "exit_code": 0,
+        "seconds": 9.11
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15788,
+        "exit_code": 0,
+        "seconds": 1.047
+      }
+    ],
+    "run_id": "78a13996a68144e28cf55d65fdebf55d",
+    "exit_code": 0,
+    "seconds": 39.0
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 39,
+    "scenarios": [
+      {
+        "scenario": "test_trace_h1_retry_is_assisted_prediction_without_execution",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "public_reference_code_only",
+          "prediction_not_execution",
+          "no_private_solution",
+          "popup_in_owned_context",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "public_reference_code_only",
+          "prediction_not_execution",
+          "no_private_solution",
+          "operation_reconciled",
+          "safe_status",
+          "retry_form_automatic",
+          "assistance_kept",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "summary_no_program_execution_claim",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 2
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 39.204
+}

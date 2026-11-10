@@ -1,0 +1,127 @@
+{
+  "name": "preparation_runtime_checks_2",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 300,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "de8a3842d562ff964ae64c0585100430145b61013df0283cf69721ef6571b1bf",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.preparation_runtime_checks.PreparationRuntimeTests.test_ponder_h1_v4_actual_sdk_specimen_has_complete_public_binding",
+        "outcome": "passed",
+        "seconds": 10.157,
+        "runtime_timings": {
+          "agent_init_seconds": 2.304615,
+          "conversation_seconds": 3.124165,
+          "prepare_seconds": 1.131516
+        },
+        "forwarder": {
+          "code": "ok",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "none",
+          "http_status": 200,
+          "wire_bytes": 2405,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": true,
+          "assistant_content_present": false,
+          "guard_events": []
+        },
+        "resource_owner_proof": {
+          "preparation_h1_actual_hermes_https": true,
+          "wire_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Learning_OS: one tutor, one action in the current phase. Sources remain hidden. Only the deterministic harness changes state or mastery. Propose through learning_os_tutor_turn. Never deliver requested answers, formulas, or worked steps. Domain package: crystallography. Learner production uses formulas and calculation; public fields are dhkl_nm, theta_deg, two_theta_deg. Select instruction_id from instruction_choices. Supply only instruction_id and diagnosis (none for stop). The harness supplies all instruction text.\"},{\"role\":\"user\",\"content\":\"{\\\"authorized_instruction_ids\\\": [\\\"stop\\\", \\\"hint:H0\\\", \\\"hint:H1\\\", \\\"hint:H2\\\", \\\"hint:H3\\\", \\\"hint:H4\\\"], \\\"binding\\\": \\\"e575d6433f796df233ca1b2b7b8c95d411c790346ba486f8d515c03e20e4124a\\\", \\\"diagnosis\\\": null, \\\"domain\\\": \\\"crystallography_v1\\\", \\\"domain_version\\\": 1, \\\"failed\\\": [\\\"two_theta_deg\\\"], \\\"hint_level\\\": \\\"none\\\", \\\"instruction_choices\\\": {\\\"crystallography_v1@1/hint:H0\\\": \\\"Pense de novo.\\\", \\\"crystallography_v1@1/hint:H1\\\": \\\"Considere a rela\u00e7\u00e3o entre os \u00e2ngulos.\\\", \\\"crystallography_v1@1/hint:H2\\\": \\\"Use a rela\u00e7\u00e3o entre theta e o \u00e2ngulo reportado pelo difrat\u00f4metro.\\\", \\\"crystallography_v1@1/hint:H3\\\": \\\"Recalcule o dobro de theta.\\\", \\\"crystallography_v1@1/hint:H4\\\": \\\"Refa\u00e7a a multiplica\u00e7\u00e3o de theta por dois.\\\", \\\"crystallography_v1@1/stop\\\": \\\"Encerre esta tentativa.\\\"}, \\\"missing\\\": [], \\\"phase\\\": \\\"Diagnose\\\", \\\"request_state\\\": \\\"fe9fb9e24170243dab8b3fa6276db8e5192d6dc99e70ea6936117a4b3132d49a\\\", \\\"source_visibility\\\": \\\"hidden\\\", \\\"target\\\": \\\"Calcule dhkl c\u00fabico e theta / 2theta pela Lei de Bragg, com f\u00f3rmulas e conta.\\\", \\\"verdict\\\": \\\"incorrect\\\"}\"},{\"role\":\"user\",\"content\":\"continue\"}],\"model\":\"kimi-k3\",\"max_completion_tokens\":1024,\"reasoning_effort\":\"low\",\"stream\":false,\"tool_choice\":\"required\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"learning_os_tutor_turn\",\"description\":\"Propose one canonical action; cannot create mastery evidence.\",\"parameters\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"instruction_id\",\"diagnosis\"],\"properties\":{\"instruction_id\":{\"type\":\"string\",\"enum\":[\"crystallography_v1@1/stop\",\"crystallography_v1@1/hint:H0\",\"crystallography_v1@1/hint:H1\",\"crystallography_v1@1/hint:H2\",\"crystallography_v1@1/hint:H3\",\"crystallography_v1@1/hint:H4\"]},\"diagnosis\":{\"type\":\"string\",\"enum\":[\"none\",\"sem_execucao\"]}}}}}]}",
+          "binding_specimen": {
+            "cache_ttl": "5m",
+            "domain_id": "crystallography_v1",
+            "domain_version": 1,
+            "endpoint": "https://api.moonshot.ai/v1/chat/completions",
+            "exercise_id": "ponder-item-1@e575d6433f796df233ca1b2b7b8c95d411c790346ba486f8d515c03e20e4124a",
+            "expires_at": 1792742700,
+            "financial_evidence_sha256": "05d269e3d239ee047cee9436de98724dff57249b1d5cd5d3fdfd70029fd8f17a",
+            "fingerprints": {
+              "application": "0ff1422f94ff5b7339d4a777342fdd2fa9eadc5206aa10e066855a6211e44549",
+              "browser_api": "6b113be1b650452b87524ec9975533921bbc7df945203bb029e48144043f6624",
+              "browser_driver": "0890f06f6d8ebbf3400d62c653f038584fd40105a5e74d4dad372f022b01c817",
+              "browser_executable": "bb74db4c753133706f4ab0a483a87aa28a90ddd6eeb305fe001376ba73a40fc3",
+              "browser_node": "6d75619e8720161bb0e8c5617bcf90384b48a920b9182ec6e9d52f11f83a8e84",
+              "browser_runtime": "e8c6d766c5a7b6a7dfa083b443b11241510f3f2113f036751390f5167a167dbf",
+              "budget_timezone_data": "1d6106f895e704dec810d215f1016744697b0496187d3e2c1fa23024068e0d60",
+              "complete_session_configuration": "62856f5ba66059d9d0ac85d5b28d53ab95063005773883750eaf1fbb2f6b036b",
+              "core_python": "73dbf1f40507275d6fa636b49eb80b4753e313f649f52591abba86b31f1a1bce",
+              "core_python_dlls": "03e5bd672347a8b1b2a70677e993c7f87ca877fa072a902bca9b84b721a898b3",
+              "core_python_library": "c7a6e3de0af50d30e21e217bc56d2d652c014e048ad38321c9dcd59e7f68667c",
+              "dependencies": "0cfdfa21b42076cc5c7e412b3941cdd40822cc8b96fcd9cfc11409cf4802c437",
+              "desktop_python": "a143efc80d074a7ae349fd513db4930a38cb2aba40a2f6d7421f535cc4527187",
+              "desktop_tcl": "a15752ba0e1939cea08e149d3056b8e9898691ae811ea71a6194d1dd692e0c36",
+              "hermes_code": "051ebe2eeccde8fe6694629b57011c09445462f09df750bedfdc56236aed4f80",
+              "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+              "hermes_provider_registry": "866169f7d672d13d632da6e0b0e3d72755729f91ffd14b42c3358f01a77a3023",
+              "hermes_python": "703536cd5d48b90407300079f490247e81244057652895d5a60df1e7d2991962",
+              "hermes_python_dlls": "4410e9c4705292e1fdb1d67e9482f844f8072a141b9250ad22374ff71d487824",
+              "hermes_python_library": "43c626727d8163daccb29ff70647711a2fa501af75f0ce80cf001cd5466594d0",
+              "hermes_root_code": "1e236a6c08573363a485b24f16769b9bd23013d672a295ee030ec399b3ab5f0b",
+              "hermes_tls_data": "7fa01534887abed3b1f7e77367ff4aae61348cac9731bba0cf2f24723107f339",
+              "imported_document": "ebaeb55187479a268fe8c5172f639fd5ebbcb6377137f5a4327af4a746b7b5ed",
+              "pdf_configuration": "85ec5cb060e2c1ee72f7b38c8932e5494e85cec219ac38eb3d0bf9fe3accb8bc",
+              "pdf_toolchain": "53548427aaad97cab07e5870b959b7470147aa24d0e4fed41fc75d4fb7c8617f",
+              "runtime_configuration": "f84b938130aece01f2200a24842e4b292fcec6f276abf0c67958d8d202dfa047",
+              "source_manifest": "bea9a74ae740ddec02ee14a09e24d7146186c0ae22975e8ae846afa5c0a51ded",
+              "source_material": "fec45c0a235b012e8836a4079fea9900b6fc21aaae8b77b10e7b8e33e0e442b9",
+              "source_package": "d550a57ea721bd3f1e686d6532db11b4b8d45deec41358bc397f6b7e54a3d134"
+            },
+            "instruction_id": "crystallography_v1@1/hint:H1",
+            "model": "kimi-k3",
+            "pricing_snapshot": "e4a46d13edd9a568f9b6c743ef64f0d74fbe78140bbf368f082c24e5a09619dc",
+            "request_id": "hint",
+            "request_state": "fe9fb9e24170243dab8b3fa6276db8e5192d6dc99e70ea6936117a4b3132d49a",
+            "reserved_micro_usd": 46221,
+            "session_id": "p",
+            "source_version": "1:fec45c0a235b012e8836a4079fea9900b6fc21aaae8b77b10e7b8e33e0e442b9:d550a57ea721bd3f1e686d6532db11b4b8d45deec41358bc397f6b7e54a3d134",
+            "wire_bytes": 2405,
+            "wire_sha256": "6c1de32a55e8bffaec8d71a0ac992eb6e964b6ff9179b1ae0d688ba41746ee3f"
+          },
+          "source_closure": "synthetic_verified_fixture",
+          "synthetic_reservation_only": true,
+          "model_input_isolation": "passed",
+          "learner_output_isolation": "passed",
+          "real_kimi_calls": 0,
+          "scope_limitation": "existing_request_also_allows_other_hints_future_H1_only_response_scope_must_be_enforced"
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 3732,
+        "exit_code": 0,
+        "seconds": 9.453
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3920,
+        "exit_code": 0,
+        "seconds": 1.219
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 10.453
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 10.641
+}

@@ -1,0 +1,153 @@
+{
+  "name": "library_browser_checks_1",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 3176,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "90663cc0ee477be721833e75eb21b2545f54880f336596a5e8e61e3219585c84",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_independent_arithmetic_and_physics_public_parameters",
+        "outcome": "passed",
+        "seconds": 24.828,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 15640,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 9912,
+        "exit_code": 0,
+        "seconds": 0.516
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 9016,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 6500,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "test_child",
+        "pid": 14508,
+        "exit_code": 0,
+        "seconds": 2.218
+      },
+      {
+        "kind": "test_child",
+        "pid": 4176,
+        "exit_code": 0,
+        "seconds": 3.313
+      },
+      {
+        "kind": "test_child",
+        "pid": 6852,
+        "exit_code": 0,
+        "seconds": 7.266
+      },
+      {
+        "kind": "test_child",
+        "pid": 6628,
+        "exit_code": 0,
+        "seconds": 3.235
+      },
+      {
+        "kind": "test_child",
+        "pid": 5324,
+        "exit_code": 0,
+        "seconds": 7.297
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 27.265
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 54,
+    "scenarios": [
+      {
+        "scenario": "test_independent_arithmetic_and_physics_public_parameters",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "no_private_solution",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "no_unauthorized_physics_formula",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "no_private_solution",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "no_unauthorized_physics_formula",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "no_private_solution",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 27.453
+}

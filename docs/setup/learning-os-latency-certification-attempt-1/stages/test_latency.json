@@ -1,0 +1,110 @@
+{
+  "name": "test_latency",
+  "snapshot": "9a6ad9e9ac1c2d03fa5d05887d265ed928d290770048e02ead4fd8a7b9463d7b",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 11868,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "d71ef08d0548bed6fd688b6025dcb2c4e29e779b117aaeb8e09bb2bb5e41b0f8",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_failed_hash_joins_other_jobs_and_never_returns_a_result",
+        "outcome": "passed",
+        "seconds": 0.031,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_file_io_concurrency_is_bounded_and_joined",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_gate_metrics_do_not_restore_consumed_admission",
+        "outcome": "passed",
+        "seconds": 0.516,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_http_trace_never_reads_private_info",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_measurement_is_numeric",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_measurement_preserves_failure",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_measurements_cannot_replace_fingerprint_comparison",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_parallel_hashes_equal_sequential_hashes",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_path_escape_still_denied",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_private_timings_are_not_public_progress",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_same_size_restored_timestamp_change_is_detected",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_sqlite_timing_does_not_commit_failed_transaction",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_latency.LatencyTests.test_verification_failure_prevents_worker_creation",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "exit_code": 0,
+    "seconds": 0.812
+  },
+  "scratch_removed": true,
+  "seconds": 0.985
+}

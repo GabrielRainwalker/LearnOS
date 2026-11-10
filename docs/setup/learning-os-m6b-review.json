@@ -1,0 +1,56 @@
+{
+  "phase": "6B only",
+  "application_fingerprint": "6a74913b5f2d1f421020a8d2b16a0c45893619b49fad203b581c6e466349eeed",
+  "baseline_6a_manifest_verified_before_edits": true,
+  "integrity": {
+    "learner_files": {
+      "files": 3,
+      "unchanged": true
+    },
+    "financial_journals": {
+      "files": 3,
+      "unchanged": true
+    },
+    "phase6a_artifacts": {
+      "files": 5,
+      "unchanged": true
+    },
+    "adrs": {
+      "files": 12,
+      "unchanged": true
+    },
+    "skills": {
+      "files": 2,
+      "unchanged": true
+    },
+    "versioned_domain_definitions": {
+      "files": 3,
+      "unchanged": true
+    },
+    "verifiers": {
+      "files": 2,
+      "unchanged": true
+    }
+  },
+  "historical_evidence": {
+    "journals_unchanged": {
+      "surface.sqlite3": true,
+      "second.sqlite3": true,
+      "third.sqlite3": true
+    },
+    "historical_reports_unchanged": {
+      "learning-os-kimi-smoke-results.json": true,
+      "learning-os-kimi-second-smoke-results.json": true,
+      "learning-os-kimi-third-smoke-results.json": true
+    }
+  },
+  "unexpected_changes_since_6a": [],
+  "git_diff_check_exit_code": 0,
+  "all_final_stage_test_ids_unique": true,
+  "final_stage_cleanup_passed": true,
+  "catalog_activation_permitted": false,
+  "full_certification_performed": false,
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "new_grants": 0
+}

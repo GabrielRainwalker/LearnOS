@@ -1,0 +1,157 @@
+{
+  "name": "smoke_runtime_checks_02",
+  "snapshot": "d2f732f7c0f07e390446f110fde54d8c136aa34b75cc98cb1a9719b7683314c3",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "1a03d1496a0548668043bb97f7ef0b65",
+  "pid": 6108,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "985b5d126490158439ddbce11c7330857ad20ec5b6a2fb08a217af47d3761e8e",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_alternative_endpoints_rejected_by_actual_child_before_profile",
+        "outcome": "passed",
+        "seconds": 1.078,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_auxiliary_and_process_paths_in_actual_smoke_loop_have_no_upstream",
+        "outcome": "passed",
+        "seconds": 9.11,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_dirty_context_in_actual_smoke_loop_is_removed",
+        "outcome": "passed",
+        "seconds": 9.843,
+        "runtime_timings": {},
+        "forwarder": {
+          "code": "ok",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "none",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_encoded_credential_and_provider_free_text_never_reach_hermes",
+        "outcome": "passed",
+        "seconds": 9.875,
+        "runtime_timings": {
+          "agent_init_seconds": 2.206236,
+          "conversation_seconds": 3.009315,
+          "prepare_seconds": 1.185714
+        },
+        "forwarder": {
+          "code": "ok",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "none",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_forwarder_process_timeout_keeps_authority_spent_and_discards_output",
+        "outcome": "passed",
+        "seconds": 0.547,
+        "runtime_timings": {},
+        "forwarder": {
+          "code": "provider_timeout",
+          "stage": "forwarder_process_timeout",
+          "timeout_kind": "process",
+          "dispatch_evidence": "indeterminate"
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9544,
+        "exit_code": 0,
+        "seconds": 0.172
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 2924,
+        "exit_code": 0,
+        "seconds": 0.188
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 8780,
+        "exit_code": 0,
+        "seconds": 0.156
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 2488,
+        "exit_code": 0,
+        "seconds": 0.172
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 11624,
+        "exit_code": 0,
+        "seconds": 8.531
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 6368,
+        "exit_code": 0,
+        "seconds": 9.235
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9236,
+        "exit_code": 0,
+        "seconds": 1.188
+      },
+      {
+        "kind": "worker.py",
+        "pid": 9968,
+        "exit_code": 0,
+        "seconds": 9.234
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 11176,
+        "exit_code": 0,
+        "seconds": 1.203
+      }
+    ],
+    "run_id": "1a03d1496a0548668043bb97f7ef0b65",
+    "exit_code": 0,
+    "seconds": 30.813
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 31.031
+}

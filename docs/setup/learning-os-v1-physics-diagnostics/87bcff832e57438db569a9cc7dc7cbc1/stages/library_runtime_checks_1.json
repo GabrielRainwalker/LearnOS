@@ -1,0 +1,105 @@
+{
+  "name": "library_runtime_checks_1",
+  "snapshot": "e87dbf4f0f4e1d29cad3e251e84afb4a64b12e7acc1bbb8393032616da01c8b7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "87bcff832e57438db569a9cc7dc7cbc1",
+  "pid": 10692,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "014d6829ce45990f6f328b2035d0ff6420b650f7b151ac171af2051facbf03c9",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_runtime_checks.LibraryRuntimeTests.test_reviewed_physics_h1_actual_loop",
+        "outcome": "passed",
+        "seconds": 10.219,
+        "runtime_timings": {
+          "agent_init_seconds": 2.21373,
+          "conversation_seconds": 3.28889,
+          "prepare_seconds": 1.106849
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1821,
+          "guard_events": []
+        },
+        "resource_owner_proof": {
+          "actual_hermes_extended_https": true,
+          "domain": "uniform_motion_v1",
+          "requests": 1,
+          "model_input_isolation": "passed",
+          "learner_code_execution": false,
+          "mastery_unchanged": true,
+          "wire_bytes": 1821
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 3176,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 7504,
+        "exit_code": 0,
+        "seconds": 0.5
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 5428,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 9696,
+        "exit_code": 0,
+        "seconds": 0.5
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13360,
+        "exit_code": 0,
+        "seconds": 9.516
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 6316,
+        "exit_code": 0,
+        "seconds": 1.156
+      }
+    ],
+    "run_id": "87bcff832e57438db569a9cc7dc7cbc1",
+    "exit_code": 0,
+    "seconds": 12.61
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "scenarios": [
+      {
+        "scenario": "test_reviewed_physics_h1_actual_loop",
+        "mock_requests": 1,
+        "evidence": {
+          "actual_hermes_extended_https": true,
+          "domain": "uniform_motion_v1",
+          "requests": 1,
+          "model_input_isolation": "passed",
+          "learner_code_execution": false,
+          "mastery_unchanged": true,
+          "wire_bytes": 1821
+        }
+      }
+    ],
+    "real_kimi_calls": 0,
+    "real_profile_access": false
+  },
+  "scratch_removed": true,
+  "seconds": 12.812
+}

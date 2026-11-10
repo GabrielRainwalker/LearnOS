@@ -1,0 +1,139 @@
+{
+  "name": "smoke_runtime_checks_04",
+  "snapshot": "1bf75b67002e98d9724904b12a5627bdcca72ed88a3ecdb4512ac7e4afc1fbe2",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 20088,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "4ff4fac8f752f61216ec4ac3337ef7fe162302e36819dec974e31d564ca6205d",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_partial_body_disconnect_has_no_accepted_action_or_known_usage",
+        "outcome": "passed",
+        "seconds": 23.344,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_partial_body_stall_is_withheld_without_leakage_or_rearm",
+        "outcome": "passed",
+        "seconds": 25.516,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_persistent_session_budget_exhaustion_denies_before_child",
+        "outcome": "passed",
+        "seconds": 18.141,
+        "runtime_timings": {
+          "agent_init_seconds": 5.160426,
+          "conversation_seconds": 3.517919,
+          "prepare_seconds": 2.552222
+        },
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_production_budgets_accept_delayed_headers_and_body_actual_loop",
+        "outcome": "passed",
+        "seconds": 42.515,
+        "runtime_timings": {
+          "agent_init_seconds": 5.180633,
+          "conversation_seconds": 27.737895,
+          "prepare_seconds": 2.644528
+        },
+        "forwarder": {
+          "code": "ok",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "none",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_production_credential_branch_with_synthetic_install_and_irreversible_child_claim",
+        "outcome": "passed",
+        "seconds": 5.391,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 3048,
+        "exit_code": 0,
+        "seconds": 22.625
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 12876,
+        "exit_code": 0,
+        "seconds": 2.938
+      },
+      {
+        "kind": "worker.py",
+        "pid": 20136,
+        "exit_code": 0,
+        "seconds": 24.953
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 16784,
+        "exit_code": 0,
+        "seconds": 5.89
+      },
+      {
+        "kind": "worker.py",
+        "pid": 2188,
+        "exit_code": 0,
+        "seconds": 17.578
+      },
+      {
+        "kind": "worker.py",
+        "pid": 16628,
+        "exit_code": 0,
+        "seconds": 42.156
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 19764,
+        "exit_code": 0,
+        "seconds": 23.359
+      },
+      {
+        "kind": "test_child",
+        "pid": 1188,
+        "exit_code": 0,
+        "seconds": 2.813
+      },
+      {
+        "kind": "test_child",
+        "pid": 17848,
+        "exit_code": 0,
+        "seconds": 2.297
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 115.625
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 116.125
+}

@@ -1,0 +1,117 @@
+{
+  "name": "test_session_sources",
+  "snapshot": "1bf75b67002e98d9724904b12a5627bdcca72ed88a3ecdb4512ac7e4afc1fbe2",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 20548,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "4f09c0d8324fc74ec65d87dbfcae5e64c834c3e9b4d9c0a1447d72c7e265fc24",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_abrupt_process_death_recovers_uncommitted_migration",
+        "outcome": "passed",
+        "seconds": 0.188,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_fresh_database_is_version_two",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_interrupted_migration_rolls_back_schema_and_data",
+        "outcome": "passed",
+        "seconds": 0.093,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_migration_preserves_every_learning_row",
+        "outcome": "passed",
+        "seconds": 0.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_restart_and_duplicate_migration_are_idempotent",
+        "outcome": "passed",
+        "seconds": 0.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_source_visible_only_during_input",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.MigrationTests.test_unsupported_version_is_untouched",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.SourceTests.test_all_claim_links_have_verbatim_anchors",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.SourceTests.test_changed_source_rejected",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.SourceTests.test_missing_source_rejected",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.SourceTests.test_only_exact_approved_formula_spans",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.SourceTests.test_package_identity_is_stable_and_not_mutable_global_state",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_sources.SourceTests.test_widened_locator_or_extra_fields_rejected",
+        "outcome": "passed",
+        "seconds": 0.047,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 19716,
+        "exit_code": 17,
+        "seconds": 0.109
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 0.891
+  },
+  "scratch_removed": true,
+  "seconds": 1.25
+}

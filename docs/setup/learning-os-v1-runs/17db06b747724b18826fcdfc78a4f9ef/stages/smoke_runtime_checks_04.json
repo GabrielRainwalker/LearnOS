@@ -1,0 +1,141 @@
+{
+  "name": "smoke_runtime_checks_04",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 5392,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "c11d0a1a0a3a7952b1b13f5510fec13548e0a5980050f97ef3613d0f86bb35a7",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_partial_body_disconnect_has_no_accepted_action_or_known_usage",
+        "outcome": "passed",
+        "seconds": 9.781,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_partial_body_stall_is_withheld_without_leakage_or_rearm",
+        "outcome": "passed",
+        "seconds": 12.422,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_persistent_session_budget_exhaustion_denies_before_child",
+        "outcome": "passed",
+        "seconds": 8.078,
+        "runtime_timings": {
+          "agent_init_seconds": 2.125145,
+          "conversation_seconds": 1.61843,
+          "prepare_seconds": 1.121021
+        },
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_production_budgets_accept_delayed_headers_and_body_actual_loop",
+        "outcome": "passed",
+        "seconds": 29.406,
+        "runtime_timings": {
+          "agent_init_seconds": 2.142175,
+          "conversation_seconds": 22.88627,
+          "prepare_seconds": 1.11447
+        },
+        "forwarder": {
+          "code": "ok",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "none",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_production_credential_branch_with_synthetic_install_and_irreversible_child_claim",
+        "outcome": "passed",
+        "seconds": 2.25,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 5520,
+        "exit_code": 0,
+        "seconds": 9.016
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3920,
+        "exit_code": 0,
+        "seconds": 1.187
+      },
+      {
+        "kind": "worker.py",
+        "pid": 6652,
+        "exit_code": 0,
+        "seconds": 11.766
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 13568,
+        "exit_code": 0,
+        "seconds": 4.188
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13940,
+        "exit_code": 0,
+        "seconds": 7.515
+      },
+      {
+        "kind": "worker.py",
+        "pid": 11688,
+        "exit_code": 0,
+        "seconds": 28.828
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3140,
+        "exit_code": 0,
+        "seconds": 21.203
+      },
+      {
+        "kind": "test_child",
+        "pid": 5088,
+        "exit_code": 0,
+        "seconds": 1.188
+      },
+      {
+        "kind": "test_child",
+        "pid": 3080,
+        "exit_code": 0,
+        "seconds": 0.937
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 62.25
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 62.422
+}

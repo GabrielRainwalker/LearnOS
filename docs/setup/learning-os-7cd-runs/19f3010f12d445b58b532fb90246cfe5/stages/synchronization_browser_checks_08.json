@@ -1,0 +1,121 @@
+{
+  "name": "synchronization_browser_checks_08",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 17352,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "ed150700fd90022cabfe0ccf29e9f0fd98804be05d4c09bb2d5335b5085f76ed",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.synchronization_browser_checks.SynchronizationBrowserTests.test_H_explicit_refusal_restores_ui_without_duplicate_submission",
+        "outcome": "passed",
+        "seconds": 12.844,
+        "runtime_timings": {
+          "agent_init_seconds": 2.196559,
+          "conversation_seconds": 2.823122,
+          "prepare_seconds": 1.136321
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1601,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 8444,
+        "exit_code": 0,
+        "seconds": 0.828
+      },
+      {
+        "kind": "test_child",
+        "pid": 14608,
+        "exit_code": 0,
+        "seconds": 1.344
+      },
+      {
+        "kind": "test_child",
+        "pid": 12036,
+        "exit_code": 0,
+        "seconds": 10.766
+      },
+      {
+        "kind": "worker.py",
+        "pid": 18240,
+        "exit_code": 0,
+        "seconds": 8.984
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 13112,
+        "exit_code": 0,
+        "seconds": 1.047
+      }
+    ],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 13.906
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 8,
+    "scenarios": [
+      {
+        "scenario": "test_H_explicit_refusal_restores_ui_without_duplicate_submission",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "refused_post_safe_feedback",
+          "refused_post_no_phase_prediction",
+          "refused_post_recovery_enabled",
+          "operation_completed"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 1,
+        "persisted_phase": "Intervene",
+        "persisted_hint": "H1",
+        "runtime_timings": {
+          "agent_init_seconds": 2.196559,
+          "conversation_seconds": 2.823122,
+          "tool_validation_seconds": 0.00568,
+          "harness_transaction_seconds": 0.017517,
+          "harness_commit_seconds": 0.001817,
+          "prepare_seconds": 1.136321
+        },
+        "public_receipt": {
+          "status": "accepted",
+          "instruction": "Confira a soma, considerando um grupo de cada vez."
+        },
+        "worker_error_type": null,
+        "worker_error_location": null,
+        "worker_accepted": true,
+        "worker_guard_events": [],
+        "boundaries": [
+          {
+            "denials": 0,
+            "failure_codes": []
+          }
+        ],
+        "journal_statuses": [
+          "done",
+          "done",
+          "issued"
+        ]
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 14.109
+}

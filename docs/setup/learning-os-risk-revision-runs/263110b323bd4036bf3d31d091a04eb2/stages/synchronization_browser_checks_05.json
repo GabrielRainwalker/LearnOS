@@ -1,0 +1,135 @@
+{
+  "name": "synchronization_browser_checks_05",
+  "snapshot": "fd0f15d7f274b370e37c26f0791c4b82d50290fb5b714a9adb56a6e3b1cd22d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "263110b323bd4036bf3d31d091a04eb2",
+  "pid": 14972,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "d6bd78301a5bef68f881cdb50d87b0270aedd22db3e8488a55d0e03d4235639d",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.synchronization_browser_checks.SynchronizationBrowserTests.test_E_failed_operation_refresh_restart_never_regenerates",
+        "outcome": "passed",
+        "seconds": 15.391,
+        "runtime_timings": {
+          "agent_init_seconds": 2.227957,
+          "conversation_seconds": 2.799274,
+          "prepare_seconds": 1.171118
+        },
+        "forwarder": {
+          "code": "provider_unavailable",
+          "wire_bytes": 1601,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 16924,
+        "exit_code": 0,
+        "seconds": 0.828
+      },
+      {
+        "kind": "test_child",
+        "pid": 13724,
+        "exit_code": 0,
+        "seconds": 1.359
+      },
+      {
+        "kind": "test_child",
+        "pid": 17288,
+        "exit_code": 0,
+        "seconds": 11.75
+      },
+      {
+        "kind": "worker.py",
+        "pid": 5548,
+        "exit_code": 0,
+        "seconds": 9.047
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 16956,
+        "exit_code": 0,
+        "seconds": 1.046
+      },
+      {
+        "kind": "test_child",
+        "pid": 9240,
+        "exit_code": 0,
+        "seconds": 1.359
+      }
+    ],
+    "run_id": "263110b323bd4036bf3d31d091a04eb2",
+    "exit_code": 0,
+    "seconds": 16.438
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 14,
+    "scenarios": [
+      {
+        "scenario": "test_E_failed_operation_refresh_restart_never_regenerates",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "operation_completed",
+          "refresh_restores_state",
+          "feedback_restored",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 1,
+        "persisted_phase": "Diagnose",
+        "persisted_hint": "none",
+        "runtime_timings": {
+          "agent_init_seconds": 2.227957,
+          "conversation_seconds": 2.799274,
+          "tool_validation_seconds": 0,
+          "harness_transaction_seconds": 0.002374,
+          "harness_commit_seconds": 0.001631,
+          "prepare_seconds": 1.171118
+        },
+        "public_receipt": {
+          "status": "withheld",
+          "reason": "provider_unavailable"
+        },
+        "worker_error_type": null,
+        "worker_error_location": null,
+        "worker_accepted": false,
+        "worker_guard_events": [],
+        "boundaries": [
+          {
+            "denials": 0,
+            "failure_codes": [
+              "provider_unavailable"
+            ]
+          }
+        ],
+        "journal_statuses": [
+          "done",
+          "done",
+          "issued"
+        ]
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 16.64
+}

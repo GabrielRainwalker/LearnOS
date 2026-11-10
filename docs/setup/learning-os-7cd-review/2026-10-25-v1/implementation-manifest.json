@@ -1,0 +1,95 @@
+{
+  "kind": "changes_since_task_start_not_git_base",
+  "added": {
+    "learning_os/harness/diagnostic_scope.py": "4485bb455208d33b1124ebedc3c86fa0d9e3a45a96581fe531dcb586f237d353",
+    "learning_os/surface/controlled_browser.py": "a19fce14c4343e29fed96e354ee51aea75ef4681dd823af5af98d9969352dc3e",
+    "learning_os/surface/controlled_certification.py": "58d5d507e0c9c7a7d157bb4d42fca88073f5a29bf8e3424eaf0817ef249da1d0",
+    "learning_os/surface/controlled_demo.py": "53c584c3b424edd705cc116051f10185660081ae6346a8ca2e990525c3ee90eb",
+    "learning_os/surface/controlled_launcher.py": "bf32edf9249436b51ebb9d8d39b7a088779459f692b85fb4137155353fc9de9e",
+    "learning_os/surface/controlled_runtime.py": "cfd7aa11e6e59815c3205e4c09665f4491410a2f93357ce29f2e5c773160d0e3",
+    "learning_os/surface/controlled_session.py": "14abc365acc4ab57f540f859b7ba07a45c48b83edd60090a1ea981bdf4420ac1",
+    "learning_os/surface/m7_control.py": "303f658ac3e63175b6fc98bc18f77b9819113874fa0e1b1c55004caa6f3325a3",
+    "learning_os/surface/sdk_wire.py": "96be3928e1510c76a0b516568d209ccd3c495c2e17a9bef3a89ecbeff85d7a4c",
+    "tests/learning_os/controlled_browser_checks.py": "604e0334dcf63fb5ce2f470eb1a00ac6f1e986dc1bf3910ebd96952ee2b69e89",
+    "tests/learning_os/controlled_runtime_checks.py": "5c735883c7a8199f612fa757e2409bd18088e5e603c0b1dd7995c30d725cae39",
+    "tests/learning_os/socket_output_witness.py": "8e15ecc913fce200c44326f5dbb83fa1a50adc2a9d75e2aca23d5be084b34ad6",
+    "tests/learning_os/test_controlled_authorization.py": "335179c2ed0980dda83227de28b77db60f6113b0b86b5e749dddfc1ed587b5ab",
+    "tests/learning_os/test_controlled_certification.py": "34639c43cd86c6dbbb00eb00e6e9d7623a23c5cfa974537dda4dc04a550a2879",
+    "tests/learning_os/test_diagnostic_scope.py": "795aac1552672fad09abfb2823e08e7906560614c336fc00a545599c8eebbfeb",
+    "scripts/start-learning-os-controlled.ps1": "fcfc9b5b5803e7ef7f57ca7e8081d5f5b181d95e9f35eea46010b855a3ef8e35",
+    "docs/setup/learning-os-7cd.md": "0e5906bcef97ab97335bdacde4db840f0ab5718d0c14fd104152d3f81b1574b8",
+    "docs/setup/learning-os-7cd-review/2026-10-25-v1/price-policy-draft.json": "6a5a82d95e6d1a603f4656e3333a018b7adb410a34940c7d6bc9f629700ba10e",
+    "docs/setup/learning-os-7cd-review/2026-10-25-v1/pricing-observation.json": "e524001e27e32df46a89e87f1f4419acf31106da7fd7bee90a70c769da48089a",
+    "docs/setup/learning-os-7cd-review/2026-10-25-v1/public-sources.json": "16ede42849209597fba2a563b94d82846ad58e1b43fb43cdb031249a38fb8ccf"
+  },
+  "changed": {
+    "learning_os/harness/domain_binding.py": {
+      "before": "8f6d60d5f83d28e8fa285212eae8209e6eb13e05cc328ec8f2cb409e60181a7d",
+      "after": "718585fd0fcf259b0e527176007bb42f304e0b13ecee98f0f2a7088821ac167d"
+    },
+    "learning_os/harness/policy.py": {
+      "before": "a35cc28603e64c47daebc89a6d9df9c55d6b94ecc7cb358165e9b1f9baccc68b",
+      "after": "9e9babbabd99c35a118afbe6fc9fa2816bb59bceb37867b910677b3e5c44fa0a"
+    },
+    "learning_os/surface/catalog_session.py": {
+      "before": "71b8447ac9636e78d3fa32dc5c398bad267438aa7b0ee57582bca379a71e0e40",
+      "after": "25641ab68618b4b7deb05b2e0edd9c78ae863fc704201976d2a6951035130113"
+    },
+    "learning_os/surface/exercise_catalog_ui.cjs": {
+      "before": "71eaaac9b2b361b406c2af436476876a774395b87b237f2a7bd4f95787b8d0a4",
+      "after": "e173f83da45dd97b47e2ca27705859b2ed6a316756f5cde997fd75e6362a41a4"
+    },
+    "learning_os/surface/kimi_forwarder.py": {
+      "before": "123a9273787f9c808568987b1575d4ebd9ef7c0fb1da761667f9a72c4ee62759",
+      "after": "348a22a37897f84de6d9a14c4f18dfcc7c5e07d603fcae510676871956be4900"
+    },
+    "learning_os/surface/m7_accounting.py": {
+      "before": "da4ef76be4b41dabd8129b05d2b3d15909aaefcfd88a126482ce41ac18a45c51",
+      "after": "b34b67a769eb3e0b60dc92d9063737ee3745c6571a39b17da0804f4a82c5c92b"
+    },
+    "learning_os/surface/m7_authorization.py": {
+      "before": "4d50fdab648d4fa18837d9841891ecad15c49f8a8fbec64011b28347d09c1ed1",
+      "after": "365caa7a7b9a3a58a5f5490baefe5fa6aea675775edd52cacdc108fbebad2aac"
+    },
+    "learning_os/surface/owned_browser.cjs": {
+      "before": "fb5a1c4ad992e00a6a227b76129bec91ce0d2d1a7201a53356f0385ebd6107c9",
+      "after": "81e56b2b0e2f89e0c3dca89d4d674d7d15cb186c3043a4369257c86a1c943fe1"
+    },
+    "learning_os/surface/server.py": {
+      "before": "c9b514b58c84b28620241a4a1c51eb6bbe949e17c0c5fb4db378208cca112177",
+      "after": "5070dc7f26ddb173a9a9805b35ee8c4089d817dbf1bb1d7b16fe4bd9ec4f94d7"
+    },
+    "learning_os/surface/session.py": {
+      "before": "73d16f9e79adfd6895a968371d6f4697b013e8eec8249abda30a44c569dea679",
+      "after": "6b9fc755554cee4245f24affced50bab4d6214d72b183d89b23831a5df5def26"
+    },
+    "learning_os/surface/session_ui.cjs": {
+      "before": "345a9cf8d1da87ac74164da3b970e41f7219864bed9fb6a40cc68eb1817a51d7",
+      "after": "47c30b8e2a29df8bff895baf27de88684120d276c08f48cc216182a7f25b3451"
+    },
+    "learning_os/surface/worker.py": {
+      "before": "6ab74c949e0ce372be0508d0a4a12cd171a2735f9052d784c1bc00f7bde1b1e5",
+      "after": "8ca429203cb63fea521143d31dea8755223ad3f7794f9e6534ae090dcec93684"
+    },
+    "learning_os/hermes/harness_plugin/adapter.py": {
+      "before": "443b3900d2239c035bfadccb39cc60a60cccfe45a0ff4eaceebfd3bf6ccc9dd7",
+      "after": "6f7df7e32fd0b2be14fc1921a3f1d92a28d0b2a09c61e73e921cfc3da405a634"
+    },
+    "tests/learning_os/catalog_browser_checks.py": {
+      "before": "54fd00eee26894a2cdeb3459db154aff87e2a0e4e6b14856f5c0edef96a4cfa0",
+      "after": "da5f3955092d7663dbf289611f281e7fc8cc282a54b210bccf8a980be07b1c78"
+    },
+    "tests/learning_os/exercise_catalog_driver.cjs": {
+      "before": "728598e9493744ee811593786e3138d6cb333d8c83ea119d2dab286d11da13ce",
+      "after": "d3d08bccbdcfb121d90ed42f875239e2901ab74a0eb3d7ef5826cd8fa24a68dd"
+    },
+    ".gitattributes": {
+      "before": "0601b3739347e555874a377a72ba8e73dc6be4278b5c5d8d38de1f2538ba2c35",
+      "after": "99c98481428600a8a83eac18655369a9e4d5660fc6a7b401b97e237b4fe9cc47"
+    }
+  },
+  "removed": [],
+  "protected_changes": [],
+  "self_manifest": "docs/setup/learning-os-7cd-review/2026-10-25-v1/implementation-manifest.json",
+  "generated_evidence_root": "docs/setup/learning-os-7cd-runs/"
+}

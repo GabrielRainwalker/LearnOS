@@ -1,0 +1,54 @@
+{
+  "name": "test_browser_runner",
+  "snapshot": "9a6ad9e9ac1c2d03fa5d05887d265ed928d290770048e02ead4fd8a7b9463d7b",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 18232,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "86a7716a507a84df61e459b8d78c9814b07863e7f1c405067e78c87d9e15c03b",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_browser_runner.BrowserRunnerTests.test_invalid_or_partial_success_report_cannot_pass",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_browser_runner.BrowserRunnerTests.test_nonzero_child_retains_stderr_stdout_and_exit_code",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_browser_runner.BrowserRunnerTests.test_runtime_ledger_closes_before_temp_cleanup_on_renderer_failure",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_browser_runner.BrowserRunnerTests.test_runtime_ledger_closes_on_browser_phase_failure_without_masking",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_browser_runner.BrowserRunnerTests.test_timeout_retains_partial_bytes_and_stays_failed",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "exit_code": 0,
+    "seconds": 0.766
+  },
+  "scratch_removed": true,
+  "seconds": 0.937
+}

@@ -1,0 +1,153 @@
+{
+  "run_id": "3148a91f12e948818ae2c9685b25405b",
+  "scope": "all-legacy-browser-diagnostic-not-release",
+  "fingerprints": {
+    "application": "cd77057ad4c14ea68cd6aed29fbb0401726de691e34a2e3b858726fb471d445a",
+    "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696"
+  },
+  "stages": [
+    {
+      "name": "session_browser_checks_01",
+      "kind": "module",
+      "module": "tests.learning_os.session_browser_checks",
+      "arguments": [
+        "--hermes-source",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\hermes-agent",
+        "--hermes-python",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "--hermes-site-packages",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\installs\\c8c4b74a018bf7d9\\environments\\bfcada9252064f09a9112dc8fd97432a\\venv\\Lib\\site-packages",
+        "--browser-node",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
+        "--browser-node-modules",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+        "--browser-executable",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "--test",
+        "test_A_independent_numerical_success",
+        "--test",
+        "test_B_assisted_correction_and_targeted_hint",
+        "--test",
+        "test_C_incomplete_attempt_same_identity",
+        "--test",
+        "test_D_invalid_instruction_id_is_withheld",
+        "--test",
+        "test_E_refresh_saved_draft_and_unsubmitted_marker"
+      ],
+      "expected": [
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_A_independent_numerical_success",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_B_assisted_correction_and_targeted_hint",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_C_incomplete_attempt_same_identity",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_D_invalid_instruction_id_is_withheld",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_E_refresh_saved_draft_and_unsubmitted_marker"
+      ],
+      "run_id": "3148a91f12e948818ae2c9685b25405b",
+      "snapshot": "9bd51ba4abc115797ecfbe1b002bc7faa41764850436e37fbbcf56d22125375d"
+    },
+    {
+      "name": "session_browser_checks_02",
+      "kind": "module",
+      "module": "tests.learning_os.session_browser_checks",
+      "arguments": [
+        "--hermes-source",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\hermes-agent",
+        "--hermes-python",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "--hermes-site-packages",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\installs\\c8c4b74a018bf7d9\\environments\\bfcada9252064f09a9112dc8fd97432a\\venv\\Lib\\site-packages",
+        "--browser-node",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
+        "--browser-node-modules",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+        "--browser-executable",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "--test",
+        "test_F_application_restart_resumes_progress",
+        "--test",
+        "test_G_assisted_mastery_forgery_cannot_write_evidence",
+        "--test",
+        "test_H_completion_summary_survives_restart",
+        "--test",
+        "test_I_revocation_popup_cache_and_stale_capability",
+        "--test",
+        "test_J_mock_failure_preserves_work_without_leakage"
+      ],
+      "expected": [
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_F_application_restart_resumes_progress",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_G_assisted_mastery_forgery_cannot_write_evidence",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_H_completion_summary_survives_restart",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_I_revocation_popup_cache_and_stale_capability",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_J_mock_failure_preserves_work_without_leakage"
+      ],
+      "run_id": "3148a91f12e948818ae2c9685b25405b",
+      "snapshot": "9bd51ba4abc115797ecfbe1b002bc7faa41764850436e37fbbcf56d22125375d"
+    },
+    {
+      "name": "session_browser_checks_03",
+      "kind": "module",
+      "module": "tests.learning_os.session_browser_checks",
+      "arguments": [
+        "--hermes-source",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\hermes-agent",
+        "--hermes-python",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "--hermes-site-packages",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\installs\\c8c4b74a018bf7d9\\environments\\bfcada9252064f09a9112dc8fd97432a\\venv\\Lib\\site-packages",
+        "--browser-node",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
+        "--browser-node-modules",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+        "--browser-executable",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "--test",
+        "test_K_headed_owner_uses_identical_closure_path",
+        "--test",
+        "test_L_production_browser_broker_protocol",
+        "--test",
+        "test_M_uncertain_ack_does_not_start_independent_attempt",
+        "--test",
+        "test_N_owner_termination_does_not_start_independent_attempt",
+        "--test",
+        "test_O_missing_source_evidence_refuses_browser_start"
+      ],
+      "expected": [
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_K_headed_owner_uses_identical_closure_path",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_L_production_browser_broker_protocol",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_M_uncertain_ack_does_not_start_independent_attempt",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_N_owner_termination_does_not_start_independent_attempt",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_O_missing_source_evidence_refuses_browser_start"
+      ],
+      "run_id": "3148a91f12e948818ae2c9685b25405b",
+      "snapshot": "9bd51ba4abc115797ecfbe1b002bc7faa41764850436e37fbbcf56d22125375d"
+    },
+    {
+      "name": "session_browser_checks_04",
+      "kind": "module",
+      "module": "tests.learning_os.session_browser_checks",
+      "arguments": [
+        "--hermes-source",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\hermes-agent",
+        "--hermes-python",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\tools\\python-3.14.7+20260901-win32-x64\\python.exe",
+        "--hermes-site-packages",
+        "C:\\Users\\GabrielD\\AppData\\Local\\hermes\\installs\\c8c4b74a018bf7d9\\environments\\bfcada9252064f09a9112dc8fd97432a\\venv\\Lib\\site-packages",
+        "--browser-node",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
+        "--browser-node-modules",
+        "C:\\Users\\GabrielD\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\node_modules",
+        "--browser-executable",
+        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+        "--test",
+        "test_P_unsupported_gap_does_not_receive_angle_hint",
+        "--test",
+        "test_Q_finish_reading_closes_source_without_creating_attempt"
+      ],
+      "expected": [
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_P_unsupported_gap_does_not_receive_angle_hint",
+        "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_Q_finish_reading_closes_source_without_creating_attempt"
+      ],
+      "run_id": "3148a91f12e948818ae2c9685b25405b",
+      "snapshot": "9bd51ba4abc115797ecfbe1b002bc7faa41764850436e37fbbcf56d22125375d"
+    }
+  ]
+}

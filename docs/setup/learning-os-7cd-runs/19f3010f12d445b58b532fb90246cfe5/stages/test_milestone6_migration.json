@@ -1,0 +1,35 @@
+{
+  "name": "test_milestone6_migration",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 19064,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "d4168e06fe944927074869e8f724f4404af45a99524e41892889f57423aee02a",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_milestone6_migration.MigrationCopyTests.test_copy_interrupted_migration_rolls_back_and_can_restart",
+        "outcome": "passed",
+        "seconds": 0.328,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_milestone6_migration.MigrationCopyTests.test_copy_migrates_preserving_attempts_drafts_and_exposure",
+        "outcome": "passed",
+        "seconds": 0.219,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 0.735
+  },
+  "scratch_removed": true,
+  "seconds": 0.922
+}

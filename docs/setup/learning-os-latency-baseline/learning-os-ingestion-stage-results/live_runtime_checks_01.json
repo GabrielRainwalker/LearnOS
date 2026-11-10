@@ -1,0 +1,157 @@
+{
+  "name": "live_runtime_checks_01",
+  "snapshot": "9cc08b775bd4cafcce7944f1175c06e77ab362105d636e12c1e17abb9586bdbf",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "pid": 14160,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "7feccbf461c194462c416c0366e9b8761c75589be5fda4eab8b5e2a1a0801b53",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_2048_length_actual_loop_never_dispatches_incomplete_tool",
+        "outcome": "passed",
+        "seconds": 6.906,
+        "runtime_timings": {
+          "agent_init_seconds": 1.475466,
+          "conversation_seconds": 1.923141,
+          "prepare_seconds": 0.760903
+        },
+        "forwarder": {
+          "code": "output_limit",
+          "wire_bytes": 1894,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_429_actual_loop_never_retries_and_cooldown_persists",
+        "outcome": "passed",
+        "seconds": 14.672,
+        "runtime_timings": {
+          "agent_init_seconds": 2.001416,
+          "conversation_seconds": 1.561165,
+          "prepare_seconds": 1.106439
+        },
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_actual_loop_missing_execution_binding_cannot_commit",
+        "outcome": "passed",
+        "seconds": 6.938,
+        "runtime_timings": {},
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1894,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_actual_loop_missing_tool_guard_cannot_commit",
+        "outcome": "passed",
+        "seconds": 7.047,
+        "runtime_timings": {},
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1894,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.live_runtime_checks.ForwardingRuntimeTests.test_actual_loop_preserves_top_level_cache_and_write_header_usage",
+        "outcome": "passed",
+        "seconds": 6.703,
+        "runtime_timings": {
+          "agent_init_seconds": 1.416405,
+          "conversation_seconds": 1.948873,
+          "prepare_seconds": 0.718174
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1894,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 9104,
+        "exit_code": 0,
+        "seconds": 6.187
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 6872,
+        "exit_code": 0,
+        "seconds": 0.656
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13084,
+        "exit_code": 0,
+        "seconds": 6.578
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 17560,
+        "exit_code": 0,
+        "seconds": 0.766
+      },
+      {
+        "kind": "worker.py",
+        "pid": 16920,
+        "exit_code": 0,
+        "seconds": 7.14
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 12224,
+        "exit_code": 0,
+        "seconds": 6.438
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 5364,
+        "exit_code": 0,
+        "seconds": 0.797
+      },
+      {
+        "kind": "surface_probe_worker.py",
+        "pid": 13972,
+        "exit_code": 0,
+        "seconds": 6.453
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 18092,
+        "exit_code": 0,
+        "seconds": 0.75
+      },
+      {
+        "kind": "worker.py",
+        "pid": 13520,
+        "exit_code": 0,
+        "seconds": 6.046
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 12948,
+        "exit_code": 0,
+        "seconds": 0.656
+      }
+    ],
+    "exit_code": 0,
+    "seconds": 42.485
+  },
+  "result": {
+    "gate_a_runtime_tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "actual_sdk_measurements": [],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 42.688
+}

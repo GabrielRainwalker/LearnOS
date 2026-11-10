@@ -1,0 +1,207 @@
+{
+  "name": "smoke_runtime_checks_11",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 14692,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "3a5309488727d934f5399a439b613dd36211f135ba2a30c3f222b4418375511f",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_validation_stop_with_tool",
+        "outcome": "passed",
+        "seconds": 9.547,
+        "runtime_timings": {
+          "agent_init_seconds": 2.107391,
+          "conversation_seconds": 2.845499,
+          "prepare_seconds": 1.12014
+        },
+        "forwarder": {
+          "code": "invalid_provider_response",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "stop",
+          "validation_failure": "finish_reason",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_validation_truncated",
+        "outcome": "passed",
+        "seconds": 9.422,
+        "runtime_timings": {
+          "agent_init_seconds": 2.127795,
+          "conversation_seconds": 2.845318,
+          "prepare_seconds": 1.11342
+        },
+        "forwarder": {
+          "code": "output_limit",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "length",
+          "validation_failure": "output_limit",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_validation_valid",
+        "outcome": "passed",
+        "seconds": 9.437,
+        "runtime_timings": {
+          "agent_init_seconds": 2.126463,
+          "conversation_seconds": 2.877029,
+          "prepare_seconds": 1.108669
+        },
+        "forwarder": {
+          "code": "ok",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "none",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "expected_tool_name_matched": true,
+          "arguments_valid": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_validation_wrong_model",
+        "outcome": "passed",
+        "seconds": 9.516,
+        "runtime_timings": {
+          "agent_init_seconds": 2.17071,
+          "conversation_seconds": 2.845492,
+          "prepare_seconds": 1.110212
+        },
+        "forwarder": {
+          "code": "invalid_provider_response",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "validation_failure": "model",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.smoke_runtime_checks.SmokeRuntimeTests.test_validation_wrong_role",
+        "outcome": "passed",
+        "seconds": 9.438,
+        "runtime_timings": {
+          "agent_init_seconds": 2.133909,
+          "conversation_seconds": 2.836957,
+          "prepare_seconds": 1.112021
+        },
+        "forwarder": {
+          "code": "invalid_provider_response",
+          "stage": "response_validation",
+          "dispatch_evidence": "response_received",
+          "finish_reason": "tool_calls",
+          "validation_failure": "role",
+          "http_status": 200,
+          "wire_bytes": 1894,
+          "process_exit_code": 0,
+          "tool_call_count": 1,
+          "tool_calls_present": true,
+          "assistant_content_present": true,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "worker.py",
+        "pid": 5848,
+        "exit_code": 0,
+        "seconds": 8.75
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3308,
+        "exit_code": 0,
+        "seconds": 1.188
+      },
+      {
+        "kind": "worker.py",
+        "pid": 9888,
+        "exit_code": 0,
+        "seconds": 8.765
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9148,
+        "exit_code": 0,
+        "seconds": 1.187
+      },
+      {
+        "kind": "worker.py",
+        "pid": 7276,
+        "exit_code": 0,
+        "seconds": 8.781
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 8500,
+        "exit_code": 0,
+        "seconds": 1.188
+      },
+      {
+        "kind": "worker.py",
+        "pid": 12440,
+        "exit_code": 0,
+        "seconds": 8.797
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15012,
+        "exit_code": 0,
+        "seconds": 1.172
+      },
+      {
+        "kind": "worker.py",
+        "pid": 14132,
+        "exit_code": 0,
+        "seconds": 8.75
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9688,
+        "exit_code": 0,
+        "seconds": 1.171
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 47.657
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 47.843
+}

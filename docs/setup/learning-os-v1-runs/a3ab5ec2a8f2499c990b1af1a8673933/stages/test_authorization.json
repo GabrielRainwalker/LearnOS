@@ -1,0 +1,49 @@
+{
+  "name": "test_authorization",
+  "snapshot": "2dcdf7fda4fe6fd05932259d6999c07067be74c70f24539d5d1ee00645f92ca6",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "a3ab5ec2a8f2499c990b1af1a8673933",
+  "pid": 12524,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "11d514fea8cea365106e5fc8f11df42a1a06675ccb692f7343bc80d58cf67743",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_authorization.AuthorizationTests.test_execution_wraps_guard_actual_loop_order",
+        "outcome": "passed",
+        "seconds": 0.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_authorization.AuthorizationTests.test_guard_then_unauthorized_handler_cannot_authorize_delayed_execution",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_authorization.AuthorizationTests.test_missing_guard_and_late_guard_fail_closed",
+        "outcome": "passed",
+        "seconds": 0.015,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_authorization.AuthorizationTests.test_wrong_runtime_identity_cannot_use_ticket",
+        "outcome": "passed",
+        "seconds": 0.016,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "a3ab5ec2a8f2499c990b1af1a8673933",
+    "exit_code": 0,
+    "seconds": 0.156
+  },
+  "scratch_removed": true,
+  "seconds": 0.313
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "iteration": 1,
+    "seconds": 8.609,
+    "failures": 0,
+    "errors": 0
+  },
+  {
+    "iteration": 2,
+    "seconds": 7.594,
+    "failures": 0,
+    "errors": 0
+  },
+  {
+    "iteration": 3,
+    "seconds": 7.578,
+    "failures": 0,
+    "errors": 0
+  },
+  {
+    "iteration": 4,
+    "seconds": 7.609,
+    "failures": 0,
+    "errors": 0
+  },
+  {
+    "iteration": 5,
+    "seconds": 8.11,
+    "failures": 0,
+    "errors": 0
+  },
+  {
+    "iteration": 6,
+    "seconds": 8.109,
+    "failures": 0,
+    "errors": 1
+  }
+]

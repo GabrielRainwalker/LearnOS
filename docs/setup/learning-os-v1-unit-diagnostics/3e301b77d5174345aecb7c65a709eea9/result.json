@@ -1,0 +1,7 @@
+{
+  "kind": "focused_diagnostic_not_release",
+  "application": "74ad42054a74fa1b074af9f8295984edeafcaa2268f614a28715c5c2e388b357",
+  "python_tests": 189,
+  "passed": true,
+  "release_issued": false
+}

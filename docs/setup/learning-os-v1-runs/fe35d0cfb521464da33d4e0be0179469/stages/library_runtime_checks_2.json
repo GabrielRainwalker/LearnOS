@@ -1,0 +1,105 @@
+{
+  "name": "library_runtime_checks_2",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 9856,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "70bbbe00a77c2cfc636ce628248964abe8cafdc50faa00eac93d3360bea33610",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_runtime_checks.LibraryRuntimeTests.test_reviewed_trace_h1_actual_loop_without_execution",
+        "outcome": "passed",
+        "seconds": 10.891,
+        "runtime_timings": {
+          "agent_init_seconds": 2.387123,
+          "conversation_seconds": 3.263758,
+          "prepare_seconds": 1.090331
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1787,
+          "guard_events": []
+        },
+        "resource_owner_proof": {
+          "actual_hermes_extended_https": true,
+          "domain": "python_trace_v1",
+          "requests": 1,
+          "model_input_isolation": "passed",
+          "learner_code_execution": false,
+          "mastery_unchanged": true,
+          "wire_bytes": 1787
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 1832,
+        "exit_code": 0,
+        "seconds": 0.516
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 1688,
+        "exit_code": 0,
+        "seconds": 0.532
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 6564,
+        "exit_code": 0,
+        "seconds": 0.5
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 8916,
+        "exit_code": 0,
+        "seconds": 0.593
+      },
+      {
+        "kind": "worker.py",
+        "pid": 2116,
+        "exit_code": 0,
+        "seconds": 9.625
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3084,
+        "exit_code": 0,
+        "seconds": 1.063
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 13.484
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "scenarios": [
+      {
+        "scenario": "test_reviewed_trace_h1_actual_loop_without_execution",
+        "mock_requests": 1,
+        "evidence": {
+          "actual_hermes_extended_https": true,
+          "domain": "python_trace_v1",
+          "requests": 1,
+          "model_input_isolation": "passed",
+          "learner_code_execution": false,
+          "mastery_unchanged": true,
+          "wire_bytes": 1787
+        }
+      }
+    ],
+    "real_kimi_calls": 0,
+    "real_profile_access": false
+  },
+  "scratch_removed": true,
+  "seconds": 13.688
+}

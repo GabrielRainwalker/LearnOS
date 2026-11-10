@@ -1,0 +1,56 @@
+{
+  "name": "test_programming_boundary",
+  "snapshot": "dd454d72f0a1bc38d7b03333af7f38662c0c3c8190457d399a2928b402085bc8",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "eab2eb0e802a432a99ad898817254b02",
+  "pid": 12052,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "4bfd71c939a5f522041ce252f4463309bb50b67cee07c0e3ed225eb643c40bf5",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_programming_boundary.ProgrammingBoundaryTests.test_code_and_execution_fields_do_not_match_submission_contracts",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_programming_boundary.ProgrammingBoundaryTests.test_code_like_production_does_not_create_execution_tools_or_mastery",
+        "outcome": "passed",
+        "seconds": 0.359,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_programming_boundary.ProgrammingBoundaryTests.test_learner_text_is_not_executed_while_saving_and_restarting",
+        "outcome": "passed",
+        "seconds": 0.188,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_programming_boundary.ProgrammingBoundaryTests.test_no_http_code_execution_or_module_routes",
+        "outcome": "passed",
+        "seconds": 0.578,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_programming_boundary.ProgrammingBoundaryTests.test_no_programming_package_can_be_discovered_or_loaded",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "eab2eb0e802a432a99ad898817254b02",
+    "exit_code": 0,
+    "seconds": 1.25
+  },
+  "scratch_removed": true,
+  "seconds": 1.438
+}

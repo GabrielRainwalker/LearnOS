@@ -1,0 +1,150 @@
+{
+  "name": "library_browser_checks_2",
+  "snapshot": "651b9fda7d7d379e76727bc9d31d6122c172798ad3452a6c6394c9f92ec4b67e",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "271e9875ccca46d6a0fe54332005284c",
+  "pid": 2812,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "b426e8e69dfec9d8842de6b83d7459940edf92c492208cf49c8e441e56ddb7c5",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_browser_checks.LibraryBrowserTests.test_trace_h1_retry_is_assisted_prediction_without_execution",
+        "outcome": "passed",
+        "seconds": 29.735,
+        "runtime_timings": {
+          "agent_init_seconds": 2.15326,
+          "conversation_seconds": 3.174944,
+          "prepare_seconds": 1.157836
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1781,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 2088,
+        "exit_code": 0,
+        "seconds": 0.485
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 2916,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 14100,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 5888,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "test_child",
+        "pid": 7240,
+        "exit_code": 0,
+        "seconds": 2.219
+      },
+      {
+        "kind": "test_child",
+        "pid": 8464,
+        "exit_code": 0,
+        "seconds": 3.688
+      },
+      {
+        "kind": "test_child",
+        "pid": 16056,
+        "exit_code": 0,
+        "seconds": 22.688
+      },
+      {
+        "kind": "worker.py",
+        "pid": 7064,
+        "exit_code": 0,
+        "seconds": 9.407
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 9668,
+        "exit_code": 0,
+        "seconds": 1.078
+      }
+    ],
+    "run_id": "271e9875ccca46d6a0fe54332005284c",
+    "exit_code": 0,
+    "seconds": 32.094
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 43,
+    "scenarios": [
+      {
+        "scenario": "test_trace_h1_retry_is_assisted_prediction_without_execution",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "public_reference_code_only",
+          "prediction_not_execution",
+          "no_private_solution",
+          "registered_synthesis_separate",
+          "support_not_truth_or_mastery",
+          "no_unearned_common_status",
+          "popup_in_owned_context",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "specific_library_form",
+          "legacy_form_absent",
+          "library_authoritative_phase",
+          "public_reference_code_only",
+          "prediction_not_execution",
+          "no_private_solution",
+          "source_and_synthesis_hidden_after_closure",
+          "operation_reconciled",
+          "safe_status",
+          "retry_form_automatic",
+          "assistance_kept",
+          "operation_reconciled",
+          "safe_status",
+          "library_summary_visible",
+          "library_summary_result",
+          "library_no_unearned_mastery",
+          "summary_no_program_execution_claim",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 1
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 32.297
+}

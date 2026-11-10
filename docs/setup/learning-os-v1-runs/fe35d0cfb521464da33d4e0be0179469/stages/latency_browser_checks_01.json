@@ -1,0 +1,242 @@
+{
+  "name": "latency_browser_checks_01",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 6636,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "5f0d38e185aaedeb9f00eae88456cf6252c6b31483a0e98848a41e1938dd0548",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.latency_browser_checks.LatencyBrowserTests.test_A_sequential_full_verification_baseline",
+        "outcome": "passed",
+        "seconds": 94.828,
+        "runtime_timings": {
+          "agent_init_seconds": 2.165797,
+          "conversation_seconds": 2.802343,
+          "prepare_seconds": 1.119985
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1575,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 1992,
+        "exit_code": 0,
+        "seconds": 0.828
+      },
+      {
+        "kind": "test_child",
+        "pid": 9680,
+        "exit_code": 0,
+        "seconds": 0.047
+      },
+      {
+        "kind": "test_child",
+        "pid": 9580,
+        "exit_code": 0,
+        "seconds": 1.391
+      },
+      {
+        "kind": "test_child",
+        "pid": 1808,
+        "exit_code": 0,
+        "seconds": 75.047
+      },
+      {
+        "kind": "test_child",
+        "pid": 15736,
+        "exit_code": 0,
+        "seconds": 0.063
+      },
+      {
+        "kind": "worker.py",
+        "pid": 12100,
+        "exit_code": 0,
+        "seconds": 8.828
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 11848,
+        "exit_code": 0,
+        "seconds": 1.031
+      },
+      {
+        "kind": "test_child",
+        "pid": 15372,
+        "exit_code": 0,
+        "seconds": 0.046
+      },
+      {
+        "kind": "worker.py",
+        "pid": 2436,
+        "exit_code": 0,
+        "seconds": 8.844
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 2220,
+        "exit_code": 0,
+        "seconds": 1.047
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 95.985
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 19,
+    "scenarios": [
+      {
+        "scenario": "test_A_sequential_full_verification_baseline",
+        "checks": [
+          "owned_context_destroyed",
+          "descendants_reaped",
+          "handles_released",
+          "capability_rotated",
+          "timed_single_post",
+          "timed_authoritative_phase",
+          "timed_controls_authorized",
+          "timed_no_external_requests",
+          "timed_single_post",
+          "timed_authoritative_phase",
+          "timed_controls_authorized",
+          "timed_no_external_requests",
+          "no_private_solution_output",
+          "no_model_reasoning_or_raw_output",
+          "no_private_assets",
+          "no_browser_errors",
+          "no_external_requests",
+          "only_session_capability_in_storage",
+          "no_source_in_storage"
+        ],
+        "real_provider_requests": 0,
+        "mock_generations": 2,
+        "operations": [
+          {
+            "operation": "attempt",
+            "browser": {
+              "browser_seconds": 36.356,
+              "operation_seconds": 36.290099999999626,
+              "post_wait_seconds": 5.001099999999627,
+              "get_wait_seconds": 0.25810000000335276,
+              "post_count": 1,
+              "get_count": 34
+            },
+            "supervisor": {
+              "lock_wait_seconds": 1.4999986888142303e-06,
+              "source_verification_seconds": 0.0017483999999967637,
+              "request_projection_seconds": 0.004907900000034715,
+              "total_seconds": 36.00601800000004,
+              "journal_sqlite_seconds": 0.005795899998702225,
+              "harness_transaction_seconds": 0.008120899999994435,
+              "harness_commit_seconds": 0.0026926999998977408
+            },
+            "runtime": {
+              "verification_seconds": 27.09706940000069,
+              "worker_process_seconds": 8.837439400000221,
+              "envelope_validation_seconds": 2.8300000849412754e-05,
+              "gate_admission_seconds": 0.00013130000115779694,
+              "gate_forwarding_seconds": 1.0481424000008701,
+              "gate_cleanup_seconds": 0.01722440000048664,
+              "total_seconds": 35.96102600000086
+            },
+            "worker": {
+              "agent_init_seconds": 2.178224,
+              "conversation_seconds": 2.776042,
+              "tool_validation_seconds": 0.005855,
+              "harness_transaction_seconds": 0.018337,
+              "harness_commit_seconds": 0.001975,
+              "prepare_seconds": 1.116376
+            },
+            "forwarder": {
+              "accounting_reservation_seconds": 0.005164700000023004,
+              "forwarder_process_seconds": 1.0366936000009446,
+              "child_connect_seconds": 0.005474199999298435,
+              "child_tls_seconds": 0.005480900001202826,
+              "child_write_headers_seconds": 0.00017699999989417847,
+              "child_write_body_seconds": 8.179999895219225e-05,
+              "child_response_headers_seconds": 0.0007461000004695961,
+              "child_response_body_seconds": 9.270000009564683e-05,
+              "child_response_validation_seconds": 0.005288000000291504,
+              "child_total_seconds": 0.8745007999987138,
+              "accounting_settlement_seconds": 0.0029001999992033234
+            },
+            "fingerprints": {
+              "total_seconds": 27.097052499999336
+            }
+          },
+          {
+            "operation": "continue",
+            "browser": {
+              "browser_seconds": 37.324,
+              "operation_seconds": 37.2825,
+              "post_wait_seconds": 5.001099999999627,
+              "get_wait_seconds": 0.2532000000011176,
+              "post_count": 1,
+              "get_count": 35
+            },
+            "supervisor": {
+              "lock_wait_seconds": 1.3000008038943633e-06,
+              "source_verification_seconds": 0.0015753000006952789,
+              "request_projection_seconds": 0.0038826999989396427,
+              "total_seconds": 36.43465660000038,
+              "journal_sqlite_seconds": 0.005149000000528758,
+              "harness_transaction_seconds": 0.0,
+              "harness_commit_seconds": 0.0
+            },
+            "runtime": {
+              "verification_seconds": 27.04476649999924,
+              "worker_process_seconds": 8.851519599998937,
+              "envelope_validation_seconds": 3.619999915827066e-05,
+              "gate_admission_seconds": 0.0001401999998051906,
+              "gate_forwarding_seconds": 1.0592803999988973,
+              "gate_cleanup_seconds": 0.5006892000001244,
+              "total_seconds": 36.406199600000036
+            },
+            "worker": {
+              "agent_init_seconds": 2.165797,
+              "conversation_seconds": 2.802343,
+              "tool_validation_seconds": 0.005936,
+              "harness_transaction_seconds": 0.01844,
+              "harness_commit_seconds": 0.002071,
+              "prepare_seconds": 1.119985
+            },
+            "forwarder": {
+              "accounting_reservation_seconds": 0.005469200001243735,
+              "forwarder_process_seconds": 1.047431199998755,
+              "child_connect_seconds": 0.0054339000016625505,
+              "child_tls_seconds": 0.0035265000005892944,
+              "child_write_headers_seconds": 0.00018909999926108867,
+              "child_write_body_seconds": 8.069999967119657e-05,
+              "child_response_headers_seconds": 0.0007571999994979706,
+              "child_response_body_seconds": 9.400000089954119e-05,
+              "child_response_validation_seconds": 0.0031168999994406477,
+              "child_total_seconds": 0.8782500000015716,
+              "accounting_settlement_seconds": 0.0029841999985364964
+            },
+            "fingerprints": {
+              "total_seconds": 27.04475199999979
+            }
+          }
+        ],
+        "sequential_verification": true
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 96.188
+}

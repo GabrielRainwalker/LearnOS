@@ -1,0 +1,25 @@
+{
+  "failure": {
+    "type": "RuntimeError",
+    "frames": [
+      {
+        "file": "certification.py",
+        "line": 108,
+        "function": "certify"
+      },
+      {
+        "file": "certification.py",
+        "line": 77,
+        "function": "execute_stages"
+      },
+      {
+        "file": "offline_stages.py",
+        "line": 302,
+        "function": "check_snapshot"
+      }
+    ]
+  },
+  "completed_stages": 65,
+  "attempted_stages": 65,
+  "failed_stages": []
+}

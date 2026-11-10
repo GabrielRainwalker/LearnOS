@@ -1,0 +1,18 @@
+{
+  "phase": "6D focused before full certification",
+  "python_tests": 120,
+  "new_phase_6d_tests": 14,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "seconds": 15.726,
+  "exit_code": 0,
+  "initial_test_first_failure": {
+    "type": "ModuleNotFoundError",
+    "missing_module": "learning_os.surface.milestone6_certification",
+    "expected_before_implementation": true,
+    "not_counted_as_pass": true
+  },
+  "real_kimi_calls": 0,
+  "real_profile_access": false
+}

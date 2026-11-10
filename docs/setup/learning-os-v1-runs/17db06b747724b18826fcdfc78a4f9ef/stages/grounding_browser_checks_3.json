@@ -1,0 +1,132 @@
+{
+  "name": "grounding_browser_checks_3",
+  "snapshot": "2e8f7ffb0bb3966cb62cdff8132532a0319c1e9f868be464f909f76d8afd75ce",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+  "pid": 14764,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "98955252b9a9d2971b619d2124b54ec45c4d1f6805a55c42475fa24b3f8fe10f",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.grounding_browser_checks.GroundingBrowserTests.test_unknown_lineage_survives_restart_without_common_or_model_generation",
+        "outcome": "passed",
+        "seconds": 14.281,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 7628,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 14152,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "test_child",
+        "pid": 740,
+        "exit_code": 0,
+        "seconds": 1.578
+      },
+      {
+        "kind": "test_child",
+        "pid": 14208,
+        "exit_code": 0,
+        "seconds": 1.625
+      },
+      {
+        "kind": "test_child",
+        "pid": 4428,
+        "exit_code": 0,
+        "seconds": 2.219
+      },
+      {
+        "kind": "test_child",
+        "pid": 12528,
+        "exit_code": 0,
+        "seconds": 3.235
+      },
+      {
+        "kind": "test_child",
+        "pid": 13064,
+        "exit_code": 0,
+        "seconds": 3.265
+      }
+    ],
+    "run_id": "17db06b747724b18826fcdfc78a4f9ef",
+    "exit_code": 0,
+    "seconds": 15.719
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 45,
+    "scenarios": [
+      {
+        "scenario": "test_unknown_lineage_survives_restart_without_common_or_model_generation",
+        "checks": [
+          "private_solution_not_offered",
+          "no_automatic_independence",
+          "unknown_is_default",
+          "one_annotation_post",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "private_solution_absent",
+          "human_review_not_truth",
+          "computed_support_status",
+          "approval_requires_active_checks",
+          "one_exact_approval_post",
+          "no_external_browser_access",
+          "private_console_empty",
+          "revoked_private_capability_denied",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "reviewed_comparison_visible",
+          "support_status_visible",
+          "both_originals_preserved",
+          "source_pages_anchored",
+          "no_private_solution",
+          "deterministic_next_step_visible",
+          "reviewed_comparison_visible",
+          "support_status_visible",
+          "both_originals_preserved",
+          "source_pages_anchored",
+          "no_private_solution",
+          "deterministic_next_step_visible",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 15.906
+}

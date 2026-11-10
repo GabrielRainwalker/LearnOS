@@ -1,0 +1,105 @@
+{
+  "name": "library_runtime_checks_0",
+  "snapshot": "26eb619b61e98dc3a2d87667a7647fa3574223f49ce6c0d3a485e2f5dce5a635",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "78a13996a68144e28cf55d65fdebf55d",
+  "pid": 15040,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "ee5a711694c7617a7f5d0e300f5ec65af98e46c6f79bf74660d1e8503992ccc4",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_runtime_checks.LibraryRuntimeTests.test_reviewed_addition_h1_actual_loop",
+        "outcome": "passed",
+        "seconds": 10.437,
+        "runtime_timings": {
+          "agent_init_seconds": 2.267193,
+          "conversation_seconds": 2.98534,
+          "prepare_seconds": 1.103523
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1759,
+          "guard_events": []
+        },
+        "resource_owner_proof": {
+          "actual_hermes_extended_https": true,
+          "domain": "integer_addition_v2",
+          "requests": 1,
+          "model_input_isolation": "passed",
+          "learner_code_execution": false,
+          "mastery_unchanged": true,
+          "wire_bytes": 1759
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 16216,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 1844,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 4960,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 5512,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "worker.py",
+        "pid": 12620,
+        "exit_code": 0,
+        "seconds": 9.234
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 3216,
+        "exit_code": 0,
+        "seconds": 1.031
+      }
+    ],
+    "run_id": "78a13996a68144e28cf55d65fdebf55d",
+    "exit_code": 0,
+    "seconds": 12.765
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "scenarios": [
+      {
+        "scenario": "test_reviewed_addition_h1_actual_loop",
+        "mock_requests": 1,
+        "evidence": {
+          "actual_hermes_extended_https": true,
+          "domain": "integer_addition_v2",
+          "requests": 1,
+          "model_input_isolation": "passed",
+          "learner_code_execution": false,
+          "mastery_unchanged": true,
+          "wire_bytes": 1759
+        }
+      }
+    ],
+    "real_kimi_calls": 0,
+    "real_profile_access": false
+  },
+  "scratch_removed": true,
+  "seconds": 12.953
+}

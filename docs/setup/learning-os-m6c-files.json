@@ -1,0 +1,334 @@
+{
+  "phase": "6C only",
+  "comparison": "private hash-only workspace baseline after Phase 6B",
+  "code_test_script_files": 16,
+  "manifest_self_hash_excluded": true,
+  "files": [
+    {
+      "path": "docs/setup/learning-os-m6c-browser-startup-failure.json",
+      "status": "added_in_6c",
+      "sha256": "fa1938b1b50e57461904721b2398d3601d58bb2a1e9b06b2e2aa3878d60c7b8d"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-development-findings.json",
+      "status": "added_in_6c",
+      "sha256": "bcef0b538ef8785e53d73ad635d36959463374401ce3746dee95f508d6c54ed6"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-initial-unit-failure.json",
+      "status": "added_in_6c",
+      "sha256": "a42eccf2ed46f2e37cade80b4f893ddfa3d924b546e5ff96a86594f65cadaa14"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-interrupted-evidence/interrupted-report.json",
+      "status": "added_in_6c",
+      "sha256": "52977b2f8fc42626af8883bdc3fae10e2735d7911998808e8fb56c88c4aea460"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-interrupted-evidence/synchronization_browser_checks_4.json",
+      "status": "added_in_6c",
+      "sha256": "8d22fe6af6e361789a2d118b65d017fe81f22bb382a05cd595a54707fc073ae0"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-interrupted-evidence/synchronization_browser_checks_5.json",
+      "status": "added_in_6c",
+      "sha256": "a42005c953670d2ed54846716f9ea4a110b48ccf28a374b0f9c447ad82880660"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-interrupted-evidence/synchronization_browser_checks_6.json",
+      "status": "added_in_6c",
+      "sha256": "fa1938b1b50e57461904721b2398d3601d58bb2a1e9b06b2e2aa3878d60c7b8d"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-interruption-recovery.json",
+      "status": "added_in_6c",
+      "sha256": "66638423480b0e765a4bc986be853207df7cc3a1bc7c5e79468223b395178069"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-results.json",
+      "status": "added_in_6c",
+      "sha256": "06d34356047e9be1146c355d403ec5d38a47ce36f6b2750eaa77de249d59a151"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-review.json",
+      "status": "added_in_6c",
+      "sha256": "f908db4abd42cef5ec92e299bf7bf6815b5a8e7b5048758c13fb1356efd4f873"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-snapshot-stop.json",
+      "status": "added_in_6c",
+      "sha256": "702a38e76a9d87a77425784da8f365358b84a12911ef0d4b2a54a886d6c8f683"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/browser_forwarded.json",
+      "status": "added_in_6c",
+      "sha256": "78c9fdc6fcd2572e10f10325394ebde2180d3d961bdd3286ec092645bf151ee5"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/browser_original.json",
+      "status": "added_in_6c",
+      "sha256": "069cdcd820d85bda9c958f9b35e3db8fc68cb959f2712d4bea53480754040441"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/catalog_browser_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "13a2a38877f018d5c2c19ce348dca44fbe3367ad009285ea1707b76334b17803"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/catalog_browser_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "ba68321750cc56a620fae1cfb5ba32e3a53310d9eb2a83904c23acfd3a30c2d7"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/catalog_browser_checks_3.json",
+      "status": "added_in_6c",
+      "sha256": "78b64b1cd8aab9cedaa3862a75a4f563b817208f7b6bc63651f07c879802b6ec"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/catalog_browser_checks_4.json",
+      "status": "added_in_6c",
+      "sha256": "10b3b41502967fcf33889aa1f1a74c6525e86464c7b6637d3dddee5b8b7d6d35"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/catalog_browser_checks_5.json",
+      "status": "added_in_6c",
+      "sha256": "064957eaa938518d1a27338b6fd6477c726f69091ccc4ceaa809269e3e2c42c1"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/catalog_units.json",
+      "status": "added_in_6c",
+      "sha256": "55a8aa2acdc4ccc5ea5cf38de848447e0938da0fa759a9376740ae7bac2855f3"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/core_and_domains.json",
+      "status": "added_in_6c",
+      "sha256": "7b9de18cf010b81b529d2c63a86b8d51a34ce07e27826c2350578457d9a0bc1a"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/domain_runtime_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "8c55d7c7876b7feb3f1dd4fd20b0792d226053ece304f88d394cd7a0cbdec766"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/domain_runtime_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "9c1da5e29fe077614ad8665f3daca9f4ac3b1475af878973bf65512071cffeac"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/ingestion_browser_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "c9584b1287d1fd8f304b9c3fb7ee0671dd6564aaff2ff63bd64723d3142f3fb2"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/ingestion_browser_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "63f9fcf4487c09d96099195f8b6f06600d53540b294e2f8d890de3c60b009823"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/ingestion_runtime_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "26809df7f41b5f01c93bec022009cd20acbdb687c83c6aef68f7c5f60377a3a0"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/ingestion_runtime_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "16e8dc682afbf51b4bd309b7cd45f69fed08809f14b92fb3cd61d43de7e7534f"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/latency_browser_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "5861ac322cb771676ab01a9fa0d6df0e84ac1050d93cf9fbd1d44c9ac8a3c14f"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/latency_browser_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "c6670afb151d37ec12a887763a635c36646f6dbd044222e35c63baefa9f1aa2a"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/original.json",
+      "status": "added_in_6c",
+      "sha256": "ca263ebe56d1a9c1d8506f687b238228132e5432acdcb11ee498e4f9eebff3d8"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/security_compatibility.json",
+      "status": "added_in_6c",
+      "sha256": "9b2fa62863d2dc77b7ce2203787bc61b95b891d0fc5d738ca5d61fcb88d78906"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_browser_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "b10c555b8c6b6cd11803a9e7df3a9b15a86e504a8c79aae42a15c72319838c5a"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_browser_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "ca058f28892437b750d65b2fef6dc5c12cc4eba272742a0953f2af0dd22a1853"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_browser_checks_3.json",
+      "status": "added_in_6c",
+      "sha256": "ec65b3f507f8378207b26a0c98366bb5745b9235e3016b7d186721ddb12897fd"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_browser_checks_4.json",
+      "status": "added_in_6c",
+      "sha256": "b902888dd7e96b35ee7993cc0721cc8ff07e0718d6477e33f29217a807088d9f"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_runtime_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "662a237696297ccf97b6fc4feb0fa57f8dfa54852cd25c575266f052427ba8d1"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_runtime_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "da2ba862eb26d6ca851a27339abcab1c4bbece26bbba6aa67cee5ecab95782ef"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/session_runtime_checks_3.json",
+      "status": "added_in_6c",
+      "sha256": "9510c973d7c57b8c3d18e52e3d5668eb5817201f88eafcc987f7dde63decfff9"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "edc41be0bd6a3e1822b056c83624ad876ce375c11c75a55613f26a8ec3335164"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_2.json",
+      "status": "added_in_6c",
+      "sha256": "daeaf96724a898c9415a6efa9bab20c86fc703112181e58844e11d24c389b6d2"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_3.json",
+      "status": "added_in_6c",
+      "sha256": "816dc66f89489f4670ff897bf2121ab202016fc9097ba651e0d92930860421f5"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_4.json",
+      "status": "added_in_6c",
+      "sha256": "9a69937706971c3d0d114df0a89469ff9784fe7b3ee6c164ff37c17c96c22722"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_5.json",
+      "status": "added_in_6c",
+      "sha256": "005e2b5aa818adf228e1c051732a05cdc2b721a4a963c383018102ed6821bb8e"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_6.json",
+      "status": "added_in_6c",
+      "sha256": "d3ac4299a6c21296d2788e9d1ba082b3b2fe1be618ad10173e1a43bbbb2518d4"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_7.json",
+      "status": "added_in_6c",
+      "sha256": "8e0f328f67033ba9186764ea8a8f1e0dae7b33665142bfac944af42b9c1a7563"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_browser_checks_8.json",
+      "status": "added_in_6c",
+      "sha256": "1f8c7b40121e634a6eeaae9f58bcadf1ad5133573818d336ddb113bf143569eb"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_runtime_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "8c22f29e18d1891a0a95fcc7c1043b2f77ac8018e4f1880eda561931d7943cae"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c-stages/synchronization_second_runtime_checks_1.json",
+      "status": "added_in_6c",
+      "sha256": "70db37e0d5ea017c99ada26a90d3b5a033b7e1bc55fdf3b78e3fe2f6ac45f1ef"
+    },
+    {
+      "path": "docs/setup/learning-os-m6c.md",
+      "status": "added_in_6c",
+      "sha256": "2cbb3a37170893f3ae182cc6734d63a1d2e88979d263173ff46c6407decf5ec8"
+    },
+    {
+      "path": "learning_os/surface/browser_owner.py",
+      "status": "modified_since_6b",
+      "sha256": "fda33d9949f3b959c3fb9d6801232e4b4c10bebffa3e0983e658b2cac6c8bdac",
+      "before_sha256": "febc358bf3c07d384014f08eda1d25bf24db8e47477b981cdb0d01efe6e30460"
+    },
+    {
+      "path": "learning_os/surface/catalog_browser.py",
+      "status": "added_in_6c",
+      "sha256": "6617c4ee5823cbeb36c3403c074e9cf1c3deda2096f99cd078f0a1aca5fca5fa"
+    },
+    {
+      "path": "learning_os/surface/catalog_certification.py",
+      "status": "added_in_6c",
+      "sha256": "bbc85552eb3868f2727a070d220a9e59db25bdfd999e6c31466b684bcc2cb599"
+    },
+    {
+      "path": "learning_os/surface/catalog_launcher.py",
+      "status": "added_in_6c",
+      "sha256": "b17d6545acf8cf196ddad012ed2d48e79d7da84f139a9f132ca2dfddfae275f2"
+    },
+    {
+      "path": "learning_os/surface/catalog_session.py",
+      "status": "added_in_6c",
+      "sha256": "71b8447ac9636e78d3fa32dc5c398bad267438aa7b0ee57582bca379a71e0e40"
+    },
+    {
+      "path": "learning_os/surface/exercise_catalog_ui.cjs",
+      "status": "added_in_6c",
+      "sha256": "71eaaac9b2b361b406c2af436476876a774395b87b237f2a7bd4f95787b8d0a4"
+    },
+    {
+      "path": "learning_os/surface/server.py",
+      "status": "modified_since_6b",
+      "sha256": "c9b514b58c84b28620241a4a1c51eb6bbe949e17c0c5fb4db378208cca112177",
+      "before_sha256": "7b2de295a407599685dfd938ea79c07eb7a00142e4b1ead87235147461ff79ca"
+    },
+    {
+      "path": "learning_os/surface/session.py",
+      "status": "modified_since_6b",
+      "sha256": "73d16f9e79adfd6895a968371d6f4697b013e8eec8249abda30a44c569dea679",
+      "before_sha256": "f6f0b6978559e83f8e92285d0ab4007fe49e7bc35db7874bc775f9d02dd7af8c"
+    },
+    {
+      "path": "learning_os/surface/session_ui.cjs",
+      "status": "modified_since_6b",
+      "sha256": "345a9cf8d1da87ac74164da3b970e41f7219864bed9fb6a40cc68eb1817a51d7",
+      "before_sha256": "729f35111b52f8a90385b920eddb3c2de3ed094435fd4cbb9bc451915366c377"
+    },
+    {
+      "path": "scripts/start-learning-os-catalog-development.ps1",
+      "status": "added_in_6c",
+      "sha256": "b2c9f481b5f1c8d696990b12e9107d0b9bd147f5b60e81c45f8f99a3d4cc2d06"
+    },
+    {
+      "path": "tests/learning_os/catalog_browser_checks.py",
+      "status": "added_in_6c",
+      "sha256": "54fd00eee26894a2cdeb3459db154aff87e2a0e4e6b14856f5c0edef96a4cfa0"
+    },
+    {
+      "path": "tests/learning_os/domain_integration_fixture.py",
+      "status": "modified_since_6b",
+      "sha256": "142598afc12d07f0efd8a2d2c7d2e467e76126aa655e71d30187afbcf98a9dcc",
+      "before_sha256": "6f351cab8220b56b6180d7cda3d2461383f8286f3b1a67d9f41a9a58d25dd326"
+    },
+    {
+      "path": "tests/learning_os/exercise_catalog_driver.cjs",
+      "status": "added_in_6c",
+      "sha256": "728598e9493744ee811593786e3138d6cb333d8c83ea119d2dab286d11da13ce"
+    },
+    {
+      "path": "tests/learning_os/run_domain_focused.py",
+      "status": "modified_since_6b",
+      "sha256": "dd8f5a761cb94bd1e0c6245b35c92a9b0eeae2ace516bc9e98b3eee5daf211d2",
+      "before_sha256": "e10f416458494357537b915710492f511dd7876116014d552272290fea49bb7f"
+    },
+    {
+      "path": "tests/learning_os/test_catalog_launcher.py",
+      "status": "added_in_6c",
+      "sha256": "69dc2e1ea48d8d1a6d75a126fbb3484a06032d528e020c95ef05f3b3a3fb2446"
+    },
+    {
+      "path": "tests/learning_os/test_catalog_session.py",
+      "status": "added_in_6c",
+      "sha256": "ba3059db68c35fec23ae881465c4e92541b82d4e4f7f37dee8abeceb6e2c2d0e"
+    }
+  ]
+}

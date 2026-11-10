@@ -1,0 +1,60 @@
+{
+  "review_date": "2026-10-15",
+  "read_only": true,
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "journals": [
+    {
+      "file": "surface.sqlite3",
+      "sha256": "6c93730a5f88eadc74b9663c4bd95f3e0372d02997024182389b086dd73164a7",
+      "authority": [
+        {
+          "id": 1,
+          "status": "consumed",
+          "reservation": "5b18463b09564d57bad48cb4988d807d"
+        }
+      ],
+      "reservations": [
+        {
+          "id": "5b18463b09564d57bad48cb4988d807d",
+          "request_id": "9107f78ee949340e077e180c742da306d161b98017f03988",
+          "status": "unresolved",
+          "reserved_micro_usd": 44070,
+          "cost_micro_usd": null,
+          "usage_json": null,
+          "reason": "provider_timeout",
+          "day": "2026-10-14"
+        }
+      ],
+      "unchanged_after_read": true
+    },
+    {
+      "file": "second.sqlite3",
+      "sha256": "c31bcbbc25121ec17657677824a7ea0e1b7709b1363f3bbd60e31efb3137d8e1",
+      "authority": [
+        {
+          "id": "0520fe7ee2a04273bbf57f9ddae7ca7e",
+          "status": "consumed",
+          "reservation": "16c394adf3364ad9bf9bbeaef1d97d99"
+        }
+      ],
+      "reservations": [
+        {
+          "id": "16c394adf3364ad9bf9bbeaef1d97d99",
+          "request_id": "e9d76f70acfa7b920d6bec542f7e0ba67ed2ba95fb1c07a2",
+          "status": "settled",
+          "reserved_micro_usd": 44070,
+          "cost_micro_usd": 6378,
+          "usage_json": "{\"input_tokens\": 671, \"output_tokens\": 291, \"cached_tokens\": 0, \"cache_write_tokens\": 512, \"reasoning_tokens\": 13, \"cache_breakdown_known\": true, \"cache_read_known\": true, \"cache_write_known\": true, \"cost_micro_usd\": 6378, \"rate_card\": \"kimi-k3-open-platform-usd-2026-10-13-5m\", \"cost_kind\": \"estimated_from_provider_usage\"}",
+          "reason": null,
+          "day": "2026-10-15"
+        }
+      ],
+      "unchanged_after_read": true
+    }
+  ],
+  "canonical_aggregate_micro_usd": 94518,
+  "maximum_aggregate_micro_usd": 98064,
+  "third_journal_exists": false,
+  "historical_report_sha256": "e261e867893a9e9e280db8f357f7c5445a48b25ddd8d4ef0e9f57f90f3f8f5cf"
+}

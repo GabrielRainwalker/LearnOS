@@ -1,0 +1,35 @@
+.env
+**/.env
+**/.env.*
+!**/.env.example
+
+auth.json
+state.db
+state.db-*
+.hermes/cache/
+
+**/node_modules/
+**/.next/
+
+**/__pycache__/
+**/*.pyc
+**/learning-os.sqlite3
+**/learning-os.sqlite3-*
+.learning-os-offline-state/
+.learning-os-gate-b/
+# Purchased source assets and local review state must remain outside Git.
+.learning-os-arithmetic-state/
+
+# Ambientes e caches Python
+**/.venv/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# Credenciais adicionais
+*.pem
+*.key
+
+# Arquivos temporários do sistema
+Thumbs.db
+.DS_Store

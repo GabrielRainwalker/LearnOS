@@ -1,0 +1,165 @@
+{
+  "name": "catalog_browser_checks_4",
+  "snapshot": "fd0f15d7f274b370e37c26f0791c4b82d50290fb5b714a9adb56a6e3b1cd22d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "263110b323bd4036bf3d31d091a04eb2",
+  "pid": 16732,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "907fd625cb09496b92719037328f5e764caa40860c0f2e2de2c189b74aa6fd52",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.catalog_browser_checks.CatalogBrowserTests.test_G_delayed_generation_blocks_switch_until_reconciled",
+        "outcome": "passed",
+        "seconds": 21.078,
+        "runtime_timings": {
+          "agent_init_seconds": 2.225788,
+          "conversation_seconds": 4.441879,
+          "prepare_seconds": 1.13059
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1844,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.catalog_browser_checks.CatalogBrowserTests.test_H_uncertain_closure_blocks_then_restart_recovers_catalog",
+        "outcome": "passed",
+        "seconds": 7.703,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 15584,
+        "exit_code": 0,
+        "seconds": 1.328
+      },
+      {
+        "kind": "test_child",
+        "pid": 17340,
+        "exit_code": 0,
+        "seconds": 2.39
+      },
+      {
+        "kind": "test_child",
+        "pid": 16664,
+        "exit_code": 0,
+        "seconds": 15.375
+      },
+      {
+        "kind": "worker.py",
+        "pid": 17316,
+        "exit_code": 0,
+        "seconds": 10.687
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 5684,
+        "exit_code": 0,
+        "seconds": 2.547
+      },
+      {
+        "kind": "test_child",
+        "pid": 668,
+        "exit_code": 0,
+        "seconds": 1.25
+      },
+      {
+        "kind": "test_child",
+        "pid": 16216,
+        "exit_code": 0,
+        "seconds": 1.328
+      },
+      {
+        "kind": "test_child",
+        "pid": 6060,
+        "exit_code": 124,
+        "seconds": 1.438
+      },
+      {
+        "kind": "test_child",
+        "pid": 17140,
+        "exit_code": 0,
+        "seconds": 1.39
+      },
+      {
+        "kind": "test_child",
+        "pid": 2932,
+        "exit_code": 0,
+        "seconds": 2.344
+      }
+    ],
+    "run_id": "263110b323bd4036bf3d31d091a04eb2",
+    "exit_code": 0,
+    "seconds": 29.0
+  },
+  "result": {
+    "tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 39,
+    "scenarios": [
+      {
+        "scenario": "test_G_delayed_generation_blocks_switch_until_reconciled",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_running",
+          "no_premature_navigation",
+          "no_client_phase_invention",
+          "refresh_during_unresolved_work",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "authoritative_phase",
+          "navigation_reconciled",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened"
+        ],
+        "mock_calls": 1
+      },
+      {
+        "scenario": "test_H_uncertain_closure_blocks_then_restart_recovers_catalog",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "uncertain_closure_armed",
+          "two_public_cards",
+          "card_Ponder",
+          "card_Kiselev",
+          "public_metadata",
+          "local_subject_filter",
+          "filter_restores_both_cards",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "authoritative_phase",
+          "navigation_reconciled"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 29.187
+}

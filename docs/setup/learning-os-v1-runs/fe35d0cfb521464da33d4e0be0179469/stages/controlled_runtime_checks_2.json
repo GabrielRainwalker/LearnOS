@@ -1,0 +1,42 @@
+{
+  "name": "controlled_runtime_checks_2",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 14660,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "033764051f3d873b4309bb57c71256cac7d8dfaca3abacbe356b21841e32cef6",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.controlled_runtime_checks.ControlledRuntimeTests.test_no_approval_or_changed_fingerprint_never_starts_agent",
+        "outcome": "passed",
+        "seconds": 3.156,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "sdk_wire.py",
+        "pid": 2728,
+        "exit_code": 0,
+        "seconds": 2.453
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 3.359
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 3.532
+}

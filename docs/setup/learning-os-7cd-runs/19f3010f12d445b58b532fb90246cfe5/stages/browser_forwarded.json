@@ -1,0 +1,187 @@
+{
+  "name": "browser_forwarded",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 18152,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "telemetry": {
+    "tests": [],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 16712,
+        "exit_code": 0,
+        "seconds": 17.922
+      },
+      {
+        "kind": "test_child",
+        "pid": 15916,
+        "exit_code": 0,
+        "seconds": 11.61
+      },
+      {
+        "kind": "worker.py",
+        "pid": 18504,
+        "exit_code": 0,
+        "seconds": 9.25
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 16648,
+        "exit_code": 0,
+        "seconds": 1.078
+      },
+      {
+        "kind": "test_child",
+        "pid": 16820,
+        "exit_code": 0,
+        "seconds": 11.266
+      },
+      {
+        "kind": "worker.py",
+        "pid": 9224,
+        "exit_code": 0,
+        "seconds": 9.204
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 17204,
+        "exit_code": 0,
+        "seconds": 1.078
+      },
+      {
+        "kind": "test_child",
+        "pid": 11804,
+        "exit_code": 0,
+        "seconds": 19.39
+      },
+      {
+        "kind": "worker.py",
+        "pid": 17460,
+        "exit_code": 0,
+        "seconds": 8.078
+      },
+      {
+        "kind": "worker.py",
+        "pid": 9484,
+        "exit_code": 0,
+        "seconds": 7.984
+      }
+    ],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 62.047
+  },
+  "result": {
+    "replayed_surface_checks": {
+      "browser_checks": 53,
+      "browser_failures": 0,
+      "browser_restart": "passed",
+      "browser_generations": 2,
+      "phases": [
+        {
+          "browser_checks": 28,
+          "checks": [
+            "canonical_public_parameters_visible",
+            "incomplete_initial_browser",
+            "incomplete_has_no_hint",
+            "incomplete_feedback_after_f5",
+            "incomplete_refresh_unassisted",
+            "incomplete_feedback_after_back",
+            "ponder_hint_only",
+            "attempt_fields_cleared",
+            "refresh_safe_history",
+            "back_safe_history",
+            "csp_and_no_store",
+            "no_cors",
+            "unauthenticated_api_denied",
+            "wrong_host_denied",
+            "cross_origin_post_denied",
+            "fixed_error_no_echo",
+            "route_denied_/api/transcript",
+            "route_denied_/api/reasoning",
+            "route_denied_/api/tools",
+            "route_denied_/source",
+            "route_denied_/logs",
+            "route_denied_/config.yaml",
+            "route_denied_/../.env",
+            "no_raw_browser_storage",
+            "no_reasoning_or_stream_elements",
+            "no_private_exercise_data_visible",
+            "negative_leakage_all_browser_paths",
+            "no_external_page_requests"
+          ],
+          "phase": "first",
+          "failures": 0
+        },
+        {
+          "browser_checks": 25,
+          "checks": [
+            "canonical_public_parameters_visible",
+            "restart_preserves_h2",
+            "restart_accepted_history_only",
+            "retry_browser_instruction",
+            "assisted_numeric_correct",
+            "no_browser_mastery_claim",
+            "correction_restart_history_bounded",
+            "csp_and_no_store",
+            "no_cors",
+            "unauthenticated_api_denied",
+            "wrong_host_denied",
+            "cross_origin_post_denied",
+            "fixed_error_no_echo",
+            "route_denied_/api/transcript",
+            "route_denied_/api/reasoning",
+            "route_denied_/api/tools",
+            "route_denied_/source",
+            "route_denied_/logs",
+            "route_denied_/config.yaml",
+            "route_denied_/../.env",
+            "no_raw_browser_storage",
+            "no_reasoning_or_stream_elements",
+            "no_private_exercise_data_visible",
+            "negative_leakage_all_browser_paths",
+            "no_external_page_requests"
+          ],
+          "phase": "resume",
+          "failures": 0
+        }
+      ],
+      "renderer": {
+        "renderer_checks": 6,
+        "checks": [
+          "two_animation_frames_0",
+          "normal_offscreen_click_0",
+          "two_animation_frames_1",
+          "normal_offscreen_click_1",
+          "two_animation_frames_2",
+          "normal_offscreen_click_2"
+        ],
+        "failures": 0
+      }
+    },
+    "budget_checks": {
+      "browser_checks": 8,
+      "checks": [
+        "fixed_budget_feedback",
+        "no_unaccepted_instruction",
+        "failed_attempt_still_unassisted",
+        "refresh_keeps_attempt_phase_without_new_instruction",
+        "explicit_continue_still_budget_refused",
+        "no_billing_or_credentials_in_browser_storage",
+        "no_private_forwarder_or_model_data_visible",
+        "no_external_browser_requests"
+      ],
+      "browser_failures": 0,
+      "public_refresh_delay_ms": 500
+    },
+    "gate_a_browser_checks": 61,
+    "failures": 0
+  },
+  "scratch_removed": true,
+  "seconds": 62.234
+}

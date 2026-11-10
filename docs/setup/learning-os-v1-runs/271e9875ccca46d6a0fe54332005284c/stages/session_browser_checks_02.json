@@ -1,0 +1,322 @@
+{
+  "name": "session_browser_checks_02",
+  "snapshot": "651b9fda7d7d379e76727bc9d31d6122c172798ad3452a6c6394c9f92ec4b67e",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "271e9875ccca46d6a0fe54332005284c",
+  "pid": 11868,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "4e8bd69b8c0e63e50e6b5c4dd520b8e375246cd0874e6a82dc11ec80cbe83e3d",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_F_application_restart_resumes_progress",
+        "outcome": "passed",
+        "seconds": 5.562,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_G_assisted_mastery_forgery_cannot_write_evidence",
+        "outcome": "passed",
+        "seconds": 22.078,
+        "runtime_timings": {
+          "agent_init_seconds": 2.167977,
+          "conversation_seconds": 2.774329,
+          "prepare_seconds": 1.10443
+        },
+        "forwarder": {
+          "code": "ok",
+          "wire_bytes": 1630,
+          "guard_events": []
+        }
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_H_completion_summary_survives_restart",
+        "outcome": "passed",
+        "seconds": 5.032,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_I_revocation_popup_cache_and_stale_capability",
+        "outcome": "passed",
+        "seconds": 3.546,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_J_mock_failure_preserves_work_without_leakage",
+        "outcome": "passed",
+        "seconds": 12.454,
+        "runtime_timings": {
+          "agent_init_seconds": 2.171148,
+          "conversation_seconds": 2.730552,
+          "prepare_seconds": 1.139285
+        },
+        "forwarder": {
+          "code": "provider_unavailable",
+          "wire_bytes": 2003,
+          "guard_events": []
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 3988,
+        "exit_code": 0,
+        "seconds": 1.343
+      },
+      {
+        "kind": "test_child",
+        "pid": 14176,
+        "exit_code": 0,
+        "seconds": 1.547
+      },
+      {
+        "kind": "test_child",
+        "pid": 13176,
+        "exit_code": 0,
+        "seconds": 1.532
+      },
+      {
+        "kind": "test_child",
+        "pid": 16288,
+        "exit_code": 0,
+        "seconds": 1.328
+      },
+      {
+        "kind": "test_child",
+        "pid": 9784,
+        "exit_code": 0,
+        "seconds": 19.921
+      },
+      {
+        "kind": "worker.py",
+        "pid": 2368,
+        "exit_code": 0,
+        "seconds": 8.875
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 8516,
+        "exit_code": 0,
+        "seconds": 1.047
+      },
+      {
+        "kind": "worker.py",
+        "pid": 12040,
+        "exit_code": 0,
+        "seconds": 8.781
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 15952,
+        "exit_code": 0,
+        "seconds": 1.031
+      },
+      {
+        "kind": "test_child",
+        "pid": 1972,
+        "exit_code": 0,
+        "seconds": 1.328
+      },
+      {
+        "kind": "test_child",
+        "pid": 12920,
+        "exit_code": 0,
+        "seconds": 1.546
+      },
+      {
+        "kind": "test_child",
+        "pid": 2168,
+        "exit_code": 0,
+        "seconds": 1.531
+      },
+      {
+        "kind": "test_child",
+        "pid": 6976,
+        "exit_code": 0,
+        "seconds": 1.484
+      },
+      {
+        "kind": "test_child",
+        "pid": 7240,
+        "exit_code": 0,
+        "seconds": 1.516
+      },
+      {
+        "kind": "test_child",
+        "pid": 15052,
+        "exit_code": 0,
+        "seconds": 1.328
+      },
+      {
+        "kind": "test_child",
+        "pid": 11380,
+        "exit_code": 0,
+        "seconds": 10.484
+      },
+      {
+        "kind": "worker.py",
+        "pid": 5452,
+        "exit_code": 0,
+        "seconds": 8.812
+      },
+      {
+        "kind": "kimi_forwarder.py",
+        "pid": 11724,
+        "exit_code": 0,
+        "seconds": 1.047
+      }
+    ],
+    "run_id": "271e9875ccca46d6a0fe54332005284c",
+    "exit_code": 0,
+    "seconds": 48.875
+  },
+  "result": {
+    "tests": 5,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 96,
+    "scenarios": [
+      {
+        "scenario": "test_F_application_restart_resumes_progress",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "submission_completed",
+          "draft_acknowledged",
+          "reload_preserves_view",
+          "saved_draft_restored",
+          "feedback_restored",
+          "closed_phase",
+          "no_source_nodes",
+          "source_panel_hidden",
+          "source_endpoint_refused",
+          "fresh_history",
+          "back_has_no_reading",
+          "no_source_cache_in_page",
+          "no_source_storage",
+          "no_private_output",
+          "no_external_requests",
+          "csp_no_store",
+          "no_cors",
+          "all_output_channels_private",
+          "no_executable_learner_markup",
+          "no_external_requests"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_G_assisted_mastery_forgery_cannot_write_evidence",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "submission_completed",
+          "retry_closed",
+          "retry_instruction",
+          "submission_completed",
+          "forged_evidence_withheld",
+          "forgery_refresh_recovered_view",
+          "summary_visible",
+          "no_conceptual_inference",
+          "no_mastery_claim",
+          "no_review_dates",
+          "mutating_controls_disabled",
+          "summary_category"
+        ],
+        "mock_generations": 2,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_H_completion_summary_survives_restart",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "submission_completed",
+          "summary_visible",
+          "no_conceptual_inference",
+          "no_mastery_claim",
+          "no_review_dates",
+          "mutating_controls_disabled",
+          "summary_category",
+          "reload_preserves_view",
+          "all_output_channels_private",
+          "no_executable_learner_markup",
+          "no_external_requests"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_I_revocation_popup_cache_and_stale_capability",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "popup_had_source",
+          "two_owned_pages",
+          "source_revoked_before_browser_destroyed",
+          "no_attempt_from_revocation_alone",
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "old_capability_rejected",
+          "closed_phase",
+          "no_source_nodes",
+          "source_panel_hidden",
+          "source_endpoint_refused",
+          "fresh_history",
+          "back_has_no_reading",
+          "no_source_cache_in_page",
+          "no_source_storage",
+          "no_private_output",
+          "no_external_requests",
+          "csp_no_store",
+          "no_cors",
+          "all_output_channels_private",
+          "no_executable_learner_markup",
+          "no_external_requests"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_J_mock_failure_preserves_work_without_leakage",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "submission_completed",
+          "reload_preserves_view",
+          "feedback_restored",
+          "all_output_channels_private",
+          "no_executable_learner_markup",
+          "no_external_requests"
+        ],
+        "mock_generations": 1,
+        "real_provider_requests": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 49.062
+}

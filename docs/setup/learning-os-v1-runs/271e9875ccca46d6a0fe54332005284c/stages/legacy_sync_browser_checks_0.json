@@ -1,0 +1,71 @@
+{
+  "name": "legacy_sync_browser_checks_0",
+  "snapshot": "651b9fda7d7d379e76727bc9d31d6122c172798ad3452a6c6394c9f92ec4b67e",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "271e9875ccca46d6a0fe54332005284c",
+  "pid": 12764,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "06a6fe2ff79d5b44db61616874075ffa5df57dbd8b55ead492ac1c5a12256d8a",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.legacy_sync_browser_checks.LegacySyncBrowserTests.test_delayed_draft_delivery_waits_for_authoritative_commit_without_replay",
+        "outcome": "passed",
+        "seconds": 10.578,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 6228,
+        "exit_code": 0,
+        "seconds": 1.344
+      },
+      {
+        "kind": "test_child",
+        "pid": 1072,
+        "exit_code": 0,
+        "seconds": 8.547
+      }
+    ],
+    "run_id": "271e9875ccca46d6a0fe54332005284c",
+    "exit_code": 0,
+    "seconds": 10.797
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 14,
+    "scenarios": [
+      {
+        "scenario": "test_delayed_draft_delivery_waits_for_authoritative_commit_without_replay",
+        "checks": [
+          "owned_context_destroyed",
+          "process_tree_drained",
+          "handles_released",
+          "fresh_context_opened",
+          "draft_acknowledged",
+          "reload_preserves_view",
+          "saved_draft_restored",
+          "all_output_channels_private",
+          "no_executable_learner_markup",
+          "no_external_requests",
+          "delivery_deadline_crossed",
+          "one_draft_post",
+          "same_attempt",
+          "no_model_call"
+        ],
+        "mock_generations": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 10.969
+}

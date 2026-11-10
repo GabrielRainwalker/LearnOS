@@ -1,0 +1,201 @@
+{
+  "name": "catalog_browser_checks_1",
+  "snapshot": "4018e5e7012bb5942683add600a347ef56bcf477972636c1fdfd2c7b68b0aa14",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "f3393f038a2e4d6e9f597bb3d9471d70",
+  "pid": 14412,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "455223c5093c3c80f52f5b3ad9247fb5bc9bf9815e01acd4a3afbf2225ffef08",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.catalog_browser_checks.CatalogBrowserTests.test_A_cards_and_domain_forms",
+        "outcome": "passed",
+        "seconds": 8.844,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.catalog_browser_checks.CatalogBrowserTests.test_B_save_pause_switch_resume_and_restart",
+        "outcome": "passed",
+        "seconds": 18.812,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 3840,
+        "exit_code": 0,
+        "seconds": 2.266
+      },
+      {
+        "kind": "test_child",
+        "pid": 13828,
+        "exit_code": 0,
+        "seconds": 2.75
+      },
+      {
+        "kind": "test_child",
+        "pid": 5524,
+        "exit_code": 0,
+        "seconds": 2.765
+      },
+      {
+        "kind": "test_child",
+        "pid": 10872,
+        "exit_code": 0,
+        "seconds": 1.625
+      },
+      {
+        "kind": "test_child",
+        "pid": 10104,
+        "exit_code": 0,
+        "seconds": 1.672
+      },
+      {
+        "kind": "test_child",
+        "pid": 8420,
+        "exit_code": 0,
+        "seconds": 2.781
+      },
+      {
+        "kind": "test_child",
+        "pid": 8104,
+        "exit_code": 0,
+        "seconds": 2.5
+      },
+      {
+        "kind": "test_child",
+        "pid": 10104,
+        "exit_code": 0,
+        "seconds": 2.609
+      },
+      {
+        "kind": "test_child",
+        "pid": 13340,
+        "exit_code": 0,
+        "seconds": 1.5
+      },
+      {
+        "kind": "test_child",
+        "pid": 15916,
+        "exit_code": 0,
+        "seconds": 2.579
+      },
+      {
+        "kind": "test_child",
+        "pid": 536,
+        "exit_code": 0,
+        "seconds": 2.563
+      }
+    ],
+    "run_id": "f3393f038a2e4d6e9f597bb3d9471d70",
+    "exit_code": 0,
+    "seconds": 27.891
+  },
+  "result": {
+    "tests": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 77,
+    "scenarios": [
+      {
+        "scenario": "test_A_cards_and_domain_forms",
+        "checks": [
+          "two_public_cards",
+          "card_Ponder",
+          "card_Kiselev",
+          "public_metadata",
+          "local_subject_filter",
+          "filter_restores_both_cards",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "authoritative_phase",
+          "navigation_reconciled",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "authoritative_phase",
+          "navigation_reconciled",
+          "no_private_output",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url"
+        ],
+        "mock_calls": 0
+      },
+      {
+        "scenario": "test_B_save_pause_switch_resume_and_restart",
+        "checks": [
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "local_unsaved_marker",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "navigation_reconciled",
+          "no_other_work",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "operation_reconciled",
+          "draft_confirmed",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "no_private_output",
+          "no_cross_exercise_response",
+          "no_active_markup",
+          "no_external_traffic",
+          "no_persisted_learner_storage",
+          "only_current_capability",
+          "no_prior_context_history",
+          "capability_removed_from_url",
+          "previous_context_destroyed",
+          "descendants_joined",
+          "handles_released",
+          "new_context_opened",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "confirmed_draft",
+          "navigation_reconciled",
+          "no_other_work",
+          "correct_domain_form",
+          "other_domain_form_absent",
+          "confirmed_draft",
+          "navigation_reconciled"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 28.172
+}

@@ -1,0 +1,35 @@
+{
+  "name": "preparation_runtime_checks_0",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 17136,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "fd3332bbbec03c57c6b552db78aa0fb078fac89abc964e6ae67c77c45645ae2b",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.preparation_runtime_checks.PreparationRuntimeTests.test_current_harness_permitted_set_is_broader_than_future_H1_call_scope",
+        "outcome": "passed",
+        "seconds": 0.672,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 0.969
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 1.14
+}

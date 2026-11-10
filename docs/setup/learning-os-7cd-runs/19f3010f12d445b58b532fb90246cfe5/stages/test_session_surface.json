@@ -1,0 +1,112 @@
+{
+  "name": "test_session_surface",
+  "snapshot": "2e2df6884e6d8a17918aac1df6beb6131c10cffe1ade408b1b3b2d11246df1eb",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "19f3010f12d445b58b532fb90246cfe5",
+  "pid": 5396,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "59e98c02ef045e5d48811fcbff070646e0aac287d95fdf59212f2cc8721940b7",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.test_session_surface.BrowserOwnerGuardTests.test_capture_alive_descendants_precedes_close_and_proof",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.BrowserOwnerGuardTests.test_cleanup_cannot_mask_primary_closure_error",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.BrowserOwnerGuardTests.test_failed_handle_join_or_cleanup_never_returns_proof",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.BrowserOwnerGuardTests.test_nonzero_exit_or_missing_ack_never_returns_proof",
+        "outcome": "passed",
+        "seconds": 0.0,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_draft_commit_recovered_without_model_or_new_attempt",
+        "outcome": "passed",
+        "seconds": 1.063,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_http_cannot_supply_a_browser_closure_proof",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_legacy_surface_cannot_downgrade_complete_session",
+        "outcome": "passed",
+        "seconds": 0.516,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_m4_permit_cannot_activate_any_other_runtime",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_missing_owner_fails_closed_after_revocation",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_old_capabilities_stay_rejected_after_verified_closure",
+        "outcome": "passed",
+        "seconds": 0.547,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_source_access_revoked_while_browser_proof_is_absent",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_source_requires_both_session_and_owned_view_capability",
+        "outcome": "passed",
+        "seconds": 0.531,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.test_session_surface.SessionSurfaceTests.test_wrong_origin_host_and_path_refused",
+        "outcome": "passed",
+        "seconds": 0.516,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [],
+    "run_id": "19f3010f12d445b58b532fb90246cfe5",
+    "exit_code": 0,
+    "seconds": 5.563
+  },
+  "scratch_removed": true,
+  "seconds": 5.734
+}

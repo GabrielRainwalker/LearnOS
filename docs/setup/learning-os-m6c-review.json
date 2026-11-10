@@ -1,0 +1,409 @@
+{
+  "phase": "6C only",
+  "focused_verification_completed": true,
+  "full_6d_certification": false,
+  "python_tests": 437,
+  "browser_renderer_checks": 998,
+  "completed_stages": 36,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "timeouts": 0,
+  "executed_stage_cleanup_errors": 0,
+  "remaining_stage_descendants": 0,
+  "protected_baseline": {
+    "learner_state": {
+      "files": 3,
+      "byte_for_byte_unchanged": true
+    },
+    "financial_journals": {
+      "files": 3,
+      "byte_for_byte_unchanged": true
+    },
+    "adrs": {
+      "files": 12,
+      "byte_for_byte_unchanged": true
+    },
+    "skills": {
+      "files": 2,
+      "byte_for_byte_unchanged": true
+    },
+    "phase_6a_artifacts": {
+      "files": 5,
+      "byte_for_byte_unchanged": true
+    },
+    "phase_6b_artifacts": {
+      "files": 15,
+      "byte_for_byte_unchanged": true
+    }
+  },
+  "changed_existing_6c_files": [
+    "learning_os/surface/browser_owner.py",
+    "learning_os/surface/server.py",
+    "learning_os/surface/session.py",
+    "learning_os/surface/session_ui.cjs",
+    "tests/learning_os/domain_integration_fixture.py",
+    "tests/learning_os/run_domain_focused.py"
+  ],
+  "new_6c_code_test_script_files": [
+    "learning_os/surface/catalog_session.py",
+    "learning_os/surface/catalog_browser.py",
+    "learning_os/surface/catalog_certification.py",
+    "learning_os/surface/catalog_launcher.py",
+    "learning_os/surface/exercise_catalog_ui.cjs",
+    "scripts/start-learning-os-catalog-development.ps1",
+    "tests/learning_os/catalog_browser_checks.py",
+    "tests/learning_os/exercise_catalog_driver.cjs",
+    "tests/learning_os/test_catalog_session.py",
+    "tests/learning_os/test_catalog_launcher.py"
+  ],
+  "model_input_isolation": "passed in actual Hermes/local HTTPS fixtures",
+  "learner_output_isolation": "passed independently in browser/renderer fixtures",
+  "application_fingerprint": "7507dd1a683d1fa36da506687674249a73fb7201fe08647823c1e95714de0346",
+  "final_all_fingerprints_match": true,
+  "hermes_commit": "eb8d21f482142c236550762ebdb5df4004c39696",
+  "git_diff_check": true,
+  "interruption": {
+    "revalidated_completed_stages": 25,
+    "executed_remaining_stages": 11,
+    "scratch_preserved": "learning-os-stage-u9htwdpl",
+    "unfinished_test": "SynchronizationBrowserTests.test_D_delayed_actual_worker_pending_refresh_and_duplicate_click",
+    "unfinished_scratch_counted_as_pass": false,
+    "recovery_utility_sha256": "e1bda3290afc9cbce7b29696e6a8cd40353896b73214f3c9be2d3aaba926349e",
+    "activation_certificate_minted": false
+  },
+  "temporary_development_activation_now": false,
+  "manual_uat_requirement": "Fresh complete launcher certification, temporary named state only, explicit opt-in and human source review.",
+  "real_state_migrated": false,
+  "real_kimi_calls": 0,
+  "real_profile_access": false,
+  "new_grants": 0,
+  "live_activation_permitted": false,
+  "phase_6d_started": false,
+  "stages": [
+    {
+      "name": "original",
+      "python_tests": 46,
+      "browser_checks": 0,
+      "seconds": 6.922,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "core_and_domains",
+      "python_tests": 213,
+      "browser_checks": 0,
+      "seconds": 27.14,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "security_compatibility",
+      "python_tests": 72,
+      "browser_checks": 0,
+      "seconds": 1.437,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "domain_runtime_checks_1",
+      "python_tests": 5,
+      "browser_checks": 0,
+      "seconds": 85.109,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "domain_runtime_checks_2",
+      "python_tests": 5,
+      "browser_checks": 0,
+      "seconds": 48.578,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "ingestion_runtime_checks_1",
+      "python_tests": 5,
+      "browser_checks": 0,
+      "seconds": 32.11,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "ingestion_runtime_checks_2",
+      "python_tests": 3,
+      "browser_checks": 0,
+      "seconds": 20.735,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_runtime_checks_1",
+      "python_tests": 5,
+      "browser_checks": 0,
+      "seconds": 41.547,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_runtime_checks_2",
+      "python_tests": 5,
+      "browser_checks": 0,
+      "seconds": 66.578,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_runtime_checks_3",
+      "python_tests": 2,
+      "browser_checks": 0,
+      "seconds": 21.734,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "catalog_units",
+      "python_tests": 29,
+      "browser_checks": 0,
+      "seconds": 6.297,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "catalog_browser_checks_1",
+      "python_tests": 2,
+      "browser_checks": 77,
+      "seconds": 29.266,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "catalog_browser_checks_2",
+      "python_tests": 2,
+      "browser_checks": 50,
+      "seconds": 22.594,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "catalog_browser_checks_3",
+      "python_tests": 2,
+      "browser_checks": 75,
+      "seconds": 52.234,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "catalog_browser_checks_4",
+      "python_tests": 2,
+      "browser_checks": 39,
+      "seconds": 32.735,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "catalog_browser_checks_5",
+      "python_tests": 2,
+      "browser_checks": 37,
+      "seconds": 30.672,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_browser_checks_1",
+      "python_tests": 5,
+      "browser_checks": 91,
+      "seconds": 53.203,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_browser_checks_2",
+      "python_tests": 5,
+      "browser_checks": 96,
+      "seconds": 57.219,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_browser_checks_3",
+      "python_tests": 5,
+      "browser_checks": 60,
+      "seconds": 17.844,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "session_browser_checks_4",
+      "python_tests": 2,
+      "browser_checks": 37,
+      "seconds": 9.672,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "ingestion_browser_checks_1",
+      "python_tests": 5,
+      "browser_checks": 109,
+      "seconds": 46.563,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "ingestion_browser_checks_2",
+      "python_tests": 3,
+      "browser_checks": 49,
+      "seconds": 36.11,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_1",
+      "python_tests": 1,
+      "browser_checks": 18,
+      "seconds": 27.344,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_2",
+      "python_tests": 1,
+      "browser_checks": 9,
+      "seconds": 33.156,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_3",
+      "python_tests": 1,
+      "browser_checks": 9,
+      "seconds": 26.422,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_4",
+      "python_tests": 1,
+      "browser_checks": 10,
+      "seconds": 40.734,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_5",
+      "python_tests": 1,
+      "browser_checks": 14,
+      "seconds": 15.5,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_6",
+      "python_tests": 1,
+      "browser_checks": 22,
+      "seconds": 24.313,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_7",
+      "python_tests": 1,
+      "browser_checks": 24,
+      "seconds": 26.047,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_browser_checks_8",
+      "python_tests": 1,
+      "browser_checks": 8,
+      "seconds": 15.563,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "latency_browser_checks_1",
+      "python_tests": 1,
+      "browser_checks": 19,
+      "seconds": 97.922,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "latency_browser_checks_2",
+      "python_tests": 1,
+      "browser_checks": 19,
+      "seconds": 76.532,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_runtime_checks_1",
+      "python_tests": 1,
+      "browser_checks": 0,
+      "seconds": 25.891,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "synchronization_second_runtime_checks_1",
+      "python_tests": 1,
+      "browser_checks": 0,
+      "seconds": 42.016,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "browser_original",
+      "python_tests": 0,
+      "browser_checks": 53,
+      "seconds": 23.781,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    },
+    {
+      "name": "browser_forwarded",
+      "python_tests": 0,
+      "browser_checks": 0,
+      "seconds": 60.532,
+      "exit_code": 0,
+      "timeout": false,
+      "scratch_removed": true
+    }
+  ]
+}

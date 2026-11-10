@@ -1,0 +1,784 @@
+{
+  "name": "session_browser_checks_03",
+  "snapshot": "16882034c8baa9ddb5ecc3d2fc9e6b64375dd1b90bfa8ca651b281953890faf2",
+  "exit_code": 1,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "9b87d3e59b974563a7258a67e9f9af13",
+  "pid": 13948,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "2ed320ee630efce7b6034aa01d32b1b5b35bc40b56c2068273ab0237b227aade",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_K_headed_owner_uses_identical_closure_path",
+        "outcome": "error",
+        "traceback": {
+          "type": "RuntimeError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 187,
+              "function": "test_K_headed_owner_uses_identical_closure_path"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 42,
+              "function": "launch"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 231,
+              "function": "start"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 224,
+              "function": "_open"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 53,
+              "function": "__init__"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 91,
+              "function": "wait_event"
+            }
+          ],
+          "owned_browser": {
+            "startup_seconds": 5.777471,
+            "owner_pid": 17724,
+            "owned_pids_before_cleanup": [
+              17724
+            ],
+            "signalled_members": [
+              17220,
+              5440,
+              15396,
+              6692,
+              14088,
+              18068,
+              16268
+            ],
+            "owned_exit_codes": [
+              {
+                "pid": 17724,
+                "exit_code": 259
+              },
+              {
+                "pid": 17220,
+                "exit_code": 0
+              },
+              {
+                "pid": 5440,
+                "exit_code": 0
+              },
+              {
+                "pid": 15396,
+                "exit_code": 0
+              },
+              {
+                "pid": 6692,
+                "exit_code": 0
+              },
+              {
+                "pid": 14088,
+                "exit_code": 0
+              },
+              {
+                "pid": 18068,
+                "exit_code": 128
+              },
+              {
+                "pid": 16268,
+                "exit_code": 128
+              }
+            ]
+          }
+        },
+        "exceptions": [
+          {
+            "outcome": "error",
+            "traceback": {
+              "type": "RuntimeError",
+              "frames": [
+                {
+                  "file": "case.py",
+                  "line": 58,
+                  "function": "testPartExecutor"
+                },
+                {
+                  "file": "case.py",
+                  "line": 634,
+                  "function": "run"
+                },
+                {
+                  "file": "case.py",
+                  "line": 589,
+                  "function": "_callTestMethod"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 187,
+                  "function": "test_K_headed_owner_uses_identical_closure_path"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 42,
+                  "function": "launch"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 231,
+                  "function": "start"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 224,
+                  "function": "_open"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 53,
+                  "function": "__init__"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 91,
+                  "function": "wait_event"
+                }
+              ],
+              "owned_browser": {
+                "startup_seconds": 5.777471,
+                "owner_pid": 17724,
+                "owned_pids_before_cleanup": [
+                  17724
+                ],
+                "signalled_members": [
+                  17220,
+                  5440,
+                  15396,
+                  6692,
+                  14088,
+                  18068,
+                  16268
+                ],
+                "owned_exit_codes": [
+                  {
+                    "pid": 17724,
+                    "exit_code": 259
+                  },
+                  {
+                    "pid": 17220,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 5440,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 15396,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 6692,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 14088,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 18068,
+                    "exit_code": 128
+                  },
+                  {
+                    "pid": 16268,
+                    "exit_code": 128
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "seconds": 10.688,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_L_production_browser_broker_protocol",
+        "outcome": "passed",
+        "seconds": 12.156,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_M_uncertain_ack_does_not_start_independent_attempt",
+        "outcome": "error",
+        "traceback": {
+          "type": "RuntimeError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 630,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 586,
+              "function": "_callSetUp"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 36,
+              "function": "setUp"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 42,
+              "function": "launch"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 231,
+              "function": "start"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 224,
+              "function": "_open"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 53,
+              "function": "__init__"
+            },
+            {
+              "file": "browser_owner.py",
+              "line": 91,
+              "function": "wait_event"
+            }
+          ],
+          "owned_browser": {
+            "startup_seconds": 16.41562,
+            "owner_pid": 17352,
+            "owned_pids_before_cleanup": [
+              17352
+            ],
+            "signalled_members": [
+              13600,
+              2364,
+              13928,
+              17380,
+              4524,
+              9824,
+              6388
+            ],
+            "owned_exit_codes": [
+              {
+                "pid": 17352,
+                "exit_code": 259
+              },
+              {
+                "pid": 13600,
+                "exit_code": 0
+              },
+              {
+                "pid": 2364,
+                "exit_code": 0
+              },
+              {
+                "pid": 13928,
+                "exit_code": 0
+              },
+              {
+                "pid": 17380,
+                "exit_code": 0
+              },
+              {
+                "pid": 4524,
+                "exit_code": 0
+              },
+              {
+                "pid": 9824,
+                "exit_code": 128
+              },
+              {
+                "pid": 6388,
+                "exit_code": 128
+              }
+            ]
+          }
+        },
+        "exceptions": [
+          {
+            "outcome": "error",
+            "traceback": {
+              "type": "RuntimeError",
+              "frames": [
+                {
+                  "file": "case.py",
+                  "line": 58,
+                  "function": "testPartExecutor"
+                },
+                {
+                  "file": "case.py",
+                  "line": 630,
+                  "function": "run"
+                },
+                {
+                  "file": "case.py",
+                  "line": 586,
+                  "function": "_callSetUp"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 36,
+                  "function": "setUp"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 42,
+                  "function": "launch"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 231,
+                  "function": "start"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 224,
+                  "function": "_open"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 53,
+                  "function": "__init__"
+                },
+                {
+                  "file": "browser_owner.py",
+                  "line": 91,
+                  "function": "wait_event"
+                }
+              ],
+              "owned_browser": {
+                "startup_seconds": 16.41562,
+                "owner_pid": 17352,
+                "owned_pids_before_cleanup": [
+                  17352
+                ],
+                "signalled_members": [
+                  13600,
+                  2364,
+                  13928,
+                  17380,
+                  4524,
+                  9824,
+                  6388
+                ],
+                "owned_exit_codes": [
+                  {
+                    "pid": 17352,
+                    "exit_code": 259
+                  },
+                  {
+                    "pid": 13600,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 2364,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 13928,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 17380,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 4524,
+                    "exit_code": 0
+                  },
+                  {
+                    "pid": 9824,
+                    "exit_code": 128
+                  },
+                  {
+                    "pid": 6388,
+                    "exit_code": 128
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "seconds": 17.094,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_N_owner_termination_does_not_start_independent_attempt",
+        "outcome": "passed",
+        "seconds": 3.062,
+        "runtime_timings": {},
+        "forwarder": {}
+      },
+      {
+        "id": "tests.learning_os.session_browser_checks.CompleteBrowserTests.test_O_missing_source_evidence_refuses_browser_start",
+        "outcome": "error",
+        "traceback": {
+          "type": "AssertionError",
+          "frames": [
+            {
+              "file": "case.py",
+              "line": 58,
+              "function": "testPartExecutor"
+            },
+            {
+              "file": "case.py",
+              "line": 634,
+              "function": "run"
+            },
+            {
+              "file": "case.py",
+              "line": 589,
+              "function": "_callTestMethod"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 240,
+              "function": "test_O_missing_source_evidence_refuses_browser_start"
+            },
+            {
+              "file": "session_browser_checks.py",
+              "line": 72,
+              "function": "command"
+            },
+            {
+              "file": "case.py",
+              "line": 715,
+              "function": "fail"
+            }
+          ]
+        },
+        "exceptions": [
+          {
+            "outcome": "failure",
+            "traceback": {
+              "type": "AssertionError",
+              "frames": [
+                {
+                  "file": "case.py",
+                  "line": 58,
+                  "function": "testPartExecutor"
+                },
+                {
+                  "file": "case.py",
+                  "line": 634,
+                  "function": "run"
+                },
+                {
+                  "file": "case.py",
+                  "line": 589,
+                  "function": "_callTestMethod"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 240,
+                  "function": "test_O_missing_source_evidence_refuses_browser_start"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 72,
+                  "function": "command"
+                },
+                {
+                  "file": "case.py",
+                  "line": 715,
+                  "function": "fail"
+                }
+              ]
+            }
+          },
+          {
+            "outcome": "error",
+            "traceback": {
+              "type": "ExceptionGroup",
+              "frames": [
+                {
+                  "file": "case.py",
+                  "line": 58,
+                  "function": "testPartExecutor"
+                },
+                {
+                  "file": "case.py",
+                  "line": 671,
+                  "function": "doCleanups"
+                },
+                {
+                  "file": "case.py",
+                  "line": 597,
+                  "function": "_callCleanup"
+                },
+                {
+                  "file": "session_browser_checks.py",
+                  "line": 52,
+                  "function": "shutdown"
+                }
+              ],
+              "children": [
+                {
+                  "type": "RuntimeError",
+                  "frames": [
+                    {
+                      "file": "session_browser_checks.py",
+                      "line": 49,
+                      "function": "shutdown"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 263,
+                      "function": "close"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 193,
+                      "function": "dispose"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 136,
+                      "function": "close_verified"
+                    },
+                    {
+                      "file": "browser_owner.py",
+                      "line": 91,
+                      "function": "wait_event"
+                    }
+                  ],
+                  "owned_browser": {
+                    "closure_seconds": 1.739656,
+                    "owner_pid": 3616,
+                    "owned_pids_before_cleanup": [],
+                    "signalled_members": [
+                      3412,
+                      18756,
+                      9776,
+                      13536,
+                      20052,
+                      10648,
+                      4700,
+                      17468,
+                      2712,
+                      4692,
+                      12768
+                    ],
+                    "owned_exit_codes": [
+                      {
+                        "pid": 3616,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 3412,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 18756,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 9776,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 13536,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 20052,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 10648,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 4700,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 17468,
+                        "exit_code": 1
+                      },
+                      {
+                        "pid": 2712,
+                        "exit_code": 3221226029
+                      },
+                      {
+                        "pid": 4692,
+                        "exit_code": 0
+                      },
+                      {
+                        "pid": 12768,
+                        "exit_code": 255
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "seconds": 33.64,
+        "runtime_timings": {},
+        "forwarder": {},
+        "resource_owner_proof": {
+          "browser_protocol": {
+            "event": "failed",
+            "check": "driver_failure",
+            "type": "TimeoutError"
+          }
+        }
+      }
+    ],
+    "processes": [
+      {
+        "kind": "test_child",
+        "pid": 6848,
+        "exit_code": 0,
+        "seconds": 3.641
+      },
+      {
+        "kind": "test_child",
+        "pid": 17724,
+        "exit_code": 124,
+        "seconds": 5.813
+      },
+      {
+        "kind": "test_child",
+        "pid": 13336,
+        "exit_code": 0,
+        "seconds": 3.313
+      },
+      {
+        "kind": "test_child",
+        "pid": 3164,
+        "exit_code": 0,
+        "seconds": 3.953
+      },
+      {
+        "kind": "test_child",
+        "pid": 6848,
+        "exit_code": 0,
+        "seconds": 4.156
+      },
+      {
+        "kind": "test_child",
+        "pid": 17352,
+        "exit_code": 124,
+        "seconds": 16.422
+      },
+      {
+        "kind": "test_child",
+        "pid": 16520,
+        "exit_code": 1,
+        "seconds": 2.157
+      },
+      {
+        "kind": "test_child",
+        "pid": 3616,
+        "exit_code": 1,
+        "seconds": 33.329
+      }
+    ],
+    "run_id": "9b87d3e59b974563a7258a67e9f9af13",
+    "exit_code": 1,
+    "seconds": 77.171
+  },
+  "result": {
+    "tests": 5,
+    "failures": 1,
+    "errors": 3,
+    "skips": 0,
+    "browser_checks": 22,
+    "scenarios": [
+      {
+        "scenario": "test_K_headed_owner_uses_identical_closure_path",
+        "checks": [],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_L_production_browser_broker_protocol",
+        "checks": [
+          "production_broker_used",
+          "production_ack_verified",
+          "production_old_capability_refused",
+          "production_closed_phase"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_N_owner_termination_does_not_start_independent_attempt",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible",
+          "terminated_owner_withheld",
+          "terminated_owner_has_no_attempt",
+          "terminated_owner_source_revoked",
+          "terminated_owner_resources_released"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      },
+      {
+        "scenario": "test_O_missing_source_evidence_refuses_browser_start",
+        "checks": [
+          "reading_phase",
+          "exact_verbatim",
+          "single_regression_source",
+          "locators_visible",
+          "no_answers_or_mastery_from_transcript",
+          "attempt_not_open",
+          "parameters_visible"
+        ],
+        "mock_generations": 0,
+        "real_provider_requests": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 77.672
+}

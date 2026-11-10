@@ -1,0 +1,82 @@
+{
+  "name": "library_intake_browser_checks_1",
+  "snapshot": "05c2049a592b81d7ea85cdb4f1774196cf28933d8389624d9cf6e925ec8fb3d7",
+  "exit_code": 0,
+  "timeout": false,
+  "remaining_pids": [],
+  "run_id": "fe35d0cfb521464da33d4e0be0179469",
+  "pid": 2312,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "7c14b49f5b73a6081d8b924e99aed890fc784502660cbe698910ab44df03161b",
+  "telemetry": {
+    "tests": [
+      {
+        "id": "tests.learning_os.library_intake_browser_checks.LibraryIntakeBrowserTests.test_refresh_and_uncertain_owner_do_not_erase_private_exposure",
+        "outcome": "passed",
+        "seconds": 2.172,
+        "runtime_timings": {},
+        "forwarder": {}
+      }
+    ],
+    "processes": [
+      {
+        "kind": "pdf.py",
+        "pid": 7772,
+        "exit_code": 0,
+        "seconds": 0.484
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 10716,
+        "exit_code": 0,
+        "seconds": 0.468
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 3496,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "pdf.py",
+        "pid": 16164,
+        "exit_code": 0,
+        "seconds": 0.469
+      },
+      {
+        "kind": "test_child",
+        "pid": 10108,
+        "exit_code": 0,
+        "seconds": 1.375
+      }
+    ],
+    "run_id": "fe35d0cfb521464da33d4e0be0179469",
+    "exit_code": 0,
+    "seconds": 4.547
+  },
+  "result": {
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "browser_checks": 7,
+    "scenarios": [
+      {
+        "scenario": "test_refresh_and_uncertain_owner_do_not_erase_private_exposure",
+        "checks": [
+          "exposure_reconciled",
+          "refresh_has_no_post",
+          "no_external_browser_access",
+          "private_console_empty",
+          "private_context_destroyed",
+          "private_handles_released",
+          "private_source_revoked"
+        ],
+        "mock_calls": 0
+      }
+    ],
+    "real_kimi_calls": 0
+  },
+  "scratch_removed": true,
+  "seconds": 4.734
+}

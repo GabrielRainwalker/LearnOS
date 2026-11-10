@@ -1,0 +1,7 @@
+{
+  "kind": "repeated_diagnostic_not_certification",
+  "stages": 3,
+  "tests": 15,
+  "passed": true,
+  "release_issued": false
+}
