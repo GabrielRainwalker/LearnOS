@@ -25,7 +25,8 @@ Para o `shipper` abrir PRs, o host precisa exportar `GH_TOKEN` (token GitHub com
    ```bash
    bash scripts/run-spec.sh S-xx 2>&1 | tee /tmp/run-S-xx.log
    ```
-   Isso demora. Leia o log inteiro quando terminar; não interrompa.
+   Isso demora (coder: 15–40 min é normal; cada agente tem timeout de 45 min via `OC_TIMEOUT`). Leia o log inteiro quando terminar; não interrompa.
+   Antes de rodar, `docker ps --filter name=learnos-` deve estar vazio. Se houver um `learnos-coder` pendurado de uma rodada anterior: `docker logs --tail 40 learnos-coder` para ver onde travou, depois `docker rm -f learnos-coder`. Nunca rode duas specs ao mesmo tempo.
 4. Resultado:
    - **PR aberto** → `gh pr diff <n>`; confira os invariantes do AGENTS.md (lista NEVER) e que os testes de aceite da spec existem e passam (`npm test` na branch). OK → marque `review` em QUEUE.md e diga ao Gabriel o número do PR em uma linha. Se a spec tem `auto-merge: true` → `gh pr merge <n> --squash --delete-branch` e marque `done`.
    - **reviewer FAIL / testes vermelhos** → leia o motivo. Se a causa é spec ambígua, corrija a spec e volte ao passo 3 (máximo 2 reexecuções). Se a causa é o modelo travado no mesmo erro, rode só `bash scripts/oc.sh tester "..."` com o erro colado. Terceira falha → pare e reporte: spec, erro, hipótese, o que você mudaria.
