@@ -1,7 +1,7 @@
 {
   "name": "learning-os",
   "version": "2.0.0-alpha.0",
-  "description": "Learning_OS — deterministic pedagogical harness for the Pi coding agent. The tutor proposes; the harness transitions, hides, records and refuses.",
+  "description": "Learning_OS \u2014 deterministic pedagogical harness for the Pi coding agent. The tutor proposes; the harness transitions, hides, records and refuses.",
   "type": "module",
   "license": "UNLICENSED",
   "private": true,
@@ -28,7 +28,8 @@
     "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
     "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
-    "lint": "tsc --noEmit -p tsconfig.json"
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "queue": "node --import tsx scripts/scheduler.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.80.0",

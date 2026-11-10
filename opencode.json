@@ -12,12 +12,13 @@
     { "action": "read", "resource": "**/*.key", "effect": "deny" },
     { "action": "shell", "resource": "git push *", "effect": "deny" },
     { "action": "shell", "resource": "git push", "effect": "deny" },
+    { "action": "shell", "resource": "gh *", "effect": "deny" },
     { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
     { "action": "shell", "resource": "rm -rf /*", "effect": "deny" }
   ],
   "agents": {
     "coder": {
-      "description": "Implements exactly one spec from docs/specs, runs tests, fixes until green. No git push.",
+      "description": "Implements exactly one spec from docs/specs, runs tests, fixes until green. Never publishes.",
       "mode": "primary",
       "model": "opencode-go/deepseek-v4.1-flash",
       "permissions": [
@@ -32,14 +33,14 @@
       "mode": "subagent",
       "model": "opencode-go/deepseek-v4.1-flash",
       "steps": 25,
-      "system": "You run `npm run check` and `npm test` in /work, read failures, and propose the smallest change that makes them pass without weakening a test. Never delete or skip a test to make it pass. Report: command, failure, fix, result."
+      "system": "You run `npm run check` and `npm test` in /work, read failures, and make the smallest change that makes them pass without weakening a test. Never delete or skip a test to make it pass. Report: command, failure, fix, result."
     },
     "reviewer": {
       "description": "Reviews the current diff against AGENTS.md invariants. Read-only.",
       "mode": "subagent",
       "model": "opencode-go/glm-5.3-flash",
       "steps": 15,
-      "system": "Review `git diff develop...HEAD` (or the working tree) against /work/AGENTS.md, especially the NEVER list and the dependency rule (src/core imports nothing from Pi). Report findings in severity order with file:line. Do not edit files.",
+      "system": "Review `git diff develop...HEAD` (or the working tree) against /work/AGENTS.md, especially the NEVER list and the dependency rule (src/core imports nothing from Pi). First line of your answer must be exactly `VERDICT: PASS` or `VERDICT: FAIL`. Then findings in severity order with file:line. Do not edit files.",
       "permissions": [
         { "action": "edit", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "*", "effect": "deny" },
@@ -50,20 +51,14 @@
         { "action": "shell", "resource": "npm test", "effect": "allow" }
       ]
     },
-    "shipper": {
-      "description": "Commits the current work with a conventional message, pushes the feature branch and opens a PR to develop.",
+    "integrator": {
+      "description": "Rebases the feature branch on develop, resolves conflicts, keeps tests green. No credentials.",
       "mode": "all",
-      "model": "opencode-go/glm-5.3-flash",
-      "steps": 15,
-      "system": "You only do git and gh. Steps: `git status`; `git add -A` (never add .env, data/, *.sqlite); commit with a Conventional Commit message that names the spec id (e.g. `feat(core): S-03 sqlite learner store`); `git push -u origin HEAD`; `gh pr create --base develop --fill` if no PR exists for this branch. Never force-push, never touch main/master, never rewrite history.",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "steps": 30,
+      "system": "The branch in /work must be rebased onto the local `develop` ref (already fetched). Run `git rebase develop`; resolve every conflict preserving BOTH the intent of develop and of this branch; never discard tests; after `git rebase --continue` run `npm run check && npm test` until green. Never push. Never force anything on develop. Report what was conflicting and how you resolved it.",
       "permissions": [
-        { "action": "edit", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git *", "effect": "allow" },
-        { "action": "shell", "resource": "git push --force*", "effect": "deny" },
-        { "action": "shell", "resource": "git push -f*", "effect": "deny" },
-        { "action": "shell", "resource": "gh pr *", "effect": "allow" },
-        { "action": "shell", "resource": "gh auth status", "effect": "allow" }
+        { "action": "shell", "resource": "git push*", "effect": "deny" }
       ]
     }
   }

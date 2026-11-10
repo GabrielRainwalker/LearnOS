@@ -23,6 +23,7 @@ dist/
 # Tooling state
 .claude/settings.local.json
 .opencode/state/
+.workers/
 .pi/sessions/
 .pi/cache/
 

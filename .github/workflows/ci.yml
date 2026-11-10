@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: check + test (node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package.json
+      # `npm ci` once package-lock.json is committed (spec S-10).
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - name: dependency rule — src/ must not import Pi or extensions/
+        run: |
+          if grep -rEn "from ['\"](@earendil-works|\.\./\.\./extensions|\.\./extensions)" src/ ; then
+            echo "::error::src/ imports the runtime; see AGENTS.md dependency rule"; exit 1; fi
+
+  gitleaks:
+    name: secrets scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  actionlint:
+    name: workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color

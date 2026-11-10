@@ -37,7 +37,11 @@
       "Bash(gh pr merge:*)",
       "Bash(npm run check)",
       "Bash(npm test:*)",
-      "Bash(node --import tsx --test:*)"
+      "Bash(node --import tsx --test:*)",
+      "Bash(npm run queue:*)",
+      "Bash(node --import tsx scripts/scheduler.ts:*)",
+      "Bash(docker rm -f learnos-*)",
+      "Bash(cat .opencode/state/logs/*)"
     ],
     "deny": [
       "Read(.env)",

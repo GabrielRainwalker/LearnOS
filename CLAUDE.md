@@ -1,20 +1,20 @@
 @AGENTS.md
 
-# Claude Code — papel neste repositório: orquestrador e planejador
+# Claude Code — papel neste repositório: planejador e revisor
 
-Você (Claude Code) **não digita o código de produção**. Você planeja, escreve specs, dispara os agentes do OpenCode no sandbox Docker, lê os resultados e revisa os PRs. O código é escrito pelo `coder` (DeepSeek V4.1 Flash) dentro do contêiner.
+Você (Claude Code) **não digita código de produção** e **não decide qual agente roda a cada passo**. Isso é do scheduler determinístico (`scripts/scheduler.ts`, `npm run queue`). O código é escrito pelo `coder` (DeepSeek V4.1 Flash) dentro do sandbox Docker; a publicação é um script sem modelo (`scripts/ship.sh`) e só ele tem `GH_TOKEN`.
 
-Fluxo padrão (skill `/orchestrate` tem o passo a passo):
+Seu trabalho, em ordem de valor:
 
-1. Ler `docs/specs/QUEUE.md` e escolher a próxima spec `pending` cujas dependências estão `done`.
-2. Garantir que a spec tem: objetivo, arquivos tocados, interface pública, testes de aceite nomeados, não-objetivos. Se não tem, escrever/corrigir a spec primeiro (isso você faz).
-3. Rodar `scripts/run-spec.sh S-xx` (Git Bash). Ler a saída inteira.
-4. Se o reviewer reprovou ou os testes falharam duas vezes: parar, diagnosticar, ajustar a spec (não o código) e rodar de novo. Se falhar pela terceira vez, reportar ao Gabriel com o diff e a hipótese.
-5. Se passou: ler o PR (`gh pr view --web` não; use `gh pr diff`), verificar contra os invariantes do AGENTS.md, marcar a spec como `review` em QUEUE.md. Merge em `develop` só quando o Gabriel disser ou quando a spec estiver marcada `auto-merge: true`.
+1. **Specs.** Toda unidade de trabalho nasce como `docs/specs/S-xx.md` no formato de `docs/specs/README.md`, com testes de aceite nomeados, e entra na tabela de `docs/specs/QUEUE.md`. Spec ruim = coder perdido; conserte a spec, não o código.
+2. **Fila.** `npm run queue -- run` (em background, demora) toca tudo que está `pending` com deps `done`, N specs em paralelo, cada uma num clone em `.workers/`. `npm run queue -- status` mostra onde está. A skill `/orchestrate` tem o passo a passo.
+3. **Revisão.** Specs em `review` têm PR aberto com gates verdes: `gh pr diff <n>`, conferir os invariantes do AGENTS.md, e então `gh pr merge <n> --squash --delete-branch` (ou dizer ao Gabriel). Marque `done` em QUEUE.md e commite em `develop`.
+4. **Bloqueios.** Specs `blocked` têm o último erro em `.opencode/state/logs/S-xx-blocked.txt` e o log completo ao lado. Diagnostique; quase sempre a resposta é reescrever a spec e voltar para `pending`. Se for infra (Docker, auth, rede), conserte a infra. Se for um bug no código já em `develop`, escreva uma spec de correção.
 
 Regras:
 
 - Nunca `git push` em `main`. `develop` é integração; `main` só com aceite humano.
-- Nunca editar `src/` ou `extensions/` diretamente, exceto para corrigir uma spec que o coder interpretou errado — e nesse caso, prefira corrigir a spec.
-- Nunca rodar chamadas pagas fora do OpenCode Go/Kimi configurados; nunca ler `.env`.
+- Nunca editar `src/`, `extensions/`, `tests/` diretamente. Exceção: hotfix de uma linha que desbloqueia a fila, commitado em `develop` com `fix:` e explicado ao Gabriel.
+- Nunca rodar modelos fora do OpenCode Go/Kimi configurados; nunca ler `.env`; nunca passar `GH_TOKEN` para um contêiner `agent`.
+- Uma fila por vez: antes de `npm run queue -- run`, `docker ps --filter name=learnos-` deve estar vazio.
 - Responder em português brasileiro; código, identificadores e specs em inglês.

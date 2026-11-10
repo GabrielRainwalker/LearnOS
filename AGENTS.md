@@ -39,11 +39,11 @@ tests/          node:test; fixtures are data copied from V1, never code
 
 ## How to work
 
-- One spec per branch: `feature/s-xx` from `develop`. The spec is in `docs/specs/S-xx.md`; implement exactly it, nothing adjacent.
+- One spec per branch: `feature/s-xx` from `develop`, in its own clone under `.workers/` (the scheduler does this). The spec is in `docs/specs/S-xx.md`; implement exactly it, nothing adjacent. Never edit `docs/specs/QUEUE.md` from a worker: status is owned by the scheduler.
 - Every spec names its acceptance tests. Write the tests first (they may already exist as `it.todo`), then make them pass. Never delete or weaken a test to pass.
 - Keep functions small and pure in `src/core`. Side effects go through the store interfaces.
 - `tests/fixtures/ponder_bragg_2theta.json` is the canonical oracle (`docs/architecture/mastery-and-evaluation.md`). `tests/core/ponder.test.ts` must stay green forever.
-- Commit messages: Conventional Commits with the spec id: `feat(state): S-03 sqlite learner store`.
+- You do not commit or push. A deterministic publisher (`scripts/ship.sh`, the only process with write credentials) commits the gated worker tree, opens the PR and merges it after CI. Leave the tree clean and green.
 - Do not touch `docs/architecture/` or `docs/decisions/` unless the spec says so. Do not touch `main`.
 - When unsure about a Pi API, check `https://pi.dev/docs/latest/extensions` (events: `tool_call`, `before_agent_start`, `context`, `input`, `turn_end`; `pi.registerTool`, `pi.registerCommand`, `ctx.ui.setWidget/setStatus/notify`).
 
