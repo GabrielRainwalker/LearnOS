@@ -15,6 +15,8 @@ git fetch origin && git branch -a | grep -q develop || echo "crie develop: git c
 Se a autenticação do OpenCode Go ainda não foi feita no contêiner, peça ao Gabriel para rodar uma vez, interativo:
 `docker compose -f docker/compose.yml run --rm agent opencode` → `/connect` → OpenCode Go → colar a chave. A auth fica no volume `learnos-opencode-data`.
 
+Para o `shipper` abrir PRs, o host precisa exportar `GH_TOKEN` (token GitHub com escopo `repo`) antes de rodar os scripts; o entrypoint do contêiner roda `gh auth setup-git` com ele. Sem `GH_TOKEN`, coder/tester/reviewer funcionam e o shipper falha no push.
+
 ## Loop
 
 1. `cat docs/specs/QUEUE.md`. Próxima spec = primeira `pending` cujas `deps` estão `done`. Se o Gabriel passou um id (`/orchestrate S-04`), use esse.

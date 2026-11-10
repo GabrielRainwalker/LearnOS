@@ -2,18 +2,21 @@
 #   docker compose -f docker/compose.yml build
 #   docker compose -f docker/compose.yml run --rm agent opencode         # interactive: run /connect once (OpenCode Go)
 #   scripts/oc.sh coder "Implemente docs/specs/S-01.md"                  # headless, auto mode
+#
+# Credentials come from the host environment (never from files in the repo):
+#   GH_TOKEN               GitHub token with `repo` scope → gh + git push (entrypoint runs `gh auth setup-git`)
+#   GIT_AUTHOR_NAME/EMAIL  how the shipper agent signs commits
 services:
   agent:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: docker/Dockerfile
     image: learnos-sandbox:latest
     working_dir: /work
     stdin_open: true
     tty: true
     environment:
       - GH_TOKEN=${GH_TOKEN:-}
-      - OPENCODE_GO_API_KEY=${OPENCODE_GO_API_KEY:-}
       - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-learnos-agent}
       - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-agent@learnos.local}
       - GIT_COMMITTER_NAME=${GIT_AUTHOR_NAME:-learnos-agent}
@@ -24,6 +27,7 @@ services:
       - learnos-opencode-data:/home/agent/.local/share/opencode
       - learnos-opencode-state:/home/agent/.local/state/opencode
       - learnos-opencode-cache:/home/agent/.cache/opencode
+      - learnos-gh:/home/agent/.config/gh
       - learnos-pi:/home/agent/.pi
       - learnos-npm:/home/agent/.npm
 
@@ -32,5 +36,6 @@ volumes:
   learnos-opencode-data:
   learnos-opencode-state:
   learnos-opencode-cache:
+  learnos-gh:
   learnos-pi:
   learnos-npm:
