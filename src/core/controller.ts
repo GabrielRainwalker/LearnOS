@@ -9,12 +9,14 @@
 import {
   allowedActions,
   hintRank,
+  isUnaided,
   mayCreateSchedule,
   phaseAfterAction,
   slotForAttempt,
   slotsRemaining,
   visibilityForPhase,
 } from "./policy.ts";
+import { nextDueAt, recordRetrieval } from "./schedule.ts";
 import { leaksHiddenCue, narratesMastery, validateTutorTurn } from "./tutor-turn.ts";
 import type {
   Attempt,
@@ -88,6 +90,12 @@ export class Harness {
   private state: ExerciseState;
   /** Items corrected under a hint cannot fill a new slot until a new item exists. */
   private itemTainted = false;
+  /**
+   * Sitting that opened a later retrieval, if any. It is distinct from the
+   * exercise's original session so the harness can refuse a "retrieval" in the
+   * session that filled `closed_production`.
+   */
+  private retrievalSessionId: string | null = null;
 
   constructor(
     private readonly pack: DomainPack,
@@ -176,11 +184,57 @@ export class Harness {
     };
     this.state.attempts.push(attempt);
 
-    const slot = slotForAttempt(this.state.target, phaseWhenProduced, this.state.hintLevel, verification.ok, this.itemTainted);
-    if (slot && !this.state.slots.some((s) => s.slot === slot)) {
-      this.state.slots.push({ targetId: this.state.target.targetId, slot, attemptId: attempt.attemptId, filledAt: attempt.createdAt });
+    const hintAtProduction = this.state.hintLevel;
+    // A retrieval sitting fills at most `later_retrieval`; it never doubles as a
+    // closed production of the original item.
+    const retrievalSessionId = this.retrievalSessionId;
+    this.retrievalSessionId = null;
+    const candidate =
+      retrievalSessionId === null
+        ? slotForAttempt(
+            this.state.target,
+            phaseWhenProduced,
+            hintAtProduction,
+            verification.ok,
+            this.itemTainted,
+          )
+        : null;
+    let slotFilled: SlotKind | null = null;
+    if (candidate && !this.hasSlot(candidate)) {
+      this.state.slots.push({ targetId: this.state.target.targetId, slot: candidate, attemptId: attempt.attemptId, filledAt: attempt.createdAt });
+      slotFilled = candidate;
     }
-    if (hintRank(this.state.hintLevel) > hintRank("H0")) this.itemTainted = true;
+    if (hintRank(hintAtProduction) > hintRank("H0")) this.itemTainted = true;
+
+    // Later retrieval: only a correct, unaided retrieval in a session other than
+    // the one that filled `closed_production` counts (docs/specs/S-07.md).
+    if (retrievalSessionId !== null && this.state.schedule) {
+      // The exercise is bound to the session that filled `closed_production`; if
+      // that attempt is no longer loaded, the bound session is still the answer.
+      const closedSession = this.sessionFilling("closed_production") ?? this.state.sessionId;
+      if (closedSession !== retrievalSessionId) {
+        const counted = verification.ok && isUnaided(hintAtProduction);
+        this.state.schedule = recordRetrieval(
+          this.state.schedule,
+          counted,
+          retrievalSessionId,
+          new Date(attempt.createdAt),
+        ).entry;
+        if (
+          counted &&
+          this.state.target.requiredSlots.includes("later_retrieval") &&
+          !this.hasSlot("later_retrieval")
+        ) {
+          this.state.slots.push({
+            targetId: this.state.target.targetId,
+            slot: "later_retrieval",
+            attemptId: attempt.attemptId,
+            filledAt: attempt.createdAt,
+          });
+          slotFilled = "later_retrieval";
+        }
+      }
+    }
 
     this.state.phase = "Diagnose";
     this.state.sourceVisibility = "hidden";
@@ -188,7 +242,7 @@ export class Harness {
     return {
       attempt,
       verification,
-      slotFilled: slot && this.state.slots.some((s) => s.attemptId === attempt.attemptId) ? slot : null,
+      slotFilled,
       slotsRemaining: slotsRemaining(this.state.target, this.state.slots),
       phase: this.state.phase,
     };
@@ -229,7 +283,7 @@ export class Harness {
   }
 
   /** Host request to schedule a later retrieval. Refused unless fluency conditions hold. */
-  requestSchedule(question: string, dueAt: Date): { ok: true; entry: ScheduleEntry } | { ok: false; reason: string } {
+  requestSchedule(question: string, dueAt: Date = nextDueAt(0, this.clock.now())): { ok: true; entry: ScheduleEntry } | { ok: false; reason: string } {
     if (!mayCreateSchedule(this.state.target, this.state.slots)) {
       this.violate("schedule_without_fluency", `retention=${this.state.target.retention} remaining=${slotsRemaining(this.state.target, this.state.slots).join(",")}`);
       return { ok: false, reason: "fluency not granted: retention must be fluente and all unaided slots filled" };
@@ -241,7 +295,44 @@ export class Harness {
     return { ok: true, entry };
   }
 
+  /**
+   * Host operation: open a later retrieval sitting for a due schedule entry.
+   *
+   * The exercise stays bound to its original store session; `sessionId` names
+   * this sitting. A correct unaided retrieval counts only when that sitting is
+   * different from the one that filled `closed_production`.
+   */
+  startRetrievalSession(sessionId: string, now: Date = this.clock.now()): { ok: boolean; reason?: string } {
+    const entry = this.state.schedule;
+    if (!entry) return { ok: false, reason: "no schedule entry" };
+    if (entry.archived) return { ok: false, reason: "schedule is archived" };
+    if (new Date(entry.dueAt).getTime() > now.getTime()) {
+      return { ok: false, reason: `not due until ${entry.dueAt}` };
+    }
+    if (this.retrievalSessionId !== null) {
+      return { ok: false, reason: "a retrieval attempt is already open" };
+    }
+    this.retrievalSessionId = sessionId;
+    this.state.phase = "ClosedAttempt";
+    this.state.sourceVisibility = "hidden";
+    this.state.hintLevel = "none";
+    this.persist();
+    return { ok: true };
+  }
+
   // ---- internals ------------------------------------------------------------
+
+  private hasSlot(slot: SlotKind): boolean {
+    return this.state.slots.some((filled) => filled.slot === slot);
+  }
+
+  /** Session that produced the attempt behind `slot`, if that attempt is loaded. */
+  private sessionFilling(slot: SlotKind): string | null {
+    const record = this.state.slots.find((filled) => filled.slot === slot);
+    if (!record) return null;
+    const attempt = this.state.attempts.find((candidate) => candidate.attemptId === record.attemptId);
+    return attempt?.sessionId ?? null;
+  }
 
   private apply(turn: TutorTurn): TurnDecision {
     const errors: string[] = [];

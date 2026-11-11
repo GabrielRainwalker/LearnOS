@@ -16,9 +16,10 @@ import { Type } from "typebox";
 import { join } from "node:path";
 
 import { stripSourceMessages } from "../../src/core/context.ts";
-import { Harness } from "../../src/core/controller.ts";
+import { Harness, type LearnerStore } from "../../src/core/controller.ts";
 import { allowedActions } from "../../src/core/policy.ts";
 import { openContest, type ContestKind } from "../../src/core/reviews.ts";
+import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { Target } from "../../src/core/types.ts";
 import { ingestSourceCorpus } from "../../src/ingestion/source-pages.ts";
 import { getPack } from "../../src/packs/registry.ts";
@@ -43,7 +44,10 @@ interface SourceReadDetails {
 
 export default function learningOs(pi: ExtensionAPI) {
   // Pedagogical state survives a restart: SQLite under the resolved data dir.
-  const store = new SqliteLearnerStore(join(resolveDataDir(), "learner.sqlite"));
+  const sqliteStore = new SqliteLearnerStore(join(resolveDataDir(), "learner.sqlite"));
+  // The harness only needs load/save; `/retrieve` also queries the schedule and
+  // `/contest` reads the recorded contests.
+  const store: LearnerStore = sqliteStore;
   const evidence = new SqliteEvidenceStore(join(resolveDataDir(), "evidence.sqlite"));
   let session: Session | null = null;
 
@@ -62,12 +66,19 @@ export default function learningOs(pi: ExtensionAPI) {
     }
     const s = session.harness.snapshot();
     const remaining = s.target.requiredSlots.filter((slot) => !s.slots.some((f) => f.slot === slot));
+    const later = s.schedule
+      ? s.schedule.archived
+        ? "recuperação arquivada"
+        : `recuperação ${s.schedule.dueAt} (${s.schedule.retrievals}/${RETRIEVALS_TO_ARCHIVE})`
+      : remaining.length
+        ? `slots: ${remaining.join(", ")}`
+        : "—";
     // Minimal panel from the manual: NOW / GAP / NEXT / LATER.
     ctx.ui.setWidget("learning-os", [
       `NOW   ${s.target.statement}`,
       `GAP   ${s.lastDiagnosis ?? "—"}`,
       `NEXT  ${allowedActions(s.phase).join(" | ")}`,
-      `LATER ${s.schedule ? `retrieval ${s.schedule.dueAt}` : remaining.length ? `slots: ${remaining.join(", ")}` : "—"}`,
+      `LATER ${later}`,
     ]);
   };
 
@@ -142,7 +153,7 @@ export default function learningOs(pi: ExtensionAPI) {
         lastDiagnosis: s.lastDiagnosis,
         // Pending and decided contests: the tutor may read the justification and
         // propose a rationale, but the decision is recorded by the host.
-        contests: store.listContests(s.sessionId),
+        contests: sqliteStore.listContests(s.sessionId),
       };
       return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }], details: view };
     },
@@ -336,7 +347,7 @@ export default function learningOs(pi: ExtensionAPI) {
       const last = s.attempts.at(-1);
       if (!last) return ctx.ui.notify("Nenhuma tentativa para contestar.", "error");
       try {
-        const contest = openContest(last.attemptId, kind, justification, s, store);
+        const contest = openContest(last.attemptId, kind, justification, s, sqliteStore);
         refreshUi(ctx);
         ctx.ui.notify(
           `Contestação de ${contest.kind} registrada (${contest.contestId}). A justificativa foi guardada; a decisão fica com o host.`,
@@ -349,7 +360,31 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  // TODO(S-07): /retrieve — later-retrieval sessions driven by the schedule.
+  pi.registerCommand("retrieve", {
+    description: "Abrir a recuperação vencida da agenda (fonte fechada; a próxima mensagem é a tentativa).",
+    handler: async (_args, ctx) => {
+      const now = new Date();
+      const due = sqliteStore.due(now);
+      if (due.length === 0) {
+        ctx.ui.notify("Learning_OS: nenhuma recuperação vencida.", "info");
+        return;
+      }
+      const next = due[0];
+      if (!next) return;
+      const pack = getPack(next.target.domainId);
+      const harness = Harness.resume(pack, store, next.sessionId);
+      const started = harness.startRetrievalSession(`r-${Date.now().toString(36)}`, now);
+      if (!started.ok) {
+        ctx.ui.notify(`Learning_OS: recuperação indisponível (${started.reason}).`, "error");
+        return;
+      }
+      session = { harness, target: next.target };
+      refreshUi(ctx);
+      const extra = due.length > 1 ? ` Há ${due.length - 1} outra(s) recuperação(ões) vencida(s).` : "";
+      ctx.ui.notify("Recuperação aberta com a fonte fechada.", "info");
+      pi.sendUserMessage(`Recuperação (fonte fechada): ${next.entry.question}\nResponda sem consultar a fonte.${extra}`);
+    },
+  });
 
   pi.on("session_start", async (_event, ctx) => refreshUi(ctx));
 }
