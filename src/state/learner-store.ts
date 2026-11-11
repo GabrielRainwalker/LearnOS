@@ -8,6 +8,7 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { LearnerStore } from "../core/controller.ts";
+import type { Contest, ContestStore } from "../core/reviews.ts";
 import type {
   Attempt,
   Diagnosis,
@@ -37,12 +38,31 @@ interface SessionSummary {
 const ATTEMPT_COLUMNS =
   "attempt_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at";
 
-export class SqliteLearnerStore implements LearnerStore {
+export class SqliteLearnerStore implements LearnerStore, ContestStore {
   private readonly db: DatabaseSync;
 
   /** `":memory:"` is allowed for tests. */
   constructor(path: string) {
     this.db = openDatabase(path);
+    // The contest log is a review concern owned by this store, not part of the
+    // exercise snapshot: it is append-only and survives independently of a
+    // target's save/load cycle. Created idempotently so older databases open.
+    withTransaction(this.db, () => {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS contests (
+          contest_id    TEXT PRIMARY KEY,
+          session_id    TEXT NOT NULL,
+          attempt_id    TEXT NOT NULL,
+          kind          TEXT NOT NULL,
+          justification TEXT NOT NULL,
+          outcome       TEXT NOT NULL,
+          rationale     TEXT,
+          opened_at     TEXT NOT NULL,
+          decided_at    TEXT
+        );
+        CREATE INDEX IF NOT EXISTS contests_by_session ON contests (session_id);
+      `);
+    });
   }
 
   load(sessionId: string): ExerciseState | null {
@@ -205,6 +225,54 @@ export class SqliteLearnerStore implements LearnerStore {
     this.db.close();
   }
 
+  // ---- contest history (S-08) ---------------------------------------------
+
+  saveContest(contest: Contest): void {
+    this.db
+      .prepare(
+        `INSERT INTO contests
+           (contest_id, session_id, attempt_id, kind, justification, outcome, rationale, opened_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(contest_id) DO UPDATE SET
+           kind = excluded.kind,
+           justification = excluded.justification,
+           outcome = excluded.outcome,
+           rationale = excluded.rationale,
+           decided_at = excluded.decided_at`,
+      )
+      .run(
+        contest.contestId,
+        contest.sessionId,
+        contest.attemptId,
+        contest.kind,
+        contest.justification,
+        contest.outcome,
+        contest.rationale,
+        contest.openedAt,
+        contest.decidedAt,
+      );
+  }
+
+  getContest(contestId: string): Contest | null {
+    const row = this.db
+      .prepare(
+        "SELECT contest_id, session_id, attempt_id, kind, justification, outcome, rationale, opened_at, decided_at FROM contests WHERE contest_id = ?",
+      )
+      .get(contestId);
+    return row ? hydrateContest(row) : null;
+  }
+
+  /** Insertion order: a review history reads in the order it was written. */
+  listContests(sessionId: string): Contest[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT contest_id, session_id, attempt_id, kind, justification, outcome, rationale, opened_at, decided_at FROM contests WHERE session_id = ? ORDER BY rowid",
+        )
+        .all(sessionId) as Row[]
+    ).map(hydrateContest);
+  }
+
   private loadSchedule(targetId: string): ScheduleEntry | null {
     const row = this.db
       .prepare("SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE target_id = ?")
@@ -218,6 +286,20 @@ export class SqliteLearnerStore implements LearnerStore {
       archived: Number(row["archived"]) !== 0,
     };
   }
+}
+
+function hydrateContest(row: Row): Contest {
+  return {
+    contestId: String(row["contest_id"]),
+    sessionId: String(row["session_id"]),
+    attemptId: String(row["attempt_id"]),
+    kind: String(row["kind"]) as Contest["kind"],
+    justification: String(row["justification"]),
+    outcome: String(row["outcome"]) as Contest["outcome"],
+    rationale: row["rationale"] === null ? null : String(row["rationale"]),
+    openedAt: String(row["opened_at"]),
+    decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
 }
 
 function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt {

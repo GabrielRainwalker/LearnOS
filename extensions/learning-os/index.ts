@@ -16,8 +16,9 @@ import { Type } from "typebox";
 import { join } from "node:path";
 
 import { stripSourceMessages } from "../../src/core/context.ts";
-import { Harness, type LearnerStore } from "../../src/core/controller.ts";
+import { Harness } from "../../src/core/controller.ts";
 import { allowedActions } from "../../src/core/policy.ts";
+import { openContest, type ContestKind } from "../../src/core/reviews.ts";
 import type { Target } from "../../src/core/types.ts";
 import { ingestSourceCorpus } from "../../src/ingestion/source-pages.ts";
 import { getPack } from "../../src/packs/registry.ts";
@@ -42,7 +43,7 @@ interface SourceReadDetails {
 
 export default function learningOs(pi: ExtensionAPI) {
   // Pedagogical state survives a restart: SQLite under the resolved data dir.
-  const store: LearnerStore = new SqliteLearnerStore(join(resolveDataDir(), "learner.sqlite"));
+  const store = new SqliteLearnerStore(join(resolveDataDir(), "learner.sqlite"));
   const evidence = new SqliteEvidenceStore(join(resolveDataDir(), "evidence.sqlite"));
   let session: Session | null = null;
 
@@ -139,6 +140,9 @@ export default function learningOs(pi: ExtensionAPI) {
         slotsRequired: s.target.requiredSlots,
         lastAttempt: last ? { verification: last.verification, hintLevel: last.hintLevel, diagnosis: last.diagnosis ?? null } : null,
         lastDiagnosis: s.lastDiagnosis,
+        // Pending and decided contests: the tutor may read the justification and
+        // propose a rationale, but the decision is recorded by the host.
+        contests: store.listContests(s.sessionId),
       };
       return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }], details: view };
     },
@@ -319,10 +323,45 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  // TODO(S-06): /contest — learner disputes a verification or diagnosis; recorded with justification.
+  pi.registerCommand("contest", {
+    description:
+      "Contestar a verificação ou o diagnóstico da última tentativa: /contest <justificativa> [--diagnosis]. A decisão é uma ação do host.",
+    handler: async (args, ctx) => {
+      if (!session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
+      const { justification, kind } = parseContestArgs(args ?? "");
+      if (!justification) {
+        return ctx.ui.notify("Uso: /contest <justificativa> [--diagnosis]", "error");
+      }
+      const s = session.harness.snapshot();
+      const last = s.attempts.at(-1);
+      if (!last) return ctx.ui.notify("Nenhuma tentativa para contestar.", "error");
+      try {
+        const contest = openContest(last.attemptId, kind, justification, s, store);
+        refreshUi(ctx);
+        ctx.ui.notify(
+          `Contestação de ${contest.kind} registrada (${contest.contestId}). A justificativa foi guardada; a decisão fica com o host.`,
+          "info",
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+      }
+    },
+  });
+
   // TODO(S-07): /retrieve — later-retrieval sessions driven by the schedule.
 
   pi.on("session_start", async (_event, ctx) => refreshUi(ctx));
+}
+
+function parseContestArgs(args: string): { justification: string; kind: ContestKind } {
+  let kind: ContestKind = "verification";
+  const words: string[] = [];
+  for (const token of args.trim().split(/\s+/)) {
+    if (token === "--diagnosis" || token === "--diagnostico") kind = "diagnosis";
+    else if (token) words.push(token);
+  }
+  return { justification: words.join(" "), kind };
 }
 
 function parseStudyArgs(args: string): { statement: string; packId: string; retention: Target["retention"] } {
