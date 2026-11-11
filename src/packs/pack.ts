@@ -31,6 +31,19 @@ export interface DomainPack {
 
   /** Instruction used when the model fails the single-order rule twice. */
   canonicalInstruction(action: ActionKind, hint: HintLevel): string;
+
+  /**
+   * Produce an isomorphic item from the current one. The pack owns the
+   * parameters, so the verifier can check the new item and the harness can
+   * refuse to trust the model's idea of "another exercise".
+   */
+  varyItem(base: Readonly<Record<string, unknown>>, seed: number): { publicParameters: Record<string, unknown>; summary: string };
+
+  /** Optional unlabelled set for `select_model` (sem_selecao). */
+  selectionSet?(
+    base: Readonly<Record<string, unknown>>,
+    seed: number,
+  ): Array<{ publicParameters: Record<string, unknown>; hiddenCues: string[] }>;
 }
 
 /** Numeric helper shared by quantitative packs. */

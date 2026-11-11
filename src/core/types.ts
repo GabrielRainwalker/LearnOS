@@ -156,6 +156,13 @@ export interface Violation {
   at: string;
 }
 
+/** The item the learner is working on right now. Written only by the harness. */
+export interface CurrentItem {
+  itemId: string;
+  publicParameters: Readonly<Record<string, unknown>>;
+  kind: "original" | "isomorph" | "selection";
+}
+
 /** Live state of one exercise (one target bound to one session). */
 export interface ExerciseState {
   sessionId: string;
@@ -164,6 +171,8 @@ export interface ExerciseState {
   sourceVisibility: SourceVisibility;
   /** Hint level currently in force for the next attempt. */
   hintLevel: HintLevel;
+  /** Item the verifier checks against; `vary`/`select_model` replace it. */
+  currentItem: CurrentItem;
   attempts: Attempt[];
   slots: SlotRecord[];
   violations: Violation[];
