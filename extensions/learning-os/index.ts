@@ -20,7 +20,9 @@ import { Harness, type LearnerStore } from "../../src/core/controller.ts";
 import { allowedActions } from "../../src/core/policy.ts";
 import type { Target } from "../../src/core/types.ts";
 import { ingestSourceCorpus } from "../../src/ingestion/source-pages.ts";
+import type { DomainPack } from "../../src/packs/pack.ts";
 import { getPack } from "../../src/packs/registry.ts";
+import { loadCatalog } from "../../src/state/catalog.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
@@ -273,30 +275,60 @@ export default function learningOs(pi: ExtensionAPI) {
   // ---- commands ------------------------------------------------------------
 
   pi.registerCommand("study", {
-    description: "Start a target: /study <frase com verbo> [--pack crystallography.cubic-bragg] [--retention fluente|consultar|descartar]",
+    description:
+      "Start a catalog target: /study [targetId] [--pack crystallography.cubic-bragg] [--retention fluente|consultar|descartar]",
     handler: async (args, ctx) => {
-      const { statement, packId, retention } = parseStudyArgs(args ?? "");
-      if (!statement) {
-        ctx.ui.notify("Uso: /study <alvo em uma frase com verbo> [--pack id] [--retention fluente]", "error");
+      const { targetId, packId, retention: retentionOverride } = parseStudyArgs(args ?? "");
+
+      let pack: DomainPack;
+      try {
+        pack = getPack(packId);
+      } catch {
+        ctx.ui.notify(`Pacote de domínio desconhecido: ${packId}.`, "error");
         return;
       }
-      const pack = getPack(packId);
-      // TODO(S-05): target/item authoring; public parameters come from the exercise catalog, not from the CLI.
-      const target: Target = {
-        targetId: `t-${Date.now().toString(36)}`,
-        statement,
-        domainId: pack.id,
-        domainVersion: pack.version,
-        retention,
-        requiredSlots: pack.defaultSlots(retention),
-        hiddenCues: [],
-        publicParameters: { a_nm: "0.3615", hkl: [1, 1, 1], wavelength_nm: "0.1542", order: 1 },
-      };
-      const sessionId = `s-${Date.now().toString(36)}`;
+
+      let targets: Target[] = [];
+      try {
+        targets = loadCatalog(pack.id, pack).targets;
+      } catch (error) {
+        ctx.ui.notify(`Learning_OS: ${(error as Error).message}`, "error");
+        return;
+      }
+
+      let selected: Target | undefined;
+      if (targetId) {
+        selected = targets.find((target) => target.targetId === targetId);
+        if (!selected) {
+          const available = targets.map((target) => target.targetId).join(", ") || "nenhum";
+          ctx.ui.notify(`Alvo '${targetId}' não está no catálogo de ${pack.id}. Alvos: ${available}.`, "error");
+          return;
+        }
+      } else {
+        if (!ctx.hasUI) {
+          const available = targets.map((target) => target.targetId).join(", ") || "nenhum";
+          ctx.ui.notify(`Uso: /study <targetId>. Alvos: ${available}.`, "error");
+          return;
+        }
+        const byLabel = new Map<string, Target>();
+        for (const target of targets) {
+          byLabel.set(`${target.targetId} — ${target.statement} [${target.retention}]`, target);
+        }
+        const choice = await ctx.ui.select("Escolha um alvo:", [...byLabel.keys()]);
+        if (!choice) return;
+        selected = byLabel.get(choice);
+        if (!selected) {
+          ctx.ui.notify("Alvo inválido.", "error");
+          return;
+        }
+      }
+
+      const target = bindTarget(pack, selected, retentionOverride);
+      const sessionId = `s-${target.targetId}-${Date.now().toString(36)}`;
       session = { harness: Harness.begin(pack, store, sessionId, target), target };
       refreshUi(ctx);
       pi.sendUserMessage(
-        `Novo alvo (${retention}): ${statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
+        `Novo alvo (${target.retention}): ${target.statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
       );
     },
   });
@@ -325,11 +357,15 @@ export default function learningOs(pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => refreshUi(ctx));
 }
 
-function parseStudyArgs(args: string): { statement: string; packId: string; retention: Target["retention"] } {
+function parseStudyArgs(args: string): {
+  targetId: string;
+  packId: string;
+  retention: Target["retention"] | undefined;
+} {
   let packId = "crystallography.cubic-bragg";
-  let retention: Target["retention"] = "fluente";
+  let retention: Target["retention"] | undefined;
   const words: string[] = [];
-  const tokens = args.trim().split(/\s+/);
+  const tokens = args.trim().split(/\s+/).filter(Boolean);
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i] ?? "";
     if (t === "--pack" && tokens[i + 1]) packId = tokens[++i] ?? packId;
@@ -338,5 +374,19 @@ function parseStudyArgs(args: string): { statement: string; packId: string; rete
       if (r === "fluente" || r === "consultar" || r === "descartar") retention = r;
     } else if (t) words.push(t);
   }
-  return { statement: words.join(" "), packId, retention };
+  return { targetId: words.join(" "), packId, retention };
+}
+
+/**
+ * Bind a catalog target to the requested retention. A retention override may
+ * narrow the target's slots, never widen them beyond the pack default.
+ */
+function bindTarget(pack: DomainPack, target: Target, retentionOverride: Target["retention"] | undefined): Target {
+  if (!retentionOverride || retentionOverride === target.retention) return target;
+  const allowed = pack.defaultSlots(retentionOverride);
+  return {
+    ...target,
+    retention: retentionOverride,
+    requiredSlots: allowed.filter((slot) => target.requiredSlots.includes(slot)),
+  };
 }
