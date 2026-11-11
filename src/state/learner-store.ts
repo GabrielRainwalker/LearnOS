@@ -11,6 +11,7 @@ import type { LearnerStore } from "../core/controller.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
 import type {
   Attempt,
+  CurrentItem,
   Diagnosis,
   ExerciseState,
   HintLevel,
@@ -68,7 +69,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
   load(sessionId: string): ExerciseState | null {
     const exercise = this.db
       .prepare(
-        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak FROM exercises WHERE session_id = ?",
+        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json FROM exercises WHERE session_id = ?",
       )
       .get(sessionId);
     if (!exercise) return null;
@@ -108,13 +109,16 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       phase: String(exercise["phase"]) as Phase,
       sourceVisibility: String(exercise["source_visibility"]) as SourceVisibility,
       hintLevel: String(exercise["hint_level"]) as HintLevel,
-      // S-11 will persist the live item; until then load restores the target's original item,
-      // matching what Harness already does for a legacy state without `currentItem`.
-      currentItem: {
-        itemId: target.targetId,
-        publicParameters: target.publicParameters,
-        kind: "original",
-      },
+      // Rows written before S-11 (NULL column) predate `currentItem`: the learner
+      // is still on the target's original item.
+      currentItem:
+        exercise["current_item_json"] === null
+          ? {
+              itemId: target.targetId,
+              publicParameters: target.publicParameters,
+              kind: "original",
+            }
+          : (JSON.parse(String(exercise["current_item_json"])) as CurrentItem),
       attempts,
       slots,
       violations,
@@ -130,8 +134,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       this.db
         .prepare(
           `INSERT INTO exercises
-             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(session_id) DO UPDATE SET
              target_json = excluded.target_json,
              phase = excluded.phase,
@@ -139,6 +143,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
              hint_level = excluded.hint_level,
              last_diagnosis = excluded.last_diagnosis,
              rejection_streak = excluded.rejection_streak,
+             current_item_json = excluded.current_item_json,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -149,6 +154,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
           state.hintLevel,
           state.lastDiagnosis,
           state.rejectionStreak,
+          JSON.stringify(state.currentItem),
           now,
         );
 
