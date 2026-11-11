@@ -9,8 +9,8 @@
 | S-05 | Exercise catalog and `/study` target authoring | blocked | S-02, S-03 | true |
 | S-06 | Arithmetic pack (integer addition, V1 UAT) + derived practice | pending | S-05 | true |
 | S-07 | Schedule + `/retrieve` sessions (three retrievals → archived) | running | S-03 | true |
-| S-08 | `/contest`: reviews of verification/diagnosis with history | running | S-03 | true |
-| S-09 | Runtime layer test: Pi SDK + stub model saying "marco como fluente" | pending | S-01, S-03 | true |
+| S-08 | `/contest`: reviews of verification/diagnosis with history | done | S-03 | true |
+| S-09 | Runtime layer test: Pi SDK + stub model saying "marco como fluente" | running | S-01, S-03 | true |
 | S-10 | Tooling: Biome, fast-check property tests, lockfile, CI steps | pending | — | true |
 | S-11 | Persist `currentItem` in the SQLite LearnerStore | pending | S-02, S-03 | true |
 
