@@ -22,6 +22,7 @@ import { openContest, type ContestKind } from "../../src/core/reviews.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { Target } from "../../src/core/types.ts";
 import { ingestSourceCorpus } from "../../src/ingestion/source-pages.ts";
+import { loadCatalog } from "../../src/packs/catalog.ts";
 import { getPack } from "../../src/packs/registry.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
@@ -288,31 +289,52 @@ export default function learningOs(pi: ExtensionAPI) {
   // ---- commands ------------------------------------------------------------
 
   pi.registerCommand("study", {
-    description: "Start a target: /study <frase com verbo> [--pack crystallography.cubic-bragg] [--retention fluente|consultar|descartar]",
+    description: "Start a catalog target: /study [targetId] [--pack id] [--retention fluente|consultar|descartar]",
     handler: async (args, ctx) => {
-      const { statement, packId, retention } = parseStudyArgs(args ?? "");
-      if (!statement) {
-        ctx.ui.notify("Uso: /study <alvo em uma frase com verbo> [--pack id] [--retention fluente]", "error");
-        return;
+      const { targetId, packId, retention } = parseStudyArgs(args ?? "");
+      try {
+        const pack = getPack(packId);
+        const catalog = loadCatalog(pack.id);
+
+        let chosen: Target | undefined;
+        if (targetId) {
+          chosen = catalog.targets.find((candidate) => candidate.targetId === targetId);
+          if (!chosen) {
+            ctx.ui.notify(`Learning_OS: alvo '${targetId}' não existe no catálogo de ${pack.id}.`, "error");
+            return;
+          }
+        } else {
+          if (!ctx.hasUI) {
+            ctx.ui.notify("Uso: /study <targetId> [--pack id] [--retention fluente]", "error");
+            return;
+          }
+          const labels = catalog.targets.map(
+            (candidate) => `${candidate.statement} · ${candidate.retention} · ${candidate.targetId}`,
+          );
+          const picked = await ctx.ui.select("Alvo de estudo:", labels);
+          if (picked === undefined) return;
+          const index = labels.indexOf(picked);
+          chosen = catalog.targets[index];
+          if (!chosen) return;
+        }
+
+        // The catalog owns the target and its item; --retention only narrows the
+        // slots through the pack's own defaultSlots rule.
+        const target: Target =
+          retention === null || retention === chosen.retention
+            ? chosen
+            : { ...chosen, retention, requiredSlots: pack.defaultSlots(retention) };
+
+        const sessionId = `s-${Date.now().toString(36)}`;
+        session = { harness: Harness.begin(pack, store, sessionId, target), target };
+        refreshUi(ctx);
+        pi.sendUserMessage(
+          `Novo alvo ${target.targetId} (${target.retention}): ${target.statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`Learning_OS: ${message}`, "error");
       }
-      const pack = getPack(packId);
-      // TODO(S-05): target/item authoring; public parameters come from the exercise catalog, not from the CLI.
-      const target: Target = {
-        targetId: `t-${Date.now().toString(36)}`,
-        statement,
-        domainId: pack.id,
-        domainVersion: pack.version,
-        retention,
-        requiredSlots: pack.defaultSlots(retention),
-        hiddenCues: [],
-        publicParameters: { a_nm: "0.3615", hkl: [1, 1, 1], wavelength_nm: "0.1542", order: 1 },
-      };
-      const sessionId = `s-${Date.now().toString(36)}`;
-      session = { harness: Harness.begin(pack, store, sessionId, target), target };
-      refreshUi(ctx);
-      pi.sendUserMessage(
-        `Novo alvo (${retention}): ${statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
-      );
     },
   });
 
@@ -399,9 +421,13 @@ function parseContestArgs(args: string): { justification: string; kind: ContestK
   return { justification: words.join(" "), kind };
 }
 
-function parseStudyArgs(args: string): { statement: string; packId: string; retention: Target["retention"] } {
+function parseStudyArgs(args: string): {
+  targetId: string;
+  packId: string;
+  retention: Target["retention"] | null;
+} {
   let packId = "crystallography.cubic-bragg";
-  let retention: Target["retention"] = "fluente";
+  let retention: Target["retention"] | null = null;
   const words: string[] = [];
   const tokens = args.trim().split(/\s+/);
   for (let i = 0; i < tokens.length; i++) {
@@ -412,5 +438,5 @@ function parseStudyArgs(args: string): { statement: string; packId: string; rete
       if (r === "fluente" || r === "consultar" || r === "descartar") retention = r;
     } else if (t) words.push(t);
   }
-  return { statement: words.join(" "), packId, retention };
+  return { targetId: words.join(" "), packId, retention };
 }
