@@ -28,7 +28,12 @@ case "$cmd" in
     git add -A
     # The lockfile belongs to the spec that lists it (S-10). A coder's stray `npm install` must not leak into other PRs.
     if ! grep -qE '^- package-lock\.json' "docs/specs/${spec}.md"; then
-      git rm -q --cached --ignore-unmatch package-lock.json
+      if git cat-file -e "${base}:package-lock.json" 2>/dev/null; then
+        # tracked on the base: put the base version back (never delete it, never accept a coder's edit)
+        git checkout "$base" -- package-lock.json
+      else
+        git rm -q --cached --ignore-unmatch package-lock.json
+      fi
     fi
     refuse_secrets
     if git diff --cached --quiet; then
