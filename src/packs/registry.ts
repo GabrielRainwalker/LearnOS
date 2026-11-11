@@ -1,4 +1,5 @@
 import type { DomainPack } from "./pack.ts";
+import { arithmeticPack } from "./arithmetic/index.ts";
 import { crystallographyPack } from "./crystallography/index.ts";
 
 const packs = new Map<string, DomainPack>();
@@ -22,3 +23,4 @@ export function registeredPacks(): readonly DomainPack[] {
 }
 
 registerPack(crystallographyPack);
+registerPack(arithmeticPack);
