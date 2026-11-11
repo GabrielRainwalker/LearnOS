@@ -26,6 +26,10 @@ case "$cmd" in
     branch="$(git branch --show-current)"
     [ "$branch" != "$base" ] && [ "$branch" != "main" ] || { echo "refusing to ship from $branch" >&2; exit 6; }
     git add -A
+    # The lockfile belongs to the spec that lists it (S-10). A coder's stray `npm install` must not leak into other PRs.
+    if ! grep -qE '^- package-lock\.json' "docs/specs/${spec}.md"; then
+      git rm -q --cached --ignore-unmatch package-lock.json
+    fi
     refuse_secrets
     if git diff --cached --quiet; then
       echo "nothing new to commit on $branch"
