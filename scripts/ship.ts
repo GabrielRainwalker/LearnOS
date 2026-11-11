@@ -220,14 +220,13 @@ async function merge(prNumber: string, expected: string): Promise<void> {
     const cmp = (await api("GET", `/repos/${slug}/compare/${BASE}...${expected}`)).data;
     if ((cmp?.behind_by ?? 0) > 0) result({ outcome: "behind", behindBy: cmp.behind_by });
 
-    const runs: CheckRun[] = ((await api("GET", `/repos/${slug}/commits/${expected}/check-runs?per_page=100`)).data?.check_runs ?? []).map(
-      (c: any) => ({ id: c.id, name: c.name, status: c.status, conclusion: c.conclusion, startedAt: c.started_at }),
-    );
-    const ci = evaluateChecks(required, runs);
+    const fetched = await requiredCheckRuns(slug, expected);
+    if (fetched === null) {
+      result({ outcome: "halt", verdict: { category: "human", code: "token_cannot_read_ci", reason: "GH_TOKEN can read neither check runs (Checks: read) nor Actions jobs (Actions: read); refusing to merge without seeing CI" } });
+    }
+    const ci = evaluateChecks(required, fetched.map((r) => r.run));
     if (ci.state === "failed") {
-      const urls = ((await api("GET", `/repos/${slug}/commits/${expected}/check-runs?per_page=100`)).data?.check_runs ?? [])
-        .filter((c: any) => c.conclusion && !["success", "skipped", "neutral", "cancelled", "stale"].includes(c.conclusion))
-        .map((c: any) => `${c.name}: ${c.html_url}`);
+      const urls = fetched.filter((r) => r.run.conclusion && !["success", "skipped", "neutral", "cancelled", "stale"].includes(r.run.conclusion)).map((r) => `${r.run.name}: ${r.url}`);
       result({ outcome: "ci-failed", failed: ci.failed, urls, summary: await failedLogTail(slug, expected) });
     }
     if (ci.state === "success") break;
@@ -260,6 +259,37 @@ async function merge(prNumber: string, expected: string): Promise<void> {
     result({ outcome: pr.mergeable_state === "dirty" ? "conflict" : "behind", detail: m.data?.message });
   }
   result({ outcome: "error", detail: `merge → ${m.status} ${JSON.stringify(m.data).slice(0, 400)}` });
+}
+
+/**
+ * Check runs for one commit. Primary source: the Checks API (fine-grained token needs "Checks: read").
+ * Fallback: the jobs of the Actions workflow runs for that commit ("Actions: read") — every required
+ * check here is an Actions job, and job names equal check-run names. null = the token can read neither.
+ */
+let warnedFallback = false;
+async function requiredCheckRuns(slug: string, sha: string): Promise<Array<{ run: CheckRun; url: string }> | null> {
+  const checks = await api("GET", `/repos/${slug}/commits/${sha}/check-runs?per_page=100`);
+  if (checks.status === 200) {
+    return (checks.data?.check_runs ?? []).map((c: any) => ({
+      run: { id: c.id, name: c.name, status: c.status, conclusion: c.conclusion, startedAt: c.started_at },
+      url: c.html_url,
+    }));
+  }
+  const runs = await api("GET", `/repos/${slug}/actions/runs?head_sha=${sha}&per_page=50`);
+  if (runs.status !== 200) return null;
+  if (!warnedFallback) {
+    console.error(`check-runs API returned ${checks.status} (token lacks "Checks: read"?); using Actions jobs instead`);
+    warnedFallback = true;
+  }
+  const out: Array<{ run: CheckRun; url: string }> = [];
+  for (const run of runs.data?.workflow_runs ?? []) {
+    const jobs = await api("GET", `/repos/${slug}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
+    if (jobs.status !== 200) return null;
+    for (const j of jobs.data?.jobs ?? []) {
+      out.push({ run: { id: j.id, name: j.name, status: j.status, conclusion: j.conclusion, startedAt: j.started_at }, url: j.html_url });
+    }
+  }
+  return out;
 }
 
 /** Cancels runs stuck in queue for this commit and re-runs them. */

@@ -32,4 +32,5 @@ Observado na operação de S-01…S-11:
 
 - Specs que mexem em CI/infra (ex.: S-12, S-13, o PR #13) param em `review` por desenho.
 - `main` continua sem proteção técnica enquanto o repositório for privado no plano Free; a garantia é processual (ship.ts nunca toca `main`). Proteção real exige GitHub Pro/Team ou repositório público.
+- Token do shipper (fine-grained, só este repositório): Contents, Pull requests, Actions e Workflows em leitura+escrita; Checks em leitura é opcional — sem ele, o `ship.ts` lê os jobs do Actions (mesmos nomes). Se não conseguir ler nenhum dos dois, para com `token_cannot_read_ci` (humano). Workflows: escrita é necessária para publicar specs que mudam `.github/workflows/` (que de todo modo param em `review`).
 - O orçamento de tentativas é por execução para a categoria automática e acumulado para assistida (o humano zera com `npm run queue -- clean S-xx`).
