@@ -36,6 +36,14 @@ interface SessionSummary {
   updatedAt: string;
 }
 
+/** A schedule entry that is due, with the exercise it belongs to. */
+export interface DueRetrieval {
+  /** Store session that holds the target's slots and attempts. */
+  sessionId: string;
+  target: Target;
+  entry: ScheduleEntry;
+}
+
 const ATTEMPT_COLUMNS =
   "attempt_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at";
 
@@ -225,6 +233,49 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
         updatedAt: String(row["updated_at"]),
       };
     });
+  }
+
+  /**
+   * Schedule entries whose next retrieval is due (`dueAt <= now`) and that are
+   * not archived, each joined to the exercise that holds its slots. ISO strings
+   * in UTC compare correctly as text.
+   */
+  due(now: Date): DueRetrieval[] {
+    const rows = this.db
+      .prepare(
+        "SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE archived = 0 AND due_at <= ? ORDER BY due_at, target_id",
+      )
+      .all(now.toISOString()) as Row[];
+    if (rows.length === 0) return [];
+
+    const byTarget = new Map<string, { sessionId: string; target: Target }>();
+    for (const row of this.db
+      .prepare("SELECT session_id, target_json FROM exercises ORDER BY updated_at DESC, session_id")
+      .all() as Row[]) {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      if (!byTarget.has(target.targetId)) {
+        byTarget.set(target.targetId, { sessionId: String(row["session_id"]), target });
+      }
+    }
+
+    const due: DueRetrieval[] = [];
+    for (const row of rows) {
+      const targetId = String(row["target_id"]);
+      const bound = byTarget.get(targetId);
+      if (!bound) continue;
+      due.push({
+        sessionId: bound.sessionId,
+        target: bound.target,
+        entry: {
+          targetId,
+          question: String(row["question"]),
+          dueAt: String(row["due_at"]),
+          retrievals: Number(row["retrievals"]),
+          archived: Number(row["archived"]) !== 0,
+        },
+      });
+    }
+    return due;
   }
 
   close(): void {
