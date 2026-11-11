@@ -8,11 +8,17 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 
 import { Harness, type Clock } from "../../src/core/controller.ts";
 import type { ExerciseState, Target } from "../../src/core/types.ts";
-import { crystallographyPack } from "../../src/packs/crystallography/index.ts";
+import {
+  crystallographyPack,
+  expectedValues,
+  readParameters,
+} from "../../src/packs/crystallography/index.ts";
+import { MIGRATIONS } from "../../src/state/db.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 const target: Target = {
@@ -215,5 +221,138 @@ describe("SqliteLearnerStore", () => {
     } finally {
       store.close();
     }
+  });
+
+  // ---- S-11: currentItem survives save/load --------------------------------
+
+  /** A submission the pack verifies as correct for the given public parameters. */
+  function answerFor(parameters: Readonly<Record<string, unknown>>): string {
+    const expected = expectedValues(readParameters(parameters));
+    return `d = ${expected.dhkl_nm.toFixed(4)} nm; theta = ${expected.theta_deg.toFixed(3)}; 2theta = ${expected.two_theta_deg.toFixed(3)}`;
+  }
+
+  /** Drives a fresh harness through a failed attempt and an accepted `vary` turn. */
+  function driveToVary(h: Harness): void {
+    const read = h.acceptTurn({
+      phase: "Input",
+      actionKind: "read",
+      instruction: "Leia o bloco sobre a relação cúbica.",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      diagnosis: null,
+    });
+    assert.equal(read.status, "accepted");
+    const attempt = h.acceptTurn({
+      phase: "ClosedAttempt",
+      actionKind: "attempt",
+      instruction: "Apresente a conta com a fonte fechada.",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      diagnosis: null,
+    });
+    assert.equal(attempt.status, "accepted");
+    const failed = h.submitAttempt("d = 0.2087 nm; theta = 21.68; 2theta = 41.361");
+    assert.equal(failed.verification.ok, false);
+    const varied = h.acceptTurn({
+      phase: "Vary",
+      actionKind: "vary",
+      instruction: "Resolva o novo item com a fonte fechada.",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      diagnosis: "sem_execucao",
+    });
+    assert.equal(varied.status, "accepted");
+  }
+
+  it("round-trips currentItem after a vary turn (deep equal)", () => {
+    const store = new SqliteLearnerStore(":memory:");
+    try {
+      const h = Harness.begin(crystallographyPack, store, "s-vary-round-trip", target, clock);
+      driveToVary(h);
+
+      const varied = h.snapshot().currentItem;
+      assert.equal(varied.kind, "isomorph");
+      assert.notDeepEqual(varied.publicParameters, target.publicParameters);
+
+      store.save(h.snapshot());
+      const loaded = store.load("s-vary-round-trip");
+      assert.ok(loaded);
+      assert.deepEqual(loaded.currentItem, varied);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("Harness.resume after vary verifies the next attempt against the varied item, not the original", () => {
+    withTempDir((path) => {
+      let variedParameters: Readonly<Record<string, unknown>>;
+      const first = new SqliteLearnerStore(path);
+      try {
+        const h = Harness.begin(crystallographyPack, first, "s-vary-resume", target, clock);
+        driveToVary(h);
+        variedParameters = h.snapshot().currentItem.publicParameters;
+        assert.notDeepEqual(variedParameters, target.publicParameters);
+      } finally {
+        first.close();
+      }
+
+      const second = new SqliteLearnerStore(path);
+      try {
+        const resumed = Harness.resume(crystallographyPack, second, "s-vary-resume", clock);
+        assert.deepEqual(resumed.snapshot().currentItem.publicParameters, variedParameters);
+
+        const stale = resumed.submitAttempt(answerFor(target.publicParameters));
+        assert.equal(stale.verification.ok, false, "the original answer must not verify after resume");
+
+        const fresh = resumed.submitAttempt(answerFor(resumed.snapshot().currentItem.publicParameters));
+        assert.equal(fresh.verification.ok, true);
+      } finally {
+        second.close();
+      }
+    });
+  });
+
+  it("a database created before the migration loads with currentItem = the original target item", () => {
+    withTempDir((path) => {
+      // A v1 database: only the first migration is recorded, and `exercises`
+      // has no `current_item_json` column yet.
+      const legacy = new DatabaseSync(path);
+      try {
+        legacy.exec("CREATE TABLE migrations (version INTEGER PRIMARY KEY)");
+        legacy.exec(MIGRATIONS[0]!.sql);
+        legacy.prepare("INSERT INTO migrations (version) VALUES (1)").run();
+        legacy
+          .prepare(
+            `INSERT INTO exercises
+               (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            "s-legacy",
+            JSON.stringify(target),
+            "Target",
+            "visible",
+            "none",
+            null,
+            0,
+            "2026-11-10T12:00:00.000Z",
+          );
+      } finally {
+        legacy.close();
+      }
+
+      const store = new SqliteLearnerStore(path);
+      try {
+        const loaded = store.load("s-legacy");
+        assert.ok(loaded);
+        assert.deepEqual(loaded.currentItem, {
+          itemId: target.targetId,
+          publicParameters: target.publicParameters,
+          kind: "original",
+        });
+      } finally {
+        store.close();
+      }
+    });
   });
 });
