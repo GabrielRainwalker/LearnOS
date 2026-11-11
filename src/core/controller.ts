@@ -209,8 +209,10 @@ export class Harness {
     // Later retrieval: only a correct, unaided retrieval in a session other than
     // the one that filled `closed_production` counts (docs/specs/S-07.md).
     if (retrievalSessionId !== null && this.state.schedule) {
-      const closedSession = this.sessionFilling("closed_production");
-      if (closedSession !== null && closedSession !== retrievalSessionId) {
+      // The exercise is bound to the session that filled `closed_production`; if
+      // that attempt is no longer loaded, the bound session is still the answer.
+      const closedSession = this.sessionFilling("closed_production") ?? this.state.sessionId;
+      if (closedSession !== retrievalSessionId) {
         const counted = verification.ok && isUnaided(hintAtProduction);
         this.state.schedule = recordRetrieval(
           this.state.schedule,

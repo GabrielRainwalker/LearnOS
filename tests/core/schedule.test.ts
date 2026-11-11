@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { Harness, MemoryStore, type Clock } from "../../src/core/controller.ts";
+import { Harness, MemoryStore, type Clock, type LearnerStore } from "../../src/core/controller.ts";
 import { nextDueAt, recordRetrieval, RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { Retention, Target } from "../../src/core/types.ts";
 import {
@@ -20,6 +20,7 @@ import {
   expectedValues,
   readParameters,
 } from "../../src/packs/crystallography/index.ts";
+import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -75,7 +76,7 @@ function answerFor(parameters: Readonly<Record<string, unknown>>): string {
   return `d = ${expected.dhkl_nm.toFixed(4)} nm; θ = ${expected.theta_deg.toFixed(2)}°; 2θ = ${expected.two_theta_deg.toFixed(2)}°`;
 }
 
-function beginAndFillClosedProduction(sessionId: string, retention: Retention, store = new MemoryStore()): Harness {
+function beginAndFillClosedProduction(sessionId: string, retention: Retention, store: LearnerStore = new MemoryStore()): Harness {
   const harness = Harness.begin(
     crystallographyPack,
     store,
@@ -92,8 +93,8 @@ function beginAndFillClosedProduction(sessionId: string, retention: Retention, s
 }
 
 /** Fluent target with both non-retrieval slots filled, ready for `requestSchedule`. */
-function readyForSchedule(): Harness {
-  const harness = beginAndFillClosedProduction("s-primary", "fluente");
+function readyForSchedule(store: LearnerStore = new MemoryStore()): Harness {
+  const harness = beginAndFillClosedProduction("s-primary", "fluente", store);
   assert.equal(harness.acceptTurn(varyTurn()).status, "accepted");
   const outcome = harness.submitAttempt(answerFor(harness.snapshot().currentItem.publicParameters));
   assert.equal(outcome.verification.ok, true);
@@ -128,6 +129,14 @@ describe("S-07 schedule and later retrievals", () => {
     assert.equal(nextDueAt(0, base).getTime() - base.getTime(), DAY_MS);
     assert.equal(nextDueAt(1, base).getTime() - base.getTime(), 7 * DAY_MS);
     assert.equal(nextDueAt(2, base).getTime() - base.getTime(), 30 * DAY_MS);
+
+    // `recordRetrieval` is pure: the failure path keeps the count, never resets it.
+    const pending = { targetId: "t", question: "q", dueAt: base.toISOString(), retrievals: 2, archived: false };
+    const failedEntry = recordRetrieval(pending, false, "s-other", base).entry;
+    assert.equal(failedEntry.retrievals, 2);
+    assert.equal(failedEntry.archived, false);
+    assert.equal(new Date(failedEntry.dueAt).getTime(), base.getTime() + 30 * DAY_MS);
+    assert.equal(pending.retrievals, 2, "the input entry is not mutated");
 
     const harness = readyForSchedule();
     const parameters = harness.snapshot().currentItem.publicParameters;
@@ -195,5 +204,39 @@ describe("S-07 schedule and later retrievals", () => {
     assert.equal(distinct.slotFilled, "later_retrieval");
     state = harness.snapshot();
     assert.equal(state.schedule?.retrievals, 1);
+  });
+
+  it("the persisted schedule is due only after dueAt and leaves due() once archived", () => {
+    const store = new SqliteLearnerStore(":memory:");
+    try {
+      nowMs = Date.UTC(2026, 10, 11, 12, 0, 0);
+      const harness = readyForSchedule(store);
+      const due = new Date(nowMs + DAY_MS);
+      const question = "Enuncie d_hkl e 2θ sem consultar a fonte.";
+      assert.equal(harness.requestSchedule(question, due).ok, true);
+
+      assert.deepEqual(store.due(new Date(nowMs)), [], "nothing is due before dueAt");
+      const listed = store.due(due);
+      assert.equal(listed.length, 1);
+      assert.equal(listed[0]?.sessionId, "s-primary");
+      assert.equal(listed[0]?.target.targetId, target.targetId);
+      assert.equal(listed[0]?.entry.question, question);
+      assert.equal(listed[0]?.entry.retrievals, 0);
+
+      // `/retrieve` resumes from the store; three sittings archive the persisted entry.
+      // (S-11 persists the live item; until then a resumed exercise verifies the target's original item.)
+      const resumed = Harness.resume(crystallographyPack, store, "s-primary", clock);
+      const resumedAnswer = answerFor(resumed.snapshot().currentItem.publicParameters);
+      for (const sessionId of ["r-a", "r-b", "r-c"]) {
+        const next = new Date(resumed.snapshot().schedule!.dueAt);
+        nowMs = next.getTime();
+        assert.equal(resumed.startRetrievalSession(sessionId, next).ok, true);
+        assert.equal(resumed.submitAttempt(resumedAnswer).verification.ok, true);
+      }
+      assert.equal(resumed.snapshot().schedule?.archived, true);
+      assert.deepEqual(store.due(new Date(nowMs + 365 * DAY_MS)), []);
+    } finally {
+      store.close();
+    }
   });
 });
