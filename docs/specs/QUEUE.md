@@ -6,7 +6,7 @@
 | S-02 | Core: `vary` items and `select_model` sets from the pack | done | — | true |
 | S-03 | SQLite LearnerStore (node:sqlite) + data dir resolution | done | — | true |
 | S-04 | Evidence store + `source_read` tool + context stripping | done | S-03 | true |
-| S-05 | Exercise catalog and `/study` target authoring | pending | S-02, S-03 | true |
+| S-05 | Exercise catalog and `/study` target authoring | blocked | S-02, S-03 | true |
 | S-06 | Arithmetic pack (integer addition, V1 UAT) + derived practice | pending | S-05 | true |
 | S-07 | Schedule + `/retrieve` sessions (three retrievals → archived) | done | S-03 | true |
 | S-08 | `/contest`: reviews of verification/diagnosis with history | done | S-03 | true |
