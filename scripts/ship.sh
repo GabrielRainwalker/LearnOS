@@ -26,6 +26,10 @@ case "$cmd" in
     branch="$(git branch --show-current)"
     [ "$branch" != "$base" ] && [ "$branch" != "main" ] || { echo "refusing to ship from $branch" >&2; exit 6; }
     git add -A
+    # The lockfile belongs to the spec that lists it (S-10). A coder's stray `npm install` must not leak into other PRs.
+    if ! grep -qE '^- package-lock\.json' "docs/specs/${spec}.md"; then
+      git rm -q --cached --ignore-unmatch package-lock.json
+    fi
     refuse_secrets
     if git diff --cached --quiet; then
       echo "nothing new to commit on $branch"
@@ -51,7 +55,7 @@ Implemented by the OpenCode coder agent from docs/specs/${spec}.md; gated by npm
   merge)
     pr="${1:?pr number}"
     # Wait for CI. "no checks" (repo without workflows yet) is tolerated; a failing check is not.
-    if out="$(gh pr checks "$pr" --watch --fail-fast 2>&1)"; then :; else
+    if out="$(gh pr checks "$pr" --watch 2>&1)"; then :; else
       if echo "$out" | grep -qi "no checks"; then echo "no CI checks on PR $pr; merging on worker gates only"; else echo "$out" >&2; exit 7; fi
     fi
     gh pr merge "$pr" --squash --delete-branch >/dev/null

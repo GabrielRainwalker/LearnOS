@@ -43,6 +43,7 @@ tests/          node:test; fixtures are data copied from V1, never code
 - Every spec names its acceptance tests. Write the tests first (they may already exist as `it.todo`), then make them pass. Never delete or weaken a test to pass.
 - Keep functions small and pure in `src/core`. Side effects go through the store interfaces.
 - `tests/fixtures/ponder_bragg_2theta.json` is the canonical oracle (`docs/architecture/mastery-and-evaluation.md`). `tests/core/ponder.test.ts` must stay green forever.
+- Never commit `package-lock.json` (or run `npm install` to add dependencies) unless your spec lists it under Files touched; the publisher drops it otherwise.
 - You do not commit or push. A deterministic publisher (`scripts/ship.sh`, the only process with write credentials) commits the gated worker tree, opens the PR and merges it after CI. Leave the tree clean and green.
 - Do not touch `docs/architecture/` or `docs/decisions/` unless the spec says so. Do not touch `main`.
 - When unsure about a Pi API, check `https://pi.dev/docs/latest/extensions` (events: `tool_call`, `before_agent_start`, `context`, `input`, `turn_end`; `pi.registerTool`, `pi.registerCommand`, `ctx.ui.setWidget/setStatus/notify`).
