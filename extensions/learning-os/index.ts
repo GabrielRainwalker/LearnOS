@@ -13,11 +13,14 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { join } from "node:path";
 
-import { Harness, MemoryStore, type LearnerStore } from "../../src/core/controller.ts";
+import { Harness, type LearnerStore } from "../../src/core/controller.ts";
 import { allowedActions } from "../../src/core/policy.ts";
 import type { Target } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
+import { resolveDataDir } from "../../src/state/data-dir.ts";
+import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 const TOOLS_BLOCKED_WHILE_HIDDEN = new Set(["read", "bash", "grep", "find", "ls", "source_read"]);
 
@@ -27,8 +30,8 @@ interface Session {
 }
 
 export default function learningOs(pi: ExtensionAPI) {
-  // TODO(S-03): replace MemoryStore with the SQLite LearnerStore (node:sqlite) at LEARNING_OS_DATA_DIR.
-  const store: LearnerStore = new MemoryStore();
+  // Pedagogical state survives a restart: SQLite under the resolved data dir.
+  const store: LearnerStore = new SqliteLearnerStore(join(resolveDataDir(), "learner.sqlite"));
   let session: Session | null = null;
 
   const stateLine = () => {
