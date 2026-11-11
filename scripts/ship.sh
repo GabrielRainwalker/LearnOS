@@ -48,7 +48,9 @@ Implemented by the OpenCode coder agent from docs/specs/${spec}.md; gated by npm
     if ! gh pr view "$branch" --json number >/dev/null 2>&1; then
       gh pr create --base "$base" --head "$branch" --title "${spec}: ${title}" --body-file "$body" >/dev/null
     else
-      gh pr edit "$branch" --body-file "$body" >/dev/null
+      # REST instead of `gh pr edit`: its GraphQL query touches Projects (classic) and fails on this repo.
+      num="$(gh pr view "$branch" --json number --jq .number)"
+      gh api -X PATCH "repos/{owner}/{repo}/pulls/${num}" -F "body=@${body}" >/dev/null
     fi
     gh pr view "$branch" --json number,url --jq '"PR \(.number) \(.url)"'
     ;;
