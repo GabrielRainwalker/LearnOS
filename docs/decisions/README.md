@@ -61,3 +61,4 @@ O índice anterior não tinha arquivos. Números que mudaram:
 - Antigo ADR-011 (um tutor) → [ADR-007](ADR-007-um-tutor.md).
 - Antigo ADR-012 (fonte é dado) → permanece na arquitetura, sem arquivo nesta leva.
 - Corte harness versus modelo e o fixture Ponder não tinham número. São [ADR-010](ADR-010-harness-e-julgamento.md) e [ADR-011](ADR-011-acerto-sob-hint-nao-e-maestria.md).
+- [ADR-013](ADR-013-pipeline-recovery.md) — Pipeline: CI obrigatório, recuperação automática/assistida/humana, retomada persistente, shipper confiável. Accepted.

@@ -1,0 +1,6 @@
+# Check runs that MUST succeed on the exact PR head commit before scripts/ship.ts merges.
+# Names are the `name:` of jobs in .github/workflows/ci.yml. Missing, queued or cancelled = not approved.
+# Changing this file is a permission change: PRs touching it are never auto-merged.
+check + test (node 22)
+secrets scan
+workflow lint

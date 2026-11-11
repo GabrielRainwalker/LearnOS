@@ -31,4 +31,4 @@ Pointers to docs/architecture sections, Pi API docs, V1 behaviour to preserve.
 
 ## Status flow
 
-`pending` → `running` (run-spec.sh started) → `review` (PR open, reviewer PASS) → `done` (merged into develop). `blocked` needs a human.
+`pending` → `running` → `done` (merged into develop after required CI). Stops: `paused` (automatic recovery exhausted — the next run resumes by itself), `review` (PR open; needs a human merge: infra/permission change or auto-merge off), `blocked` (assisted recovery exhausted or a human-category failure; reason in `.opencode/state/logs/S-xx-blocked.txt`). Setting `blocked`/`review` back to `pending` resumes from the saved phase; `npm run queue -- clean S-xx` restarts from scratch.

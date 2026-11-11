@@ -61,6 +61,36 @@
       "action": "shell",
       "resource": "rm -rf /*",
       "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git stash*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git clean*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git checkout -- .*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch -D*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git update-ref*",
+      "effect": "deny"
     }
   ],
   "agents": {
@@ -169,8 +199,13 @@
       "mode": "all",
       "model": "opencode-go/deepseek-v4.1-flash",
       "steps": 30,
-      "system": "The branch in /work must be rebased onto the local `develop` ref (already fetched). Run `git rebase develop`; resolve every conflict preserving BOTH the intent of develop and of this branch; never discard tests; after `git rebase --continue` run `npm run check && npm test` until green. Never push. Never force anything on develop. Report what was conflicting and how you resolved it.",
+      "system": "Integrate the committed work in /work as the scheduler's prompt asks (rebase onto a ref, or fix tests that broke after a rebase). Resolve conflicts preserving the intent of BOTH sides; never discard or weaken tests. Record resolutions with git add + git rebase --continue, or git add + git commit. Forbidden: git stash, git reset --hard, git checkout -- ., git clean, git push, deleting files the branch added. Run npm run check && npm test until green. Report what conflicted and how you resolved it.",
       "permissions": [
+        {
+          "action": "shell",
+          "resource": "git stash*",
+          "effect": "deny"
+        },
         {
           "action": "shell",
           "resource": "git push*",

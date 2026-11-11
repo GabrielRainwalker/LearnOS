@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Toca a fila de specs do Learning_OS com o scheduler determinístico e os agentes do OpenCode no sandbox Docker; revisa o que ficou em review/blocked. Use com /orchestrate [S-xx ...] ou quando o Gabriel pedir para "tocar a fila", "implementar a próxima spec" ou "rodar os agentes".
+description: Toca a fila de specs do Learning_OS com o scheduler determinístico e os agentes do OpenCode no sandbox Docker; retoma specs interrompidas e trata as que pararam em review/blocked. Use com /orchestrate [S-xx ...] ou quando o Gabriel pedir para "tocar a fila", "implementar a próxima spec" ou "rodar os agentes".
 ---
 
 # Orquestrar a fila
@@ -10,29 +10,39 @@ description: Toca a fila de specs do Learning_OS com o scheduler determinístico
 ```bash
 git switch develop && git pull --ff-only
 docker image inspect learnos-sandbox:latest >/dev/null 2>&1 || docker compose -f docker/compose.yml build
-docker ps --filter name=learnos- --format '{{.Names}}'     # deve estar vazio; senão: npm run queue -- clean
-test -n "$GH_TOKEN" || echo "GH_TOKEN ausente: a fila roda, mas ship/merge falham → specs param em 'review' sem PR"
+docker ps --filter name=learnos- --format '{{.Names}}'     # deve estar vazio
+test -n "$GH_TOKEN" || echo "GH_TOKEN ausente: nada será publicado"
+npm run queue -- run --dry-run                              # mostra o que começa e o que retoma (e de qual fase)
 ```
 
-Se a auth do OpenCode Go não estiver no volume `learnos-opencode-data`, peça ao Gabriel para rodar uma vez, interativo: `docker compose -f docker/compose.yml run --rm agent opencode` → `/connect` → OpenCode Go → chave.
+Auth do OpenCode Go ausente no volume `learnos-opencode-data` → peça ao Gabriel: `docker compose -f docker/compose.yml run --rm agent opencode` → `/connect` → OpenCode Go → chave.
 
 ## Rodar
 
-- Tudo que está pronto: `npm run queue -- run` (background; cada spec leva 15–40 min; 3 workers por padrão — o limite real é o grafo de deps e o rate limit do Go; 429 gera backoff automático de 90 s).
-- Specs específicas: `npm run queue -- run S-03 S-07`. Mais paralelismo: `--workers 4` (máquina com 16 GB; não passe disso).
-- Política padrão: **merge automático em `develop`** depois de gate + reviewer + CI, pelo shipper determinístico. Para segurar uma spec para revisão humana, ponha `false` na coluna `auto-merge` dela em QUEUE.md; para segurar a fila inteira, `--no-merge`. `main` nunca é tocada.
+- `npm run queue -- run` (background; 15–40 min por spec; 3 workers). Começa `pending` com deps `done` e **retoma** `running`/`paused` da fase salva — implementação e testes já feitos não são descartados.
+- Específicas: `npm run queue -- run S-12 S-13`. Só abrir PR: `--no-merge`.
+- Acompanhe com `npm run queue -- status` e `tail -f .opencode/state/logs/S-xx-*.log`. Não edite QUEUE.md enquanto roda.
+- Interromper (Ctrl+C) é seguro: contêineres são removidos, o estado fica; a próxima execução retoma.
 
-Enquanto roda, não edite `docs/specs/QUEUE.md` à mão nem inicie outra fila. Acompanhe com `npm run queue -- status` e `tail -f .opencode/state/logs/S-xx-*.log`.
+O que acontece sem você (não intervenha):
+- PR fechado → novo PR. Branch atrás do develop sem conflito → rebase + gate. CI travado → cancel/re-run; sem run → commit vazio de retrigger. Rede/API → backoff. Branch remota velha de tentativa anterior → arquivada em `archive/*`.
+- Conflito, commits remotos inesperados, teste que quebra após integração ou no CI → integrator/tester → gate → reviewer.
+- Publicação, CI e merge **nunca** devolvem a spec ao coder.
 
 ## Depois
 
-1. `review` (só aparece com `auto-merge: false`, `--no-merge`, CI vermelho ou proteção de branch) → `gh pr diff <n>`; checar a lista NEVER do AGENTS.md e que os testes de aceite da spec existem. OK → `gh pr merge <n> --squash --delete-branch`, marcar `done` em QUEUE.md e no `status:` da spec, `git commit -am "docs(specs): S-xx done" && git push origin develop`. Problema → comentar no PR (`gh pr comment`), reescrever a spec, marcar `pending`; a próxima fila refaz num clone limpo.
-2. `blocked` → ler `.opencode/state/logs/S-xx-blocked.txt` e o log completo. Classificar: spec ambígua (reescrever e voltar a `pending`) · infra (consertar e voltar a `pending`) · bug em develop (spec de correção, dep para a bloqueada). Nunca "destravar" editando `src/` à mão.
-3. Specs `pending` cujas deps estão `review`: fazer o merge das deps primeiro; o scheduler só considera `done`.
+1. `paused` → nada a fazer; rode a fila de novo mais tarde (era rede, API ou CI do GitHub).
+2. `review` → PR aberto, merge exige humano (infra/permissões ou auto-merge off). `gh pr diff <n>`; resuma ao Gabriel o que muda em gates/permissões e pergunte. Aprovado e checks obrigatórios verdes → `gh api -X PUT repos/{owner}/{repo}/pulls/<n>/merge -f merge_method=squash -f sha=<head>`; marque `done` em QUEUE.md e no `status:` da spec; commit em `develop`.
+3. `blocked` → `cat .opencode/state/logs/S-xx-blocked.txt`.
+   - `assisted/*_exhausted`, `coder_exhausted` → reescreva a spec (mais concreta, interface exata, testes nomeados) e volte para `pending`: retoma da fase salva. Se o trabalho salvo estiver ruim, `npm run queue -- clean S-xx` antes.
+   - `human/ci_absent` → verifique GitHub Actions (minutos, indisponibilidade, workflow desativado); resolvido, volte para `pending` (reusa o PR). Nunca faça merge sem CI.
+   - `human/possible_credential_leak` → pare tudo e avise o Gabriel; não faça push; o token pode precisar ser revogado.
+   - `human/risk_of_losing_commits`, `destructive_operation` → mostre ao Gabriel o diff (`git -C .workers/s-xx log --oneline develop..HEAD`, `git -C .workers/s-xx stash list`) e espere decisão.
+4. Specs `pending` cujas deps estão `review`/`blocked` não andam: resolva as deps primeiro.
 
 ## Nunca
 
 - Escrever código em `src/`, `extensions/`, `tests/`.
-- `git push` em `main`; merge sem gates verdes; pular o reviewer.
-- Passar `GH_TOKEN` para um contêiner `agent`. Só `scripts/ship.sh` (contêiner `shipper`) publica.
-- Rodar duas filas ou editar QUEUE.md enquanto uma fila roda.
+- Merge sem todos os checks de `.github/required-checks.txt` verdes no head do PR, nem "compensar" CI com testes locais (só com autorização explícita do Gabriel naquele PR, registrada em comentário).
+- `git push` em `main`; pular o reviewer; passar `GH_TOKEN` para um contêiner `agent`.
+- Apagar `.workers/` ou `.opencode/state/` "para limpar" — é a retomada.

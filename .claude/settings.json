@@ -41,7 +41,10 @@
       "Bash(npm run queue:*)",
       "Bash(node --import tsx scripts/scheduler.ts:*)",
       "Bash(docker rm -f learnos-*)",
-      "Bash(cat .opencode/state/logs/*)"
+      "Bash(cat .opencode/state/logs/*)",
+      "Bash(gh api repos/GabrielRainwalker/LearnOS/*)",
+      "Bash(cat .opencode/state/*)",
+      "Bash(git -C .workers/*)"
     ],
     "deny": [
       "Read(.env)",

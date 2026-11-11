@@ -44,7 +44,8 @@ tests/          node:test; fixtures are data copied from V1, never code
 - Keep functions small and pure in `src/core`. Side effects go through the store interfaces.
 - `tests/fixtures/ponder_bragg_2theta.json` is the canonical oracle (`docs/architecture/mastery-and-evaluation.md`). `tests/core/ponder.test.ts` must stay green forever.
 - Never commit `package-lock.json` (or run `npm install` to add dependencies) unless your spec lists it under Files touched; the publisher drops it otherwise.
-- You do not commit or push. A deterministic publisher (`scripts/ship.sh`, the only process with write credentials) commits the gated worker tree, opens the PR and merges it after CI. Leave the tree clean and green.
+- You do not commit, stash, reset or push. After the deterministic gate passes, the scheduler commits a local checkpoint; a trusted publisher (`scripts/ship.ts`, the only process with write credentials) pushes it, opens the PR and merges only after every required CI check is green. If the worker already contains a partial implementation, continue it — never start over.
+- Changes to `.github/`, `opencode.json`, `docker/`, `scripts/`, `.claude/`, `AGENTS.md` or `CLAUDE.md` are never auto-merged: they wait for a human even when every gate passes.
 - Do not touch `docs/architecture/` or `docs/decisions/` unless the spec says so. Do not touch `main`.
 - When unsure about a Pi API, check `https://pi.dev/docs/latest/extensions` (events: `tool_call`, `before_agent_start`, `context`, `input`, `turn_end`; `pi.registerTool`, `pi.registerCommand`, `ctx.ui.setWidget/setStatus/notify`).
 

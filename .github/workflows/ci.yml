@@ -5,6 +5,7 @@ on:
     branches: [develop, main]
   push:
     branches: [develop]
+    paths-ignore: ["docs/specs/**"]  # queue status commits from the scheduler
 
 permissions:
   contents: read
