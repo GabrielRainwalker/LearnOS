@@ -88,6 +88,13 @@ export class SqliteLearnerStore implements LearnerStore {
       phase: String(exercise["phase"]) as Phase,
       sourceVisibility: String(exercise["source_visibility"]) as SourceVisibility,
       hintLevel: String(exercise["hint_level"]) as HintLevel,
+      // S-11 will persist the live item; until then load restores the target's original item,
+      // matching what Harness already does for a legacy state without `currentItem`.
+      currentItem: {
+        itemId: target.targetId,
+        publicParameters: target.publicParameters,
+        kind: "original",
+      },
       attempts,
       slots,
       violations,

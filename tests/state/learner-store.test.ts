@@ -41,6 +41,7 @@ function fullState(): ExerciseState {
     phase: "Intervene",
     sourceVisibility: "hidden",
     hintLevel: "H2",
+    currentItem: { itemId: target.targetId, publicParameters: target.publicParameters, kind: "original" },
     attempts: [
       {
         attemptId: "a-1",
