@@ -13,7 +13,7 @@
 | S-09 | Runtime layer test: Pi SDK + stub model saying "marco como fluente" | done | S-01, S-03 | true |
 | S-10 | Tooling: Biome, fast-check property tests, lockfile, CI steps | blocked | — | true |
 | S-11 | Persist `currentItem` in the SQLite LearnerStore | done | S-02, S-03 | true |
-| S-12 | Re-land S-10 tooling: Biome, fast-check property tests, CI steps | pending | — | true |
+| S-12 | Re-land S-10 tooling: Biome, fast-check property tests, CI steps | running | — | true |
 | S-13 | Runtime (Pi) tests actually run: fix stale `/study` binding + CI job | pending | S-12 | true |
 
 Done: M0 scaffold (core types, policy, controller, crystallography pack, ponder fixture) — on branch `v2/pi`.
