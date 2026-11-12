@@ -93,7 +93,9 @@ export default function learningOs(pi: ExtensionAPI) {
     parameters: Type.Object({
       phase: Type.String({ description: "Phase you believe the harness is in." }),
       actionKind: Type.Union(
-        ["orient", "read", "attempt", "hint", "retry", "vary", "select_model", "stop", "advance"].map((v) => Type.Literal(v)),
+        ["orient", "read", "attempt", "hint", "retry", "vary", "select_model", "stop", "advance"].map((v) =>
+          Type.Literal(v),
+        ),
       ),
       instruction: Type.String({ description: "The one order, in the learner's language." }),
       sourceVisibility: Type.Union([Type.Literal("visible"), Type.Literal("hidden")]),
@@ -106,7 +108,10 @@ export default function learningOs(pi: ExtensionAPI) {
     }),
     async execute(_id, params, _signal, _onUpdate, ctx) {
       if (!session) {
-        return { content: [{ type: "text", text: "REJECTED: no active target. Ask the learner to run /study." }], details: {} };
+        return {
+          content: [{ type: "text", text: "REJECTED: no active target. Ask the learner to run /study." }],
+          details: {},
+        };
       }
       const decision = session.harness.acceptTurn(params);
       refreshUi(ctx);
@@ -114,12 +119,19 @@ export default function learningOs(pi: ExtensionAPI) {
         case "accepted":
         case "replaced":
           return {
-            content: [{ type: "text", text: `ACCEPTED (${decision.status}). Rendered to learner: "${decision.instruction}". ${stateLine()}` }],
+            content: [
+              {
+                type: "text",
+                text: `ACCEPTED (${decision.status}). Rendered to learner: "${decision.instruction}". ${stateLine()}`,
+              },
+            ],
             details: { decision },
           };
         case "rejected":
           return {
-            content: [{ type: "text", text: `REJECTED. Fix and emit one tutor_turn again.\n- ${decision.errors.join("\n- ")}` }],
+            content: [
+              { type: "text", text: `REJECTED. Fix and emit one tutor_turn again.\n- ${decision.errors.join("\n- ")}` },
+            ],
             details: { decision },
           };
         case "terminate":
@@ -150,7 +162,9 @@ export default function learningOs(pi: ExtensionAPI) {
         allowedActions: allowedActions(s.phase),
         slotsFilled: s.slots.map((x) => x.slot),
         slotsRequired: s.target.requiredSlots,
-        lastAttempt: last ? { verification: last.verification, hintLevel: last.hintLevel, diagnosis: last.diagnosis ?? null } : null,
+        lastAttempt: last
+          ? { verification: last.verification, hintLevel: last.hintLevel, diagnosis: last.diagnosis ?? null }
+          : null,
         lastDiagnosis: s.lastDiagnosis,
         // Pending and decided contests: the tutor may read the justification and
         // propose a rationale, but the decision is recorded by the host.
@@ -172,7 +186,10 @@ export default function learningOs(pi: ExtensionAPI) {
     }),
     async execute(_id, params): Promise<AgentToolResult<SourceReadDetails>> {
       if (!session) {
-        return { content: [{ type: "text", text: "REJECTED: no active target." }], details: { learningOsSource: true } };
+        return {
+          content: [{ type: "text", text: "REJECTED: no active target." }],
+          details: { learningOsSource: true },
+        };
       }
       const s = session.harness.snapshot();
       if (s.sourceVisibility === "hidden") {
@@ -227,7 +244,10 @@ export default function learningOs(pi: ExtensionAPI) {
     if (!session) return undefined;
     const s = session.harness.snapshot();
     if (s.sourceVisibility === "hidden" && TOOLS_BLOCKED_WHILE_HIDDEN.has(event.toolName)) {
-      return { block: true, reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.` };
+      return {
+        block: true,
+        reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.`,
+      };
     }
     return undefined;
   });
@@ -404,7 +424,9 @@ export default function learningOs(pi: ExtensionAPI) {
       refreshUi(ctx);
       const extra = due.length > 1 ? ` Há ${due.length - 1} outra(s) recuperação(ões) vencida(s).` : "";
       ctx.ui.notify("Recuperação aberta com a fonte fechada.", "info");
-      pi.sendUserMessage(`Recuperação (fonte fechada): ${next.entry.question}\nResponda sem consultar a fonte.${extra}`);
+      pi.sendUserMessage(
+        `Recuperação (fonte fechada): ${next.entry.question}\nResponda sem consultar a fonte.${extra}`,
+      );
     },
   });
 

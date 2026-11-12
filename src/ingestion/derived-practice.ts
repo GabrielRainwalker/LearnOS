@@ -26,11 +26,7 @@ export interface DerivedTarget extends Target {
   readonly lineage: { readonly from: string };
 }
 
-export function derivePractice(
-  original: Target,
-  params: DerivedPracticeParams,
-  retention: Retention,
-): DerivedTarget {
+export function derivePractice(original: Target, params: DerivedPracticeParams, retention: Retention): DerivedTarget {
   const itemId = params.itemId;
   if (typeof itemId !== "string" || itemId.trim() === "") {
     throw new Error("derivePractice: itemId must be a non-empty string");

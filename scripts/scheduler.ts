@@ -73,7 +73,13 @@ const AGENT_VOLUMES = [
 ];
 
 type Status = "pending" | "running" | "paused" | "review" | "done" | "blocked";
-interface Spec { id: string; title: string; status: Status; deps: string[]; autoMerge: boolean }
+interface Spec {
+  id: string;
+  title: string;
+  status: Status;
+  deps: string[];
+  autoMerge: boolean;
+}
 
 type Phase = "coding" | "gated" | "reviewed" | "published" | "merged";
 interface SpecState {
@@ -105,7 +111,13 @@ function parseQueue(): Spec[] {
     const m = line.match(/^\|\s*(S-\d+)\s*\|\s*(.*?)\s*\|\s*(\w+)\s*\|\s*(.*?)\s*\|\s*(true|false)\s*\|\s*$/);
     if (!m) continue;
     const depsCell = m[4]!.trim();
-    const deps = depsCell === "—" || depsCell === "-" ? [] : depsCell.split(",").map((d) => d.trim()).filter(Boolean);
+    const deps =
+      depsCell === "—" || depsCell === "-"
+        ? []
+        : depsCell
+            .split(",")
+            .map((d) => d.trim())
+            .filter(Boolean);
     specs.push({ id: m[1]!, title: m[2]!, status: m[3] as Status, deps, autoMerge: m[5] === "true" });
   }
   return specs;
@@ -121,7 +133,10 @@ function setStatus(id: string, status: Status, note?: string): void {
   writeFileSync(QUEUE_FILE, lines.join("\n"));
   const specFile = join(ROOT, "docs", "specs", `${id}.md`);
   if (existsSync(specFile)) {
-    writeFileSync(specFile, readFileSync(specFile, "utf8").replace(/^status:.*$/m, `status: ${status}${note ? ` — ${note}` : ""}`));
+    writeFileSync(
+      specFile,
+      readFileSync(specFile, "utf8").replace(/^status:.*$/m, `status: ${status}${note ? ` — ${note}` : ""}`),
+    );
   }
 }
 
@@ -146,7 +161,9 @@ function specFiles(id: string): string[] {
 // State
 // ---------------------------------------------------------------------------
 
-function statePath(id: string): string { return join(STATE_DIR, `${id}.json`); }
+function statePath(id: string): string {
+  return join(STATE_DIR, `${id}.json`);
+}
 
 function loadState(id: string): SpecState | null {
   const p = statePath(id);
@@ -162,9 +179,19 @@ function saveState(st: SpecState, event: string): void {
 
 function newState(spec: Spec): SpecState {
   return {
-    id: spec.id, phase: "coding", branch: `feature/${spec.id.toLowerCase()}`,
-    coderRuns: 0, assisted: 0, automatic: 0, ciRetriggers: 0, feedback: "",
-    touched: [], pushedSha: null, pr: null, requiresHumanMerge: null, history: [],
+    id: spec.id,
+    phase: "coding",
+    branch: `feature/${spec.id.toLowerCase()}`,
+    coderRuns: 0,
+    assisted: 0,
+    automatic: 0,
+    ciRetriggers: 0,
+    feedback: "",
+    touched: [],
+    pushedSha: null,
+    pr: null,
+    requiresHumanMerge: null,
+    history: [],
   };
 }
 
@@ -172,7 +199,11 @@ function newState(spec: Spec): SpecState {
 // Processes
 // ---------------------------------------------------------------------------
 
-interface RunResult { code: number; out: string; timedOut: boolean }
+interface RunResult {
+  code: number;
+  out: string;
+  timedOut: boolean;
+}
 
 function sh(cmd: string, args: string[], cwd = ROOT): RunResult {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8" });
@@ -186,25 +217,49 @@ function must(r: RunResult, what: string): string {
 
 const liveContainers = new Set<string>();
 
-function runAsync(cmd: string, args: string[], log: string, timeoutS: number, onTimeout: () => void): Promise<RunResult> {
+function runAsync(
+  cmd: string,
+  args: string[],
+  log: string,
+  timeoutS: number,
+  onTimeout: () => void,
+): Promise<RunResult> {
   return new Promise((res) => {
     const child = spawn(cmd, args, { cwd: ROOT });
     let out = "";
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; onTimeout(); child.kill("SIGKILL"); }, timeoutS * 1000);
-    const sink = (chunk: Buffer) => { const t = chunk.toString(); out += t; appendFileSync(log, t); };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      onTimeout();
+      child.kill("SIGKILL");
+    }, timeoutS * 1000);
+    const sink = (chunk: Buffer) => {
+      const t = chunk.toString();
+      out += t;
+      appendFileSync(log, t);
+    };
     child.stdout.on("data", sink);
     child.stderr.on("data", sink);
-    child.on("close", (code) => { clearTimeout(timer); res({ code: code ?? 1, out, timedOut }); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      res({ code: code ?? 1, out, timedOut });
+    });
   });
 }
 
-function dockerRm(name: string): void { spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" }); }
+function dockerRm(name: string): void {
+  spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+}
 
-function q(s: string): string { return `'${s.replace(/'/g, `'\\''`)}'`; }
+function q(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
 
 async function container(
-  name: string, workDir: string, command: string, log: string,
+  name: string,
+  workDir: string,
+  command: string,
+  log: string,
   opts: { creds?: boolean; volumes?: boolean; timeoutS?: number } = {},
 ): Promise<RunResult> {
   dockerRm(name);
@@ -238,7 +293,9 @@ function log(id: string, msg: string): void {
 // Workers
 // ---------------------------------------------------------------------------
 
-function originUrl(): string { return must(sh("git", ["remote", "get-url", "origin"]), "git remote"); }
+function originUrl(): string {
+  return must(sh("git", ["remote", "get-url", "origin"]), "git remote");
+}
 
 function fetchDevelop(dir: string, into: string): RunResult {
   let r: RunResult = { code: 1, out: "", timedOut: false };
@@ -286,35 +343,51 @@ function ensureWorker(st: SpecState): string {
   if (st.pushedSha) {
     // The clone was lost but the work was pushed: recover it from the remote branch.
     const f = sh("git", ["fetch", "-q", "origin", `+refs/heads/${st.branch}:refs/remotes/origin/${st.branch}`], dir);
-    if (f.code === 0) { must(sh("git", ["checkout", "-q", "-B", st.branch, `origin/${st.branch}`], dir), "checkout pushed branch"); return dir; }
+    if (f.code === 0) {
+      must(sh("git", ["checkout", "-q", "-B", st.branch, `origin/${st.branch}`], dir), "checkout pushed branch");
+      return dir;
+    }
   }
   must(sh("git", ["checkout", "-q", "-B", st.branch, BASE_BRANCH], dir), "checkout feature");
   return dir;
 }
 
 function identity(): string[] {
-  return ["-c", `user.name=${process.env["GIT_AUTHOR_NAME"] ?? "learnos-agent"}`, "-c", `user.email=${process.env["GIT_AUTHOR_EMAIL"] ?? "agent@learnos.local"}`];
+  return [
+    "-c",
+    `user.name=${process.env["GIT_AUTHOR_NAME"] ?? "learnos-agent"}`,
+    "-c",
+    `user.email=${process.env["GIT_AUTHOR_EMAIL"] ?? "agent@learnos.local"}`,
+  ];
 }
 
 /** Commit the gated tree locally (no credentials needed). This is what makes resume lossless. */
 function checkpoint(spec: Spec, dir: string, label: string): string {
   if (!specFiles(spec.id).includes("package-lock.json")) {
-    if (sh("git", ["cat-file", "-e", `${BASE_BRANCH}:package-lock.json`], dir).code === 0) sh("git", ["checkout", BASE_BRANCH, "--", "package-lock.json"], dir);
+    if (sh("git", ["cat-file", "-e", `${BASE_BRANCH}:package-lock.json`], dir).code === 0)
+      sh("git", ["checkout", BASE_BRANCH, "--", "package-lock.json"], dir);
     else sh("git", ["rm", "-q", "--cached", "--ignore-unmatch", "package-lock.json"], dir);
   }
   must(sh("git", ["add", "-A"], dir), "git add");
   if (sh("git", ["diff", "--cached", "--quiet"], dir).code !== 0) {
-    must(sh("git", [...identity(), "commit", "-q", "--no-verify", "-m", `wip(${spec.id}): ${label}`], dir), "checkpoint commit");
+    must(
+      sh("git", [...identity(), "commit", "-q", "--no-verify", "-m", `wip(${spec.id}): ${label}`], dir),
+      "checkpoint commit",
+    );
   }
   return must(sh("git", ["rev-parse", "HEAD"], dir), "rev-parse");
 }
 
 function changedPaths(dir: string): string[] {
-  return parseNameStatus(sh("git", ["diff", "--name-status", "-M", `${BASE_BRANCH}...HEAD`], dir).out).map((c) => c.path);
+  return parseNameStatus(sh("git", ["diff", "--name-status", "-M", `${BASE_BRANCH}...HEAD`], dir).out).map(
+    (c) => c.path,
+  );
 }
 
 function testCaseCount(dir: string, rev: string): number {
-  const files = sh("git", ["ls-tree", "-r", "--name-only", rev, "tests"], dir).out.split(/\r?\n/).filter((f) => /\.test\.ts$/.test(f));
+  const files = sh("git", ["ls-tree", "-r", "--name-only", rev, "tests"], dir)
+    .out.split(/\r?\n/)
+    .filter((f) => /\.test\.ts$/.test(f));
   return files.reduce((n, f) => n + countTestCases(sh("git", ["show", `${rev}:${f}`], dir).out), 0);
 }
 
@@ -327,7 +400,10 @@ async function agent(spec: Spec, dir: string, agentName: string, prompt: string,
   log(spec.id, `${agentName} …`);
   let r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
   for (let i = 0; i < 2 && !r.timedOut && (isRateLimited(r.out) || (r.code !== 0 && isTransient(r.out))); i++) {
-    log(spec.id, `${agentName}: provider rate limit / transient error → backoff ${RATE_BACKOFF_MS / 1000}s (automatic)`);
+    log(
+      spec.id,
+      `${agentName}: provider rate limit / transient error → backoff ${RATE_BACKOFF_MS / 1000}s (automatic)`,
+    );
     await sleep(RATE_BACKOFF_MS);
     r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
   }
@@ -336,13 +412,19 @@ async function agent(spec: Spec, dir: string, agentName: string, prompt: string,
 
 async function gate(spec: Spec, dir: string, logFile: string): Promise<RunResult> {
   log(spec.id, "gate (npm ci + check + test, no model) …");
-  const cmd = "(if [ -f package-lock.json ]; then npm ci --no-audit --no-fund --ignore-scripts --silent; else npm install --no-audit --no-fund --ignore-scripts --silent; fi) && npm run check && npm test";
+  const cmd =
+    "(if [ -f package-lock.json ]; then npm ci --no-audit --no-fund --ignore-scripts --silent; else npm install --no-audit --no-fund --ignore-scripts --silent; fi) && npm run check && npm test";
   return container(`learnos-${spec.id.toLowerCase()}-gate`, dir, cmd, logFile);
 }
 
 async function reviewer(spec: Spec, dir: string, logFile: string): Promise<{ pass: boolean; out: string }> {
-  const r = await agent(spec, dir, "reviewer",
-    `Review \`git diff ${BASE_BRANCH}...HEAD\` for docs/specs/${spec.id}.md against AGENTS.md (the work is committed; the tree should be clean). First line: VERDICT: PASS or VERDICT: FAIL.`, logFile);
+  const r = await agent(
+    spec,
+    dir,
+    "reviewer",
+    `Review \`git diff ${BASE_BRANCH}...HEAD\` for docs/specs/${spec.id}.md against AGENTS.md (the work is committed; the tree should be clean). First line: VERDICT: PASS or VERDICT: FAIL.`,
+    logFile,
+  );
   return { pass: /VERDICT:\s*PASS/.test(r.out), out: r.out };
 }
 
@@ -350,14 +432,24 @@ async function reviewer(spec: Spec, dir: string, logFile: string): Promise<{ pas
 // Ship steps (trusted shipper container — the only one with GH_TOKEN)
 // ---------------------------------------------------------------------------
 
-interface ShipResult { outcome: string; [k: string]: unknown }
+interface ShipResult {
+  outcome: string;
+  [k: string]: unknown;
+}
 
 async function ship(spec: Spec, dir: string, args: string, logFile: string): Promise<ShipResult> {
-  const r = await container(`learnos-${spec.id.toLowerCase()}-ship`, dir,
-    `node --experimental-strip-types --no-warnings /trusted/scripts/ship.ts ${args}`, logFile,
-    { creds: true, volumes: false, timeoutS: SHIP_TIMEOUT_S });
+  const r = await container(
+    `learnos-${spec.id.toLowerCase()}-ship`,
+    dir,
+    `node --experimental-strip-types --no-warnings /trusted/scripts/ship.ts ${args}`,
+    logFile,
+    { creds: true, volumes: false, timeoutS: SHIP_TIMEOUT_S },
+  );
   if (r.timedOut) return { outcome: "transient", detail: "shipper timed out" };
-  const line = r.out.split(/\r?\n/).reverse().find((l) => l.startsWith("RESULT "));
+  const line = r.out
+    .split(/\r?\n/)
+    .reverse()
+    .find((l) => l.startsWith("RESULT "));
   if (!line) return { outcome: isTransient(r.out) ? "transient" : "error", detail: r.out.slice(-800) };
   return JSON.parse(line.slice(7)) as ShipResult;
 }
@@ -372,7 +464,10 @@ let mergeLock: Promise<void> = Promise.resolve();
 /** One merge at a time: the freshness check and the merge must not interleave across specs. */
 function withMergeLock<T>(fn: () => Promise<T>): Promise<T> {
   const run = mergeLock.then(fn, fn);
-  mergeLock = run.then(() => undefined, () => undefined);
+  mergeLock = run.then(
+    () => undefined,
+    () => undefined,
+  );
   return run;
 }
 
@@ -388,23 +483,50 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
     switch (st.phase) {
       // ---------------------------------------------------------------- coding
       case "coding": {
-        if (st.coderRuns >= MAX_CODER_RUNS) return stop(st, verdict("assisted", "coder_exhausted", `coder failed ${st.coderRuns} times; last:\n${st.feedback.slice(-1500)}`));
+        if (st.coderRuns >= MAX_CODER_RUNS)
+          return stop(
+            st,
+            verdict(
+              "assisted",
+              "coder_exhausted",
+              `coder failed ${st.coderRuns} times; last:\n${st.feedback.slice(-1500)}`,
+            ),
+          );
         const agentName = ESCALATE && st.coderRuns === MAX_CODER_RUNS - 1 ? "coder-pro" : "coder";
-        const hasWork = sh("git", ["status", "--porcelain"], dir).out !== "" || sh("git", ["rev-list", "--count", `${BASE_BRANCH}..HEAD`], dir).out !== "0";
+        const hasWork =
+          sh("git", ["status", "--porcelain"], dir).out !== "" ||
+          sh("git", ["rev-list", "--count", `${BASE_BRANCH}..HEAD`], dir).out !== "0";
         st.coderRuns++;
         saveState(st, `${agentName} run ${st.coderRuns}`);
         const prompt =
           `Implement docs/specs/${spec.id}.md exactly. Read AGENTS.md first. Write the acceptance tests named in the spec, then make npm run check and npm test pass. ` +
           `Do not touch files outside the spec's 'Files touched' list; never edit docs/specs/QUEUE.md; never run git commit, git stash, git reset or git checkout -- . ` +
-          (hasWork ? `This worker already contains a previous partial implementation (committed and/or in the working tree): continue it, do not start over. ` : "") +
+          (hasWork
+            ? `This worker already contains a previous partial implementation (committed and/or in the working tree): continue it, do not start over. `
+            : "") +
           `Stop when green.` +
-          (st.feedback ? `\n\nPrevious attempt${agentName === "coder-pro" ? " (by a weaker model)" : ""} failed. Fix exactly this:\n${st.feedback.slice(-6000)}` : "");
+          (st.feedback
+            ? `\n\nPrevious attempt${agentName === "coder-pro" ? " (by a weaker model)" : ""} failed. Fix exactly this:\n${st.feedback.slice(-6000)}`
+            : "");
         const c = await agent(spec, dir, agentName, prompt, logFile);
-        if (c.timedOut) { st.feedback = `${agentName} timed out after ${STEP_TIMEOUT_S}s`; saveState(st, "coder timeout"); break; }
+        if (c.timedOut) {
+          st.feedback = `${agentName} timed out after ${STEP_TIMEOUT_S}s`;
+          saveState(st, "coder timeout");
+          break;
+        }
         const g = await gate(spec, dir, logFile);
-        if (g.code !== 0) { st.feedback = `Deterministic gate failed:\n${g.out.slice(-6000)}`; saveState(st, "gate failed"); log(spec.id, "gate FAILED"); break; }
+        if (g.code !== 0) {
+          st.feedback = `Deterministic gate failed:\n${g.out.slice(-6000)}`;
+          saveState(st, "gate failed");
+          log(spec.id, "gate FAILED");
+          break;
+        }
         checkpoint(spec, dir, `gated after ${agentName} run ${st.coderRuns}`);
-        if (changedPaths(dir).length === 0) { st.feedback = "The tree has no changes relative to develop: nothing was implemented."; saveState(st, "empty diff"); break; }
+        if (changedPaths(dir).length === 0) {
+          st.feedback = "The tree has no changes relative to develop: nothing was implemented.";
+          saveState(st, "empty diff");
+          break;
+        }
         st.phase = "gated";
         st.feedback = "";
         saveState(st, "gate passed; checkpoint committed");
@@ -428,7 +550,11 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
       // ---------------------------------------------------------------- reviewed: sync + safety + publish
       case "reviewed": {
         const synced = await syncWithDevelop(spec, st, dir, logFile);
-        if (synced === "needs-review") { st.phase = "gated"; saveState(st, "integrated → review again"); break; }
+        if (synced === "needs-review") {
+          st.phase = "gated";
+          saveState(st, "integrated → review again");
+          break;
+        }
         if (synced === "retry") break;
         if (synced !== "ok") return stop(st, synced);
 
@@ -445,11 +571,22 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
           log(spec.id, `PR #${st.pr}${p["created"] ? " (new)" : ""}`);
           break;
         }
-        if (p.outcome === "merged") { st.phase = "merged"; saveState(st, "already merged"); break; }
+        if (p.outcome === "merged") {
+          st.phase = "merged";
+          saveState(st, "already merged");
+          break;
+        }
         if (p.outcome === "halt") return stop(st, p["verdict"] as Verdict);
         if (p.outcome === "remote-diverged") {
           sh("git", ["fetch", "-q", "origin", `+refs/heads/${st.branch}:refs/remotes/origin/${st.branch}`], dir);
-          const r = await integrate(spec, st, dir, logFile, `origin/${st.branch}`, `The remote branch has commits this pipeline did not push:\n${String(p["detail"])}`);
+          const r = await integrate(
+            spec,
+            st,
+            dir,
+            logFile,
+            `origin/${st.branch}`,
+            `The remote branch has commits this pipeline did not push:\n${String(p["detail"])}`,
+          );
           if (r !== "ok") return stop(st, r);
           st.pushedSha = sh("git", ["rev-parse", `origin/${st.branch}`], dir).out || null;
           st.phase = "gated";
@@ -463,7 +600,11 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
       // ---------------------------------------------------------------- published: CI + merge
       case "published": {
         if (st.requiresHumanMerge) return stop(st, st.requiresHumanMerge);
-        if (!merge || !spec.autoMerge) return stop(st, verdict("human", "auto_merge_disabled", "auto-merge is off for this spec/run; PR is open and gated"));
+        if (!merge || !spec.autoMerge)
+          return stop(
+            st,
+            verdict("human", "auto_merge_disabled", "auto-merge is off for this spec/run; PR is open and gated"),
+          );
         log(spec.id, `merge PR #${st.pr}: waiting for required CI on ${st.pushedSha?.slice(0, 7)} …`);
         const m = await withMergeLock(() => ship(spec, dir, `merge ${st.pr} ${st.pushedSha}`, logFile));
         switch (m.outcome) {
@@ -486,10 +627,22 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
             saveState(st, `PR head moved: ${String(m["detail"] ?? "")}`);
             break;
           case "ci-missing": {
-            if (st.ciRetriggers >= MAX_CI_RETRIGGERS) return stop(st, verdict("human", "ci_absent", `no CI run was ever created for PR #${st.pr} after ${st.ciRetriggers} retriggers`));
+            if (st.ciRetriggers >= MAX_CI_RETRIGGERS)
+              return stop(
+                st,
+                verdict(
+                  "human",
+                  "ci_absent",
+                  `no CI run was ever created for PR #${st.pr} after ${st.ciRetriggers} retriggers`,
+                ),
+              );
             st.ciRetriggers++;
             const r = await ship(spec, dir, `retrigger ${st.pushedSha}`, logFile);
-            if (r.outcome !== "published") return stop(st, verdict("human", "ci_absent", `could not retrigger CI: ${String(r["detail"] ?? r.outcome)}`));
+            if (r.outcome !== "published")
+              return stop(
+                st,
+                verdict("human", "ci_absent", `could not retrigger CI: ${String(r["detail"] ?? r.outcome)}`),
+              );
             st.pushedSha = String(r["sha"]);
             saveState(st, `CI missing → empty-commit retrigger ${st.ciRetriggers}`);
             break;
@@ -527,7 +680,12 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
 }
 
 /** Rebase the committed work on the latest develop. Clean rebase = automatic; conflicts = integrator (assisted). */
-async function syncWithDevelop(spec: Spec, st: SpecState, dir: string, logFile: string): Promise<"ok" | "needs-review" | "retry" | Verdict> {
+async function syncWithDevelop(
+  spec: Spec,
+  st: SpecState,
+  dir: string,
+  logFile: string,
+): Promise<"ok" | "needs-review" | "retry" | Verdict> {
   if (sh("git", ["status", "--porcelain"], dir).out) checkpoint(spec, dir, "uncommitted leftovers before sync");
   const f = fetchDevelop(dir, `refs/heads/${BASE_BRANCH}`);
   if (f.code !== 0) return (await automaticRetry(spec, st, `fetch develop: ${f.out}`)) ?? "retry";
@@ -538,57 +696,128 @@ async function syncWithDevelop(spec: Spec, st: SpecState, dir: string, logFile: 
   const rb = sh("git", ["-c", "core.editor=true", "rebase", "-q", BASE_BRANCH], dir);
   if (rb.code === 0) {
     const lost = lostPaths(before, changedPaths(dir));
-    if (lost.length) return verdict("human", "risk_of_losing_commits", `after rebase these spec paths no longer differ from develop: ${lost.join(", ")}`);
+    if (lost.length)
+      return verdict(
+        "human",
+        "risk_of_losing_commits",
+        `after rebase these spec paths no longer differ from develop: ${lost.join(", ")}`,
+      );
     const g = await gate(spec, dir, logFile);
-    if (g.code === 0) { saveState(st, "clean rebase on develop + gate ok"); return "ok"; }
+    if (g.code === 0) {
+      saveState(st, "clean rebase on develop + gate ok");
+      return "ok";
+    }
     // Tests passed before and fail after integration → assisted.
-    const r = await integrate(spec, st, dir, logFile, null, `After a clean rebase onto develop the gate fails:\n${g.out.slice(-5000)}`);
+    const r = await integrate(
+      spec,
+      st,
+      dir,
+      logFile,
+      null,
+      `After a clean rebase onto develop the gate fails:\n${g.out.slice(-5000)}`,
+    );
     return r === "ok" ? "needs-review" : r;
   }
   sh("git", ["rebase", "--abort"], dir);
-  const r = await integrate(spec, st, dir, logFile, BASE_BRANCH, `Rebasing onto ${BASE_BRANCH} conflicts:\n${rb.out.slice(-3000)}`);
+  const r = await integrate(
+    spec,
+    st,
+    dir,
+    logFile,
+    BASE_BRANCH,
+    `Rebasing onto ${BASE_BRANCH} conflicts:\n${rb.out.slice(-3000)}`,
+  );
   if (r !== "ok") return r;
   const lost = lostPaths(before, changedPaths(dir));
-  if (lost.length) return verdict("human", "risk_of_losing_commits", `after integration these spec paths no longer differ from develop: ${lost.join(", ")}`);
+  if (lost.length)
+    return verdict(
+      "human",
+      "risk_of_losing_commits",
+      `after integration these spec paths no longer differ from develop: ${lost.join(", ")}`,
+    );
   return "needs-review";
 }
 
 /** Assisted recovery with the integrator (no credentials), followed by the deterministic gate. */
-async function integrate(spec: Spec, st: SpecState, dir: string, logFile: string, onto: string | null, problem: string): Promise<"ok" | Verdict> {
-  if (st.assisted >= MAX_ASSISTED) return verdict("assisted", "integration_exhausted", `assisted recovery failed ${st.assisted} times; last problem:\n${problem.slice(-1500)}`);
+async function integrate(
+  spec: Spec,
+  st: SpecState,
+  dir: string,
+  logFile: string,
+  onto: string | null,
+  problem: string,
+): Promise<"ok" | Verdict> {
+  if (st.assisted >= MAX_ASSISTED)
+    return verdict(
+      "assisted",
+      "integration_exhausted",
+      `assisted recovery failed ${st.assisted} times; last problem:\n${problem.slice(-1500)}`,
+    );
   st.assisted++;
   saveState(st, `integrator run ${st.assisted}`);
   const task = onto
     ? `Rebase the current branch onto \`${onto}\` (already fetched). Resolve every conflict preserving the intent of BOTH sides; keep every test.`
     : `The branch is already rebased onto develop; make the failing tests pass again with the smallest change, keeping every test.`;
-  const i = await agent(spec, dir, "integrator", `${task}\n\nContext:\n${problem}\n\nThen run npm run check && npm test until green. Record your resolutions with git add + git rebase --continue (or git commit). Never use git stash, git reset --hard, git checkout -- ., git clean or git push.`, logFile);
+  const i = await agent(
+    spec,
+    dir,
+    "integrator",
+    `${task}\n\nContext:\n${problem}\n\nThen run npm run check && npm test until green. Record your resolutions with git add + git rebase --continue (or git commit). Never use git stash, git reset --hard, git checkout -- ., git clean or git push.`,
+    logFile,
+  );
   if (i.timedOut) return verdict("assisted", "integrator_timeout", "integrator timed out");
   if (rebaseInProgress(dir)) {
     sh("git", ["rebase", "--abort"], dir);
     return verdict("assisted", "integration_incomplete", "integrator left a rebase in progress");
   }
   const stash = sh("git", ["stash", "list"], dir).out;
-  if (stash) return verdict("human", "risk_of_losing_commits", `integrator left stash entries (work not in the branch):\n${stash}`);
-  if (onto && sh("git", ["merge-base", "--is-ancestor", onto, "HEAD"], dir).code !== 0) return verdict("assisted", "integration_incomplete", `HEAD does not contain ${onto}`);
+  if (stash)
+    return verdict(
+      "human",
+      "risk_of_losing_commits",
+      `integrator left stash entries (work not in the branch):\n${stash}`,
+    );
+  if (onto && sh("git", ["merge-base", "--is-ancestor", onto, "HEAD"], dir).code !== 0)
+    return verdict("assisted", "integration_incomplete", `HEAD does not contain ${onto}`);
   const g = await gate(spec, dir, logFile);
-  if (g.code !== 0) return verdict("assisted", "integration_red", `gate still fails after integration:\n${g.out.slice(-2000)}`);
+  if (g.code !== 0)
+    return verdict("assisted", "integration_red", `gate still fails after integration:\n${g.out.slice(-2000)}`);
   checkpoint(spec, dir, `integrated (${onto ?? "fix after rebase"})`);
   return "ok";
 }
 
 /** CI failed although the local gate passed → assisted: tester with the CI summary, then gate. */
-async function fixAfterCi(spec: Spec, st: SpecState, dir: string, logFile: string, m: ShipResult): Promise<"ok" | Verdict> {
+async function fixAfterCi(
+  spec: Spec,
+  st: SpecState,
+  dir: string,
+  logFile: string,
+  m: ShipResult,
+): Promise<"ok" | Verdict> {
   const failed = (m["failed"] as string[] | undefined) ?? [];
-  if (failed.some((f) => /secrets scan/i.test(f))) return verdict("human", "possible_credential_leak", `gitleaks failed on PR #${st.pr}: ${String(m["urls"] ?? "")}`);
-  if (st.assisted >= MAX_ASSISTED) return verdict("assisted", "ci_red_exhausted", `CI keeps failing: ${failed.join("; ")}`);
+  if (failed.some((f) => /secrets scan/i.test(f)))
+    return verdict("human", "possible_credential_leak", `gitleaks failed on PR #${st.pr}: ${String(m["urls"] ?? "")}`);
+  if (st.assisted >= MAX_ASSISTED)
+    return verdict("assisted", "ci_red_exhausted", `CI keeps failing: ${failed.join("; ")}`);
   st.assisted++;
   saveState(st, `tester after CI failure ${st.assisted}`);
   const head = sh("git", ["rev-parse", "HEAD"], dir).out;
-  await agent(spec, dir, "tester", `CI failed on this commit although the local gate passed. Failing checks: ${failed.join("; ")}\n${String(m["summary"] ?? "")}\n${String(m["urls"] ?? "")}\nReproduce locally (CI runs: npm ci, npm run check, npm test, the src/ dependency-rule grep, actionlint) and make the smallest fix. Never weaken a test. Do not commit.`, logFile);
+  await agent(
+    spec,
+    dir,
+    "tester",
+    `CI failed on this commit although the local gate passed. Failing checks: ${failed.join("; ")}\n${String(m["summary"] ?? "")}\n${String(m["urls"] ?? "")}\nReproduce locally (CI runs: npm ci, npm run check, npm test, the src/ dependency-rule grep, actionlint) and make the smallest fix. Never weaken a test. Do not commit.`,
+    logFile,
+  );
   const g = await gate(spec, dir, logFile);
   if (g.code !== 0) return verdict("assisted", "ci_red", `gate fails after the CI fix attempt:\n${g.out.slice(-1500)}`);
   checkpoint(spec, dir, "fix after CI failure");
-  if (sh("git", ["rev-parse", "HEAD"], dir).out === head) return verdict("human", "ci_differs_from_local", `CI fails (${failed.join("; ")}) but the local gate passes and the tester changed nothing`);
+  if (sh("git", ["rev-parse", "HEAD"], dir).out === head)
+    return verdict(
+      "human",
+      "ci_differs_from_local",
+      `CI fails (${failed.join("; ")}) but the local gate passes and the tester changed nothing`,
+    );
   return "ok";
 }
 
@@ -606,7 +835,8 @@ function safetyScan(spec: Spec, dir: string) {
 async function automaticRetry(spec: Spec, st: SpecState, what: string): Promise<Verdict | null> {
   st.automatic++;
   saveState(st, `automatic retry ${st.automatic}: ${what.slice(0, 200)}`);
-  if (st.automatic > MAX_AUTOMATIC) return verdict("automatic", "automatic_exhausted", `${what} (after ${MAX_AUTOMATIC} retries)`);
+  if (st.automatic > MAX_AUTOMATIC)
+    return verdict("automatic", "automatic_exhausted", `${what} (after ${MAX_AUTOMATIC} retries)`);
   const wait = backoffMs(st.automatic, 15_000, 300_000);
   log(spec.id, `${what.split("\n")[0]} → retry in ${Math.round(wait / 1000)}s (automatic)`);
   await sleep(wait);
@@ -617,12 +847,18 @@ function stop(st: SpecState, v: Verdict): Outcome {
   const status = statusFor(v, st.pr !== null);
   saveState(st, `stop: ${v.category}/${v.code}`);
   const next =
-    v.category === "automatic" ? "Nothing to do: the next `npm run queue -- run` resumes from this phase."
-    : v.code === "auto_merge_disabled" || v.code === "permission_or_infra_change" ? `Review PR #${st.pr}; merge it by hand only with green CI. Then mark the spec done.`
-    : v.code === "ci_absent" ? "Check GitHub Actions (minutes, outage, disabled workflows), then set the spec back to `pending`: it resumes at the merge step and reuses the PR."
-    : "Read the log, fix the spec or the infra, then set the spec back to `pending`: it resumes from this phase (`npm run queue -- clean S-xx` to start over).";
+    v.category === "automatic"
+      ? "Nothing to do: the next `npm run queue -- run` resumes from this phase."
+      : v.code === "auto_merge_disabled" || v.code === "permission_or_infra_change"
+        ? `Review PR #${st.pr}; merge it by hand only with green CI. Then mark the spec done.`
+        : v.code === "ci_absent"
+          ? "Check GitHub Actions (minutes, outage, disabled workflows), then set the spec back to `pending`: it resumes at the merge step and reuses the PR."
+          : "Read the log, fix the spec or the infra, then set the spec back to `pending`: it resumes from this phase (`npm run queue -- clean S-xx` to start over).";
   mkdirSync(LOG_DIR, { recursive: true });
-  writeFileSync(join(LOG_DIR, `${st.id}-blocked.txt`), `CATEGORY: ${v.category}\nCODE: ${v.code}\nPHASE: ${st.phase}\nPR: ${st.pr ?? "—"}\nREASON: ${v.reason}\nNEXT: ${next}\n`);
+  writeFileSync(
+    join(LOG_DIR, `${st.id}-blocked.txt`),
+    `CATEGORY: ${v.category}\nCODE: ${v.code}\nPHASE: ${st.phase}\nPR: ${st.pr ?? "—"}\nREASON: ${v.reason}\nNEXT: ${next}\n`,
+  );
   log(st.id, `${status.toUpperCase()} [${v.category}/${v.code}] ${v.reason.split("\n")[0]}`);
   return { status, verdict: v };
 }
@@ -633,8 +869,15 @@ function stop(st: SpecState, v: Verdict): Outcome {
 
 async function pushStatus(): Promise<void> {
   if (!process.env["GH_TOKEN"]) return;
-  const r = await container("learnos-status", ROOT, "node --experimental-strip-types --no-warnings /trusted/scripts/ship.ts push-status", join(LOG_DIR, "status.log"), { creds: true, volumes: false, timeoutS: 300 });
-  if (!/RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out)) console.warn("warn: could not push queue status:\n" + r.out.slice(-600));
+  const r = await container(
+    "learnos-status",
+    ROOT,
+    "node --experimental-strip-types --no-warnings /trusted/scripts/ship.ts push-status",
+    join(LOG_DIR, "status.log"),
+    { creds: true, volumes: false, timeoutS: 300 },
+  );
+  if (!/RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out))
+    console.warn("warn: could not push queue status:\n" + r.out.slice(-600));
 }
 
 function acquireLock(): void {
@@ -642,17 +885,28 @@ function acquireLock(): void {
   if (existsSync(LOCK_FILE)) {
     const pid = Number(readFileSync(LOCK_FILE, "utf8"));
     let alive = false;
-    try { process.kill(pid, 0); alive = true; } catch { alive = false; }
-    if (alive && pid !== process.pid) throw new Error(`another scheduler is running (pid ${pid}). One queue at a time.`);
+    try {
+      process.kill(pid, 0);
+      alive = true;
+    } catch {
+      alive = false;
+    }
+    if (alive && pid !== process.pid)
+      throw new Error(`another scheduler is running (pid ${pid}). One queue at a time.`);
   }
   writeFileSync(LOCK_FILE, String(process.pid));
 }
 
-function releaseLock(): void { rmSync(LOCK_FILE, { force: true }); }
+function releaseLock(): void {
+  rmSync(LOCK_FILE, { force: true });
+}
 
 async function cmdRun(argv: string[]): Promise<void> {
   const wIdx = argv.indexOf("--workers");
-  const workers = Number(argv.find((a) => a.startsWith("--workers="))?.split("=")[1] ?? (wIdx >= 0 ? argv[wIdx + 1] : undefined) ?? 3) || 3;
+  const workers =
+    Number(
+      argv.find((a) => a.startsWith("--workers="))?.split("=")[1] ?? (wIdx >= 0 ? argv[wIdx + 1] : undefined) ?? 3,
+    ) || 3;
   const merge = !argv.includes("--no-merge");
   const ids = argv.filter((a) => /^S-\d+$/.test(a));
   const only = ids.length ? new Set(ids) : null;
@@ -668,9 +922,17 @@ async function cmdRun(argv: string[]): Promise<void> {
   }
   const ps = sh("docker", ["ps", "--filter", "name=learnos-", "--format", "{{.Names}}"]);
   if (ps.code !== 0) throw new Error(`Docker daemon not reachable (is Docker Desktop running?):\n${ps.out}`);
-  if (ps.out) throw new Error(`containers still running from a previous run:\n${ps.out}\nInspect with docker logs, then docker rm -f them (worker state is kept).`);
+  if (ps.out)
+    throw new Error(
+      `containers still running from a previous run:\n${ps.out}\nInspect with docker logs, then docker rm -f them (worker state is kept).`,
+    );
   acquireLock();
-  const onSignal = () => { for (const n of liveContainers) dockerRm(n); releaseLock(); console.log("\ninterrupted: state persisted; the next run resumes."); process.exit(130); };
+  const onSignal = () => {
+    for (const n of liveContainers) dockerRm(n);
+    releaseLock();
+    console.log("\ninterrupted: state persisted; the next run resumes.");
+    process.exit(130);
+  };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
   mkdirSync(LOG_DIR, { recursive: true });
@@ -693,7 +955,10 @@ async function cmdRun(argv: string[]): Promise<void> {
           .catch((e: Error): Outcome => {
             log(spec.id, `error: ${e.message}`);
             const transient = isTransient(e.message);
-            return { status: transient ? "paused" : "blocked", verdict: verdict(transient ? "automatic" : "human", "scheduler_error", e.message) };
+            return {
+              status: transient ? "paused" : "blocked",
+              verdict: verdict(transient ? "automatic" : "human", "scheduler_error", e.message),
+            };
           })
           .then(async (o) => {
             setStatus(spec.id, o.status, o.verdict ? `${o.verdict.category}/${o.verdict.code}` : undefined);
@@ -713,17 +978,26 @@ async function cmdRun(argv: string[]): Promise<void> {
   console.log("\n== queue finished");
   for (const [id, st] of Object.entries(finished)) console.log(`  ${id}: ${st}`);
   const pending = parseQueue().filter((s) => s.status === "pending");
-  if (pending.length && eligible(parseQueue(), only).length === 0) console.log(`  ${pending.map((s) => s.id).join(", ")} wait on deps that are not done.`);
+  if (pending.length && eligible(parseQueue(), only).length === 0)
+    console.log(`  ${pending.map((s) => s.id).join(", ")} wait on deps that are not done.`);
 }
 
 function cmdStatus(): void {
   for (const s of parseQueue()) {
     const st = loadState(s.id);
     const extra = st ? `  [phase=${st.phase} coder=${st.coderRuns} assisted=${st.assisted} pr=${st.pr ?? "—"}]` : "";
-    console.log(`${s.id.padEnd(6)} ${s.status.padEnd(8)} deps=[${s.deps.join(",")}] auto-merge=${s.autoMerge}  ${s.title}${extra}`);
+    console.log(
+      `${s.id.padEnd(6)} ${s.status.padEnd(8)} deps=[${s.deps.join(",")}] auto-merge=${s.autoMerge}  ${s.title}${extra}`,
+    );
     const blocked = join(LOG_DIR, `${s.id}-blocked.txt`);
     if (["blocked", "paused", "review"].includes(s.status) && existsSync(blocked)) {
-      console.log(readFileSync(blocked, "utf8").split("\n").slice(0, 5).map((l) => `         ${l}`).join("\n"));
+      console.log(
+        readFileSync(blocked, "utf8")
+          .split("\n")
+          .slice(0, 5)
+          .map((l) => `         ${l}`)
+          .join("\n"),
+      );
     }
   }
   const ps = sh("docker", ["ps", "--filter", "name=learnos-", "--format", "{{.Names}}\t{{.Status}}"]);
@@ -732,7 +1006,9 @@ function cmdStatus(): void {
 
 function cmdClean(argv: string[]): void {
   const ids = argv.filter((a) => /^S-\d+$/.test(a));
-  const names = sh("docker", ["ps", "-a", "--filter", "name=learnos-", "--format", "{{.Names}}"]).out.split(/\r?\n/).filter(Boolean);
+  const names = sh("docker", ["ps", "-a", "--filter", "name=learnos-", "--format", "{{.Names}}"])
+    .out.split(/\r?\n/)
+    .filter(Boolean);
   if (ids.length) {
     for (const id of ids) {
       for (const n of names.filter((n) => n.startsWith(`learnos-${id.toLowerCase()}-`))) dockerRm(n);
@@ -752,4 +1028,7 @@ const [cmd = "status", ...rest] = process.argv.slice(2);
 if (cmd === "run") await cmdRun(rest);
 else if (cmd === "status") cmdStatus();
 else if (cmd === "clean") cmdClean(rest);
-else { console.error("usage: scheduler.ts run|status|clean"); process.exit(2); }
+else {
+  console.error("usage: scheduler.ts run|status|clean");
+  process.exit(2);
+}

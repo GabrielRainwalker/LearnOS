@@ -8,7 +8,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { EvidenceError, SqliteEvidenceStore, type EvidenceBlockInput, type SourceInput } from "../../src/state/evidence-store.ts";
+import {
+  EvidenceError,
+  SqliteEvidenceStore,
+  type EvidenceBlockInput,
+  type SourceInput,
+} from "../../src/state/evidence-store.ts";
 
 const sourceA: SourceInput = {
   sourceId: "source-a",
@@ -98,13 +103,11 @@ describe("SqliteEvidenceStore", () => {
 
       assert.throws(
         () => store.addClaimEvidence({ ...base, anchor: "2d sen θ = λ" }),
-        (error: unknown) =>
-          error instanceof EvidenceError && /anchor/i.test(error.message),
+        (error: unknown) => error instanceof EvidenceError && /anchor/i.test(error.message),
       );
       assert.throws(
         () => store.addClaimEvidence({ ...base, anchor: "" }),
-        (error: unknown) =>
-          error instanceof EvidenceError && /anchor/i.test(error.message),
+        (error: unknown) => error instanceof EvidenceError && /anchor/i.test(error.message),
       );
       assert.throws(
         () => store.addClaimEvidence({ ...base, blockId: "missing", anchor: "1/d²" }),

@@ -92,7 +92,12 @@ async function api(method: string, path: string, body?: Json): Promise<{ status:
     try {
       const init: RequestInit = {
         method,
-        headers: { authorization: `Bearer ${TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "learnos-shipper" },
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          accept: "application/vnd.github+json",
+          "x-github-api-version": "2022-11-28",
+          "user-agent": "learnos-shipper",
+        },
       };
       if (body) init.body = JSON.stringify(body);
       const res = await fetch(`https://api.github.com${path}`, init);
@@ -131,7 +136,8 @@ async function publish(spec: string, title: string, expectedRemote: string): Pro
   const slug = repoSlug();
   const [owner] = slug.split("/");
   const branch = currentBranch();
-  if (git(["status", "--porcelain"]).out) throw new Error("worker tree is dirty; the scheduler must checkpoint before publishing");
+  if (git(["status", "--porcelain"]).out)
+    throw new Error("worker tree is dirty; the scheduler must checkpoint before publishing");
   const head = git(["rev-parse", "HEAD"]).out;
 
   // 1. Push, lease-protected. Never force over commits we did not author in this run.
@@ -150,11 +156,21 @@ async function publish(spec: string, title: string, expectedRemote: string): Pro
       console.error(`stale remote ${branch}@${remote.slice(0, 7)} archived as ${archive}`);
       lease = remote;
     } else {
-      result({ outcome: "remote-diverged", detail: `origin/${branch} is ${remote.slice(0, 7)}, expected ${lease.slice(0, 7)}; it has commits this run did not push`, remote });
+      result({
+        outcome: "remote-diverged",
+        detail: `origin/${branch} is ${remote.slice(0, 7)}, expected ${lease.slice(0, 7)}; it has commits this run did not push`,
+        remote,
+      });
     }
   }
   if (remote !== head) {
-    const p = await gitRetry(["push", "-q", `--force-with-lease=refs/heads/${branch}:${lease}`, "origin", `HEAD:refs/heads/${branch}`]);
+    const p = await gitRetry([
+      "push",
+      "-q",
+      `--force-with-lease=refs/heads/${branch}:${lease}`,
+      "origin",
+      `HEAD:refs/heads/${branch}`,
+    ]);
     if (p.code !== 0) {
       if (/stale info|rejected/i.test(p.out)) result({ outcome: "remote-diverged", detail: p.out });
       result({ outcome: isTransient(p.out) ? "transient" : "error", detail: p.out });
@@ -162,7 +178,10 @@ async function publish(spec: string, title: string, expectedRemote: string): Pro
   }
 
   // 2. PR: update the open one, recreate if closed, detect an already-merged resume.
-  const list = await api("GET", `/repos/${slug}/pulls?head=${encodeURIComponent(`${owner}:${branch}`)}&state=all&per_page=50`);
+  const list = await api(
+    "GET",
+    `/repos/${slug}/pulls?head=${encodeURIComponent(`${owner}:${branch}`)}&state=all&per_page=50`,
+  );
   const pulls = (list.data ?? []).map(pullSummary);
   const decision = decidePr(pulls, head);
   const body = prBody(spec);
@@ -172,8 +191,14 @@ async function publish(spec: string, title: string, expectedRemote: string): Pro
     await api("PATCH", `/repos/${slug}/pulls/${decision.number}`, { body });
     result({ outcome: "published", pr: decision.number, sha: head });
   }
-  const created = await api("POST", `/repos/${slug}/pulls`, { title: `${spec}: ${title}`, head: branch, base: BASE, body });
-  if (created.status !== 201) result({ outcome: "error", detail: `create PR → ${created.status} ${JSON.stringify(created.data).slice(0, 400)}` });
+  const created = await api("POST", `/repos/${slug}/pulls`, {
+    title: `${spec}: ${title}`,
+    head: branch,
+    base: BASE,
+    body,
+  });
+  if (created.status !== 201)
+    result({ outcome: "error", detail: `create PR → ${created.status} ${JSON.stringify(created.data).slice(0, 400)}` });
   console.error(`opened PR #${created.data.number} (${decision.reason})`);
   result({ outcome: "published", pr: created.data.number, sha: head, created: true });
 }
@@ -181,7 +206,9 @@ async function publish(spec: string, title: string, expectedRemote: string): Pro
 function prBody(spec: string): string {
   const file = `docs/specs/${spec}.md`;
   const accept = existsSync(file)
-    ? (readFileSync(file, "utf8").match(/## Acceptance tests\n([\s\S]*?)(\n## |$)/)?.[1] ?? "").replace(/^- /gm, "- [x] ").trim()
+    ? (readFileSync(file, "utf8").match(/## Acceptance tests\n([\s\S]*?)(\n## |$)/)?.[1] ?? "")
+        .replace(/^- /gm, "- [x] ")
+        .trim()
     : "";
   return [
     `Spec: \`${file}\``,
@@ -206,7 +233,11 @@ function requiredChecks(): string[] {
 async function merge(prNumber: string, expected: string): Promise<void> {
   const slug = repoSlug();
   const required = requiredChecks();
-  if (required.length === 0) result({ outcome: "ci-absent", detail: ".github/required-checks.txt is missing or empty; refusing to merge without CI" });
+  if (required.length === 0)
+    result({
+      outcome: "ci-absent",
+      detail: ".github/required-checks.txt is missing or empty; refusing to merge without CI",
+    });
 
   const started = Date.now();
   let recoveries = 0;
@@ -214,19 +245,43 @@ async function merge(prNumber: string, expected: string): Promise<void> {
     const pr = (await api("GET", `/repos/${slug}/pulls/${prNumber}`)).data;
     if (pr.merged_at) result({ outcome: "merged", pr: Number(prNumber), sha: pr.merge_commit_sha });
     if (pr.state === "closed") result({ outcome: "pr-closed", pr: Number(prNumber) });
-    if (pr.base?.ref !== BASE) result({ outcome: "halt", verdict: { category: "human", code: "unexpected_base", reason: `PR base is ${pr.base?.ref}` } });
-    if (pr.head?.sha !== expected) result({ outcome: "head-moved", detail: `PR head ${String(pr.head?.sha).slice(0, 7)} ≠ expected ${expected.slice(0, 7)}` });
+    if (pr.base?.ref !== BASE)
+      result({
+        outcome: "halt",
+        verdict: { category: "human", code: "unexpected_base", reason: `PR base is ${pr.base?.ref}` },
+      });
+    if (pr.head?.sha !== expected)
+      result({
+        outcome: "head-moved",
+        detail: `PR head ${String(pr.head?.sha).slice(0, 7)} ≠ expected ${expected.slice(0, 7)}`,
+      });
 
     const cmp = (await api("GET", `/repos/${slug}/compare/${BASE}...${expected}`)).data;
     if ((cmp?.behind_by ?? 0) > 0) result({ outcome: "behind", behindBy: cmp.behind_by });
 
     const fetched = await requiredCheckRuns(slug, expected);
     if (fetched === null) {
-      result({ outcome: "halt", verdict: { category: "human", code: "token_cannot_read_ci", reason: "GH_TOKEN can read neither check runs (Checks: read) nor Actions jobs (Actions: read); refusing to merge without seeing CI" } });
+      result({
+        outcome: "halt",
+        verdict: {
+          category: "human",
+          code: "token_cannot_read_ci",
+          reason:
+            "GH_TOKEN can read neither check runs (Checks: read) nor Actions jobs (Actions: read); refusing to merge without seeing CI",
+        },
+      });
     }
-    const ci = evaluateChecks(required, fetched.map((r) => r.run));
+    const ci = evaluateChecks(
+      required,
+      fetched.map((r) => r.run),
+    );
     if (ci.state === "failed") {
-      const urls = fetched.filter((r) => r.run.conclusion && !["success", "skipped", "neutral", "cancelled", "stale"].includes(r.run.conclusion)).map((r) => `${r.run.name}: ${r.url}`);
+      const urls = fetched
+        .filter(
+          (r) =>
+            r.run.conclusion && !["success", "skipped", "neutral", "cancelled", "stale"].includes(r.run.conclusion),
+        )
+        .map((r) => `${r.run.name}: ${r.url}`);
       result({ outcome: "ci-failed", failed: ci.failed, urls, summary: await failedLogTail(slug, expected) });
     }
     if (ci.state === "success") break;
@@ -238,7 +293,11 @@ async function merge(prNumber: string, expected: string): Promise<void> {
       await sleep(POLL_MS);
       continue;
     }
-    if (elapsed > CI_TIMEOUT_MS) result({ outcome: "ci-absent", detail: `required checks not finished after ${Math.round(elapsed / 60000)} min: missing=${ci.missing.join(", ")} running=${ci.running.join(", ")}` });
+    if (elapsed > CI_TIMEOUT_MS)
+      result({
+        outcome: "ci-absent",
+        detail: `required checks not finished after ${Math.round(elapsed / 60000)} min: missing=${ci.missing.join(", ")} running=${ci.running.join(", ")}`,
+      });
     if (elapsed > CI_STALL_MS * (recoveries + 1)) {
       const fixed = await recoverStuckCi(slug, expected);
       if (fixed === "no-runs") result({ outcome: "ci-missing", detail: "no workflow run exists for this commit" });
@@ -250,7 +309,10 @@ async function merge(prNumber: string, expected: string): Promise<void> {
 
   const m = await api("PUT", `/repos/${slug}/pulls/${prNumber}/merge`, { merge_method: "squash", sha: expected });
   if (m.status === 200 && m.data?.merged) {
-    await api("DELETE", `/repos/${slug}/git/refs/heads/${encodeURIComponent((await api("GET", `/repos/${slug}/pulls/${prNumber}`)).data.head.ref)}`);
+    await api(
+      "DELETE",
+      `/repos/${slug}/git/refs/heads/${encodeURIComponent((await api("GET", `/repos/${slug}/pulls/${prNumber}`)).data.head.ref)}`,
+    );
     result({ outcome: "merged", pr: Number(prNumber), sha: m.data.sha });
   }
   if (m.status === 409) result({ outcome: "head-moved", detail: m.data?.message });
@@ -286,7 +348,10 @@ async function requiredCheckRuns(slug: string, sha: string): Promise<Array<{ run
     const jobs = await api("GET", `/repos/${slug}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
     if (jobs.status !== 200) return null;
     for (const j of jobs.data?.jobs ?? []) {
-      out.push({ run: { id: j.id, name: j.name, status: j.status, conclusion: j.conclusion, startedAt: j.started_at }, url: j.html_url });
+      out.push({
+        run: { id: j.id, name: j.name, status: j.status, conclusion: j.conclusion, startedAt: j.started_at },
+        url: j.html_url,
+      });
     }
   }
   return out;
@@ -340,8 +405,18 @@ async function retrigger(expected: string): Promise<void> {
   const branch = currentBranch();
   git(["commit", "-q", "--allow-empty", "-m", "ci: retrigger required checks [pipeline]"]);
   const head = git(["rev-parse", "HEAD"]).out;
-  const p = await gitRetry(["push", "-q", `--force-with-lease=refs/heads/${branch}:${expected}`, "origin", `HEAD:refs/heads/${branch}`]);
-  if (p.code !== 0) result({ outcome: /stale info|rejected/i.test(p.out) ? "remote-diverged" : isTransient(p.out) ? "transient" : "error", detail: p.out });
+  const p = await gitRetry([
+    "push",
+    "-q",
+    `--force-with-lease=refs/heads/${branch}:${expected}`,
+    "origin",
+    `HEAD:refs/heads/${branch}`,
+  ]);
+  if (p.code !== 0)
+    result({
+      outcome: /stale info|rejected/i.test(p.out) ? "remote-diverged" : isTransient(p.out) ? "transient" : "error",
+      detail: p.out,
+    });
   result({ outcome: "published", sha: head });
 }
 
@@ -355,10 +430,14 @@ async function pushStatus(): Promise<void> {
   git(["commit", "-q", "-m", "docs(specs): queue status update [scheduler]"]);
   for (let i = 0; i < 4; i++) {
     const pull = await gitRetry(["pull", "-q", "--rebase", "--autostash", "origin", BASE]);
-    if (pull.code !== 0) { git(["rebase", "--abort"], true); result({ outcome: "error", detail: pull.out }); }
+    if (pull.code !== 0) {
+      git(["rebase", "--abort"], true);
+      result({ outcome: "error", detail: pull.out });
+    }
     const p = await gitRetry(["push", "-q", "origin", `HEAD:refs/heads/${BASE}`]);
     if (p.code === 0) result({ outcome: "pushed" });
-    if (!/rejected|non-fast-forward/i.test(p.out)) result({ outcome: isTransient(p.out) ? "transient" : "error", detail: p.out });
+    if (!/rejected|non-fast-forward/i.test(p.out))
+      result({ outcome: isTransient(p.out) ? "transient" : "error", detail: p.out });
   }
   result({ outcome: "transient", detail: "develop kept moving" });
 }

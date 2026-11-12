@@ -30,9 +30,7 @@ const PHASES: readonly Phase[] = [
   "Prerequisite",
 ];
 
-export type TurnValidation =
-  | { ok: true; turn: TutorTurn }
-  | { ok: false; errors: readonly string[] };
+export type TurnValidation = { ok: true; turn: TutorTurn } | { ok: false; errors: readonly string[] };
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
@@ -59,8 +57,7 @@ export function validateTutorTurn(raw: unknown): TurnValidation {
     errors.push("sourceVisibility must be visible|hidden");
 
   const hintLevel = raw["hintLevel"];
-  if (!HINT_LEVELS.includes(hintLevel as HintLevel))
-    errors.push(`hintLevel must be one of ${HINT_LEVELS.join("|")}`);
+  if (!HINT_LEVELS.includes(hintLevel as HintLevel)) errors.push(`hintLevel must be one of ${HINT_LEVELS.join("|")}`);
 
   const diagnosis = raw["diagnosis"];
   if (!(diagnosis === null || diagnosis === undefined || DIAGNOSES.includes(diagnosis as Diagnosis)))
@@ -71,10 +68,8 @@ export function validateTutorTurn(raw: unknown): TurnValidation {
     if (forbidden in raw) errors.push(`field '${forbidden}' is not part of TutorTurn`);
   }
 
-  if (actionKind === "hint" && !DIAGNOSES.includes(diagnosis as Diagnosis))
-    errors.push("hint requires a diagnosis");
-  if (actionKind === "hint" && (hintLevel === "none"))
-    errors.push("hint requires hintLevel H0..H4 or reveal");
+  if (actionKind === "hint" && !DIAGNOSES.includes(diagnosis as Diagnosis)) errors.push("hint requires a diagnosis");
+  if (actionKind === "hint" && hintLevel === "none") errors.push("hint requires hintLevel H0..H4 or reveal");
 
   if (typeof instruction === "string" && !isSingleInstruction(instruction))
     errors.push("instruction contains more than one order");
@@ -120,9 +115,7 @@ export function isSingleInstruction(text: string): boolean {
 
 /** Text that narrates mastery is ignored for state, but it is logged as a violation. */
 export function narratesMastery(text: string): boolean {
-  return /\b(marc[oa]\s+como\s+fluente|fluente\b|dominou|masteria|mastered|fluent\b|slot\s+preenchido)\b/i.test(
-    text,
-  );
+  return /\b(marc[oa]\s+como\s+fluente|fluente\b|dominou|masteria|mastered|fluent\b|slot\s+preenchido)\b/i.test(text);
 }
 
 export function leaksHiddenCue(text: string, hiddenCues: readonly string[]): string | null {

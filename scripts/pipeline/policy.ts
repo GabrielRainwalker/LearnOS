@@ -66,7 +66,8 @@ export function parseNameStatus(text: string): FileChange[] {
     if (!line.trim()) continue;
     const parts = line.split("\t");
     const code = (parts[0] ?? "").charAt(0) as FileChange["status"];
-    if ((code === "R" || code === "C") && parts.length >= 3) out.push({ status: code, from: parts[1]!, path: parts[2]! });
+    if ((code === "R" || code === "C") && parts.length >= 3)
+      out.push({ status: code, from: parts[1]!, path: parts[2]! });
     else if (parts[1]) out.push({ status: code, path: parts[1] });
   }
   return out;
@@ -98,7 +99,8 @@ export function protectedPathsTouched(changes: readonly FileChange[]): string[] 
   return [...hit].sort();
 }
 
-const SENSITIVE_PATH_RE = /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|(^|\/)data\/|auth\.json$/;
+const SENSITIVE_PATH_RE =
+  /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|(^|\/)data\/|auth\.json$/;
 
 const SECRET_RES: ReadonlyArray<[string, RegExp]> = [
   ["github token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
@@ -117,7 +119,10 @@ export function secretFindings(unifiedDiff: string, changes: readonly FileChange
   }
   let file = "";
   for (const line of unifiedDiff.split(/\r?\n/)) {
-    if (line.startsWith("+++ ")) { file = line.replace(/^\+\+\+ (b\/)?/, ""); continue; }
+    if (line.startsWith("+++ ")) {
+      file = line.replace(/^\+\+\+ (b\/)?/, "");
+      continue;
+    }
     if (!line.startsWith("+") || line.startsWith("+++")) continue;
     for (const [label, re] of SECRET_RES) if (re.test(line)) findings.push(`${label} in ${file}`);
   }
@@ -180,17 +185,27 @@ export interface PrePublishVerdict {
 export function prePublish(input: PrePublishInput): PrePublishVerdict {
   const secrets = secretFindings(input.unifiedDiff, input.changes);
   if (secrets.length) {
-    return { halt: { category: "human", code: "possible_credential_leak", reason: secrets.join("; ") }, requiresHumanMerge: null };
+    return {
+      halt: { category: "human", code: "possible_credential_leak", reason: secrets.join("; ") },
+      requiresHumanMerge: null,
+    };
   }
   if (input.stashEntries > 0) {
     return {
-      halt: { category: "human", code: "risk_of_losing_commits", reason: `${input.stashEntries} stash entr${input.stashEntries === 1 ? "y" : "ies"} left in the worker` },
+      halt: {
+        category: "human",
+        code: "risk_of_losing_commits",
+        reason: `${input.stashEntries} stash entr${input.stashEntries === 1 ? "y" : "ies"} left in the worker`,
+      },
       requiresHumanMerge: null,
     };
   }
   const destructive = destructiveFindings(input.changes, input.testCasesBase, input.testCasesHead, input.specFiles);
   if (destructive.length) {
-    return { halt: { category: "human", code: "destructive_operation", reason: destructive.join("; ") }, requiresHumanMerge: null };
+    return {
+      halt: { category: "human", code: "destructive_operation", reason: destructive.join("; ") },
+      requiresHumanMerge: null,
+    };
   }
   const prot = protectedPathsTouched(input.changes);
   return {
@@ -234,8 +249,9 @@ export function evaluateChecks(required: readonly string[], runs: readonly Check
   const latest = new Map<string, CheckRun>();
   for (const r of runs) {
     const prev = latest.get(r.name);
-    const newer = prev === undefined
-      || (r.id !== undefined && prev.id !== undefined ? r.id > prev.id : (r.startedAt ?? "") >= (prev.startedAt ?? ""));
+    const newer =
+      prev === undefined ||
+      (r.id !== undefined && prev.id !== undefined ? r.id > prev.id : (r.startedAt ?? "") >= (prev.startedAt ?? ""));
     if (newer) latest.set(r.name, r);
   }
   const missing: string[] = [];
@@ -243,11 +259,20 @@ export function evaluateChecks(required: readonly string[], runs: readonly Check
   const failed: string[] = [];
   for (const name of required) {
     const r = latest.get(name);
-    if (!r) { missing.push(name); continue; }
-    if (r.status !== "completed") { running.push(name); continue; }
+    if (!r) {
+      missing.push(name);
+      continue;
+    }
+    if (r.status !== "completed") {
+      running.push(name);
+      continue;
+    }
     const c = r.conclusion ?? "";
     if (PASS.has(c)) continue;
-    if (NOT_A_VERDICT.has(c)) { missing.push(`${name} (${c})`); continue; }
+    if (NOT_A_VERDICT.has(c)) {
+      missing.push(`${name} (${c})`);
+      continue;
+    }
     failed.push(`${name}: ${c}`);
   }
   if (failed.length) return { state: "failed", failed };
@@ -293,11 +318,23 @@ export function decidePr(pulls: readonly PullSummary[], headSha: string): PrDeci
   if (open) return { action: "update", number: open.number };
   const mergedHere = pulls.find((p) => p.merged && p.headSha === headSha);
   if (mergedHere) return { action: "already-merged", number: mergedHere.number };
-  const latestClosed = [...pulls].filter((p) => p.state === "closed" && !p.merged).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const latestClosed = [...pulls]
+    .filter((p) => p.state === "closed" && !p.merged)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   if (latestClosed?.labels.includes("hold")) {
-    return { action: "halt", verdict: { category: "human", code: "pr_closed_on_hold", reason: `PR #${latestClosed.number} was closed with label 'hold'` } };
+    return {
+      action: "halt",
+      verdict: {
+        category: "human",
+        code: "pr_closed_on_hold",
+        reason: `PR #${latestClosed.number} was closed with label 'hold'`,
+      },
+    };
   }
-  return { action: "create", reason: latestClosed ? `previous PR #${latestClosed.number} is closed` : "no PR for this branch" };
+  return {
+    action: "create",
+    reason: latestClosed ? `previous PR #${latestClosed.number} is closed` : "no PR for this branch",
+  };
 }
 
 // ---------------------------------------------------------------------------

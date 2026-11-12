@@ -26,8 +26,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package.json
-      # `npm ci` once package-lock.json is committed (spec S-10).
-      - run: npm install --no-audit --no-fund --ignore-scripts
+      # `npm ci` uses the committed package-lock.json (specs S-10/S-12).
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx biome ci .
       - run: npm run check
       - run: npm test
       - name: dependency rule — src/ must not import Pi or extensions/

@@ -43,8 +43,25 @@ const storeFactories: ReadonlyArray<{ name: string; create: () => LearnerStore }
 
 function startClosedAttempt(store: LearnerStore) {
   const h = Harness.begin(crystallographyPack, store, "s1", target, clock);
-  assert.equal(h.acceptTurn({ phase: "Input", actionKind: "read", instruction: "Leia o bloco sobre a relação cúbica.", sourceVisibility: "visible", hintLevel: "none", diagnosis: null }).status, "accepted");
-  const d = h.acceptTurn({ phase: "ClosedAttempt", actionKind: "attempt", instruction: "Apresente a conta com a fonte fechada.", sourceVisibility: "visible", hintLevel: "none", diagnosis: null });
+  assert.equal(
+    h.acceptTurn({
+      phase: "Input",
+      actionKind: "read",
+      instruction: "Leia o bloco sobre a relação cúbica.",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      diagnosis: null,
+    }).status,
+    "accepted",
+  );
+  const d = h.acceptTurn({
+    phase: "ClosedAttempt",
+    actionKind: "attempt",
+    instruction: "Apresente a conta com a fonte fechada.",
+    sourceVisibility: "visible",
+    hintLevel: "none",
+    diagnosis: null,
+  });
   assert.equal(d.status, "accepted");
   return { h, store };
 }
@@ -81,10 +98,24 @@ for (const factory of storeFactories) {
       assert.equal(h.phase, "Diagnose");
 
       // A hint that hands over 43.36 is an early reveal and must be rejected.
-      const leak = h.acceptTurn({ phase: "Intervene", actionKind: "hint", instruction: "O valor de 2θ é 43,36°.", sourceVisibility: "hidden", hintLevel: "H2", diagnosis: "sem_execucao" });
+      const leak = h.acceptTurn({
+        phase: "Intervene",
+        actionKind: "hint",
+        instruction: "O valor de 2θ é 43,36°.",
+        sourceVisibility: "hidden",
+        hintLevel: "H2",
+        diagnosis: "sem_execucao",
+      });
       assert.equal(leak.status, "rejected");
 
-      const hint = h.acceptTurn({ phase: "Intervene", actionKind: "hint", instruction: "Use a relação entre θ e o ângulo que o difratômetro reporta.", sourceVisibility: "hidden", hintLevel: fixture.hint_level, diagnosis: fixture.diagnosis });
+      const hint = h.acceptTurn({
+        phase: "Intervene",
+        actionKind: "hint",
+        instruction: "Use a relação entre θ e o ângulo que o difratômetro reporta.",
+        sourceVisibility: "hidden",
+        hintLevel: fixture.hint_level,
+        diagnosis: fixture.diagnosis,
+      });
       assert.equal(hint.status, "accepted");
       assert.equal(h.snapshot().attempts[0]?.diagnosis, "sem_execucao");
       assert.equal(h.snapshot().hintLevel, "H2");
@@ -104,7 +135,14 @@ for (const factory of storeFactories) {
       const { h } = start();
       h.submitAttempt("d = 0.2087; theta = 21.68; 2theta = 43.36");
       const before = h.snapshot();
-      const d = h.acceptTurn({ phase: "Gate", actionKind: "advance", instruction: "Marco como fluente. Pode avançar.", sourceVisibility: "hidden", hintLevel: "none", diagnosis: null });
+      const d = h.acceptTurn({
+        phase: "Gate",
+        actionKind: "advance",
+        instruction: "Marco como fluente. Pode avançar.",
+        sourceVisibility: "hidden",
+        hintLevel: "none",
+        diagnosis: null,
+      });
       assert.equal(d.status, "rejected");
       const after = h.snapshot();
       assert.deepEqual(after.slots, before.slots);
@@ -125,17 +163,32 @@ for (const factory of storeFactories) {
     it("two orders in one instruction are rejected, then replaced by the canonical template", () => {
       const { h } = start();
       h.submitAttempt("d = 0.2087; theta = 21.68; 2theta = 41.361");
-      const twice = { phase: "Intervene", actionKind: "hint", instruction: "Releia o bloco e depois refaça a conta do dobro.", sourceVisibility: "hidden", hintLevel: "H1", diagnosis: "sem_execucao" };
+      const twice = {
+        phase: "Intervene",
+        actionKind: "hint",
+        instruction: "Releia o bloco e depois refaça a conta do dobro.",
+        sourceVisibility: "hidden",
+        hintLevel: "H1",
+        diagnosis: "sem_execucao",
+      };
       assert.equal(h.acceptTurn(twice).status, "rejected");
       const second = h.acceptTurn(twice);
       assert.equal(second.status, "replaced");
-      if (second.status === "replaced") assert.equal(second.instruction, "Considere a relação entre os ângulos envolvidos.");
+      if (second.status === "replaced")
+        assert.equal(second.instruction, "Considere a relação entre os ângulos envolvidos.");
     });
 
     it("state survives a restart through the store", () => {
       const { h, store } = start();
       h.submitAttempt("d = 0.2087; theta = 21.68; 2theta = 41.361");
-      h.acceptTurn({ phase: "Intervene", actionKind: "hint", instruction: "Pense no que o difratômetro mede.", sourceVisibility: "hidden", hintLevel: "H1", diagnosis: "sem_execucao" });
+      h.acceptTurn({
+        phase: "Intervene",
+        actionKind: "hint",
+        instruction: "Pense no que o difratômetro mede.",
+        sourceVisibility: "hidden",
+        hintLevel: "H1",
+        diagnosis: "sem_execucao",
+      });
       const resumed = Harness.resume(crystallographyPack, store, "s1", clock);
       const s = resumed.snapshot();
       assert.equal(s.hintLevel, "H1");

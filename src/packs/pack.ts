@@ -37,7 +37,10 @@ export interface DomainPack {
    * parameters, so the verifier can check the new item and the harness can
    * refuse to trust the model's idea of "another exercise".
    */
-  varyItem(base: Readonly<Record<string, unknown>>, seed: number): { publicParameters: Record<string, unknown>; summary: string };
+  varyItem(
+    base: Readonly<Record<string, unknown>>,
+    seed: number,
+  ): { publicParameters: Record<string, unknown>; summary: string };
 
   /** Optional unlabelled set for `select_model` (sem_selecao). */
   selectionSet?(

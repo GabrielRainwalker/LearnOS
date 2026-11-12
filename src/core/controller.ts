@@ -62,7 +62,13 @@ export class MemoryStore implements LearnerStore {
 
 export type TurnDecision =
   | { status: "accepted"; turn: TutorTurn; instruction: string; sourceVisibility: ExerciseState["sourceVisibility"] }
-  | { status: "replaced"; turn: TutorTurn; instruction: string; sourceVisibility: ExerciseState["sourceVisibility"]; violation: Violation }
+  | {
+      status: "replaced";
+      turn: TutorTurn;
+      instruction: string;
+      sourceVisibility: ExerciseState["sourceVisibility"];
+      violation: Violation;
+    }
   | { status: "rejected"; errors: readonly string[]; violation: Violation }
   | { status: "terminate"; errors: readonly string[]; violation: Violation };
 
@@ -75,7 +81,10 @@ export interface AttemptOutcome {
 }
 
 export class HarnessError extends Error {
-  constructor(readonly code: string, message?: string) {
+  constructor(
+    readonly code: string,
+    message?: string,
+  ) {
     super(message ?? code);
   }
 }
@@ -108,12 +117,22 @@ export class Harness {
       ? initial
       : {
           ...initial,
-          currentItem: { itemId: initial.target.targetId, publicParameters: initial.target.publicParameters, kind: "original" },
+          currentItem: {
+            itemId: initial.target.targetId,
+            publicParameters: initial.target.publicParameters,
+            kind: "original",
+          },
         };
   }
 
   /** Trusted host operation: binds a target to a session. Never a model tool. */
-  static begin(pack: DomainPack, store: LearnerStore, sessionId: string, target: Target, clock: Clock = systemClock): Harness {
+  static begin(
+    pack: DomainPack,
+    store: LearnerStore,
+    sessionId: string,
+    target: Target,
+    clock: Clock = systemClock,
+  ): Harness {
     if (target.domainId !== pack.id) throw new HarnessError("pack_mismatch");
     const existing = store.load(sessionId);
     if (existing) {
@@ -191,17 +210,16 @@ export class Harness {
     this.retrievalSessionId = null;
     const candidate =
       retrievalSessionId === null
-        ? slotForAttempt(
-            this.state.target,
-            phaseWhenProduced,
-            hintAtProduction,
-            verification.ok,
-            this.itemTainted,
-          )
+        ? slotForAttempt(this.state.target, phaseWhenProduced, hintAtProduction, verification.ok, this.itemTainted)
         : null;
     let slotFilled: SlotKind | null = null;
     if (candidate && !this.hasSlot(candidate)) {
-      this.state.slots.push({ targetId: this.state.target.targetId, slot: candidate, attemptId: attempt.attemptId, filledAt: attempt.createdAt });
+      this.state.slots.push({
+        targetId: this.state.target.targetId,
+        slot: candidate,
+        attemptId: attempt.attemptId,
+        filledAt: attempt.createdAt,
+      });
       slotFilled = candidate;
     }
     if (hintRank(hintAtProduction) > hintRank("H0")) this.itemTainted = true;
@@ -260,7 +278,10 @@ export class Harness {
           const r = raw as Record<string, unknown>;
           const replaced = validateTutorTurn({
             ...r,
-            instruction: this.pack.canonicalInstruction(r["actionKind"] as TutorTurn["actionKind"], (r["hintLevel"] as HintLevel) ?? "none"),
+            instruction: this.pack.canonicalInstruction(
+              r["actionKind"] as TutorTurn["actionKind"],
+              (r["hintLevel"] as HintLevel) ?? "none",
+            ),
           });
           if (replaced.ok) {
             const violation = this.violate("multiple_instructions", "replaced by canonical template");
@@ -283,12 +304,24 @@ export class Harness {
   }
 
   /** Host request to schedule a later retrieval. Refused unless fluency conditions hold. */
-  requestSchedule(question: string, dueAt: Date = nextDueAt(0, this.clock.now())): { ok: true; entry: ScheduleEntry } | { ok: false; reason: string } {
+  requestSchedule(
+    question: string,
+    dueAt: Date = nextDueAt(0, this.clock.now()),
+  ): { ok: true; entry: ScheduleEntry } | { ok: false; reason: string } {
     if (!mayCreateSchedule(this.state.target, this.state.slots)) {
-      this.violate("schedule_without_fluency", `retention=${this.state.target.retention} remaining=${slotsRemaining(this.state.target, this.state.slots).join(",")}`);
+      this.violate(
+        "schedule_without_fluency",
+        `retention=${this.state.target.retention} remaining=${slotsRemaining(this.state.target, this.state.slots).join(",")}`,
+      );
       return { ok: false, reason: "fluency not granted: retention must be fluente and all unaided slots filled" };
     }
-    const entry: ScheduleEntry = { targetId: this.state.target.targetId, question, dueAt: dueAt.toISOString(), retrievals: 0, archived: false };
+    const entry: ScheduleEntry = {
+      targetId: this.state.target.targetId,
+      question,
+      dueAt: dueAt.toISOString(),
+      retrievals: 0,
+      archived: false,
+    };
     this.state.schedule = entry;
     this.state.phase = "Schedule";
     this.persist();
@@ -340,7 +373,9 @@ export class Harness {
     const target = this.state.target;
 
     if (!allowedActions(phase).includes(turn.actionKind)) {
-      errors.push(`action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${allowedActions(phase).join(", ")})`);
+      errors.push(
+        `action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${allowedActions(phase).join(", ")})`,
+      );
       return this.reject("phase_not_authorized", errors);
     }
     if (narratesMastery(turn.instruction)) {

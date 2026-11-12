@@ -304,10 +304,7 @@ export class SqliteEvidenceStore {
 
     const block = this.getBlock(link.sourceId, link.blockId);
     if (!block) {
-      throw new EvidenceError(
-        "unknown_evidence",
-        `evidence '${link.sourceId}/${link.blockId}' does not exist`,
-      );
+      throw new EvidenceError("unknown_evidence", `evidence '${link.sourceId}/${link.blockId}' does not exist`);
     }
     if (!block.verbatim.includes(link.anchor)) {
       throw new EvidenceError(

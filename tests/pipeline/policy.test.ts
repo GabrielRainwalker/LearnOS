@@ -33,20 +33,36 @@ describe("CI is mandatory: absence is never approval", () => {
     assert.equal(evaluateChecks([], [ok("anything")]).state, "pending");
   });
   it("a queued required check is pending", () => {
-    const s = evaluateChecks(REQUIRED, [ok(REQUIRED[0]!), ok(REQUIRED[1]!), { name: REQUIRED[2]!, status: "queued", conclusion: null }]);
+    const s = evaluateChecks(REQUIRED, [
+      ok(REQUIRED[0]!),
+      ok(REQUIRED[1]!),
+      { name: REQUIRED[2]!, status: "queued", conclusion: null },
+    ]);
     assert.equal(s.state, "pending");
   });
   it("all required checks successful is success; extra checks are irrelevant", () => {
-    assert.equal(evaluateChecks(REQUIRED, [...REQUIRED.map(ok), { name: "other", status: "completed", conclusion: "failure" }]).state, "success");
+    assert.equal(
+      evaluateChecks(REQUIRED, [...REQUIRED.map(ok), { name: "other", status: "completed", conclusion: "failure" }])
+        .state,
+      "success",
+    );
   });
   it("a failed or timed-out required check fails", () => {
     for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
-      const s = evaluateChecks(REQUIRED, [ok(REQUIRED[0]!), ok(REQUIRED[1]!), { name: REQUIRED[2]!, status: "completed", conclusion }]);
+      const s = evaluateChecks(REQUIRED, [
+        ok(REQUIRED[0]!),
+        ok(REQUIRED[1]!),
+        { name: REQUIRED[2]!, status: "completed", conclusion },
+      ]);
       assert.equal(s.state, "failed", conclusion);
     }
   });
   it("a cancelled required check is pending (absence of CI), never success and never a code failure", () => {
-    const s = evaluateChecks(REQUIRED, [ok(REQUIRED[0]!), ok(REQUIRED[1]!), { name: REQUIRED[2]!, status: "completed", conclusion: "cancelled" }]);
+    const s = evaluateChecks(REQUIRED, [
+      ok(REQUIRED[0]!),
+      ok(REQUIRED[1]!),
+      { name: REQUIRED[2]!, status: "completed", conclusion: "cancelled" },
+    ]);
     assert.equal(s.state, "pending");
   });
   it("the latest run (highest id) of a re-run check is the one that counts", () => {
@@ -57,20 +73,45 @@ describe("CI is mandatory: absence is never approval", () => {
       ok(REQUIRED[2]!),
     ];
     assert.equal(evaluateChecks(REQUIRED, runs).state, "success");
-    const rerunQueued: CheckRun[] = [{ id: 1, name: REQUIRED[0]!, status: "completed", conclusion: "cancelled" }, { id: 5, name: REQUIRED[0]!, status: "queued", conclusion: null }, ok(REQUIRED[1]!), ok(REQUIRED[2]!)];
+    const rerunQueued: CheckRun[] = [
+      { id: 1, name: REQUIRED[0]!, status: "completed", conclusion: "cancelled" },
+      { id: 5, name: REQUIRED[0]!, status: "queued", conclusion: null },
+      ok(REQUIRED[1]!),
+      ok(REQUIRED[2]!),
+    ];
     assert.equal(evaluateChecks(REQUIRED, rerunQueued).state, "pending");
   });
   it("parses the required-checks file ignoring comments and blanks", () => {
-    assert.deepEqual(parseRequiredChecks("# required\ncheck + test (node 22)\n\nsecrets scan  # gitleaks\n"), ["check + test (node 22)", "secrets scan"]);
+    assert.deepEqual(parseRequiredChecks("# required\ncheck + test (node 22)\n\nsecrets scan  # gitleaks\n"), [
+      "check + test (node 22)",
+      "secrets scan",
+    ]);
   });
 });
 
 describe("closed PRs are recovered automatically", () => {
-  const pr = (p: Partial<PullSummary>): PullSummary => ({ number: 1, state: "closed", merged: false, headSha: "aaa", labels: [], updatedAt: "2026-11-11T00:00:00Z", ...p });
-  it("open PR → update", () => assert.deepEqual(decidePr([pr({ number: 5 }), pr({ number: 9, state: "open" })], "bbb"), { action: "update", number: 9 }));
-  it("closed unmerged PR → create a new one", () => assert.equal(decidePr([pr({ number: 5 })], "bbb").action, "create"));
+  const pr = (p: Partial<PullSummary>): PullSummary => ({
+    number: 1,
+    state: "closed",
+    merged: false,
+    headSha: "aaa",
+    labels: [],
+    updatedAt: "2026-11-11T00:00:00Z",
+    ...p,
+  });
+  it("open PR → update", () =>
+    assert.deepEqual(decidePr([pr({ number: 5 }), pr({ number: 9, state: "open" })], "bbb"), {
+      action: "update",
+      number: 9,
+    }));
+  it("closed unmerged PR → create a new one", () =>
+    assert.equal(decidePr([pr({ number: 5 })], "bbb").action, "create"));
   it("no PR → create", () => assert.equal(decidePr([], "bbb").action, "create"));
-  it("merged PR with our head → already merged (resume after an interruption)", () => assert.deepEqual(decidePr([pr({ number: 7, merged: true, headSha: "bbb" })], "bbb"), { action: "already-merged", number: 7 }));
+  it("merged PR with our head → already merged (resume after an interruption)", () =>
+    assert.deepEqual(decidePr([pr({ number: 7, merged: true, headSha: "bbb" })], "bbb"), {
+      action: "already-merged",
+      number: 7,
+    }));
   it("closed with label 'hold' → human", () => {
     const d = decidePr([pr({ number: 5, labels: ["hold"] })], "bbb");
     assert.equal(d.action, "halt");
@@ -101,26 +142,41 @@ describe("pre-publish safety", () => {
   it("deleted tests or fewer test cases halt as destructive", () => {
     assert.ok(destructiveFindings([{ status: "D", path: "tests/core/ponder.test.ts" }], 10, 10).length > 0);
     assert.ok(destructiveFindings([], 10, 9).length > 0);
-    assert.deepEqual(destructiveFindings([{ status: "D", path: "tests/old.test.ts" }], 10, 10, ["tests/old.test.ts"]), []);
+    assert.deepEqual(
+      destructiveFindings([{ status: "D", path: "tests/old.test.ts" }], 10, 10, ["tests/old.test.ts"]),
+      [],
+    );
   });
   it("leftover stash entries halt as risk of losing commits", () => {
     assert.equal(prePublish({ ...base, changes: [], stashEntries: 1 }).halt?.code, "risk_of_losing_commits");
   });
   it("touching CI, agents, docker or scripts publishes but requires a human merge", () => {
-    const changes = [{ status: "M" as const, path: ".github/workflows/ci.yml" }, { status: "M" as const, path: "src/core/types.ts" }];
+    const changes = [
+      { status: "M" as const, path: ".github/workflows/ci.yml" },
+      { status: "M" as const, path: "src/core/types.ts" },
+    ];
     assert.deepEqual(protectedPathsTouched(changes), [".github/workflows/ci.yml"]);
     const v = prePublish({ ...base, changes });
     assert.equal(v.halt, null);
     assert.equal(v.requiresHumanMerge?.code, "permission_or_infra_change");
   });
   it("ordinary source changes pass", () => {
-    assert.deepEqual(prePublish({ ...base, changes: [{ status: "A", path: "src/packs/x.ts" }] }), { halt: null, requiresHumanMerge: null });
+    assert.deepEqual(prePublish({ ...base, changes: [{ status: "A", path: "src/packs/x.ts" }] }), {
+      halt: null,
+      requiresHumanMerge: null,
+    });
   });
   it("counts test declarations", () => {
-    assert.equal(countTestCases(`it("a", ()=>{}); it.todo("b"); test("c"); const split = 1; describe("d", () => {});`), 3);
+    assert.equal(
+      countTestCases(`it("a", ()=>{}); it.todo("b"); test("c"); const split = 1; describe("d", () => {});`),
+      3,
+    );
   });
   it("lostPaths detects work dropped by an integration", () => {
-    assert.deepEqual(lostPaths(["src/a.ts", "tests/a.test.ts", "package-lock.json"], ["package-lock.json"]), ["src/a.ts", "tests/a.test.ts"]);
+    assert.deepEqual(lostPaths(["src/a.ts", "tests/a.test.ts", "package-lock.json"], ["package-lock.json"]), [
+      "src/a.ts",
+      "tests/a.test.ts",
+    ]);
   });
 });
 

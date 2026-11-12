@@ -96,7 +96,10 @@ const ADDEND_MAX = 9;
  * An isomorphic arithmetic item: three new groups in the same range. The old
  * answer never verifies on the new item because the total is required to differ.
  */
-export function varyItem(base: Readonly<Record<string, unknown>>, seed: number): { publicParameters: Record<string, unknown>; summary: string } {
+export function varyItem(
+  base: Readonly<Record<string, unknown>>,
+  seed: number,
+): { publicParameters: Record<string, unknown>; summary: string } {
   const originalSum = sumAddends(readParameters(base).addends);
   const random = seeded(seed);
   const roll = () => ADDEND_MIN + Math.floor(random() * (ADDEND_MAX - ADDEND_MIN + 1));

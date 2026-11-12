@@ -28,7 +28,8 @@
     "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
     "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
-    "lint": "tsc --noEmit -p tsconfig.json",
+    "format": "biome format --write .",
+    "lint": "biome ci .",
     "queue": "node --import tsx scripts/scheduler.ts"
   },
   "peerDependencies": {
@@ -44,7 +45,9 @@
     }
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.6",
     "@types/node": "^22.0.0",
+    "fast-check": "^4.10.2",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   }
