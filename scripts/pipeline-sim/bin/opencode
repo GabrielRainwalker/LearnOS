@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// Fake OpenCode for pipeline tests: deterministic, no model. Used by the local simulator and baked into
+// the learnos-fake-agent image for the real-GitHub sandbox run.
+//   opencode run --auto --agent <name> <prompt>
+// Plan (env LEARNOS_FAKE_PLAN, JSON): { "<agent>": [step, step, …] } — the n-th call of an agent runs step n
+// (the last step repeats). A step: { files?: {path: content|null}, sh?: [cmd…], say?: string, exit?: number }.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+
+const args = process.argv.slice(2);
+if (args.includes("--version")) { console.log("2.0.0-fake"); process.exit(0); }
+const agent = args.includes("--agent") ? args[args.indexOf("--agent") + 1] : "unknown";
+const plan = JSON.parse(process.env.LEARNOS_FAKE_PLAN ?? "{}");
+const counters = existsSync(join(process.cwd(), ".git")) ? join(process.cwd(), ".git", "fake-agent-counters.json") : join(tmpdir(), "fake-agent-counters.json");
+const seen = existsSync(counters) ? JSON.parse(readFileSync(counters, "utf8")) : {};
+const n = (seen[agent] ?? 0) + 1;
+seen[agent] = n;
+writeFileSync(counters, JSON.stringify(seen));
+if (process.env.LEARNOS_FAKE_LOG) {
+  appendFileSync(process.env.LEARNOS_FAKE_LOG, JSON.stringify({ agent, n, cwd: process.cwd(), sawGhToken: Boolean(process.env.GH_TOKEN) }) + "\n");
+}
+if (process.env.GH_TOKEN) { console.error("TOKEN_LEAK: an agent received GH_TOKEN"); process.exit(99); }
+const steps = plan[agent] ?? [{ say: agent === "reviewer" ? "VERDICT: PASS" : "ok" }];
+const step = steps[Math.min(n, steps.length) - 1] ?? {};
+for (const [path, content] of Object.entries(step.files ?? {})) {
+  const target = join(process.cwd(), path);
+  if (content === null) rmSync(target, { force: true });
+  else { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, content); }
+}
+for (const cmd of step.sh ?? []) {
+  try { process.stdout.write(execSync(cmd, { cwd: process.cwd(), shell: "/bin/bash", encoding: "utf8", env: { ...process.env, GIT_EDITOR: "true" } })); }
+  catch (e) { process.stdout.write(String(e.stdout ?? "") + String(e.stderr ?? "")); }
+}
+console.log(step.say ?? (agent === "reviewer" ? "VERDICT: PASS" : `fake ${agent} run ${n}`));
+process.exit(step.exit ?? 0);

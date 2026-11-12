@@ -35,20 +35,42 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   backoffMs,
+  classifyGateFailure,
+  GATE_INSTALL_FAILED,
+  conformanceFindings,
   countTestCases,
   isRateLimited,
   isTransient,
   lostPaths,
   parseNameStatus,
+  parseSpecContract,
   prePublish,
+  skippedAcceptance,
   statusFor,
   type Verdict,
 } from "./pipeline/policy.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const QUEUE_FILE = join(ROOT, "docs", "specs", "QUEUE.md");
 const WORKERS_DIR = join(ROOT, ".workers");
+/**
+ * Clean clone of origin/develop that owns queue status while publishing (GH_TOKEN set). Status commits
+ * are made there, never in the human's checkout, so drafts in ROOT are never pushed (audit A-14).
+ */
+const STATUS_DIR = join(WORKERS_DIR, ".status");
+/** When set (owner/name), every git remote and API call must target exactly this repository. */
+const EXPECTED_REPO = process.env["LEARNOS_EXPECTED_REPO"] ?? "";
+/** Env vars forwarded to the shipper container when set (test tuning, repository guard, API base). */
+const SHIPPER_ENV = ["LEARNOS_EXPECTED_REPO", "LEARNOS_GITHUB_API", "LEARNOS_CI_TIMEOUT_MS", "LEARNOS_CI_STALL_MS", "LEARNOS_CI_POLL_MS"];
+/** Env vars forwarded to agent containers when set (deterministic fake agents in pipeline tests). */
+const AGENT_ENV = ["LEARNOS_FAKE_PLAN", "LEARNOS_FAKE_LOG"];
 const TRUSTED_DIR = join(WORKERS_DIR, ".trusted");
+/**
+ * What the shipper actually mounts at /trusted: only the publisher's own files, copied from the trusted
+ * snapshot, with a package.json of its own. The shipper must not depend on any other file of develop —
+ * a broken package.json there once made every publish and status push fail (pipeline simulator, L22).
+ */
+const TRUSTED_BIN = join(WORKERS_DIR, ".trusted-bin");
+const TRUSTED_FILES = ["scripts/ship.ts", "scripts/pipeline/policy.ts", ".github/required-checks.txt"];
 const LOCK_FILE = join(WORKERS_DIR, ".scheduler.lock");
 const STATE_DIR = join(ROOT, ".opencode", "state", "specs");
 const LOG_DIR = join(ROOT, ".opencode", "state", "logs");
@@ -63,6 +85,7 @@ const MAX_CI_RETRIGGERS = 2;
 const STEP_TIMEOUT_S = Number(process.env["OC_TIMEOUT"] ?? 2700);
 const SHIP_TIMEOUT_S = Number(process.env["LEARNOS_SHIP_TIMEOUT_S"] ?? 3600);
 const RATE_BACKOFF_MS = Number(process.env["LEARNOS_BACKOFF_MS"] ?? 90_000);
+const AUTOMATIC_BACKOFF_MS = Number(process.env["LEARNOS_AUTOMATIC_BACKOFF_MS"] ?? 15_000);
 const AGENT_VOLUMES = [
   "learnos-opencode-config:/home/agent/.config/opencode",
   "learnos-opencode-data:/home/agent/.local/share/opencode",
@@ -72,7 +95,7 @@ const AGENT_VOLUMES = [
   "learnos-npm:/home/agent/.npm",
 ];
 
-type Status = "pending" | "running" | "paused" | "review" | "done" | "blocked";
+type Status = "pending" | "running" | "paused" | "review" | "done" | "blocked" | "superseded";
 interface Spec { id: string; title: string; status: Status; deps: string[]; autoMerge: boolean }
 
 type Phase = "coding" | "gated" | "reviewed" | "published" | "merged";
@@ -90,6 +113,8 @@ interface SpecState {
   pushedSha: string | null;
   pr: number | null;
   requiresHumanMerge: Verdict | null;
+  /** The coder finished but its output has not been judged by the gate yet (resume runs only the gate). */
+  gatePending?: boolean;
   history: Array<{ at: string; phase: Phase; event: string }>;
 }
 
@@ -99,9 +124,49 @@ type Outcome = { status: Status; verdict?: Verdict };
 // Queue file
 // ---------------------------------------------------------------------------
 
+const publishing = (): boolean => Boolean(process.env["GH_TOKEN"]);
+
+/** Where docs/specs is read and written: the status clone while publishing, the human's checkout otherwise. */
+function specsRoot(): string {
+  return publishing() && existsSync(join(STATUS_DIR, ".git")) ? STATUS_DIR : ROOT;
+}
+
+function queueFile(): string { return join(specsRoot(), "docs", "specs", "QUEUE.md"); }
+
+/** Last status this run wrote per spec, re-applied if the status clone had to be reset. */
+const writtenStatus = new Map<string, { status: Status; note: string | undefined }>();
+
+function refreshStatusRepo(): void {
+  if (!publishing()) return;
+  if (!existsSync(join(STATUS_DIR, ".git"))) {
+    rmSync(STATUS_DIR, { recursive: true, force: true });
+    mkdirSync(WORKERS_DIR, { recursive: true });
+    must(sh("git", ["clone", "-q", "--no-local", ROOT, STATUS_DIR]), "clone status repo");
+    must(sh("git", ["remote", "set-url", "origin", originUrl()], STATUS_DIR), "status set-url");
+  }
+  must(fetchDevelop(STATUS_DIR, "refs/remotes/origin/develop"), "status fetch");
+  const dirty = sh("git", ["status", "--porcelain"], STATUS_DIR).out !== "";
+  const ahead = sh("git", ["rev-list", "--count", "origin/develop..HEAD"], STATUS_DIR).out.trim();
+  if (!dirty && (ahead === "0" || ahead === "")) {
+    must(sh("git", ["checkout", "-q", "-B", BASE_BRANCH, "origin/develop"], STATUS_DIR), "status checkout");
+    return;
+  }
+  // Unpushed status (push failed earlier): keep it by rebasing; on conflict start clean and re-apply.
+  if (dirty) sh("git", ["stash", "-q"], STATUS_DIR);
+  const rb = sh("git", ["rebase", "-q", "origin/develop"], STATUS_DIR);
+  if (rb.code !== 0) {
+    sh("git", ["rebase", "--abort"], STATUS_DIR);
+    must(sh("git", ["checkout", "-q", "-f", "-B", BASE_BRANCH, "origin/develop"], STATUS_DIR), "status reset");
+  }
+  sh("git", ["stash", "drop", "-q"], STATUS_DIR);
+  for (const [id, w] of writtenStatus) {
+    if (parseQueue().find((s) => s.id === id)?.status !== w.status) writeStatus(id, w.status, w.note);
+  }
+}
+
 function parseQueue(): Spec[] {
   const specs: Spec[] = [];
-  for (const line of readFileSync(QUEUE_FILE, "utf8").split(/\r?\n/)) {
+  for (const line of readFileSync(queueFile(), "utf8").split(/\r?\n/)) {
     const m = line.match(/^\|\s*(S-\d+)\s*\|\s*(.*?)\s*\|\s*(\w+)\s*\|\s*(.*?)\s*\|\s*(true|false)\s*\|\s*$/);
     if (!m) continue;
     const depsCell = m[4]!.trim();
@@ -112,14 +177,19 @@ function parseQueue(): Spec[] {
 }
 
 function setStatus(id: string, status: Status, note?: string): void {
-  const lines = readFileSync(QUEUE_FILE, "utf8").split(/\r?\n/);
+  writtenStatus.set(id, { status, note });
+  writeStatus(id, status, note);
+}
+
+function writeStatus(id: string, status: Status, note?: string): void {
+  const lines = readFileSync(queueFile(), "utf8").split(/\r?\n/);
   const idx = lines.findIndex((l) => l.startsWith(`| ${id} `));
   if (idx < 0) throw new Error(`spec ${id} not in QUEUE.md`);
   const cells = lines[idx]!.split("|");
   cells[3] = ` ${status} `;
   lines[idx] = cells.join("|");
-  writeFileSync(QUEUE_FILE, lines.join("\n"));
-  const specFile = join(ROOT, "docs", "specs", `${id}.md`);
+  writeFileSync(queueFile(), lines.join("\n"));
+  const specFile = join(specsRoot(), "docs", "specs", `${id}.md`);
   if (existsSync(specFile)) {
     writeFileSync(specFile, readFileSync(specFile, "utf8").replace(/^status:.*$/m, `status: ${status}${note ? ` — ${note}` : ""}`));
   }
@@ -135,11 +205,23 @@ function eligible(specs: Spec[], only: Set<string> | null): Spec[] {
   });
 }
 
-function specFiles(id: string): string[] {
-  const file = join(ROOT, "docs", "specs", `${id}.md`);
-  if (!existsSync(file)) return [];
-  const section = readFileSync(file, "utf8").match(/## Files touched\r?\n([\s\S]*?)(\r?\n## |$)/)?.[1] ?? "";
-  return [...section.matchAll(/^- `?([^\s`(]+)`?/gm)].map((m) => m[1]!);
+/** The spec as the worker sees it (its clone of develop), falling back to the queue root. */
+function readSpec(id: string, dir?: string): string {
+  for (const base of [dir, specsRoot()]) {
+    if (!base) continue;
+    const file = join(base, "docs", "specs", `${id}.md`);
+    if (existsSync(file)) return readFileSync(file, "utf8");
+  }
+  return "";
+}
+
+function specFiles(id: string, dir?: string): string[] {
+  return parseSpecContract(readSpec(id, dir)).listedFiles;
+}
+
+function touchesDeps(id: string, dir?: string): boolean {
+  const files = specFiles(id, dir);
+  return files.includes("package.json") || files.includes("package-lock.json");
 }
 
 // ---------------------------------------------------------------------------
@@ -185,17 +267,20 @@ function must(r: RunResult, what: string): string {
 }
 
 const liveContainers = new Set<string>();
+/** `docker run` client processes in flight; killed on SIGINT/SIGTERM before their containers are removed. */
+const liveChildren = new Set<ReturnType<typeof spawn>>();
 
 function runAsync(cmd: string, args: string[], log: string, timeoutS: number, onTimeout: () => void): Promise<RunResult> {
   return new Promise((res) => {
     const child = spawn(cmd, args, { cwd: ROOT });
+    liveChildren.add(child);
     let out = "";
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; onTimeout(); child.kill("SIGKILL"); }, timeoutS * 1000);
     const sink = (chunk: Buffer) => { const t = chunk.toString(); out += t; appendFileSync(log, t); };
     child.stdout.on("data", sink);
     child.stderr.on("data", sink);
-    child.on("close", (code) => { clearTimeout(timer); res({ code: code ?? 1, out, timedOut }); });
+    child.on("close", (code) => { clearTimeout(timer); liveChildren.delete(child); res({ code: code ?? 1, out, timedOut }); });
   });
 }
 
@@ -215,7 +300,10 @@ async function container(
   if (opts.creds) {
     if (!process.env["GH_TOKEN"]) throw new Error("GH_TOKEN is not set; the shipper cannot publish");
     // The shipper runs the TRUSTED pipeline code (origin/develop snapshot, read-only), never the branch's own scripts.
-    args.push("-e", "GH_TOKEN", "-e", "LEARNOS_TRUSTED=/trusted", "-v", `${TRUSTED_DIR}:/trusted:ro`);
+    args.push("-e", "GH_TOKEN", "-e", "LEARNOS_TRUSTED=/trusted", "-v", `${TRUSTED_BIN}:/trusted:ro`);
+    for (const k of SHIPPER_ENV) if (process.env[k]) args.push("-e", k);
+  } else {
+    for (const k of AGENT_ENV) if (process.env[k]) args.push("-e", k);
   }
   if (opts.volumes !== false) for (const v of AGENT_VOLUMES) args.push("-v", v);
   args.push(IMAGE, command);
@@ -260,6 +348,16 @@ function refreshTrusted(): void {
   }
   must(fetchDevelop(TRUSTED_DIR, "refs/remotes/origin/develop"), "trusted fetch");
   must(sh("git", ["checkout", "-q", "-f", "--detach", "origin/develop"], TRUSTED_DIR), "trusted checkout");
+  rmSync(TRUSTED_BIN, { recursive: true, force: true });
+  for (const f of TRUSTED_FILES) {
+    if (!existsSync(join(TRUSTED_DIR, f))) {
+      if (f.startsWith(".github/")) continue; // ship.ts refuses to merge without it (ci-absent)
+      throw new Error(`trusted snapshot of origin/develop has no ${f}`);
+    }
+    mkdirSync(dirname(join(TRUSTED_BIN, f)), { recursive: true });
+    writeFileSync(join(TRUSTED_BIN, f), readFileSync(join(TRUSTED_DIR, f)));
+  }
+  writeFileSync(join(TRUSTED_BIN, "package.json"), '{ "private": true, "type": "module" }\n');
 }
 
 function isGitRepo(dir: string): boolean {
@@ -298,7 +396,7 @@ function identity(): string[] {
 
 /** Commit the gated tree locally (no credentials needed). This is what makes resume lossless. */
 function checkpoint(spec: Spec, dir: string, label: string): string {
-  if (!specFiles(spec.id).includes("package-lock.json")) {
+  if (!specFiles(spec.id, dir).includes("package-lock.json")) {
     if (sh("git", ["cat-file", "-e", `${BASE_BRANCH}:package-lock.json`], dir).code === 0) sh("git", ["checkout", BASE_BRANCH, "--", "package-lock.json"], dir);
     else sh("git", ["rm", "-q", "--cached", "--ignore-unmatch", "package-lock.json"], dir);
   }
@@ -336,7 +434,10 @@ async function agent(spec: Spec, dir: string, agentName: string, prompt: string,
 
 async function gate(spec: Spec, dir: string, logFile: string): Promise<RunResult> {
   log(spec.id, "gate (npm ci + check + test, no model) …");
-  const cmd = "(if [ -f package-lock.json ]; then npm ci --no-audit --no-fund --ignore-scripts --silent; else npm install --no-audit --no-fund --ignore-scripts --silent; fi) && npm run check && npm test";
+  // --loglevel=error, not --silent: --silent also hides npm's own error lines, and then an install
+  // failure (network, lockfile) is indistinguishable from the coder's failure (pipeline simulator, L19).
+  const install = "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund --ignore-scripts --loglevel=error; else npm install --no-audit --no-fund --ignore-scripts --loglevel=error; fi";
+  const cmd = `(${install}) || { echo '${GATE_INSTALL_FAILED}'; exit 97; }; npm run check && npm test`;
   return container(`learnos-${spec.id.toLowerCase()}-gate`, dir, cmd, logFile);
 }
 
@@ -381,30 +482,71 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
   const st = resumed ?? newState(spec);
   if (resumed) log(spec.id, `resuming at phase '${st.phase}' (coder runs ${st.coderRuns}, PR ${st.pr ?? "—"})`);
   st.automatic = 0; // a new run gets a fresh automatic-retry budget
+  if (resumed && spec.status === "pending") {
+    // A human set a stopped spec back to pending (usually after rewriting it): the work and the phase
+    // are kept, the retry budgets start over (audit A-09). The last feedback stays for the coder.
+    st.coderRuns = 0;
+    st.assisted = 0;
+    st.ciRetriggers = 0;
+    log(spec.id, "set back to pending by a human: retry budgets reset, phase and work kept");
+  }
   const dir = ensureWorker(st);
+  if (resumed && st.phase === "coding") rebaseCodingWork(spec, st, dir);
   saveState(st, resumed ? "resume" : "start");
 
   for (let guard = 0; guard < 60; guard++) {
     switch (st.phase) {
       // ---------------------------------------------------------------- coding
       case "coding": {
-        if (st.coderRuns >= MAX_CODER_RUNS) return stop(st, verdict("assisted", "coder_exhausted", `coder failed ${st.coderRuns} times; last:\n${st.feedback.slice(-1500)}`));
         const agentName = ESCALATE && st.coderRuns === MAX_CODER_RUNS - 1 ? "coder-pro" : "coder";
-        const hasWork = sh("git", ["status", "--porcelain"], dir).out !== "" || sh("git", ["rev-list", "--count", `${BASE_BRANCH}..HEAD`], dir).out !== "0";
-        st.coderRuns++;
-        saveState(st, `${agentName} run ${st.coderRuns}`);
-        const prompt =
-          `Implement docs/specs/${spec.id}.md exactly. Read AGENTS.md first. Write the acceptance tests named in the spec, then make npm run check and npm test pass. ` +
-          `Do not touch files outside the spec's 'Files touched' list; never edit docs/specs/QUEUE.md; never run git commit, git stash, git reset or git checkout -- . ` +
-          (hasWork ? `This worker already contains a previous partial implementation (committed and/or in the working tree): continue it, do not start over. ` : "") +
-          `Stop when green.` +
-          (st.feedback ? `\n\nPrevious attempt${agentName === "coder-pro" ? " (by a weaker model)" : ""} failed. Fix exactly this:\n${st.feedback.slice(-6000)}` : "");
-        const c = await agent(spec, dir, agentName, prompt, logFile);
-        if (c.timedOut) { st.feedback = `${agentName} timed out after ${STEP_TIMEOUT_S}s`; saveState(st, "coder timeout"); break; }
+        if (st.gatePending) {
+          // The coder already ran; only the gate was interrupted or failed for infrastructure. Re-run
+          // the gate without paying for another coder call.
+          log(spec.id, "resuming the gate on the coder's previous output");
+        } else {
+          if (st.coderRuns >= MAX_CODER_RUNS) return stop(st, verdict("assisted", "coder_exhausted", `coder failed ${st.coderRuns} times; last:\n${st.feedback.slice(-1500)}`));
+          const hasWork = sh("git", ["status", "--porcelain"], dir).out !== "" || sh("git", ["rev-list", "--count", `${BASE_BRANCH}..HEAD`], dir).out !== "0";
+          st.coderRuns++;
+          saveState(st, `${agentName} run ${st.coderRuns}`);
+          const prompt =
+            `Implement docs/specs/${spec.id}.md exactly. Read AGENTS.md first. Write the acceptance tests named in the spec, then make npm run check and npm test pass. ` +
+            `Do not touch files outside the spec's 'Files touched' list; never edit docs/specs/QUEUE.md; never run git commit, git stash, git reset or git checkout -- . ` +
+            (hasWork ? `This worker already contains a previous partial implementation (committed and/or in the working tree): continue it, do not start over. ` : "") +
+            `Stop when green.` +
+            (st.feedback ? `\n\nPrevious attempt${agentName === "coder-pro" ? " (by a weaker model)" : ""} failed. Fix exactly this:\n${st.feedback.slice(-6000)}` : "");
+          const c = await agent(spec, dir, agentName, prompt, logFile);
+          if (c.timedOut) { st.feedback = `${agentName} timed out after ${STEP_TIMEOUT_S}s`; saveState(st, "coder timeout"); break; }
+          st.gatePending = true;
+          saveState(st, `${agentName} finished; gate pending`);
+        }
         const g = await gate(spec, dir, logFile);
-        if (g.code !== 0) { st.feedback = `Deterministic gate failed:\n${g.out.slice(-6000)}`; saveState(st, "gate failed"); log(spec.id, "gate FAILED"); break; }
-        checkpoint(spec, dir, `gated after ${agentName} run ${st.coderRuns}`);
+        if (g.code !== 0) {
+          const infra = classifyGateFailure(g.out, touchesDeps(spec.id, dir));
+          if (infra) {
+            // Not the coder's failure: keep the coder's output and retry only the gate.
+            saveState(st, `gate failed for infrastructure: ${infra.code}`);
+            if (infra.category !== "automatic") return stop(st, infra);
+            const v = await automaticRetry(spec, st, `gate infrastructure: ${infra.reason}`);
+            if (v) return stop(st, v);
+            break;
+          }
+          st.gatePending = false;
+          st.feedback = `Deterministic gate failed:\n${g.out.slice(-6000)}`;
+          saveState(st, "gate failed");
+          log(spec.id, "gate FAILED");
+          break;
+        }
+        st.gatePending = false;
+        checkpoint(spec, dir, `gated after coder run ${st.coderRuns}`);
         if (changedPaths(dir).length === 0) { st.feedback = "The tree has no changes relative to develop: nothing was implemented."; saveState(st, "empty diff"); break; }
+        const conformance = specConformance(spec, dir, g.out);
+        if (conformance.findings.length) {
+          st.feedback = `The gate passed, but the delivery does not match docs/specs/${spec.id}.md:\n- ${conformance.findings.join("\n- ")}\nDeliver every file and every acceptance test the spec names.`;
+          saveState(st, `spec conformance failed (${conformance.findings.length})`);
+          log(spec.id, `spec conformance FAILED: ${conformance.findings[0]}`);
+          break;
+        }
+        if (conformance.skipped.length) log(spec.id, `note: acceptance tests skipped by the gate (need CI/runtime evidence): ${conformance.skipped.join("; ")}`);
         st.phase = "gated";
         st.feedback = "";
         saveState(st, "gate passed; checkpoint committed");
@@ -526,6 +668,20 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
   return stop(st, verdict("human", "loop_guard", "the state machine did not converge in 60 steps"));
 }
 
+/**
+ * On resume in the coding phase, move the unfinished work onto the latest develop when that is clean:
+ * a human who fixed the base (lockfile, broken package.json) and set the spec back to pending must not
+ * see the gate fail again on the old base. Conflicts are left for syncWithDevelop after review.
+ */
+function rebaseCodingWork(spec: Spec, st: SpecState, dir: string): void {
+  if (fetchDevelop(dir, `refs/heads/${BASE_BRANCH}`).code !== 0) return;
+  if (sh("git", ["merge-base", "--is-ancestor", BASE_BRANCH, "HEAD"], dir).code === 0) return;
+  if (sh("git", ["status", "--porcelain"], dir).out) checkpoint(spec, dir, "unfinished work before resume");
+  const rb = sh("git", ["-c", "core.editor=true", "rebase", "-q", BASE_BRANCH], dir);
+  if (rb.code === 0) { log(spec.id, "resume: unfinished work rebased onto the latest develop"); saveState(st, "coding work rebased onto develop"); }
+  else sh("git", ["rebase", "--abort"], dir);
+}
+
 /** Rebase the committed work on the latest develop. Clean rebase = automatic; conflicts = integrator (assisted). */
 async function syncWithDevelop(spec: Spec, st: SpecState, dir: string, logFile: string): Promise<"ok" | "needs-review" | "retry" | Verdict> {
   if (sh("git", ["status", "--porcelain"], dir).out) checkpoint(spec, dir, "uncommitted leftovers before sync");
@@ -541,6 +697,8 @@ async function syncWithDevelop(spec: Spec, st: SpecState, dir: string, logFile: 
     if (lost.length) return verdict("human", "risk_of_losing_commits", `after rebase these spec paths no longer differ from develop: ${lost.join(", ")}`);
     const g = await gate(spec, dir, logFile);
     if (g.code === 0) { saveState(st, "clean rebase on develop + gate ok"); return "ok"; }
+    const infra = classifyGateFailure(g.out, touchesDeps(spec.id, dir));
+    if (infra) return infra.category === "automatic" ? ((await automaticRetry(spec, st, infra.reason)) ?? "retry") : infra;
     // Tests passed before and fail after integration → assisted.
     const r = await integrate(spec, st, dir, logFile, null, `After a clean rebase onto develop the gate fails:\n${g.out.slice(-5000)}`);
     return r === "ok" ? "needs-review" : r;
@@ -571,7 +729,7 @@ async function integrate(spec: Spec, st: SpecState, dir: string, logFile: string
   if (stash) return verdict("human", "risk_of_losing_commits", `integrator left stash entries (work not in the branch):\n${stash}`);
   if (onto && sh("git", ["merge-base", "--is-ancestor", onto, "HEAD"], dir).code !== 0) return verdict("assisted", "integration_incomplete", `HEAD does not contain ${onto}`);
   const g = await gate(spec, dir, logFile);
-  if (g.code !== 0) return verdict("assisted", "integration_red", `gate still fails after integration:\n${g.out.slice(-2000)}`);
+  if (g.code !== 0) return classifyGateFailure(g.out, touchesDeps(spec.id, dir)) ?? verdict("assisted", "integration_red", `gate still fails after integration:\n${g.out.slice(-2000)}`);
   checkpoint(spec, dir, `integrated (${onto ?? "fix after rebase"})`);
   return "ok";
 }
@@ -586,19 +744,35 @@ async function fixAfterCi(spec: Spec, st: SpecState, dir: string, logFile: strin
   const head = sh("git", ["rev-parse", "HEAD"], dir).out;
   await agent(spec, dir, "tester", `CI failed on this commit although the local gate passed. Failing checks: ${failed.join("; ")}\n${String(m["summary"] ?? "")}\n${String(m["urls"] ?? "")}\nReproduce locally (CI runs: npm ci, npm run check, npm test, the src/ dependency-rule grep, actionlint) and make the smallest fix. Never weaken a test. Do not commit.`, logFile);
   const g = await gate(spec, dir, logFile);
-  if (g.code !== 0) return verdict("assisted", "ci_red", `gate fails after the CI fix attempt:\n${g.out.slice(-1500)}`);
+  if (g.code !== 0) return classifyGateFailure(g.out, touchesDeps(spec.id, dir)) ?? verdict("assisted", "ci_red", `gate fails after the CI fix attempt:\n${g.out.slice(-1500)}`);
   checkpoint(spec, dir, "fix after CI failure");
   if (sh("git", ["rev-parse", "HEAD"], dir).out === head) return verdict("human", "ci_differs_from_local", `CI fails (${failed.join("; ")}) but the local gate passes and the tester changed nothing`);
   return "ok";
 }
 
+function specConformance(spec: Spec, dir: string, gateOutput: string): { findings: string[]; skipped: string[] } {
+  const contract = parseSpecContract(readSpec(spec.id, dir));
+  const headFiles = new Set(sh("git", ["ls-files"], dir).out.split(/\r?\n/).filter(Boolean));
+  const testSources = [...headFiles]
+    .filter((f) => f.startsWith("tests/") && /\.(ts|js|mjs)$/.test(f))
+    .map((f) => readFileSync(join(dir, f), "utf8"))
+    .join("\n");
+  return {
+    findings: conformanceFindings(contract, headFiles, changedPaths(dir), testSources, gateOutput),
+    skipped: skippedAcceptance(contract, gateOutput),
+  };
+}
+
 function safetyScan(spec: Spec, dir: string) {
+  const show = (rev: string) => { const r = sh("git", ["show", `${rev}:package.json`], dir); return r.code === 0 ? r.out : null; };
   return prePublish({
+    packageJsonBase: show(BASE_BRANCH),
+    packageJsonHead: show("HEAD"),
     changes: parseNameStatus(sh("git", ["diff", "--name-status", "-M", `${BASE_BRANCH}...HEAD`], dir).out),
     unifiedDiff: sh("git", ["diff", `${BASE_BRANCH}...HEAD`], dir).out,
     testCasesBase: testCaseCount(dir, BASE_BRANCH),
     testCasesHead: testCaseCount(dir, "HEAD"),
-    specFiles: specFiles(spec.id),
+    specFiles: specFiles(spec.id, dir),
     stashEntries: sh("git", ["stash", "list"], dir).out.split(/\r?\n/).filter(Boolean).length,
   });
 }
@@ -607,7 +781,7 @@ async function automaticRetry(spec: Spec, st: SpecState, what: string): Promise<
   st.automatic++;
   saveState(st, `automatic retry ${st.automatic}: ${what.slice(0, 200)}`);
   if (st.automatic > MAX_AUTOMATIC) return verdict("automatic", "automatic_exhausted", `${what} (after ${MAX_AUTOMATIC} retries)`);
-  const wait = backoffMs(st.automatic, 15_000, 300_000);
+  const wait = backoffMs(st.automatic, AUTOMATIC_BACKOFF_MS, 300_000);
   log(spec.id, `${what.split("\n")[0]} → retry in ${Math.round(wait / 1000)}s (automatic)`);
   await sleep(wait);
   return null;
@@ -632,9 +806,23 @@ function stop(st: SpecState, v: Verdict): Outcome {
 // ---------------------------------------------------------------------------
 
 async function pushStatus(): Promise<void> {
-  if (!process.env["GH_TOKEN"]) return;
-  const r = await container("learnos-status", ROOT, "node --experimental-strip-types --no-warnings /trusted/scripts/ship.ts push-status", join(LOG_DIR, "status.log"), { creds: true, volumes: false, timeoutS: 300 });
+  if (!publishing() || !existsSync(join(STATUS_DIR, ".git"))) return;
+  const r = await container("learnos-status", STATUS_DIR, "node --experimental-strip-types --no-warnings /trusted/scripts/ship.ts push-status", join(LOG_DIR, "status.log"), { creds: true, volumes: false, timeoutS: 300 });
   if (!/RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out)) console.warn("warn: could not push queue status:\n" + r.out.slice(-600));
+}
+
+export function repoSlugOf(url: string): string | null {
+  const m = url.trim().match(/github\.com[:/]([^/]+)\/([^/]+?)(\.git)?\/?$/i);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** Refuses to run when LEARNOS_EXPECTED_REPO is set and origin points anywhere else. */
+function assertExpectedRepo(): void {
+  if (!EXPECTED_REPO) return;
+  const slug = repoSlugOf(originUrl());
+  if (slug?.toLowerCase() !== EXPECTED_REPO.toLowerCase()) {
+    throw new Error(`origin is '${slug ?? originUrl()}', but LEARNOS_EXPECTED_REPO is '${EXPECTED_REPO}'. Refusing to run.`);
+  }
 }
 
 function acquireLock(): void {
@@ -666,11 +854,17 @@ async function cmdRun(argv: string[]): Promise<void> {
     }
     return;
   }
+  assertExpectedRepo();
   const ps = sh("docker", ["ps", "--filter", "name=learnos-", "--format", "{{.Names}}"]);
   if (ps.code !== 0) throw new Error(`Docker daemon not reachable (is Docker Desktop running?):\n${ps.out}`);
   if (ps.out) throw new Error(`containers still running from a previous run:\n${ps.out}\nInspect with docker logs, then docker rm -f them (worker state is kept).`);
   acquireLock();
-  const onSignal = () => { for (const n of liveContainers) dockerRm(n); releaseLock(); console.log("\ninterrupted: state persisted; the next run resumes."); process.exit(130); };
+  const onSignal = () => {
+    // Kill the docker clients first: a container whose client is still starting would otherwise be
+    // created after `docker rm -f` and outlive the scheduler (found by the pipeline simulator, L10).
+    for (const c of liveChildren) c.kill("SIGTERM");
+    for (const n of liveContainers) dockerRm(n);
+    releaseLock(); console.log("\ninterrupted: state persisted; the next run resumes."); process.exit(130); };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
   mkdirSync(LOG_DIR, { recursive: true });
@@ -681,6 +875,7 @@ async function cmdRun(argv: string[]): Promise<void> {
   try {
     refreshTrusted();
     for (;;) {
+      refreshStatusRepo();
       const ready = eligible(parseQueue(), only).filter((s) => !running.has(s.id) && !attempted.has(s.id));
       while (running.size < workers && ready.length) {
         const spec = ready.shift()!;
@@ -717,6 +912,9 @@ async function cmdRun(argv: string[]): Promise<void> {
 }
 
 function cmdStatus(): void {
+  if (publishing() && existsSync(join(STATUS_DIR, ".git"))) {
+    try { refreshStatusRepo(); } catch { console.log("(could not refresh the status clone; showing the last known state)"); }
+  }
   for (const s of parseQueue()) {
     const st = loadState(s.id);
     const extra = st ? `  [phase=${st.phase} coder=${st.coderRuns} assisted=${st.assisted} pr=${st.pr ?? "—"}]` : "";
@@ -748,8 +946,39 @@ function cmdClean(argv: string[]): void {
   console.log("removed all worker clones, pipeline state and learnos-* containers");
 }
 
-const [cmd = "status", ...rest] = process.argv.slice(2);
-if (cmd === "run") await cmdRun(rest);
-else if (cmd === "status") cmdStatus();
-else if (cmd === "clean") cmdClean(rest);
-else { console.error("usage: scheduler.ts run|status|clean"); process.exit(2); }
+/**
+ * Traceability check of the checkout (promotion criterion 4): for every spec in the queue, the files the
+ * spec creates exist and every named acceptance test exists in tests/. With --run-tests, also runs
+ * `npm test` and reports named tests that fail or are skipped. Exit code 1 if any `done` spec fails.
+ */
+function cmdAudit(argv: string[]): void {
+  const headFiles = new Set(sh("git", ["ls-files"]).out.split(/\r?\n/).filter(Boolean));
+  const testSources = [...headFiles].filter((f) => f.startsWith("tests/") && /\.(ts|js|mjs)$/.test(f)).map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
+  let output = "";
+  if (argv.includes("--run-tests")) {
+    const r = spawnSync("npm", ["test"], { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32" });
+    output = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  }
+  let failedDone = 0;
+  for (const s of parseQueue()) {
+    const contract = parseSpecContract(readSpec(s.id));
+    const findings = conformanceFindings({ ...contract, listedFiles: [] }, headFiles, [], testSources, output);
+    const skipped = output ? skippedAcceptance(contract, output) : [];
+    const verdictText = findings.length ? "NON-CONFORMANT" : skipped.length ? "UNVERIFIED (skipped)" : output ? "conformant (tests ran)" : "conformant (static)";
+    if (s.status === "done" && findings.length) failedDone++;
+    console.log(`${s.id.padEnd(6)} ${s.status.padEnd(8)} ${verdictText}  [${contract.newFiles.length} new files, ${contract.acceptanceTests.length} named tests]`);
+    for (const f of findings) console.log(`         - ${f}`);
+    for (const k of skipped) console.log(`         ~ skipped: "${k}"`);
+  }
+  if (failedDone) { console.log(`\n${failedDone} spec(s) marked done are non-conformant.`); process.exitCode = 1; }
+}
+
+const invokedDirectly = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) {
+  const [cmd = "status", ...rest] = process.argv.slice(2);
+  if (cmd === "run") await cmdRun(rest);
+  else if (cmd === "status") cmdStatus();
+  else if (cmd === "clean") cmdClean(rest);
+  else if (cmd === "audit") cmdAudit(rest);
+  else { console.error("usage: scheduler.ts run|status|clean|audit"); process.exit(2); }
+}

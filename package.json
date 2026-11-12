@@ -29,7 +29,9 @@
     "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "queue": "node --import tsx scripts/scheduler.ts"
+    "queue": "node --import tsx scripts/scheduler.ts",
+    "pipeline:sim": "node --experimental-strip-types --no-warnings scripts/pipeline-sim/run.ts",
+    "pipeline:sandbox": "node --experimental-strip-types --no-warnings scripts/pipeline-sim/sandbox.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.80.0",

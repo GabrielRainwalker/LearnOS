@@ -137,3 +137,105 @@ describe("classification", () => {
     assert.equal(statusFor({ category: "human", code: "ci_absent", reason: "" }, true), "blocked");
   });
 });
+
+// ---------------------------------------------------------------------------
+// R1 (audit 2026-11-11): A-02, A-08, A-13
+// ---------------------------------------------------------------------------
+import {
+  classifyGateFailure,
+  GATE_INSTALL_FAILED,
+  conformanceFindings,
+  declaresTest,
+  packageGateChanges,
+  parseSpecContract,
+  skippedAcceptance,
+} from "../../scripts/pipeline/policy.ts";
+
+describe("A-02: the gate definition is protected", () => {
+  const base = { unifiedDiff: "", testCasesBase: 10, testCasesHead: 10, specFiles: [] as string[], stashEntries: 0 };
+  it("changing package.json scripts requires a human merge", () => {
+    const v = prePublish({
+      ...base,
+      changes: [{ status: "M", path: "package.json" }],
+      packageJsonBase: JSON.stringify({ scripts: { test: "node --test" } }),
+      packageJsonHead: JSON.stringify({ scripts: { test: "exit 0" } }),
+    });
+    assert.equal(v.requiresHumanMerge?.code, "permission_or_infra_change");
+    assert.match(v.requiresHumanMerge!.reason, /package\.json#scripts/);
+  });
+  it("adding a dependency is not a gate change", () => {
+    assert.deepEqual(packageGateChanges(JSON.stringify({ scripts: { a: "x" }, devDependencies: {} }), JSON.stringify({ scripts: { a: "x" }, devDependencies: { y: "1" } })), []);
+  });
+  it("tsconfig and the canonical oracle are protected paths", () => {
+    assert.deepEqual(protectedPathsTouched([{ status: "M", path: "tsconfig.json" }, { status: "M", path: "tests/core/ponder.test.ts" }, { status: "M", path: "tests/fixtures/ponder_bragg_2theta.json" }, { status: "M", path: "tests/core/vary.test.ts" }]), ["tests/core/ponder.test.ts", "tests/fixtures/ponder_bragg_2theta.json", "tsconfig.json"]);
+  });
+});
+
+describe("A-08: spec conformance", () => {
+  const md = [
+    "# S-99 — x", "## Goal", "g", "## Files touched",
+    "- src/a.ts (new: thing)", "- `tests/a.test.ts` (new)", "- package.json (edit: scripts)", "- any file Biome reformats (format only)",
+    "## Acceptance tests", '- tests/a.test.ts: `it("does A")`, `it("does \\"B\\"")`', "## Non-goals", "n",
+  ].join("\n");
+  const contract = parseSpecContract(md);
+  it("parses new files, listed files and acceptance names (prose lines ignored)", () => {
+    assert.deepEqual(contract, { newFiles: ["src/a.ts", "tests/a.test.ts"], listedFiles: ["src/a.ts", "tests/a.test.ts", "package.json"], acceptanceTests: ["does A", 'does "B"'] });
+  });
+  it("reproduces S-10: a lockfile-only delivery is non-conformant", () => {
+    const s10 = parseSpecContract([
+      "## Files touched", "- package.json (edit)", "- package-lock.json (new — run npm install)", "- biome.json (new)", "- tests/core/properties.test.ts (new)",
+      "## Acceptance tests", '- `it("property X holds for every generated input")`', "## Non-goals",
+    ].join("\n"));
+    const f = conformanceFindings(s10, new Set(["package.json", "package-lock.json"]), ["package-lock.json"], "", "");
+    assert.deepEqual(f, [
+      "missing new file listed by the spec: biome.json",
+      "missing new file listed by the spec: tests/core/properties.test.ts",
+      'acceptance test not found in tests/: "property X holds for every generated input"',
+    ]);
+  });
+  it("a complete delivery passes; a failing named test is reported; skipped ones are listed", () => {
+    const head = new Set(["src/a.ts", "tests/a.test.ts"]);
+    const src = 'it("does A", ()=>{}); it("does \\"B\\"", ()=>{})'.replace(/\\"/g, '"');
+    assert.deepEqual(conformanceFindings(contract, head, ["src/a.ts"], src, "✔ does A\n✔ does \"B\""), []);
+    assert.deepEqual(conformanceFindings(contract, head, ["src/a.ts"], src, "✖ does A (3ms)"), ['acceptance test fails: "does A"']);
+    assert.deepEqual(skippedAcceptance(contract, "﹣ does A # SKIP"), ["does A"]);
+  });
+  it("a name that only appears inside a string is not a declared test", () => {
+    const src = 'const doc = "see it(\\"does A\\") in the spec";\nit("does B", () => {});\ntest.skip(\'does C\', () => {});';
+    assert.equal(declaresTest(src, "does A"), false);
+    assert.equal(declaresTest(src, "does B"), true);
+    assert.equal(declaresTest(src, "does C"), true);
+    assert.equal(declaresTest('it("has (parens) and [brackets] + dots.", () => {})', "has (parens) and [brackets] + dots."), true);
+  });
+  it("nothing listed changed is a finding", () => {
+    assert.deepEqual(conformanceFindings({ newFiles: [], listedFiles: ["src/a.ts"], acceptanceTests: [] }, new Set(), ["README.md"], "", ""), ["none of the files listed under 'Files touched' changed"]);
+  });
+});
+
+describe("A-13: gate failures that are not the coder's", () => {
+  it("npm ci lockfile mismatch on a spec that does not touch deps → human, not coder", () => {
+    const v = classifyGateFailure("npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.\nnpm error Missing: @esbuild/aix-ppc64@0.28.2 from lock file", false);
+    assert.equal(v?.code, "lockfile_out_of_sync");
+    assert.equal(v?.category, "human");
+  });
+  it("the same mismatch on a spec that changes dependencies is the coder's", () => {
+    assert.equal(classifyGateFailure("npm error code EUSAGE\nMissing: x@1 from lock file", true), null);
+  });
+  it("registry/network errors are automatic; failing tests and type errors are the coder's", () => {
+    assert.equal(classifyGateFailure("npm error code ETIMEDOUT\nnpm error network request failed", false)?.category, "automatic");
+    assert.equal(classifyGateFailure("✖ verifies exact sums\nAssertionError", false), null);
+    assert.equal(classifyGateFailure("src/a.ts(3,1): error TS2322: Type 'x'", false), null);
+  });
+  it("Docker unreachable is automatic; disk full is human", () => {
+    assert.equal(classifyGateFailure("Cannot connect to the Docker daemon at unix:///var/run/docker.sock", false)?.category, "automatic");
+    assert.equal(classifyGateFailure("write ENOSPC: no space left on device", false)?.category, "human");
+  });
+  it("any other install failure on a spec that does not touch deps is human; with deps it is the coder's", () => {
+    const out = `npm error code E401\nnpm error Unable to authenticate\n${GATE_INSTALL_FAILED}`;
+    assert.equal(classifyGateFailure(out, false)?.code, "install_failed");
+    assert.equal(classifyGateFailure(out, true), null);
+  });
+  it("a failing test after a successful install is still the coder's", () => {
+    assert.equal(classifyGateFailure("added 0 packages\n✖ feature works\nnot ok 1 - feature works", false), null);
+  });
+});

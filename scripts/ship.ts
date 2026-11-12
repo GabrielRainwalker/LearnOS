@@ -33,6 +33,10 @@ const CI_TIMEOUT_MS = Number(process.env["LEARNOS_CI_TIMEOUT_MS"] ?? 40 * 60_000
 const CI_STALL_MS = Number(process.env["LEARNOS_CI_STALL_MS"] ?? 12 * 60_000);
 const POLL_MS = Number(process.env["LEARNOS_CI_POLL_MS"] ?? 20_000);
 const TOKEN = process.env["GH_TOKEN"] ?? "";
+/** REST base. Default github.com; overridable for GitHub Enterprise or the local pipeline simulator. */
+const API = (process.env["LEARNOS_GITHUB_API"] ?? "https://api.github.com").replace(/\/$/, "");
+/** When set (owner/name), refuse to act on any other repository. */
+const EXPECTED_REPO = process.env["LEARNOS_EXPECTED_REPO"] ?? "";
 
 type Json = Record<string, unknown>;
 
@@ -69,9 +73,13 @@ async function gitRetry(args: string[]): Promise<{ code: number; out: string }> 
 
 function repoSlug(): string {
   const url = git(["remote", "get-url", "origin"]).out;
-  const m = url.match(/github\.com[:/]([^/]+)\/([^/.]+?)(\.git)?$/i);
+  const m = url.match(/github\.com[:/]([^/]+)\/([^/]+?)(\.git)?\/?$/i);
   if (!m) throw new Error(`origin is not a GitHub remote: ${url}`);
-  return `${m[1]}/${m[2]}`;
+  const slug = `${m[1]}/${m[2]}`;
+  if (EXPECTED_REPO && slug.toLowerCase() !== EXPECTED_REPO.toLowerCase()) {
+    result({ outcome: "halt", verdict: { category: "human", code: "unexpected_repository", reason: `origin is ${slug}, expected ${EXPECTED_REPO}` } });
+  }
+  return slug;
 }
 
 function currentBranch(): string {
@@ -87,6 +95,9 @@ function currentBranch(): string {
 async function api(method: string, path: string, body?: Json): Promise<{ status: number; data: any }> {
   if (!TOKEN) throw new Error("GH_TOKEN missing: ship.ts must run in the shipper container");
   if (/\/(branches\/main|git\/refs\/heads\/main)\b/.test(path)) throw new Error("ship.ts never touches main");
+  if (EXPECTED_REPO && path.startsWith("/repos/") && !path.toLowerCase().startsWith(`/repos/${EXPECTED_REPO.toLowerCase()}/`)) {
+    throw new Error(`refusing API call outside ${EXPECTED_REPO}`);
+  }
   let lastErr = "";
   for (let i = 0; i < 5; i++) {
     try {
@@ -95,7 +106,7 @@ async function api(method: string, path: string, body?: Json): Promise<{ status:
         headers: { authorization: `Bearer ${TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "learnos-shipper" },
       };
       if (body) init.body = JSON.stringify(body);
-      const res = await fetch(`https://api.github.com${path}`, init);
+      const res = await fetch(`${API}${path}`, init);
       const text = await res.text();
       const data = text ? JSON.parse(text) : null;
       if (res.status >= 500 || (res.status === 403 && /secondary rate limit/i.test(text)) || res.status === 429) {
@@ -337,6 +348,7 @@ async function failedLogTail(slug: string, sha: string): Promise<string> {
 // ---------------------------------------------------------------------------
 
 async function retrigger(expected: string): Promise<void> {
+  repoSlug(); // repository guard
   const branch = currentBranch();
   git(["commit", "-q", "--allow-empty", "-m", "ci: retrigger required checks [pipeline]"]);
   const head = git(["rev-parse", "HEAD"]).out;
@@ -346,6 +358,7 @@ async function retrigger(expected: string): Promise<void> {
 }
 
 async function pushStatus(): Promise<void> {
+  repoSlug(); // repository guard
   if (git(["branch", "--show-current"]).out !== BASE) throw new Error(`push-status runs on ${BASE} only`);
   git(["add", "docs/specs"]);
   const staged = git(["diff", "--cached", "--name-only"]).out.split("\n").filter(Boolean);

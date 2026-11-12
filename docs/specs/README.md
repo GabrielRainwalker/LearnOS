@@ -6,7 +6,7 @@ One file per unit of work, `S-xx.md`, small enough to land in one PR. A spec wit
 
 ```markdown
 # S-xx — <title>
-status: pending | running | review | done | blocked
+status: pending | running | paused | review | done | blocked | superseded
 deps: [S-yy]
 auto-merge: true   # policy: merge into develop automatically after gates + CI; set false to stop at review
 
@@ -31,4 +31,8 @@ Pointers to docs/architecture sections, Pi API docs, V1 behaviour to preserve.
 
 ## Status flow
 
-`pending` → `running` → `done` (merged into develop after required CI). Stops: `paused` (automatic recovery exhausted — the next run resumes by itself), `review` (PR open; needs a human merge: infra/permission change or auto-merge off), `blocked` (assisted recovery exhausted or a human-category failure; reason in `.opencode/state/logs/S-xx-blocked.txt`). Setting `blocked`/`review` back to `pending` resumes from the saved phase; `npm run queue -- clean S-xx` restarts from scratch.
+`pending` → `running` → `done` (merged into develop after required CI). Stops: `paused` (automatic recovery exhausted — the next run resumes by itself), `review` (PR open; needs a human merge: infra/permission change or auto-merge off), `blocked` (assisted recovery exhausted or a human-category failure; reason in `.opencode/state/logs/S-xx-blocked.txt`). Setting `blocked`/`review` back to `pending` resumes from the saved phase with fresh retry budgets; `npm run queue -- clean S-xx` restarts from scratch. `superseded` = replaced by another spec (named in its `status:` line); never run again.
+
+## Delivery contract (checked by the scheduler)
+
+After the gate passes, the scheduler compares the delivery with this file before the reviewer runs: every path marked `(new…)` under **Files touched** must exist, at least one listed path must change, and every `it("…")` named under **Acceptance tests** must be declared in `tests/` and must not fail. A mismatch goes back to the coder as feedback. `npm run queue -- audit [--run-tests]` runs the same check over every spec in the queue.
