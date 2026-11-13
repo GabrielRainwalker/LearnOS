@@ -11,11 +11,20 @@
 | S-07 | Schedule + `/retrieve` sessions (three retrievals → archived) | done | S-03 | true |
 | S-08 | `/contest`: reviews of verification/diagnosis with history | done | S-03 | true |
 | S-09 | Runtime layer test: Pi SDK + stub model saying "marco como fluente" | done | S-01, S-03 | true |
-| S-10 | Tooling: Biome, fast-check property tests, lockfile, CI steps | blocked | — | true |
+| S-10 | Tooling: Biome, fast-check property tests, lockfile, CI steps | superseded | — | true |
 | S-11 | Persist `currentItem` in the SQLite LearnerStore | done | S-02, S-03 | true |
 | S-12 | Re-land S-10 tooling: Biome, fast-check property tests, CI steps | review | — | true |
 | S-13 | Runtime (Pi) tests actually run: fix stale `/study` binding + CI job | pending | S-12 | true |
+| S-14 | Persist taint, retrieval sitting, attempt phase and item (migration 3) | pending | S-13 | true |
+| S-15 | Invariant 4 hardened: no expected value or hidden cue before a reveal | pending | S-14 | true |
+| S-16 | Only a real production is an attempt; reveal needs two real attempts | pending | S-15 | true |
+| S-17 | Schedule reachable from the product + `/resume` after a restart | pending | S-16 | true |
+| S-18 | Contest decisions faithful to the attempt + `/contest-decide` | pending | S-17 | true |
+| S-19 | Catalog: hidden cues for Bragg targets + lineage for derived practices | pending | S-15 | true |
+| S-20 | Runtime evidence: source stripping, tool veto, attempt capture, `/resume` | pending | S-17 | true |
 
 Done: M0 scaffold (core types, policy, controller, crystallography pack, ponder fixture) — on branch `v2/pi`.
 
-S-10 is `blocked`, not done: only its lockfile reached develop (integrator stash was never restored); S-12 re-lands it. S-01 and S-09 acceptance (the four skipped runtime tests) has no passing evidence on develop until S-13 is green.
+Regularization order (audit 2026-11-11, `LEARN_OS/Learning_OS_v2_Auditoria_2026-11-11.md`, plan R0–R11): PR #13 (complete lockfile) and PR #14 (pipeline fixes) are merged by a human before any spec runs. S-12 (Biome reformat) already has PR #16 open and is merged by a human right after those three, before any other spec runs, so every later spec is written on formatted code. Then S-13 → S-14 → S-15 → S-16 → S-17 → S-18, with S-19 after S-15 and S-20 after S-17 in parallel. The chain is serial on purpose: S-14…S-18 all edit `src/core/controller.ts`. S-14 owns the only migration of the batch (version 3).
+
+S-10 is `superseded`: only its lockfile reached develop (integrator stash was never restored); S-12 re-lands it. S-01 and S-09 acceptance (the four skipped runtime tests) has no passing evidence on develop until S-13 is green.
