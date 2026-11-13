@@ -25,9 +25,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: package.json
-      # `npm ci` once package-lock.json is committed (spec S-10).
-      - run: npm install --no-audit --no-fund --ignore-scripts
+          cache-dependency-path: package-lock.json
+      # Reproducible install: fails if package-lock.json is incomplete or out of sync with package.json.
+      - run: npm ci --no-audit --no-fund --ignore-scripts
       - run: npm run check
       - run: npm test
       - name: dependency rule — src/ must not import Pi or extensions/
