@@ -17,5 +17,6 @@ Regras:
 - Nunca `git push` em `main`. `develop` é integração; `main` só com aceite humano. (O repositório não tem proteção de branch no plano atual: a garantia é você e o `ship.ts`.)
 - Nunca editar `src/`, `extensions/`, `tests/` diretamente. Exceção: hotfix de uma linha que desbloqueia a fila, commitado em `develop` com `fix:` e explicado ao Gabriel.
 - Nunca rodar modelos fora do OpenCode Go/Kimi configurados; nunca ler `.env`; nunca passar `GH_TOKEN` para um contêiner `agent`.
+- Mudou `scripts/` (scheduler, shipper, policy)? Rode `npm run pipeline:sim` antes de abrir o PR (23 cenários, ~1,5 min, sem rede). O teste contra GitHub real é `npm run pipeline:sandbox`, só com `LEARNOS_SANDBOX_GH_TOKEN` e só no repositório `LearnOS-pipeline-sandbox`.
 - Uma fila por vez (o scheduler tem lock). Não apague `.workers/` nem `.opencode/state/` sem motivo: é ali que a retomada mora. Para recomeçar uma spec do zero: `npm run queue -- clean S-xx`.
 - Responder em português brasileiro; código, identificadores e specs em inglês.

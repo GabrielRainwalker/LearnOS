@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Pipeline simulator: a stand-in for the `docker` CLI that runs "containers" as local processes.
+# Supports exactly what scripts/scheduler.ts uses: run, ps, rm -f. Mounts are path-mapped:
+# /work → the -v source for /work, /trusted → the -v source for /trusted. Named volumes are ignored.
+# The process environment is rebuilt from scratch (env -i) + `-e` flags, so a value only reaches a
+# "container" when the scheduler passes it explicitly — the same isolation as real Docker.
+set -euo pipefail
+STATE="${LEARNOS_SIM_STATE:?LEARNOS_SIM_STATE not set}"
+mkdir -p "$STATE/containers"
+cmd="${1:-}"; shift || true
+
+alive() { local f="$STATE/containers/$1.pid"; [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null; }
+
+case "$cmd" in
+  ps)
+    fmt="{{.Names}}"; filter=""; all=0
+    while [ $# -gt 0 ]; do case "$1" in
+      --filter) filter="${2#name=}"; shift 2;; --format) fmt="$2"; shift 2;; -a) all=1; shift;; *) shift;; esac; done
+    for f in "$STATE"/containers/*.pid; do
+      [ -e "$f" ] || continue; n="$(basename "$f" .pid)"
+      case "$n" in "$filter"*) ;; *) continue;; esac
+      if alive "$n" || [ $all = 1 ]; then
+        if [[ "$fmt" == *Status* ]]; then printf '%s\tUp\n' "$n"; else printf '%s\n' "$n"; fi
+      fi
+    done ;;
+  rm)
+    [ "${1:-}" = "-f" ] && shift
+    for n in "$@"; do
+      f="$STATE/containers/$n.pid"
+      if [ -f "$f" ]; then kill -TERM -- "-$(cat "$f")" 2>/dev/null || true; sleep 0.2; kill -KILL -- "-$(cat "$f")" 2>/dev/null || true; rm -f "$f"; fi
+    done ;;
+  run)
+    name=""; work=""; trusted=""; wd="/work"; envs=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --rm|-T|-i|-t) shift;;
+        --name) name="$2"; shift 2;;
+        -w) wd="$2"; shift 2;;
+        -v) src="${2%%:*}"; rest="${2#*:}"; dst="${rest%%:*}"
+            case "$dst" in /work) work="$src";; /trusted) trusted="$src";; esac; shift 2;;
+        -e) envs+=("$2"); shift 2;;
+        -*) shift;;
+        *) break;;
+      esac
+    done
+    image="$1"; shift; command="$*"
+    [ -n "$work" ] || { echo "sim docker: no /work mount" >&2; exit 125; }
+    [ -n "$trusted" ] && command="${command//\/trusted\//$trusted/}"
+    command="${command//\/work\//$work/}"
+    exported=("PATH=${LEARNOS_SIM_BIN}:$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin" "HOME=${LEARNOS_SIM_HOME}" "GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL}" "TMPDIR=${TMPDIR:-/tmp}" "LEARNOS_SIM_STATE=${STATE}")
+    for e in "${envs[@]}"; do
+      if [[ "$e" == *=* ]]; then k="${e%%=*}"; v="${e#*=}"; else k="$e"; v="${!e-}"; fi
+      [ -n "$trusted" ] && [ "$v" = "/trusted" ] && v="$trusted"
+      exported+=("$k=$v")
+    done
+    [ -n "$name" ] && echo $$ > "$STATE/containers/$name.pid"
+    cd "$work"
+    exec setsid env -i "${exported[@]}" bash -c "$command"
+    ;;
+  *) echo "sim docker: unsupported command '$cmd'" >&2; exit 125;;
+esac

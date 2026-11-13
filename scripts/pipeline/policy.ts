@@ -88,7 +88,31 @@ export const PROTECTED_PATHS: readonly RegExp[] = [
   /^\.gitattributes$/,
   /^\.gitignore$/,
   /^\.gitleaks/,
+  // The gate itself: type-check configuration and the canonical oracle (AGENTS.md).
+  /^tsconfig[^/]*\.json$/,
+  /^tests\/core\/ponder\.test\.ts$/,
+  /^tests\/fixtures\//,
 ];
+
+/**
+ * `package.json` defines `check` and `test`, which both the worker gate and CI run. A change to its
+ * `scripts` (or `engines`) could neutralise every gate, so it needs a human merge (audit A-02).
+ * Dependency changes are not gate changes. Returns the changed keys.
+ */
+export function packageGateChanges(baseJson: string | null, headJson: string | null): string[] {
+  const read = (text: string | null): Record<string, unknown> => {
+    if (!text) return {};
+    try { return JSON.parse(text) as Record<string, unknown>; } catch { return { __unparseable__: text }; }
+  };
+  const base = read(baseJson);
+  const head = read(headJson);
+  const changed: string[] = [];
+  if ("__unparseable__" in head) return ["package.json (unparseable)"];
+  for (const field of ["scripts", "engines", "type"]) {
+    if (JSON.stringify(base[field] ?? null) !== JSON.stringify(head[field] ?? null)) changed.push(`package.json#${field}`);
+  }
+  return changed;
+}
 
 export function protectedPathsTouched(changes: readonly FileChange[]): string[] {
   const hit = new Set<string>();
@@ -168,6 +192,9 @@ export interface PrePublishInput {
   /** Files the spec explicitly lists under "Files touched" (deletions there are intended). */
   specFiles: readonly string[];
   stashEntries: number;
+  /** package.json at the base and at HEAD (null when absent). */
+  packageJsonBase?: string | null;
+  packageJsonHead?: string | null;
 }
 
 export interface PrePublishVerdict {
@@ -193,12 +220,124 @@ export function prePublish(input: PrePublishInput): PrePublishVerdict {
     return { halt: { category: "human", code: "destructive_operation", reason: destructive.join("; ") }, requiresHumanMerge: null };
   }
   const prot = protectedPathsTouched(input.changes);
+  if (input.changes.some((c) => c.path === "package.json")) {
+    prot.push(...packageGateChanges(input.packageJsonBase ?? null, input.packageJsonHead ?? null));
+  }
   return {
     halt: null,
     requiresHumanMerge: prot.length
       ? { category: "human", code: "permission_or_infra_change", reason: `touches ${prot.join(", ")}` }
       : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Spec conformance (audit A-08: S-10 merged with 1 of its 6 deliverables)
+// ---------------------------------------------------------------------------
+
+export interface SpecContract {
+  /** Paths marked `(new…)` under "Files touched": must exist at HEAD. */
+  newFiles: string[];
+  /** Every concrete path listed under "Files touched". */
+  listedFiles: string[];
+  /** Names inside `it("…")` under "Acceptance tests": must exist in the test sources and not fail. */
+  acceptanceTests: string[];
+}
+
+function section(md: string, heading: string): string {
+  const re = new RegExp(`^## ${heading}\\s*\\r?\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m");
+  return md.match(re)?.[1] ?? "";
+}
+
+/** A concrete repository path (not prose like "any file Biome reformats"). */
+function isPath(token: string): boolean {
+  return /^[\w.@-]+(\/[\w.@*-]+)*$/.test(token) && (token.includes("/") || token.includes(".")) && !token.includes("*");
+}
+
+export function parseSpecContract(md: string): SpecContract {
+  const files = section(md, "Files touched");
+  const newFiles: string[] = [];
+  const listedFiles: string[] = [];
+  for (const line of files.split(/\r?\n/)) {
+    const m = line.match(/^\s*-\s+`?([^\s`(]+)`?\s*(\(([^)]*)\))?/);
+    if (!m || !isPath(m[1]!)) continue;
+    listedFiles.push(m[1]!);
+    if (/^\s*new\b/i.test(m[3] ?? "")) newFiles.push(m[1]!);
+  }
+  const acceptanceTests = [...section(md, "Acceptance tests").matchAll(/\bit\("((?:[^"\\]|\\.)+)"\)/g)].map((m) => m[1]!.replace(/\\"/g, '"'));
+  return { newFiles, listedFiles, acceptanceTests: [...new Set(acceptanceTests)] };
+}
+
+/**
+ * What the worker must deliver for its spec, checked after the gate. Findings go back to the coder
+ * (they are the coder's work), never to a human.
+ */
+export function conformanceFindings(
+  contract: SpecContract,
+  headFiles: ReadonlySet<string>,
+  changedPaths: readonly string[],
+  testSources: string,
+  gateOutput: string,
+): string[] {
+  const findings: string[] = [];
+  for (const f of contract.newFiles) if (!headFiles.has(f)) findings.push(`missing new file listed by the spec: ${f}`);
+  if (contract.listedFiles.length && !changedPaths.some((p) => contract.listedFiles.includes(p))) {
+    findings.push("none of the files listed under 'Files touched' changed");
+  }
+  for (const name of contract.acceptanceTests) {
+    if (!declaresTest(testSources, name)) { findings.push(`acceptance test not found in tests/: "${name}"`); continue; }
+    const failing = gateOutput.split(/\r?\n/).some((l) => /^\s*(✖|not ok\b)/.test(l) && l.includes(name));
+    if (failing) findings.push(`acceptance test fails: "${name}"`);
+  }
+  return findings;
+}
+
+/** True when the sources declare `it("name"` / `test("name"` (any quote style, optional .skip/.todo/.only). */
+export function declaresTest(sources: string, name: string): boolean {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // The literal as it can appear in source: plain, or with its own quote character escaped.
+  const literals = new Set([`"${name}"`, `'${name}'`, `\`${name}\``, `"${name.replace(/"/g, '\\"')}"`, `'${name.replace(/'/g, "\\'")}'`]);
+  const alternatives = [...literals].map(esc).join("|");
+  return new RegExp(`(^|[^\\w.])(it|test)(\\.(skip|todo|only))?\\s*\\(\\s*(${alternatives})`, "m").test(sources);
+}
+
+/** Acceptance tests that the gate reported as skipped (they still need CI/runtime evidence). */
+export function skippedAcceptance(contract: SpecContract, gateOutput: string): string[] {
+  return contract.acceptanceTests.filter((name) =>
+    gateOutput.split(/\r?\n/).some((l) => l.includes(name) && /#\s*SKIP/i.test(l)),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Gate failures that are not the coder's fault (audit A-13)
+// ---------------------------------------------------------------------------
+
+/** Printed by the scheduler's gate when the dependency-install step (npm ci/install) fails. */
+export const GATE_INSTALL_FAILED = "GATE_STEP_FAILED: install";
+const LOCKFILE_RE = /npm (ERR!|error) code EUSAGE|can only install packages when your package\.json and package-lock\.json|Missing: \S+ from lock file|npm (ERR!|error) code ELOCKVERIFY/i;
+const NPM_NETWORK_RE = /npm (ERR!|error) code (ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|E5\d\d|E429)|npm (ERR!|error) network/i;
+const DOCKER_RE = /Cannot connect to the Docker daemon|docker: Error response from daemon|error during connect/i;
+const DISK_RE = /no space left on device|ENOSPC/i;
+
+/**
+ * Classifies a failed deterministic gate. `null` = the code under test failed (coder's job).
+ * `specTouchesDeps` = the spec lists package.json or package-lock.json (then a lockfile mismatch is
+ * the coder's change, not a broken base).
+ */
+export function classifyGateFailure(output: string, specTouchesDeps: boolean): Verdict | null {
+  const tail = output.slice(-12000);
+  if (DISK_RE.test(tail)) return { category: "human", code: "infra_disk_full", reason: "the gate ran out of disk space" };
+  if (DOCKER_RE.test(tail)) return { category: "automatic", code: "infra_docker", reason: "Docker was not reachable during the gate" };
+  if (NPM_NETWORK_RE.test(tail) || (isTransient(tail) && !/✖|not ok\b|error TS\d+/.test(tail))) {
+    return { category: "automatic", code: "infra_network", reason: "dependency install failed on the network" };
+  }
+  if (LOCKFILE_RE.test(tail) && !specTouchesDeps) {
+    return { category: "human", code: "lockfile_out_of_sync", reason: "npm ci rejects the lockfile of the base branch; fix the lockfile on develop (the spec does not touch dependencies)" };
+  }
+  if (tail.includes(GATE_INSTALL_FAILED) && !specTouchesDeps) {
+    return { category: "human", code: "install_failed", reason: "dependency install failed although the spec does not touch dependencies (broken base or infrastructure)" };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

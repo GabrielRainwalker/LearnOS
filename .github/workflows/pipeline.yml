@@ -1,0 +1,25 @@
+name: pipeline
+
+# End-to-end simulation of the spec pipeline (scheduler → gate → reviewer → shipper → CI → merge and every
+# recovery path) against a throwaway local repository and a fake GitHub API. No network, no secrets.
+# Not a required check: changes to scripts/ are never auto-merged, the human reviewer reads this result.
+on:
+  pull_request:
+    branches: [develop]
+    paths: ["scripts/**", ".github/workflows/pipeline.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    name: pipeline simulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run pipeline:sim
