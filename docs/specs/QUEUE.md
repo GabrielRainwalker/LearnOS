@@ -18,7 +18,7 @@
 | S-14 | Persist taint, retrieval sitting, attempt phase and item (migration 3) | done | S-13 | true |
 | S-15 | Invariant 4 hardened: no expected value or hidden cue before a reveal | done | S-14 | true |
 | S-16 | Only a real production is an attempt; reveal needs two real attempts | done | S-15 | true |
-| S-17 | Schedule reachable from the product + `/resume` after a restart | pending | S-16 | true |
+| S-17 | Schedule reachable from the product + `/resume` after a restart | running | S-16 | true |
 | S-18 | Contest decisions faithful to the attempt + `/contest-decide` | pending | S-17 | true |
 | S-19 | Catalog: hidden cues for Bragg targets + lineage for derived practices | done | S-15 | true |
 | S-20 | Runtime evidence: source stripping, tool veto, attempt capture, `/resume` | pending | S-17 | true |
