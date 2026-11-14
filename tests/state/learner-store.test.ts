@@ -306,6 +306,16 @@ describe("SqliteLearnerStore", () => {
         const stale = resumed.submitAttempt(answerFor(target.publicParameters));
         assert.equal(stale.verification.ok, false, "the original answer must not verify after resume");
 
+        const retry = resumed.acceptTurn({
+          phase: "ClosedAttempt",
+          actionKind: "retry",
+          instruction: "Resolva de novo o item atual.",
+          sourceVisibility: "hidden",
+          hintLevel: "none",
+          diagnosis: null,
+        });
+        assert.equal(retry.status, "accepted");
+
         const fresh = resumed.submitAttempt(answerFor(resumed.snapshot().currentItem.publicParameters));
         assert.equal(fresh.verification.ok, true);
       } finally {
