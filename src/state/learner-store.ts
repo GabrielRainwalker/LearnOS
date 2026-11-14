@@ -36,6 +36,15 @@ interface SessionSummary {
   updatedAt: string;
 }
 
+/** A persisted exercise, as `/resume` needs it to reattach after a restart. */
+export interface ExerciseSummary {
+  sessionId: string;
+  targetId: string;
+  domainId: string;
+  phase: Phase;
+  updatedAt: string;
+}
+
 /** A schedule entry that is due, with the exercise it belongs to. */
 export interface DueRetrieval {
   /** Store session that holds the target's slots and attempts. */
@@ -247,6 +256,26 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       return {
         sessionId: String(row["session_id"]),
         targetId: target.targetId,
+        phase: String(row["phase"]) as Phase,
+        updatedAt: String(row["updated_at"]),
+      };
+    });
+  }
+
+  /** Most recently updated exercises first; `/resume` asks for just the latest. */
+  listExercises(limit: number): ExerciseSummary[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT session_id, target_json, phase, updated_at FROM exercises ORDER BY updated_at DESC, session_id LIMIT ?",
+        )
+        .all(limit) as Row[]
+    ).map((row) => {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      return {
+        sessionId: String(row["session_id"]),
+        targetId: target.targetId,
+        domainId: target.domainId,
         phase: String(row["phase"]) as Phase,
         updatedAt: String(row["updated_at"]),
       };
