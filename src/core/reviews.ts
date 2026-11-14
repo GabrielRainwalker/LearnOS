@@ -13,7 +13,7 @@
  * above H0 (or with the source visible) still fills nothing.
  */
 import { type Clock, systemClock } from "./controller.ts";
-import { hintRank, isUnaided, slotForAttempt } from "./policy.ts";
+import { isUnaided, slotForAttempt, wasItemTaintedBefore } from "./policy.ts";
 import type { ExerciseState } from "./types.ts";
 
 export type ContestKind = "verification" | "diagnosis";
@@ -183,9 +183,7 @@ export function reapply(state: ExerciseState, contests: readonly Contest[] = [])
     // The attempt is judged exactly as it was produced: its own phase, its own
     // hint, and the item's taint at that moment. An earlier attempt on the same
     // item under a hint above H0 means the item had already been corrected.
-    const taintedAtProduction = next.attempts
-      .slice(0, index)
-      .some((earlier) => earlier.itemId === attempt.itemId && hintRank(earlier.hintLevel) > hintRank("H0"));
+    const taintedAtProduction = wasItemTaintedBefore(next.attempts, index);
     const slot = slotForAttempt(next.target, attempt.phase, attempt.hintLevel, true, taintedAtProduction);
     // A retrieval sitting is a distinct act: upholding its failed verification
     // never manufactures the later-retrieval slot.

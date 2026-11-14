@@ -4,7 +4,7 @@
  *
  * Pure functions over ExerciseState. No I/O.
  */
-import type { ActionKind, HintLevel, Phase, SlotKind, SourceVisibility, Target } from "./types.ts";
+import type { ActionKind, Attempt, HintLevel, Phase, SlotKind, SourceVisibility, Target } from "./types.ts";
 
 /** Phases in which the source view is visible to the learner (and to the model). */
 export function visibilityForPhase(phase: Phase): SourceVisibility {
@@ -83,6 +83,19 @@ export function isUnaided(hint: HintLevel): boolean {
 
 export function hintRank(hint: HintLevel): number {
   return ["none", "H0", "H1", "H2", "H3", "H4", "reveal"].indexOf(hint);
+}
+
+/**
+ * True when an attempt BEFORE `index` in `attempts` was produced on the same
+ * itemId under a hint above H0: the item had already been corrected when the
+ * attempt at `index` was produced.
+ */
+export function wasItemTaintedBefore(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  return attempts
+    .slice(0, index)
+    .some((earlier) => earlier.itemId === attempt.itemId && hintRank(earlier.hintLevel) > hintRank("H0"));
 }
 
 /**
