@@ -19,6 +19,7 @@ import {
   slotForAttempt,
   slotsRemaining,
   visibilityForPhase,
+  wasItemTaintedBefore,
 } from "./policy.ts";
 import { nextDueAt, recordRetrieval } from "./schedule.ts";
 import { leaksHiddenCue, narratesMastery, validateTutorTurn } from "./tutor-turn.ts";
@@ -168,9 +169,10 @@ export class Harness {
 
   /**
    * Replaces the live state with one produced by `reviews.decide`/`reapply` and
-   * persists it. The reviewed state may add the slots an upheld contest earned,
-   * but it can never rewrite the session identity, the target, the attempts or
-   * the current item, nor drop a slot the harness already wrote.
+   * persists it. A contest decision can only add the slots an upheld
+   * verification earns by the same rule `reapply` uses, or clear a contested
+   * diagnosis: it can never change phase, source visibility, hint, schedule,
+   * taint, violations, the retrieval sitting, the current item or an attempt.
    */
   adoptReviewedState(next: ExerciseState): void {
     if (next.sessionId !== this.state.sessionId) {
@@ -183,25 +185,126 @@ export class Harness {
       throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
     }
     for (let index = 0; index < this.state.attempts.length; index++) {
-      if (next.attempts[index]?.attemptId !== this.state.attempts[index]?.attemptId) {
+      const live = this.state.attempts[index];
+      const reviewed = next.attempts[index];
+      if (!live || !reviewed || reviewed.attemptId !== live.attemptId) {
         throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
+      }
+      const { diagnosis: liveDiagnosis, ...liveRest } = live;
+      const { diagnosis: reviewedDiagnosis, ...reviewedRest } = reviewed;
+      if (JSON.stringify(liveRest) !== JSON.stringify(reviewedRest)) {
+        throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
+      }
+      // A diagnosis may be cleared, never gained or changed.
+      if (reviewedDiagnosis !== undefined && reviewedDiagnosis !== liveDiagnosis) {
+        throw new HarnessError("review_mismatch", "the reviewed state changed an attempt's diagnosis");
       }
     }
     if (JSON.stringify(next.currentItem) !== JSON.stringify(this.state.currentItem)) {
       throw new HarnessError("review_mismatch", "the reviewed state changed the current item");
     }
+    if (next.phase !== this.state.phase) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the phase");
+    }
+    if (next.sourceVisibility !== this.state.sourceVisibility) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the source visibility");
+    }
+    if (next.hintLevel !== this.state.hintLevel) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the hint");
+    }
+    if (JSON.stringify(next.violations) !== JSON.stringify(this.state.violations)) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the violations");
+    }
+    if (JSON.stringify(next.schedule) !== JSON.stringify(this.state.schedule)) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the schedule");
+    }
+    if (next.itemTainted !== this.state.itemTainted) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the taint");
+    }
+    if (next.retrievalSessionId !== this.state.retrievalSessionId) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the retrieval sitting");
+    }
+    if (next.rejectionStreak !== this.state.rejectionStreak) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the rejection streak");
+    }
+    if (next.lastDiagnosis !== this.state.lastDiagnosis) {
+      const cleared =
+        next.lastDiagnosis === null && !next.attempts.some((attempt) => attempt.diagnosis === this.state.lastDiagnosis);
+      if (!cleared) {
+        throw new HarnessError("review_mismatch", "the reviewed state changed the last diagnosis");
+      }
+    }
+
+    // Every slot the harness already wrote must survive untouched.
+    const remaining = [...next.slots];
     for (const filled of this.state.slots) {
-      const kept = next.slots.some(
+      const kept = remaining.findIndex(
         (slot) =>
           slot.slot === filled.slot &&
           slot.attemptId === filled.attemptId &&
           slot.targetId === filled.targetId &&
           slot.filledAt === filled.filledAt,
       );
-      if (!kept) {
+      if (kept === -1) {
         throw new HarnessError("review_mismatch", `the reviewed state dropped the '${filled.slot}' slot`);
       }
+      remaining.splice(kept, 1);
     }
+
+    // Anything left is a slot the contest claims to have earned.
+    const filledKinds = new Set(this.state.slots.map((slot) => slot.slot));
+    for (const slot of remaining) {
+      const attemptIndex = this.state.attempts.findIndex((attempt) => attempt.attemptId === slot.attemptId);
+      const attempt = attemptIndex === -1 ? undefined : this.state.attempts[attemptIndex];
+      if (!attempt) {
+        throw new HarnessError("review_mismatch", "the reviewed state added a slot for an unknown attempt");
+      }
+      if (this.state.slots.some((filled) => filled.attemptId === attempt.attemptId)) {
+        throw new HarnessError(
+          "review_mismatch",
+          "the reviewed state added a slot to an attempt that already owns one",
+        );
+      }
+      if (attempt.sourceVisibility !== "hidden") {
+        throw new HarnessError(
+          "review_mismatch",
+          "the reviewed state added a slot for an attempt produced with the source visible",
+        );
+      }
+      if (!isUnaided(attempt.hintLevel)) {
+        throw new HarnessError("review_mismatch", "the reviewed state added a slot for an aided attempt");
+      }
+      if (attempt.verification?.ok !== false) {
+        throw new HarnessError("review_mismatch", "the reviewed state added a slot for an attempt that already passed");
+      }
+      if (slot.slot === "later_retrieval") {
+        throw new HarnessError("review_mismatch", "a contest never fills 'later_retrieval'");
+      }
+      const expected = slotForAttempt(
+        this.state.target,
+        attempt.phase,
+        attempt.hintLevel,
+        true,
+        wasItemTaintedBefore(this.state.attempts, attemptIndex),
+      );
+      if (slot.slot !== expected) {
+        throw new HarnessError(
+          "review_mismatch",
+          `the reviewed state added the wrong slot for an attempt produced in '${attempt.phase}'`,
+        );
+      }
+      if (filledKinds.has(slot.slot)) {
+        throw new HarnessError("review_mismatch", `the reviewed state filled the '${slot.slot}' slot twice`);
+      }
+      if (slot.targetId !== this.state.target.targetId) {
+        throw new HarnessError("review_mismatch", "the reviewed state forged the slot's target");
+      }
+      if (slot.filledAt !== attempt.createdAt) {
+        throw new HarnessError("review_mismatch", "the reviewed state forged the slot's filledAt");
+      }
+      filledKinds.add(slot.slot);
+    }
+
     this.state = structuredClone(next);
     this.persist();
   }
