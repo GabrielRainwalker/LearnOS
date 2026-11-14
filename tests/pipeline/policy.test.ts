@@ -4,20 +4,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  type CheckRun,
   countTestCases,
   decidePr,
   destructiveFindings,
   evaluateChecks,
   isTransient,
   lostPaths,
+  type PullSummary,
   parseNameStatus,
   parseRequiredChecks,
   prePublish,
   protectedPathsTouched,
   secretFindings,
   statusFor,
-  type CheckRun,
-  type PullSummary,
 } from "../../scripts/pipeline/policy.ts";
 
 const REQUIRED = ["check + test (node 22)", "secrets scan", "workflow lint"];
@@ -33,20 +33,36 @@ describe("CI is mandatory: absence is never approval", () => {
     assert.equal(evaluateChecks([], [ok("anything")]).state, "pending");
   });
   it("a queued required check is pending", () => {
-    const s = evaluateChecks(REQUIRED, [ok(REQUIRED[0]!), ok(REQUIRED[1]!), { name: REQUIRED[2]!, status: "queued", conclusion: null }]);
+    const s = evaluateChecks(REQUIRED, [
+      ok(REQUIRED[0]!),
+      ok(REQUIRED[1]!),
+      { name: REQUIRED[2]!, status: "queued", conclusion: null },
+    ]);
     assert.equal(s.state, "pending");
   });
   it("all required checks successful is success; extra checks are irrelevant", () => {
-    assert.equal(evaluateChecks(REQUIRED, [...REQUIRED.map(ok), { name: "other", status: "completed", conclusion: "failure" }]).state, "success");
+    assert.equal(
+      evaluateChecks(REQUIRED, [...REQUIRED.map(ok), { name: "other", status: "completed", conclusion: "failure" }])
+        .state,
+      "success",
+    );
   });
   it("a failed or timed-out required check fails", () => {
     for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
-      const s = evaluateChecks(REQUIRED, [ok(REQUIRED[0]!), ok(REQUIRED[1]!), { name: REQUIRED[2]!, status: "completed", conclusion }]);
+      const s = evaluateChecks(REQUIRED, [
+        ok(REQUIRED[0]!),
+        ok(REQUIRED[1]!),
+        { name: REQUIRED[2]!, status: "completed", conclusion },
+      ]);
       assert.equal(s.state, "failed", conclusion);
     }
   });
   it("a cancelled required check is pending (absence of CI), never success and never a code failure", () => {
-    const s = evaluateChecks(REQUIRED, [ok(REQUIRED[0]!), ok(REQUIRED[1]!), { name: REQUIRED[2]!, status: "completed", conclusion: "cancelled" }]);
+    const s = evaluateChecks(REQUIRED, [
+      ok(REQUIRED[0]!),
+      ok(REQUIRED[1]!),
+      { name: REQUIRED[2]!, status: "completed", conclusion: "cancelled" },
+    ]);
     assert.equal(s.state, "pending");
   });
   it("the latest run (highest id) of a re-run check is the one that counts", () => {
@@ -57,20 +73,45 @@ describe("CI is mandatory: absence is never approval", () => {
       ok(REQUIRED[2]!),
     ];
     assert.equal(evaluateChecks(REQUIRED, runs).state, "success");
-    const rerunQueued: CheckRun[] = [{ id: 1, name: REQUIRED[0]!, status: "completed", conclusion: "cancelled" }, { id: 5, name: REQUIRED[0]!, status: "queued", conclusion: null }, ok(REQUIRED[1]!), ok(REQUIRED[2]!)];
+    const rerunQueued: CheckRun[] = [
+      { id: 1, name: REQUIRED[0]!, status: "completed", conclusion: "cancelled" },
+      { id: 5, name: REQUIRED[0]!, status: "queued", conclusion: null },
+      ok(REQUIRED[1]!),
+      ok(REQUIRED[2]!),
+    ];
     assert.equal(evaluateChecks(REQUIRED, rerunQueued).state, "pending");
   });
   it("parses the required-checks file ignoring comments and blanks", () => {
-    assert.deepEqual(parseRequiredChecks("# required\ncheck + test (node 22)\n\nsecrets scan  # gitleaks\n"), ["check + test (node 22)", "secrets scan"]);
+    assert.deepEqual(parseRequiredChecks("# required\ncheck + test (node 22)\n\nsecrets scan  # gitleaks\n"), [
+      "check + test (node 22)",
+      "secrets scan",
+    ]);
   });
 });
 
 describe("closed PRs are recovered automatically", () => {
-  const pr = (p: Partial<PullSummary>): PullSummary => ({ number: 1, state: "closed", merged: false, headSha: "aaa", labels: [], updatedAt: "2026-11-11T00:00:00Z", ...p });
-  it("open PR → update", () => assert.deepEqual(decidePr([pr({ number: 5 }), pr({ number: 9, state: "open" })], "bbb"), { action: "update", number: 9 }));
-  it("closed unmerged PR → create a new one", () => assert.equal(decidePr([pr({ number: 5 })], "bbb").action, "create"));
+  const pr = (p: Partial<PullSummary>): PullSummary => ({
+    number: 1,
+    state: "closed",
+    merged: false,
+    headSha: "aaa",
+    labels: [],
+    updatedAt: "2026-11-11T00:00:00Z",
+    ...p,
+  });
+  it("open PR → update", () =>
+    assert.deepEqual(decidePr([pr({ number: 5 }), pr({ number: 9, state: "open" })], "bbb"), {
+      action: "update",
+      number: 9,
+    }));
+  it("closed unmerged PR → create a new one", () =>
+    assert.equal(decidePr([pr({ number: 5 })], "bbb").action, "create"));
   it("no PR → create", () => assert.equal(decidePr([], "bbb").action, "create"));
-  it("merged PR with our head → already merged (resume after an interruption)", () => assert.deepEqual(decidePr([pr({ number: 7, merged: true, headSha: "bbb" })], "bbb"), { action: "already-merged", number: 7 }));
+  it("merged PR with our head → already merged (resume after an interruption)", () =>
+    assert.deepEqual(decidePr([pr({ number: 7, merged: true, headSha: "bbb" })], "bbb"), {
+      action: "already-merged",
+      number: 7,
+    }));
   it("closed with label 'hold' → human", () => {
     const d = decidePr([pr({ number: 5, labels: ["hold"] })], "bbb");
     assert.equal(d.action, "halt");
@@ -101,26 +142,41 @@ describe("pre-publish safety", () => {
   it("deleted tests or fewer test cases halt as destructive", () => {
     assert.ok(destructiveFindings([{ status: "D", path: "tests/core/ponder.test.ts" }], 10, 10).length > 0);
     assert.ok(destructiveFindings([], 10, 9).length > 0);
-    assert.deepEqual(destructiveFindings([{ status: "D", path: "tests/old.test.ts" }], 10, 10, ["tests/old.test.ts"]), []);
+    assert.deepEqual(
+      destructiveFindings([{ status: "D", path: "tests/old.test.ts" }], 10, 10, ["tests/old.test.ts"]),
+      [],
+    );
   });
   it("leftover stash entries halt as risk of losing commits", () => {
     assert.equal(prePublish({ ...base, changes: [], stashEntries: 1 }).halt?.code, "risk_of_losing_commits");
   });
   it("touching CI, agents, docker or scripts publishes but requires a human merge", () => {
-    const changes = [{ status: "M" as const, path: ".github/workflows/ci.yml" }, { status: "M" as const, path: "src/core/types.ts" }];
+    const changes = [
+      { status: "M" as const, path: ".github/workflows/ci.yml" },
+      { status: "M" as const, path: "src/core/types.ts" },
+    ];
     assert.deepEqual(protectedPathsTouched(changes), [".github/workflows/ci.yml"]);
     const v = prePublish({ ...base, changes });
     assert.equal(v.halt, null);
     assert.equal(v.requiresHumanMerge?.code, "permission_or_infra_change");
   });
   it("ordinary source changes pass", () => {
-    assert.deepEqual(prePublish({ ...base, changes: [{ status: "A", path: "src/packs/x.ts" }] }), { halt: null, requiresHumanMerge: null });
+    assert.deepEqual(prePublish({ ...base, changes: [{ status: "A", path: "src/packs/x.ts" }] }), {
+      halt: null,
+      requiresHumanMerge: null,
+    });
   });
   it("counts test declarations", () => {
-    assert.equal(countTestCases(`it("a", ()=>{}); it.todo("b"); test("c"); const split = 1; describe("d", () => {});`), 3);
+    assert.equal(
+      countTestCases(`it("a", ()=>{}); it.todo("b"); test("c"); const split = 1; describe("d", () => {});`),
+      3,
+    );
   });
   it("lostPaths detects work dropped by an integration", () => {
-    assert.deepEqual(lostPaths(["src/a.ts", "tests/a.test.ts", "package-lock.json"], ["package-lock.json"]), ["src/a.ts", "tests/a.test.ts"]);
+    assert.deepEqual(lostPaths(["src/a.ts", "tests/a.test.ts", "package-lock.json"], ["package-lock.json"]), [
+      "src/a.ts",
+      "tests/a.test.ts",
+    ]);
   });
 });
 
@@ -143,9 +199,9 @@ describe("classification", () => {
 // ---------------------------------------------------------------------------
 import {
   classifyGateFailure,
-  GATE_INSTALL_FAILED,
   conformanceFindings,
   declaresTest,
+  GATE_INSTALL_FAILED,
   packageGateChanges,
   parseSpecContract,
   skippedAcceptance,
@@ -164,28 +220,63 @@ describe("A-02: the gate definition is protected", () => {
     assert.match(v.requiresHumanMerge!.reason, /package\.json#scripts/);
   });
   it("adding a dependency is not a gate change", () => {
-    assert.deepEqual(packageGateChanges(JSON.stringify({ scripts: { a: "x" }, devDependencies: {} }), JSON.stringify({ scripts: { a: "x" }, devDependencies: { y: "1" } })), []);
+    assert.deepEqual(
+      packageGateChanges(
+        JSON.stringify({ scripts: { a: "x" }, devDependencies: {} }),
+        JSON.stringify({ scripts: { a: "x" }, devDependencies: { y: "1" } }),
+      ),
+      [],
+    );
   });
   it("tsconfig and the canonical oracle are protected paths", () => {
-    assert.deepEqual(protectedPathsTouched([{ status: "M", path: "tsconfig.json" }, { status: "M", path: "tests/core/ponder.test.ts" }, { status: "M", path: "tests/fixtures/ponder_bragg_2theta.json" }, { status: "M", path: "tests/core/vary.test.ts" }]), ["tests/core/ponder.test.ts", "tests/fixtures/ponder_bragg_2theta.json", "tsconfig.json"]);
+    assert.deepEqual(
+      protectedPathsTouched([
+        { status: "M", path: "tsconfig.json" },
+        { status: "M", path: "tests/core/ponder.test.ts" },
+        { status: "M", path: "tests/fixtures/ponder_bragg_2theta.json" },
+        { status: "M", path: "tests/core/vary.test.ts" },
+      ]),
+      ["tests/core/ponder.test.ts", "tests/fixtures/ponder_bragg_2theta.json", "tsconfig.json"],
+    );
   });
 });
 
 describe("A-08: spec conformance", () => {
   const md = [
-    "# S-99 — x", "## Goal", "g", "## Files touched",
-    "- src/a.ts (new: thing)", "- `tests/a.test.ts` (new)", "- package.json (edit: scripts)", "- any file Biome reformats (format only)",
-    "## Acceptance tests", '- tests/a.test.ts: `it("does A")`, `it("does \\"B\\"")`', "## Non-goals", "n",
+    "# S-99 — x",
+    "## Goal",
+    "g",
+    "## Files touched",
+    "- src/a.ts (new: thing)",
+    "- `tests/a.test.ts` (new)",
+    "- package.json (edit: scripts)",
+    "- any file Biome reformats (format only)",
+    "## Acceptance tests",
+    '- tests/a.test.ts: `it("does A")`, `it("does \\"B\\"")`',
+    "## Non-goals",
+    "n",
   ].join("\n");
   const contract = parseSpecContract(md);
   it("parses new files, listed files and acceptance names (prose lines ignored)", () => {
-    assert.deepEqual(contract, { newFiles: ["src/a.ts", "tests/a.test.ts"], listedFiles: ["src/a.ts", "tests/a.test.ts", "package.json"], acceptanceTests: ["does A", 'does "B"'] });
+    assert.deepEqual(contract, {
+      newFiles: ["src/a.ts", "tests/a.test.ts"],
+      listedFiles: ["src/a.ts", "tests/a.test.ts", "package.json"],
+      acceptanceTests: ["does A", 'does "B"'],
+    });
   });
   it("reproduces S-10: a lockfile-only delivery is non-conformant", () => {
-    const s10 = parseSpecContract([
-      "## Files touched", "- package.json (edit)", "- package-lock.json (new — run npm install)", "- biome.json (new)", "- tests/core/properties.test.ts (new)",
-      "## Acceptance tests", '- `it("property X holds for every generated input")`', "## Non-goals",
-    ].join("\n"));
+    const s10 = parseSpecContract(
+      [
+        "## Files touched",
+        "- package.json (edit)",
+        "- package-lock.json (new — run npm install)",
+        "- biome.json (new)",
+        "- tests/core/properties.test.ts (new)",
+        "## Acceptance tests",
+        '- `it("property X holds for every generated input")`',
+        "## Non-goals",
+      ].join("\n"),
+    );
     const f = conformanceFindings(s10, new Set(["package.json", "package-lock.json"]), ["package-lock.json"], "", "");
     assert.deepEqual(f, [
       "missing new file listed by the spec: biome.json",
@@ -196,25 +287,43 @@ describe("A-08: spec conformance", () => {
   it("a complete delivery passes; a failing named test is reported; skipped ones are listed", () => {
     const head = new Set(["src/a.ts", "tests/a.test.ts"]);
     const src = 'it("does A", ()=>{}); it("does \\"B\\"", ()=>{})'.replace(/\\"/g, '"');
-    assert.deepEqual(conformanceFindings(contract, head, ["src/a.ts"], src, "✔ does A\n✔ does \"B\""), []);
-    assert.deepEqual(conformanceFindings(contract, head, ["src/a.ts"], src, "✖ does A (3ms)"), ['acceptance test fails: "does A"']);
+    assert.deepEqual(conformanceFindings(contract, head, ["src/a.ts"], src, '✔ does A\n✔ does "B"'), []);
+    assert.deepEqual(conformanceFindings(contract, head, ["src/a.ts"], src, "✖ does A (3ms)"), [
+      'acceptance test fails: "does A"',
+    ]);
     assert.deepEqual(skippedAcceptance(contract, "﹣ does A # SKIP"), ["does A"]);
   });
   it("a name that only appears inside a string is not a declared test", () => {
-    const src = 'const doc = "see it(\\"does A\\") in the spec";\nit("does B", () => {});\ntest.skip(\'does C\', () => {});';
+    const src =
+      'const doc = "see it(\\"does A\\") in the spec";\nit("does B", () => {});\ntest.skip(\'does C\', () => {});';
     assert.equal(declaresTest(src, "does A"), false);
     assert.equal(declaresTest(src, "does B"), true);
     assert.equal(declaresTest(src, "does C"), true);
-    assert.equal(declaresTest('it("has (parens) and [brackets] + dots.", () => {})', "has (parens) and [brackets] + dots."), true);
+    assert.equal(
+      declaresTest('it("has (parens) and [brackets] + dots.", () => {})', "has (parens) and [brackets] + dots."),
+      true,
+    );
   });
   it("nothing listed changed is a finding", () => {
-    assert.deepEqual(conformanceFindings({ newFiles: [], listedFiles: ["src/a.ts"], acceptanceTests: [] }, new Set(), ["README.md"], "", ""), ["none of the files listed under 'Files touched' changed"]);
+    assert.deepEqual(
+      conformanceFindings(
+        { newFiles: [], listedFiles: ["src/a.ts"], acceptanceTests: [] },
+        new Set(),
+        ["README.md"],
+        "",
+        "",
+      ),
+      ["none of the files listed under 'Files touched' changed"],
+    );
   });
 });
 
 describe("A-13: gate failures that are not the coder's", () => {
   it("npm ci lockfile mismatch on a spec that does not touch deps → human, not coder", () => {
-    const v = classifyGateFailure("npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.\nnpm error Missing: @esbuild/aix-ppc64@0.28.2 from lock file", false);
+    const v = classifyGateFailure(
+      "npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.\nnpm error Missing: @esbuild/aix-ppc64@0.28.2 from lock file",
+      false,
+    );
     assert.equal(v?.code, "lockfile_out_of_sync");
     assert.equal(v?.category, "human");
   });
@@ -222,12 +331,18 @@ describe("A-13: gate failures that are not the coder's", () => {
     assert.equal(classifyGateFailure("npm error code EUSAGE\nMissing: x@1 from lock file", true), null);
   });
   it("registry/network errors are automatic; failing tests and type errors are the coder's", () => {
-    assert.equal(classifyGateFailure("npm error code ETIMEDOUT\nnpm error network request failed", false)?.category, "automatic");
+    assert.equal(
+      classifyGateFailure("npm error code ETIMEDOUT\nnpm error network request failed", false)?.category,
+      "automatic",
+    );
     assert.equal(classifyGateFailure("✖ verifies exact sums\nAssertionError", false), null);
     assert.equal(classifyGateFailure("src/a.ts(3,1): error TS2322: Type 'x'", false), null);
   });
   it("Docker unreachable is automatic; disk full is human", () => {
-    assert.equal(classifyGateFailure("Cannot connect to the Docker daemon at unix:///var/run/docker.sock", false)?.category, "automatic");
+    assert.equal(
+      classifyGateFailure("Cannot connect to the Docker daemon at unix:///var/run/docker.sock", false)?.category,
+      "automatic",
+    );
     assert.equal(classifyGateFailure("write ENOSPC: no space left on device", false)?.category, "human");
   });
   it("any other install failure on a spec that does not touch deps is human; with deps it is the coder's", () => {

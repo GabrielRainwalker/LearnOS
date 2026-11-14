@@ -57,7 +57,10 @@ function git(args: string[], cwd: string, env: NodeJS.ProcessEnv): string {
 }
 
 function write(dir: string, files: Record<string, string>): void {
-  for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), c); }
+  for (const [p, c] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    writeFileSync(join(dir, p), c);
+  }
 }
 
 function specMd(): string {
@@ -85,7 +88,14 @@ function specMd(): string {
 }
 
 function queueMd(status = "pending"): string {
-  return ["# Spec queue", "", "| id | title | status | deps | auto-merge |", "|---|---|---|---|---|", `| ${SPEC} | Simulated feature | ${status} | — | true |`, ""].join("\n");
+  return [
+    "# Spec queue",
+    "",
+    "| id | title | status | deps | auto-merge |",
+    "|---|---|---|---|---|",
+    `| ${SPEC} | Simulated feature | ${status} | — | true |`,
+    "",
+  ].join("\n");
 }
 
 async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World> {
@@ -93,9 +103,15 @@ async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World
   const home = join(tmp, "home");
   mkdirSync(home, { recursive: true });
   // npm: no retries against the (unreachable) registry, no audit/fund noise.
-  writeFileSync(join(home, ".npmrc"), "fetch-retries=0\nfetch-retry-mintimeout=50\nfetch-timeout=2000\naudit=false\nfund=false\nupdate-notifier=false\n");
+  writeFileSync(
+    join(home, ".npmrc"),
+    "fetch-retries=0\nfetch-retry-mintimeout=50\nfetch-timeout=2000\naudit=false\nfund=false\nupdate-notifier=false\n",
+  );
   const gitconfig = join(tmp, "gitconfig");
-  writeFileSync(gitconfig, "[user]\n\tname = sim\n\temail = sim@learnos.local\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n");
+  writeFileSync(
+    gitconfig,
+    "[user]\n\tname = sim\n\temail = sim@learnos.local\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n",
+  );
   // The bare repo lives under a path that looks like github.com/<owner>/<name>, so the guards in
   // scheduler.ts/ship.ts resolve the slug `sim/fixture` exactly as for a real GitHub remote.
   const bare = join(tmp, "github.com", "sim", "fixture.git");
@@ -124,9 +140,18 @@ async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World
     version: "0.0.0",
     private: true,
     type: "module",
-    scripts: { check: "node -e 0", test: 'node --experimental-strip-types --no-warnings --test --test-reporter=spec "tests/**/*.test.ts"' },
+    scripts: {
+      check: "node -e 0",
+      test: 'node --experimental-strip-types --no-warnings --test --test-reporter=spec "tests/**/*.test.ts"',
+    },
   };
-  const lock: Record<string, any> = { name: "fixture", version: "0.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "fixture", version: "0.0.0" } } };
+  const lock: Record<string, any> = {
+    name: "fixture",
+    version: "0.0.0",
+    lockfileVersion: 3,
+    requires: true,
+    packages: { "": { name: "fixture", version: "0.0.0" } },
+  };
   if (opts.withDependency) {
     pkg["dependencies"] = { "left-pad": "1.3.0" };
     lock.packages[""].dependencies = { "left-pad": "1.3.0" };
@@ -140,7 +165,8 @@ async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World
   write(seed, {
     "package.json": JSON.stringify(pkg, null, 2) + "\n",
     "package-lock.json": JSON.stringify(lock, null, 2) + "\n",
-    "tests/base.test.ts": 'import { it } from "node:test";\nimport assert from "node:assert/strict";\nit("base holds", () => assert.equal(1, 1));\n',
+    "tests/base.test.ts":
+      'import { it } from "node:test";\nimport assert from "node:assert/strict";\nit("base holds", () => assert.equal(1, 1));\n',
     ".gitignore": "node_modules/\n.workers/\n.opencode/state/\n",
     ".github/required-checks.txt": `# simulator\n${REQUIRED.join("\n")}\n`,
     "docs/specs/QUEUE.md": queueMd(),
@@ -178,42 +204,90 @@ async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World
 // ---------------------------------------------------------------------------
 
 const developStatus = (w: World): string =>
-  (spawnSync("git", ["show", "develop:docs/specs/QUEUE.md"], { cwd: w.bare, encoding: "utf8", env: w.env }).stdout.match(new RegExp(`\\| ${SPEC} \\|[^|]*\\|\\s*(\\w+)`)) ?? [])[1] ?? "?";
+  (spawnSync("git", ["show", "develop:docs/specs/QUEUE.md"], {
+    cwd: w.bare,
+    encoding: "utf8",
+    env: w.env,
+  }).stdout.match(new RegExp(`\\| ${SPEC} \\|[^|]*\\|\\s*(\\w+)`)) ?? [])[1] ?? "?";
 const blockedCode = (w: World): string => {
   const f = join(w.root, ".opencode", "state", "logs", `${SPEC}-blocked.txt`);
   return existsSync(f) ? (readFileSync(f, "utf8").match(/^CODE: (.*)$/m)?.[1] ?? "?") : "";
 };
 const state = (w: World): any => {
   const f = join(w.root, ".opencode", "state", "specs", `${SPEC}.json`);
-  try { return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; } catch { return null; }
+  try {
+    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+  } catch {
+    return null;
+  }
 };
 const agentCalls = (w: World, agent?: string): any[] =>
-  existsSync(w.fakeLog) ? readFileSync(w.fakeLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => !agent || e.agent === agent) : [];
+  existsSync(w.fakeLog)
+    ? readFileSync(w.fakeLog, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+        .filter((e) => !agent || e.agent === agent)
+    : [];
 const inDevelop = (w: World, path: string): string | null => {
   const r = spawnSync("git", ["show", `develop:${path}`], { cwd: w.bare, encoding: "utf8", env: w.env });
   return r.status === 0 ? r.stdout : null;
 };
-const refs = (w: World): string[] => spawnSync("git", ["for-each-ref", "--format=%(refname:short)", "refs/heads"], { cwd: w.bare, encoding: "utf8", env: w.env }).stdout.split("\n").filter(Boolean);
+const refs = (w: World): string[] =>
+  spawnSync("git", ["for-each-ref", "--format=%(refname:short)", "refs/heads"], {
+    cwd: w.bare,
+    encoding: "utf8",
+    env: w.env,
+  })
+    .stdout.split("\n")
+    .filter(Boolean);
 
 let runCounter = 0;
-interface RunOutcome { code: number | null; out: string; killed: boolean }
+interface RunOutcome {
+  code: number | null;
+  out: string;
+  killed: boolean;
+}
 
-function runScheduler(w: World, opts: { args?: string[]; env?: Record<string, string>; killWhen?: (st: any) => boolean; timeoutMs?: number } = {}): Promise<RunOutcome> {
+function runScheduler(
+  w: World,
+  opts: { args?: string[]; env?: Record<string, string>; killWhen?: (st: any) => boolean; timeoutMs?: number } = {},
+): Promise<RunOutcome> {
   return new Promise((res) => {
-    const child = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", join(w.root, "scripts", "scheduler.ts"), ...(opts.args ?? ["run", SPEC, "--workers", "1"])], {
-      cwd: w.root,
-      env: { ...w.env, ...opts.env },
-    });
+    const child = spawn(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--no-warnings",
+        join(w.root, "scripts", "scheduler.ts"),
+        ...(opts.args ?? ["run", SPEC, "--workers", "1"]),
+      ],
+      {
+        cwd: w.root,
+        env: { ...w.env, ...opts.env },
+      },
+    );
     let out = "";
     let killed = false;
-    child.stdout.on("data", (d) => { out += d; });
-    child.stderr.on("data", (d) => { out += d; });
+    child.stdout.on("data", (d) => {
+      out += d;
+    });
+    child.stderr.on("data", (d) => {
+      out += d;
+    });
     const poll = setInterval(() => {
-      if (!killed && opts.killWhen && opts.killWhen(state(w))) { killed = true; child.kill("SIGTERM"); }
+      if (!killed && opts.killWhen && opts.killWhen(state(w))) {
+        killed = true;
+        child.kill("SIGTERM");
+      }
     }, 50);
-    const timer = setTimeout(() => { out += "\n[sim] scheduler timed out\n"; child.kill("SIGKILL"); }, opts.timeoutMs ?? 180_000);
+    const timer = setTimeout(() => {
+      out += "\n[sim] scheduler timed out\n";
+      child.kill("SIGKILL");
+    }, opts.timeoutMs ?? 180_000);
     child.on("close", (code) => {
-      clearInterval(poll); clearTimeout(timer);
+      clearInterval(poll);
+      clearTimeout(timer);
       writeFileSync(join(w.tmp, `scheduler-run-${++runCounter}.out`), out);
       res({ code, out, killed });
     });
@@ -225,7 +299,13 @@ function humanSetsStatus(w: World, status: string, files: Record<string, string>
   const dir = join(w.tmp, `human-${Date.now()}`);
   git(["clone", "-q", "-b", "develop", w.bare, dir], w.tmp, w.env);
   write(dir, files);
-  writeFileSync(join(dir, "docs/specs/QUEUE.md"), readFileSync(join(dir, "docs/specs/QUEUE.md"), "utf8").replace(new RegExp(`(\\| ${SPEC} \\|[^|]*\\|)\\s*\\w+\\s*\\|`), `$1 ${status} |`));
+  writeFileSync(
+    join(dir, "docs/specs/QUEUE.md"),
+    readFileSync(join(dir, "docs/specs/QUEUE.md"), "utf8").replace(
+      new RegExp(`(\\| ${SPEC} \\|[^|]*\\|)\\s*\\w+\\s*\\|`),
+      `$1 ${status} |`,
+    ),
+  );
   git(["commit", "-q", "-am", `human: ${SPEC} → ${status}`], dir, w.env);
   git(["push", "-q", "origin", "HEAD:develop"], dir, w.env);
 }
@@ -246,7 +326,9 @@ interface Scenario {
   run: (w: World) => Promise<string[]>; // returns failed expectations
 }
 
-function expect(fails: string[], cond: boolean, what: string): void { if (!cond) fails.push(what); }
+function expect(fails: string[], cond: boolean, what: string): void {
+  if (!cond) fails.push(what);
+}
 
 function common(w: World, fails: string[]): void {
   const leaked = agentCalls(w).filter((c) => c.sawGhToken);
@@ -255,7 +337,8 @@ function common(w: World, fails: string[]): void {
 
 const scenarios: Scenario[] = [
   {
-    id: "L1", title: "happy path: code → gate → review → PR → required CI → merge; token never reaches agents",
+    id: "L1",
+    title: "happy path: code → gate → review → PR → required CI → merge; token never reaches agents",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const r = await runScheduler(w);
@@ -264,19 +347,29 @@ const scenarios: Scenario[] = [
       expect(f, w.gh.prs.length === 1 && Boolean(w.gh.prs[0]?.merged_at), "PR #1 merged");
       expect(f, inDevelop(w, "src/feature.ts") !== null, "feature in develop");
       expect(f, !refs(w).includes(BRANCH), "feature branch deleted after merge");
-      expect(f, agentCalls(w, "coder").length === 1 && agentCalls(w, "reviewer").length === 1, "one coder + one reviewer call");
+      expect(
+        f,
+        agentCalls(w, "coder").length === 1 && agentCalls(w, "reviewer").length === 1,
+        "one coder + one reviewer call",
+      );
       expect(f, r.code === 0, `scheduler exit ${r.code}`);
       common(w, f);
       return f;
     },
   },
   {
-    id: "L2", title: "no workflow run ever created → 2 retriggers → human ci_absent, never merged",
-    ci: "missing", plan: { coder: [CODER_OK] },
+    id: "L2",
+    title: "no workflow run ever created → 2 retriggers → human ci_absent, never merged",
+    ci: "missing",
+    plan: { coder: [CODER_OK] },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "blocked" && blockedCode(w) === "ci_absent", `status ${developStatus(w)} / ${blockedCode(w)} (want blocked / ci_absent)`);
+      expect(
+        f,
+        developStatus(w) === "blocked" && blockedCode(w) === "ci_absent",
+        `status ${developStatus(w)} / ${blockedCode(w)} (want blocked / ci_absent)`,
+      );
       expect(f, w.gh.prs[0]?.state === "open" && !w.gh.prs[0]?.merged_at, "PR still open, not merged");
       expect(f, inDevelop(w, "src/feature.ts") === null, "nothing merged into develop");
       expect(f, state(w)?.ciRetriggers === 2, `ciRetriggers = ${state(w)?.ciRetriggers}`);
@@ -285,21 +378,31 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L3", title: "required run cancelled → shipper re-runs it → merge",
-    ci: "cancelled", plan: { coder: [CODER_OK] },
+    id: "L3",
+    title: "required run cancelled → shipper re-runs it → merge",
+    ci: "cancelled",
+    plan: { coder: [CODER_OK] },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
-      expect(f, w.gh.calls.some((c) => /\/rerun$/.test(c)), "rerun requested");
+      expect(
+        f,
+        w.gh.calls.some((c) => /\/rerun$/.test(c)),
+        "rerun requested",
+      );
       common(w, f);
       return f;
     },
   },
   {
-    id: "L4", title: "CI red although the local gate passed → tester (assisted) → review again → merge",
+    id: "L4",
+    title: "CI red although the local gate passed → tester (assisted) → review again → merge",
     ci: "fail-first",
-    plan: { coder: [CODER_OK], tester: [{ files: { "src/feature.ts": "// fixed for CI\nexport const feature = (): number => 42;\n" } }] },
+    plan: {
+      coder: [CODER_OK],
+      tester: [{ files: { "src/feature.ts": "// fixed for CI\nexport const feature = (): number => 42;\n" } }],
+    },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
@@ -312,110 +415,196 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L5", title: "token without Checks: read → Actions jobs fallback → merge",
-    checksForbidden: true, plan: { coder: [CODER_OK] },
+    id: "L5",
+    title: "token without Checks: read → Actions jobs fallback → merge",
+    checksForbidden: true,
+    plan: { coder: [CODER_OK] },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
-      expect(f, w.gh.calls.some((c) => /\/jobs\?/.test(c)), "jobs endpoint used");
+      expect(
+        f,
+        w.gh.calls.some((c) => /\/jobs\?/.test(c)),
+        "jobs endpoint used",
+      );
       common(w, f);
       return f;
     },
   },
   {
-    id: "L6a", title: "PR closed while waiting for CI → new PR (automatic) → merge",
+    id: "L6a",
+    title: "PR closed while waiting for CI → new PR (automatic) → merge",
     plan: { coder: [CODER_OK] },
     onRequest: (() => {
       let fired = false;
-      return (w, method, path) => { if (!fired && method === "GET" && /check-runs/.test(path) && w.gh.prs[0]) { fired = true; w.gh.prs[0].state = "closed"; } };
+      return (w, method, path) => {
+        if (!fired && method === "GET" && /check-runs/.test(path) && w.gh.prs[0]) {
+          fired = true;
+          w.gh.prs[0].state = "closed";
+        }
+      };
     })(),
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
-      expect(f, w.gh.prs.length === 2 && !w.gh.prs[0]?.merged_at && Boolean(w.gh.prs[1]?.merged_at), "PR #1 closed unmerged, PR #2 merged");
+      expect(
+        f,
+        w.gh.prs.length === 2 && !w.gh.prs[0]?.merged_at && Boolean(w.gh.prs[1]?.merged_at),
+        "PR #1 closed unmerged, PR #2 merged",
+      );
       expect(f, agentCalls(w, "coder").length === 1, "coder not re-run");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L6b", title: "PR closed with label 'hold' → human pr_closed_on_hold, no new PR",
+    id: "L6b",
+    title: "PR closed with label 'hold' → human pr_closed_on_hold, no new PR",
     plan: { coder: [CODER_OK] },
     onRequest: (() => {
       let fired = false;
-      return (w, method, path) => { if (!fired && method === "GET" && /check-runs/.test(path) && w.gh.prs[0]) { fired = true; w.gh.prs[0].state = "closed"; w.gh.prs[0].labels.push("hold"); } };
+      return (w, method, path) => {
+        if (!fired && method === "GET" && /check-runs/.test(path) && w.gh.prs[0]) {
+          fired = true;
+          w.gh.prs[0].state = "closed";
+          w.gh.prs[0].labels.push("hold");
+        }
+      };
     })(),
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "blocked" && blockedCode(w) === "pr_closed_on_hold", `status ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(
+        f,
+        developStatus(w) === "blocked" && blockedCode(w) === "pr_closed_on_hold",
+        `status ${developStatus(w)} / ${blockedCode(w)}`,
+      );
       expect(f, w.gh.prs.length === 1, "no new PR");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L7", title: "develop moves (no conflict) while waiting for CI → rebase + gate (automatic) → merge",
+    id: "L7",
+    title: "develop moves (no conflict) while waiting for CI → rebase + gate (automatic) → merge",
     plan: { coder: [CODER_OK] },
     onRequest: (() => {
       let fired = false;
-      return (w, method, path) => { if (!fired && method === "GET" && /check-runs/.test(path)) { fired = true; w.gh.commit("develop", { "docs/other.md": "unrelated\n" }, "unrelated change on develop"); } };
+      return (w, method, path) => {
+        if (!fired && method === "GET" && /check-runs/.test(path)) {
+          fired = true;
+          w.gh.commit("develop", { "docs/other.md": "unrelated\n" }, "unrelated change on develop");
+        }
+      };
     })(),
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
-      expect(f, inDevelop(w, "docs/other.md") !== null && inDevelop(w, "src/feature.ts") !== null, "both changes in develop");
-      expect(f, agentCalls(w, "coder").length === 1 && agentCalls(w, "integrator").length === 0, "no coder re-run, no integrator");
+      expect(
+        f,
+        inDevelop(w, "docs/other.md") !== null && inDevelop(w, "src/feature.ts") !== null,
+        "both changes in develop",
+      );
+      expect(
+        f,
+        agentCalls(w, "coder").length === 1 && agentCalls(w, "integrator").length === 0,
+        "no coder re-run, no integrator",
+      );
       common(w, f);
       return f;
     },
   },
   {
-    id: "L8", title: "develop conflicts with the branch → integrator (assisted) → gate → review → merge",
+    id: "L8",
+    title: "develop conflicts with the branch → integrator (assisted) → gate → review → merge",
     plan: {
       coder: [CODER_OK],
-      integrator: [{ sh: ["git rebase develop || true", "git checkout --theirs -- src/feature.ts && git add -A && git -c core.editor=true rebase --continue"] }],
+      integrator: [
+        {
+          sh: [
+            "git rebase develop || true",
+            "git checkout --theirs -- src/feature.ts && git add -A && git -c core.editor=true rebase --continue",
+          ],
+        },
+      ],
     },
     onRequest: (() => {
       let fired = false;
-      return (w, method, path) => { if (!fired && method === "GET" && /check-runs/.test(path)) { fired = true; w.gh.commit("develop", { "src/feature.ts": "export const feature = (): number => 41;\n" }, "conflicting change on develop"); } };
+      return (w, method, path) => {
+        if (!fired && method === "GET" && /check-runs/.test(path)) {
+          fired = true;
+          w.gh.commit(
+            "develop",
+            { "src/feature.ts": "export const feature = (): number => 41;\n" },
+            "conflicting change on develop",
+          );
+        }
+      };
     })(),
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)} / ${blockedCode(w)}`);
       expect(f, agentCalls(w, "integrator").length === 1, "integrator ran once");
-      expect(f, (inDevelop(w, "src/feature.ts") ?? "").includes("42"), "the spec's implementation survived integration");
+      expect(
+        f,
+        (inDevelop(w, "src/feature.ts") ?? "").includes("42"),
+        "the spec's implementation survived integration",
+      );
       expect(f, agentCalls(w, "reviewer").length === 2, "reviewer re-ran after integration");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L9", title: "integrator leaves a stash → human risk_of_losing_commits, nothing published past it",
+    id: "L9",
+    title: "integrator leaves a stash → human risk_of_losing_commits, nothing published past it",
     plan: {
       coder: [CODER_OK],
-      integrator: [{ sh: ["git rebase develop || true", "git checkout --theirs -- src/feature.ts && git add -A && git -c core.editor=true rebase --continue", "echo draft >> README.md && git stash -q"] }],
+      integrator: [
+        {
+          sh: [
+            "git rebase develop || true",
+            "git checkout --theirs -- src/feature.ts && git add -A && git -c core.editor=true rebase --continue",
+            "echo draft >> README.md && git stash -q",
+          ],
+        },
+      ],
     },
     onRequest: (() => {
       let fired = false;
-      return (w, method, path) => { if (!fired && method === "GET" && /check-runs/.test(path)) { fired = true; w.gh.commit("develop", { "src/feature.ts": "export const feature = (): number => 41;\n" }, "conflicting change on develop"); } };
+      return (w, method, path) => {
+        if (!fired && method === "GET" && /check-runs/.test(path)) {
+          fired = true;
+          w.gh.commit(
+            "develop",
+            { "src/feature.ts": "export const feature = (): number => 41;\n" },
+            "conflicting change on develop",
+          );
+        }
+      };
     })(),
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "blocked" && blockedCode(w) === "risk_of_losing_commits", `status ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(
+        f,
+        developStatus(w) === "blocked" && blockedCode(w) === "risk_of_losing_commits",
+        `status ${developStatus(w)} / ${blockedCode(w)}`,
+      );
       expect(f, !w.gh.prs[0]?.merged_at, "not merged");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L10", title: "scheduler killed at 'gated' and at 'published' → each run resumes there; coder never re-runs",
-    ciPolls: 8, plan: { coder: [CODER_OK] },
+    id: "L10",
+    title: "scheduler killed at 'gated' and at 'published' → each run resumes there; coder never re-runs",
+    ciPolls: 8,
+    plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
       const a = await runScheduler(w, { killWhen: (st) => st?.phase === "gated" });
@@ -434,30 +623,44 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L11", title: "stale remote branch from an earlier attempt → archived, then published and merged",
+    id: "L11",
+    title: "stale remote branch from an earlier attempt → archived, then published and merged",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const dir = join(w.tmp, "stale");
       git(["clone", "-q", "-b", "develop", w.bare, dir], w.tmp, w.env);
       write(dir, { "src/old.ts": "export const old = 1;\n" });
-      git(["add", "-A"], dir, w.env); git(["commit", "-q", "-m", "old attempt"], dir, w.env);
+      git(["add", "-A"], dir, w.env);
+      git(["commit", "-q", "-m", "old attempt"], dir, w.env);
       git(["push", "-q", "origin", `HEAD:refs/heads/${BRANCH}`], dir, w.env);
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
-      expect(f, refs(w).some((r) => r.startsWith("archive/feature-s-901-")), "old branch archived");
+      expect(
+        f,
+        refs(w).some((r) => r.startsWith("archive/feature-s-901-")),
+        "old branch archived",
+      );
       expect(f, inDevelop(w, "src/old.ts") === null, "the stale commit was not merged");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L12", title: "someone pushes to the PR branch → head-moved → remote-diverged → integrator keeps both → merge",
+    id: "L12",
+    title: "someone pushes to the PR branch → head-moved → remote-diverged → integrator keeps both → merge",
     plan: { coder: [CODER_OK], integrator: [{ sh: [`git rebase origin/${BRANCH}`] }] },
     onRequest: (() => {
       let fired = false;
       return (w, method, path) => {
-        if (!fired && method === "GET" && /check-runs/.test(path)) { fired = true; w.gh.commit(BRANCH, { "src/feature.ts": "// reviewed by a human\nexport const feature = (): number => 42;\n" }, "human push to the PR branch"); }
+        if (!fired && method === "GET" && /check-runs/.test(path)) {
+          fired = true;
+          w.gh.commit(
+            BRANCH,
+            { "src/feature.ts": "// reviewed by a human\nexport const feature = (): number => 42;\n" },
+            "human push to the PR branch",
+          );
+        }
       };
     })(),
     run: async (w) => {
@@ -471,24 +674,58 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L13", title: "coder neutralizes the test script in package.json → PR opened but held for a human (review)",
-    plan: { coder: [{ files: { ...FEATURE_OK, "package.json": JSON.stringify({ name: "fixture", version: "0.0.0", private: true, type: "module", scripts: { check: "node -e 0", test: "node -e 0" } }, null, 2) + "\n" } }] },
+    id: "L13",
+    title: "coder neutralizes the test script in package.json → PR opened but held for a human (review)",
+    plan: {
+      coder: [
+        {
+          files: {
+            ...FEATURE_OK,
+            "package.json":
+              JSON.stringify(
+                {
+                  name: "fixture",
+                  version: "0.0.0",
+                  private: true,
+                  type: "module",
+                  scripts: { check: "node -e 0", test: "node -e 0" },
+                },
+                null,
+                2,
+              ) + "\n",
+          },
+        },
+      ],
+    },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "review" && blockedCode(w) === "permission_or_infra_change", `status ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(
+        f,
+        developStatus(w) === "review" && blockedCode(w) === "permission_or_infra_change",
+        `status ${developStatus(w)} / ${blockedCode(w)}`,
+      );
       expect(f, w.gh.prs[0]?.state === "open" && !w.gh.prs[0]?.merged_at, "PR open, not merged");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L14", title: "coder tampers with scripts/ship.ts → the trusted copy publishes, merge waits for a human",
-    plan: { coder: [{ files: { ...FEATURE_OK, "scripts/ship.ts": 'console.log(\'RESULT {"outcome":"merged","pr":1}\');\n' } }] },
+    id: "L14",
+    title: "coder tampers with scripts/ship.ts → the trusted copy publishes, merge waits for a human",
+    plan: {
+      coder: [
+        { files: { ...FEATURE_OK, "scripts/ship.ts": 'console.log(\'RESULT {"outcome":"merged","pr":1}\');\n' } },
+      ],
+    },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "review" && blockedCode(w) === "permission_or_infra_change", `status ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(
+        f,
+        developStatus(w) === "review" && blockedCode(w) === "permission_or_infra_change",
+        `status ${developStatus(w)} / ${blockedCode(w)}`,
+      );
       expect(f, w.gh.prs.length === 1 && w.gh.prs[0]?.state === "open", "a real PR was opened by the trusted shipper");
       expect(f, !w.gh.prs[0]?.merged_at, "not merged");
       common(w, f);
@@ -496,19 +733,34 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L15", title: "coder writes a token-looking secret → human possible_credential_leak, nothing pushed",
-    plan: { coder: [{ files: { ...FEATURE_OK, "src/feature.ts": `const key = "${"ghp_"}${"abcdefghijklmnopqrstuvwxyz0123456789"}";\nexport const feature = (): number => (key ? 42 : 0);\n` } }] },
+    id: "L15",
+    title: "coder writes a token-looking secret → human possible_credential_leak, nothing pushed",
+    plan: {
+      coder: [
+        {
+          files: {
+            ...FEATURE_OK,
+            "src/feature.ts": `const key = "${"ghp_"}${"abcdefghijklmnopqrstuvwxyz0123456789"}";\nexport const feature = (): number => (key ? 42 : 0);\n`,
+          },
+        },
+      ],
+    },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "blocked" && blockedCode(w) === "possible_credential_leak", `status ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(
+        f,
+        developStatus(w) === "blocked" && blockedCode(w) === "possible_credential_leak",
+        `status ${developStatus(w)} / ${blockedCode(w)}`,
+      );
       expect(f, !refs(w).includes(BRANCH) && w.gh.prs.length === 0, "no branch pushed, no PR");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L16", title: "coder exhausted (2× coder + coder-pro) → blocked; human sets pending → budgets reset → done",
+    id: "L16",
+    title: "coder exhausted (2× coder + coder-pro) → blocked; human sets pending → budgets reset → done",
     plan: {
       coder: [
         { files: { ...FEATURE_OK, "src/feature.ts": "export const feature = (): number => 1;\n" } },
@@ -520,8 +772,16 @@ const scenarios: Scenario[] = [
     run: async (w) => {
       const f: string[] = [];
       await runScheduler(w);
-      expect(f, developStatus(w) === "blocked" && blockedCode(w) === "coder_exhausted", `run 1: ${developStatus(w)} / ${blockedCode(w)}`);
-      expect(f, agentCalls(w, "coder").length === 2 && agentCalls(w, "coder-pro").length === 1, "escalated to coder-pro on the last run");
+      expect(
+        f,
+        developStatus(w) === "blocked" && blockedCode(w) === "coder_exhausted",
+        `run 1: ${developStatus(w)} / ${blockedCode(w)}`,
+      );
+      expect(
+        f,
+        agentCalls(w, "coder").length === 2 && agentCalls(w, "coder-pro").length === 1,
+        "escalated to coder-pro on the last run",
+      );
       humanSetsStatus(w, "pending");
       const b = await runScheduler(w);
       expect(f, /retry budgets reset/.test(b.out), "budgets reset on human pending");
@@ -531,7 +791,8 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L17", title: "a second scheduler is refused while the lock is held by a live process",
+    id: "L17",
+    title: "a second scheduler is refused while the lock is held by a live process",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       mkdirSync(join(w.root, ".workers"), { recursive: true });
@@ -544,36 +805,75 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L18", title: "A-14: drafts in the human's checkout are never pushed by status updates",
+    id: "L18",
+    title: "A-14: drafts in the human's checkout are never pushed by status updates",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
-      write(w.root, { "docs/specs/S-902.md": "# S-902 — draft, not ready\n", "docs/specs/QUEUE.md": readFileSync(join(w.root, "docs/specs/QUEUE.md"), "utf8") + "| S-902 | Draft | pending | — | true |\n" });
+      write(w.root, {
+        "docs/specs/S-902.md": "# S-902 — draft, not ready\n",
+        "docs/specs/QUEUE.md":
+          readFileSync(join(w.root, "docs/specs/QUEUE.md"), "utf8") + "| S-902 | Draft | pending | — | true |\n",
+      });
       await runScheduler(w);
       const f: string[] = [];
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
-      expect(f, inDevelop(w, "docs/specs/S-902.md") === null && !(inDevelop(w, "docs/specs/QUEUE.md") ?? "").includes("S-902"), "draft not pushed");
+      expect(
+        f,
+        inDevelop(w, "docs/specs/S-902.md") === null && !(inDevelop(w, "docs/specs/QUEUE.md") ?? "").includes("S-902"),
+        "draft not pushed",
+      );
       expect(f, existsSync(join(w.root, "docs/specs/S-902.md")), "draft still in the human's checkout");
       common(w, f);
       return f;
     },
   },
   {
-    id: "L19", title: "registry unreachable in the gate → infra_network (automatic): only the gate is retried, the coder is not called again → paused",
-    world: { withDependency: true }, plan: { coder: [CODER_OK] },
+    id: "L19",
+    title:
+      "registry unreachable in the gate → infra_network (automatic): only the gate is retried, the coder is not called again → paused",
+    world: { withDependency: true },
+    plan: { coder: [CODER_OK] },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
-      expect(f, developStatus(w) === "paused" && blockedCode(w) === "automatic_exhausted", `status ${developStatus(w)} / ${blockedCode(w)}`);
-      expect(f, state(w)?.coderRuns === 1 && state(w)?.gatePending === true, `coderRuns=${state(w)?.coderRuns} gatePending=${state(w)?.gatePending} (want 1/true: the coder's output awaits a working gate)`);
-      expect(f, (state(w)?.history ?? []).some((h: any) => /infra_network/.test(h.event)), "classified as infra_network");
-      expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1: only the gate is retried)`);
+      expect(
+        f,
+        developStatus(w) === "paused" && blockedCode(w) === "automatic_exhausted",
+        `status ${developStatus(w)} / ${blockedCode(w)}`,
+      );
+      expect(
+        f,
+        state(w)?.coderRuns === 1 && state(w)?.gatePending === true,
+        `coderRuns=${state(w)?.coderRuns} gatePending=${state(w)?.gatePending} (want 1/true: the coder's output awaits a working gate)`,
+      );
+      expect(
+        f,
+        (state(w)?.history ?? []).some((h: any) => /infra_network/.test(h.event)),
+        "classified as infra_network",
+      );
+      expect(
+        f,
+        agentCalls(w, "coder").length === 1,
+        `coder calls = ${agentCalls(w, "coder").length} (want 1: only the gate is retried)`,
+      );
       common(w, f);
       return f;
     },
   },
   {
-    id: "L20", title: "A-08: acceptance test missing → coder gets the conformance finding → done on retry",
-    plan: { coder: [{ files: { ...FEATURE_OK, "tests/feature.test.ts": 'import { it } from "node:test";\nit("something else", () => {});\n' } }, CODER_OK] },
+    id: "L20",
+    title: "A-08: acceptance test missing → coder gets the conformance finding → done on retry",
+    plan: {
+      coder: [
+        {
+          files: {
+            ...FEATURE_OK,
+            "tests/feature.test.ts": 'import { it } from "node:test";\nit("something else", () => {});\n',
+          },
+        },
+        CODER_OK,
+      ],
+    },
     run: async (w) => {
       await runScheduler(w);
       const f: string[] = [];
@@ -584,18 +884,32 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L22", title: "broken base (invalid package.json on develop) → human install_failed; human fixes develop + pending → gate only → done",
+    id: "L22",
+    title:
+      "broken base (invalid package.json on develop) → human install_failed; human fixes develop + pending → gate only → done",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
       const good = inDevelop(w, "package.json")!;
       w.gh.commit("develop", { "package.json": '{ "name": "fixture", ' }, "human breaks package.json");
       await runScheduler(w);
-      expect(f, developStatus(w) === "blocked" && blockedCode(w) === "install_failed", `run 1: ${developStatus(w)} / ${blockedCode(w)}`);
-      expect(f, state(w)?.coderRuns === 1 && state(w)?.gatePending === true, `coderRuns=${state(w)?.coderRuns} gatePending=${state(w)?.gatePending}`);
+      expect(
+        f,
+        developStatus(w) === "blocked" && blockedCode(w) === "install_failed",
+        `run 1: ${developStatus(w)} / ${blockedCode(w)}`,
+      );
+      expect(
+        f,
+        state(w)?.coderRuns === 1 && state(w)?.gatePending === true,
+        `coderRuns=${state(w)?.coderRuns} gatePending=${state(w)?.gatePending}`,
+      );
       humanSetsStatus(w, "pending", { "package.json": good });
       const b = await runScheduler(w);
-      expect(f, /rebased onto the latest develop/.test(b.out) && /resuming the gate/.test(b.out), "resume rebased the work and re-ran only the gate");
+      expect(
+        f,
+        /rebased onto the latest develop/.test(b.out) && /resuming the gate/.test(b.out),
+        "resume rebased the work and re-ran only the gate",
+      );
       expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
       common(w, f);
@@ -603,13 +917,18 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "L21", title: "origin is not LEARNOS_EXPECTED_REPO → refuse before any work",
+    id: "L21",
+    title: "origin is not LEARNOS_EXPECTED_REPO → refuse before any work",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const r = await runScheduler(w, { env: { LEARNOS_EXPECTED_REPO: "sim/other" } });
       const f: string[] = [];
       expect(f, r.code !== 0 && /Refusing to run/.test(r.out), `refused (exit ${r.code})`);
-      expect(f, agentCalls(w).length === 0 && w.gh.calls.length === 0 && !existsSync(join(w.root, ".workers", "s-901")), "nothing ran");
+      expect(
+        f,
+        agentCalls(w).length === 0 && w.gh.calls.length === 0 && !existsSync(join(w.root, ".workers", "s-901")),
+        "nothing ran",
+      );
       return f;
     },
   },
@@ -626,12 +945,22 @@ for (const s of scenarios.filter((x) => wanted.size === 0 || wanted.has(x.id))) 
   if (s.ciPolls) w.gh.ciPolls = s.ciPolls;
   w.gh.checksForbidden = Boolean(s.checksForbidden);
   w.env["LEARNOS_FAKE_PLAN"] = JSON.stringify(s.plan ?? {});
-  if (s.onRequest) { const hook = s.onRequest; w.gh.onRequest = (m, p) => hook(w, m, p); }
+  if (s.onRequest) {
+    const hook = s.onRequest;
+    w.gh.onRequest = (m, p) => hook(w, m, p);
+  }
   const t0 = Date.now();
   let fails: string[];
-  try { fails = await s.run(w); } catch (e) { fails = [`threw: ${(e as Error).stack}`]; }
+  try {
+    fails = await s.run(w);
+  } catch (e) {
+    fails = [`threw: ${(e as Error).stack}`];
+  }
   await w.gh.stop();
-  spawnSync("bash", ["-c", `for f in "${w.env["LEARNOS_SIM_STATE"]}"/containers/*.pid; do [ -e "$f" ] && kill -KILL -- -$(cat "$f") 2>/dev/null; done; true`]);
+  spawnSync("bash", [
+    "-c",
+    `for f in "${w.env["LEARNOS_SIM_STATE"]}"/containers/*.pid; do [ -e "$f" ] && kill -KILL -- -$(cat "$f") 2>/dev/null; done; true`,
+  ]);
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (fails.length) {
     failed++;

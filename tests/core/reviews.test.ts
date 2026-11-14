@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { Harness, MemoryStore, type Clock } from "../../src/core/controller.ts";
+import { type Clock, Harness, MemoryStore } from "../../src/core/controller.ts";
 import { decide, openContest } from "../../src/core/reviews.ts";
 import type { Target } from "../../src/core/types.ts";
 import { crystallographyPack } from "../../src/packs/crystallography/index.ts";

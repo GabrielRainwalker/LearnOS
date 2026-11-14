@@ -77,7 +77,12 @@ function seeded(seed: number): () => number {
 }
 
 function sameCell(candidate: BraggParameters, base: BraggParameters): boolean {
-  return candidate.hkl[0] === base.hkl[0] && candidate.hkl[1] === base.hkl[1] && candidate.hkl[2] === base.hkl[2] && Math.abs(candidate.a_nm - base.a_nm) < 1e-9;
+  return (
+    candidate.hkl[0] === base.hkl[0] &&
+    candidate.hkl[1] === base.hkl[1] &&
+    candidate.hkl[2] === base.hkl[2] &&
+    Math.abs(candidate.a_nm - base.a_nm) < 1e-9
+  );
 }
 
 function diffracts(p: BraggParameters): boolean {
@@ -104,7 +109,10 @@ function differsEnough(candidate: BraggParameters, base: BraggParameters): boole
  * deterministically from `seed`. Always a numerically different item (the old
  * answer no longer verifies) and always physical (nλ < 2d).
  */
-export function varyItem(base: Readonly<Record<string, unknown>>, seed: number): { publicParameters: Record<string, unknown>; summary: string } {
+export function varyItem(
+  base: Readonly<Record<string, unknown>>,
+  seed: number,
+): { publicParameters: Record<string, unknown>; summary: string } {
   const baseParameters = readParameters(base);
   const total = FCC_MATERIALS.length * HKL_CHOICES.length * WAVELENGTHS_NM.length;
   const start = Math.floor(seeded(seed)() * total);
@@ -120,7 +128,12 @@ export function varyItem(base: Readonly<Record<string, unknown>>, seed: number):
     const wavelength = WAVELENGTHS_NM[lambdaIndex];
     if (!material || !choice || wavelength === undefined) continue;
 
-    const parameters: BraggParameters = { a_nm: material.a_nm, hkl: [choice[0], choice[1], choice[2]], wavelength_nm: wavelength, order: 1 };
+    const parameters: BraggParameters = {
+      a_nm: material.a_nm,
+      hkl: [choice[0], choice[1], choice[2]],
+      wavelength_nm: wavelength,
+      order: 1,
+    };
     if (sameCell(parameters, baseParameters) || !differsEnough(parameters, baseParameters)) continue;
 
     const plane = parameters.hkl.join("");

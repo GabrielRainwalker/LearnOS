@@ -83,13 +83,17 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     if (!exercise) return null;
 
     const target = JSON.parse(String(exercise["target_json"])) as Target;
-    const attempts = (this.db
-      .prepare(`SELECT ${ATTEMPT_COLUMNS} FROM attempts WHERE session_id = ? ORDER BY rowid`)
-      .all(sessionId) as Row[]).map((row) => hydrateAttempt(row, sessionId, target.targetId));
+    const attempts = (
+      this.db
+        .prepare(`SELECT ${ATTEMPT_COLUMNS} FROM attempts WHERE session_id = ? ORDER BY rowid`)
+        .all(sessionId) as Row[]
+    ).map((row) => hydrateAttempt(row, sessionId, target.targetId));
 
-    const slots = (this.db
-      .prepare("SELECT slot, attempt_id, filled_at FROM slots WHERE session_id = ? ORDER BY rowid")
-      .all(sessionId) as Row[]).map(
+    const slots = (
+      this.db
+        .prepare("SELECT slot, attempt_id, filled_at FROM slots WHERE session_id = ? ORDER BY rowid")
+        .all(sessionId) as Row[]
+    ).map(
       (row): SlotRecord => ({
         targetId: target.targetId,
         slot: String(row["slot"]) as SlotKind,
@@ -98,9 +102,11 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       }),
     );
 
-    const violations = (this.db
-      .prepare("SELECT code, detail, at FROM violations WHERE session_id = ? ORDER BY id")
-      .all(sessionId) as Row[]).map(
+    const violations = (
+      this.db
+        .prepare("SELECT code, detail, at FROM violations WHERE session_id = ? ORDER BY id")
+        .all(sessionId) as Row[]
+    ).map(
       (row): Violation => ({
         code: String(row["code"]) as ViolationCode,
         detail: String(row["detail"]),
@@ -207,9 +213,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       this.db.prepare("DELETE FROM schedule WHERE target_id = ?").run(state.target.targetId);
       if (state.schedule) {
         this.db
-          .prepare(
-            "INSERT INTO schedule (target_id, question, due_at, retrievals, archived) VALUES (?, ?, ?, ?, ?)",
-          )
+          .prepare("INSERT INTO schedule (target_id, question, due_at, retrievals, archived) VALUES (?, ?, ?, ?, ?)")
           .run(
             state.schedule.targetId,
             state.schedule.question,
@@ -222,9 +226,13 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
   }
 
   listSessions(): SessionSummary[] {
-    return (this.db
-      .prepare("SELECT session_id, target_json, phase, updated_at FROM exercises ORDER BY updated_at DESC, session_id")
-      .all() as Row[]).map((row) => {
+    return (
+      this.db
+        .prepare(
+          "SELECT session_id, target_json, phase, updated_at FROM exercises ORDER BY updated_at DESC, session_id",
+        )
+        .all() as Row[]
+    ).map((row) => {
       const target = JSON.parse(String(row["target_json"])) as Target;
       return {
         sessionId: String(row["session_id"]),
@@ -360,7 +368,8 @@ function hydrateContest(row: Row): Contest {
 }
 
 function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt {
-  const verification = row["verification_json"] === null ? undefined : hydrateVerification(String(row["verification_json"]));
+  const verification =
+    row["verification_json"] === null ? undefined : hydrateVerification(String(row["verification_json"]));
   const diagnosis = row["diagnosis"] === null ? undefined : (String(row["diagnosis"]) as Diagnosis);
   return {
     attemptId: String(row["attempt_id"]),

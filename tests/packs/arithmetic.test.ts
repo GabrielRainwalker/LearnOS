@@ -17,7 +17,8 @@ import { loadCatalog } from "../../src/packs/catalog.ts";
 
 const target: Target = {
   targetId: "adicao-tres-grupos",
-  statement: "Determine o total de fósforos. Registre a soma dos três grupos e o resultado, no formato de uma igualdade.",
+  statement:
+    "Determine o total de fósforos. Registre a soma dos três grupos e o resultado, no formato de uma igualdade.",
   domainId: arithmeticPack.id,
   domainVersion: arithmeticPack.version,
   retention: "consultar",
@@ -71,11 +72,7 @@ describe("arithmetic pack", () => {
     const derived = derivePractice(original, { itemId: "adicao-tres-grupos-03", addends: [8, 6, 5] }, "fluente");
 
     assert.equal(derived.retention, "fluente");
-    assert.deepEqual(derived.requiredSlots, [
-      "closed_production",
-      "new_item_execution",
-      "later_retrieval",
-    ]);
+    assert.deepEqual(derived.requiredSlots, ["closed_production", "new_item_execution", "later_retrieval"]);
     assert.deepEqual(derived.requiredSlots, arithmeticPack.defaultSlots("fluente"));
   });
 
@@ -84,7 +81,10 @@ describe("arithmetic pack", () => {
     const variedSum = sumAddends(readParameters(varied.publicParameters).addends);
 
     assert.notEqual(variedSum, 14, "the varied item requires a new total");
-    assert.equal(arithmeticPack.verify({ ...target, publicParameters: varied.publicParameters }, { sum: 14 }).ok, false);
+    assert.equal(
+      arithmeticPack.verify({ ...target, publicParameters: varied.publicParameters }, { sum: 14 }).ok,
+      false,
+    );
     assert.deepEqual(arithmeticPack.varyItem(target.publicParameters, 1), varied, "deterministic for the same seed");
   });
 });

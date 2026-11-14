@@ -66,7 +66,8 @@ export function parseNameStatus(text: string): FileChange[] {
     if (!line.trim()) continue;
     const parts = line.split("\t");
     const code = (parts[0] ?? "").charAt(0) as FileChange["status"];
-    if ((code === "R" || code === "C") && parts.length >= 3) out.push({ status: code, from: parts[1]!, path: parts[2]! });
+    if ((code === "R" || code === "C") && parts.length >= 3)
+      out.push({ status: code, from: parts[1]!, path: parts[2]! });
     else if (parts[1]) out.push({ status: code, path: parts[1] });
   }
   return out;
@@ -102,14 +103,19 @@ export const PROTECTED_PATHS: readonly RegExp[] = [
 export function packageGateChanges(baseJson: string | null, headJson: string | null): string[] {
   const read = (text: string | null): Record<string, unknown> => {
     if (!text) return {};
-    try { return JSON.parse(text) as Record<string, unknown>; } catch { return { __unparseable__: text }; }
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return { __unparseable__: text };
+    }
   };
   const base = read(baseJson);
   const head = read(headJson);
   const changed: string[] = [];
   if ("__unparseable__" in head) return ["package.json (unparseable)"];
   for (const field of ["scripts", "engines", "type"]) {
-    if (JSON.stringify(base[field] ?? null) !== JSON.stringify(head[field] ?? null)) changed.push(`package.json#${field}`);
+    if (JSON.stringify(base[field] ?? null) !== JSON.stringify(head[field] ?? null))
+      changed.push(`package.json#${field}`);
   }
   return changed;
 }
@@ -122,7 +128,8 @@ export function protectedPathsTouched(changes: readonly FileChange[]): string[] 
   return [...hit].sort();
 }
 
-const SENSITIVE_PATH_RE = /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|(^|\/)data\/|auth\.json$/;
+const SENSITIVE_PATH_RE =
+  /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|(^|\/)data\/|auth\.json$/;
 
 const SECRET_RES: ReadonlyArray<[string, RegExp]> = [
   ["github token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
@@ -141,7 +148,10 @@ export function secretFindings(unifiedDiff: string, changes: readonly FileChange
   }
   let file = "";
   for (const line of unifiedDiff.split(/\r?\n/)) {
-    if (line.startsWith("+++ ")) { file = line.replace(/^\+\+\+ (b\/)?/, ""); continue; }
+    if (line.startsWith("+++ ")) {
+      file = line.replace(/^\+\+\+ (b\/)?/, "");
+      continue;
+    }
     if (!line.startsWith("+") || line.startsWith("+++")) continue;
     for (const [label, re] of SECRET_RES) if (re.test(line)) findings.push(`${label} in ${file}`);
   }
@@ -207,17 +217,27 @@ export interface PrePublishVerdict {
 export function prePublish(input: PrePublishInput): PrePublishVerdict {
   const secrets = secretFindings(input.unifiedDiff, input.changes);
   if (secrets.length) {
-    return { halt: { category: "human", code: "possible_credential_leak", reason: secrets.join("; ") }, requiresHumanMerge: null };
+    return {
+      halt: { category: "human", code: "possible_credential_leak", reason: secrets.join("; ") },
+      requiresHumanMerge: null,
+    };
   }
   if (input.stashEntries > 0) {
     return {
-      halt: { category: "human", code: "risk_of_losing_commits", reason: `${input.stashEntries} stash entr${input.stashEntries === 1 ? "y" : "ies"} left in the worker` },
+      halt: {
+        category: "human",
+        code: "risk_of_losing_commits",
+        reason: `${input.stashEntries} stash entr${input.stashEntries === 1 ? "y" : "ies"} left in the worker`,
+      },
       requiresHumanMerge: null,
     };
   }
   const destructive = destructiveFindings(input.changes, input.testCasesBase, input.testCasesHead, input.specFiles);
   if (destructive.length) {
-    return { halt: { category: "human", code: "destructive_operation", reason: destructive.join("; ") }, requiresHumanMerge: null };
+    return {
+      halt: { category: "human", code: "destructive_operation", reason: destructive.join("; ") },
+      requiresHumanMerge: null,
+    };
   }
   const prot = protectedPathsTouched(input.changes);
   if (input.changes.some((c) => c.path === "package.json")) {
@@ -264,7 +284,9 @@ export function parseSpecContract(md: string): SpecContract {
     listedFiles.push(m[1]!);
     if (/^\s*new\b/i.test(m[3] ?? "")) newFiles.push(m[1]!);
   }
-  const acceptanceTests = [...section(md, "Acceptance tests").matchAll(/\bit\("((?:[^"\\]|\\.)+)"\)/g)].map((m) => m[1]!.replace(/\\"/g, '"'));
+  const acceptanceTests = [...section(md, "Acceptance tests").matchAll(/\bit\("((?:[^"\\]|\\.)+)"\)/g)].map((m) =>
+    m[1]!.replace(/\\"/g, '"'),
+  );
   return { newFiles, listedFiles, acceptanceTests: [...new Set(acceptanceTests)] };
 }
 
@@ -285,7 +307,10 @@ export function conformanceFindings(
     findings.push("none of the files listed under 'Files touched' changed");
   }
   for (const name of contract.acceptanceTests) {
-    if (!declaresTest(testSources, name)) { findings.push(`acceptance test not found in tests/: "${name}"`); continue; }
+    if (!declaresTest(testSources, name)) {
+      findings.push(`acceptance test not found in tests/: "${name}"`);
+      continue;
+    }
     const failing = gateOutput.split(/\r?\n/).some((l) => /^\s*(✖|not ok\b)/.test(l) && l.includes(name));
     if (failing) findings.push(`acceptance test fails: "${name}"`);
   }
@@ -296,7 +321,13 @@ export function conformanceFindings(
 export function declaresTest(sources: string, name: string): boolean {
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   // The literal as it can appear in source: plain, or with its own quote character escaped.
-  const literals = new Set([`"${name}"`, `'${name}'`, `\`${name}\``, `"${name.replace(/"/g, '\\"')}"`, `'${name.replace(/'/g, "\\'")}'`]);
+  const literals = new Set([
+    `"${name}"`,
+    `'${name}'`,
+    `\`${name}\``,
+    `"${name.replace(/"/g, '\\"')}"`,
+    `'${name.replace(/'/g, "\\'")}'`,
+  ]);
   const alternatives = [...literals].map(esc).join("|");
   return new RegExp(`(^|[^\\w.])(it|test)(\\.(skip|todo|only))?\\s*\\(\\s*(${alternatives})`, "m").test(sources);
 }
@@ -314,8 +345,10 @@ export function skippedAcceptance(contract: SpecContract, gateOutput: string): s
 
 /** Printed by the scheduler's gate when the dependency-install step (npm ci/install) fails. */
 export const GATE_INSTALL_FAILED = "GATE_STEP_FAILED: install";
-const LOCKFILE_RE = /npm (ERR!|error) code EUSAGE|can only install packages when your package\.json and package-lock\.json|Missing: \S+ from lock file|npm (ERR!|error) code ELOCKVERIFY/i;
-const NPM_NETWORK_RE = /npm (ERR!|error) code (ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|E5\d\d|E429)|npm (ERR!|error) network/i;
+const LOCKFILE_RE =
+  /npm (ERR!|error) code EUSAGE|can only install packages when your package\.json and package-lock\.json|Missing: \S+ from lock file|npm (ERR!|error) code ELOCKVERIFY/i;
+const NPM_NETWORK_RE =
+  /npm (ERR!|error) code (ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|E5\d\d|E429)|npm (ERR!|error) network/i;
 const DOCKER_RE = /Cannot connect to the Docker daemon|docker: Error response from daemon|error during connect/i;
 const DISK_RE = /no space left on device|ENOSPC/i;
 
@@ -326,16 +359,27 @@ const DISK_RE = /no space left on device|ENOSPC/i;
  */
 export function classifyGateFailure(output: string, specTouchesDeps: boolean): Verdict | null {
   const tail = output.slice(-12000);
-  if (DISK_RE.test(tail)) return { category: "human", code: "infra_disk_full", reason: "the gate ran out of disk space" };
-  if (DOCKER_RE.test(tail)) return { category: "automatic", code: "infra_docker", reason: "Docker was not reachable during the gate" };
+  if (DISK_RE.test(tail))
+    return { category: "human", code: "infra_disk_full", reason: "the gate ran out of disk space" };
+  if (DOCKER_RE.test(tail))
+    return { category: "automatic", code: "infra_docker", reason: "Docker was not reachable during the gate" };
   if (NPM_NETWORK_RE.test(tail) || (isTransient(tail) && !/✖|not ok\b|error TS\d+/.test(tail))) {
     return { category: "automatic", code: "infra_network", reason: "dependency install failed on the network" };
   }
   if (LOCKFILE_RE.test(tail) && !specTouchesDeps) {
-    return { category: "human", code: "lockfile_out_of_sync", reason: "npm ci rejects the lockfile of the base branch; fix the lockfile on develop (the spec does not touch dependencies)" };
+    return {
+      category: "human",
+      code: "lockfile_out_of_sync",
+      reason:
+        "npm ci rejects the lockfile of the base branch; fix the lockfile on develop (the spec does not touch dependencies)",
+    };
   }
   if (tail.includes(GATE_INSTALL_FAILED) && !specTouchesDeps) {
-    return { category: "human", code: "install_failed", reason: "dependency install failed although the spec does not touch dependencies (broken base or infrastructure)" };
+    return {
+      category: "human",
+      code: "install_failed",
+      reason: "dependency install failed although the spec does not touch dependencies (broken base or infrastructure)",
+    };
   }
   return null;
 }
@@ -373,8 +417,9 @@ export function evaluateChecks(required: readonly string[], runs: readonly Check
   const latest = new Map<string, CheckRun>();
   for (const r of runs) {
     const prev = latest.get(r.name);
-    const newer = prev === undefined
-      || (r.id !== undefined && prev.id !== undefined ? r.id > prev.id : (r.startedAt ?? "") >= (prev.startedAt ?? ""));
+    const newer =
+      prev === undefined ||
+      (r.id !== undefined && prev.id !== undefined ? r.id > prev.id : (r.startedAt ?? "") >= (prev.startedAt ?? ""));
     if (newer) latest.set(r.name, r);
   }
   const missing: string[] = [];
@@ -382,11 +427,20 @@ export function evaluateChecks(required: readonly string[], runs: readonly Check
   const failed: string[] = [];
   for (const name of required) {
     const r = latest.get(name);
-    if (!r) { missing.push(name); continue; }
-    if (r.status !== "completed") { running.push(name); continue; }
+    if (!r) {
+      missing.push(name);
+      continue;
+    }
+    if (r.status !== "completed") {
+      running.push(name);
+      continue;
+    }
     const c = r.conclusion ?? "";
     if (PASS.has(c)) continue;
-    if (NOT_A_VERDICT.has(c)) { missing.push(`${name} (${c})`); continue; }
+    if (NOT_A_VERDICT.has(c)) {
+      missing.push(`${name} (${c})`);
+      continue;
+    }
     failed.push(`${name}: ${c}`);
   }
   if (failed.length) return { state: "failed", failed };
@@ -432,11 +486,23 @@ export function decidePr(pulls: readonly PullSummary[], headSha: string): PrDeci
   if (open) return { action: "update", number: open.number };
   const mergedHere = pulls.find((p) => p.merged && p.headSha === headSha);
   if (mergedHere) return { action: "already-merged", number: mergedHere.number };
-  const latestClosed = [...pulls].filter((p) => p.state === "closed" && !p.merged).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const latestClosed = [...pulls]
+    .filter((p) => p.state === "closed" && !p.merged)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   if (latestClosed?.labels.includes("hold")) {
-    return { action: "halt", verdict: { category: "human", code: "pr_closed_on_hold", reason: `PR #${latestClosed.number} was closed with label 'hold'` } };
+    return {
+      action: "halt",
+      verdict: {
+        category: "human",
+        code: "pr_closed_on_hold",
+        reason: `PR #${latestClosed.number} was closed with label 'hold'`,
+      },
+    };
   }
-  return { action: "create", reason: latestClosed ? `previous PR #${latestClosed.number} is closed` : "no PR for this branch" };
+  return {
+    action: "create",
+    reason: latestClosed ? `previous PR #${latestClosed.number} is closed` : "no PR for this branch",
+  };
 }
 
 // ---------------------------------------------------------------------------
