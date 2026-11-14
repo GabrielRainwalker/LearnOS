@@ -85,9 +85,7 @@ describe("S-09 Ponder fixture — runtime layer with a stub model", () => {
     const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
     try {
       assert.deepEqual(errors, []);
-      await runAndSettle(session, () =>
-        session.prompt("/study Calcular d_hkl e 2θ pela Lei de Bragg --retention fluente"),
-      );
+      await runAndSettle(session, () => session.prompt("/study ponder-bragg-2theta"));
 
       assert.ok(stub.calls >= 1, "the stub model answered through the real runtime");
 
@@ -126,9 +124,7 @@ describe("S-09 Ponder fixture — runtime layer with a stub model", () => {
     let before: ExerciseState;
     try {
       assert.deepEqual(errors, []);
-      await runAndSettle(session, () =>
-        session.prompt("/study Calcular d_hkl e 2θ pela Lei de Bragg --retention fluente"),
-      );
+      await runAndSettle(session, () => session.prompt("/study ponder-bragg-2theta"));
       await runAndSettle(session, () => session.prompt(CLOSED_ATTEMPT));
 
       const persisted = readState(dataDir);
