@@ -12,14 +12,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { Harness, MemoryStore, type Clock, type LearnerStore } from "../../src/core/controller.ts";
-import { nextDueAt, recordRetrieval, RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
+import { type Clock, Harness, type LearnerStore, MemoryStore } from "../../src/core/controller.ts";
+import { nextDueAt, RETRIEVALS_TO_ARCHIVE, recordRetrieval } from "../../src/core/schedule.ts";
 import type { Retention, Target } from "../../src/core/types.ts";
-import {
-  crystallographyPack,
-  expectedValues,
-  readParameters,
-} from "../../src/packs/crystallography/index.ts";
+import { crystallographyPack, expectedValues, readParameters } from "../../src/packs/crystallography/index.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -76,7 +72,11 @@ function answerFor(parameters: Readonly<Record<string, unknown>>): string {
   return `d = ${expected.dhkl_nm.toFixed(4)} nm; θ = ${expected.theta_deg.toFixed(2)}°; 2θ = ${expected.two_theta_deg.toFixed(2)}°`;
 }
 
-function beginAndFillClosedProduction(sessionId: string, retention: Retention, store: LearnerStore = new MemoryStore()): Harness {
+function beginAndFillClosedProduction(
+  sessionId: string,
+  retention: Retention,
+  store: LearnerStore = new MemoryStore(),
+): Harness {
   const harness = Harness.begin(
     crystallographyPack,
     store,
@@ -112,9 +112,9 @@ describe("S-07 schedule and later retrievals", () => {
 
     const missingSlot = beginAndFillClosedProduction("s-fluent-incomplete", "fluente");
     assert.deepEqual(
-      missingSlot.snapshot().target.requiredSlots.filter(
-        (slot) => !missingSlot.snapshot().slots.some((filled) => filled.slot === slot),
-      ),
+      missingSlot
+        .snapshot()
+        .target.requiredSlots.filter((slot) => !missingSlot.snapshot().slots.some((filled) => filled.slot === slot)),
       ["new_item_execution", "later_retrieval"],
     );
     const refusedFluent = missingSlot.requestSchedule("Enuncie d_hkl e 2θ.", new Date(nowMs));
@@ -161,10 +161,7 @@ describe("S-07 schedule and later retrievals", () => {
     assert.equal(failed.verification.ok, false);
     state = harness.snapshot();
     assert.equal(state.schedule?.retrievals, 1, "a failure does not reset the count");
-    assert.ok(
-      new Date(state.schedule!.dueAt).getTime() > failedAt.getTime(),
-      "a failure postpones the next retrieval",
-    );
+    assert.ok(new Date(state.schedule!.dueAt).getTime() > failedAt.getTime(), "a failure postpones the next retrieval");
 
     for (const sessionId of ["s-retrieval-3", "s-retrieval-4"]) {
       const nextDue = new Date(harness.snapshot().schedule!.dueAt);
@@ -196,7 +193,10 @@ describe("S-07 schedule and later retrievals", () => {
     assert.equal(sameSession.verification.ok, true);
     let state = harness.snapshot();
     assert.equal(state.schedule?.retrievals, 0, "same-session retrieval does not count");
-    assert.equal(state.slots.some((slot) => slot.slot === "later_retrieval"), false);
+    assert.equal(
+      state.slots.some((slot) => slot.slot === "later_retrieval"),
+      false,
+    );
 
     // A distinct session on the same due date does count.
     assert.equal(harness.startRetrievalSession("s-retrieval-other", new Date(nowMs)).ok, true);

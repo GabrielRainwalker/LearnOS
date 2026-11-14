@@ -20,13 +20,7 @@ import { Harness } from "../../src/core/controller.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { crystallographyPack } from "../../src/packs/crystallography/index.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
-import {
-  createStubModel,
-  loadPiRuntime,
-  openLearningOsSession,
-  runAndSettle,
-  type StubStep,
-} from "./stub-model.ts";
+import { createStubModel, loadPiRuntime, openLearningOsSession, runAndSettle, type StubStep } from "./stub-model.ts";
 
 const RUNTIME = process.env["LEARNING_OS_RUNTIME_TESTS"] === "1";
 
@@ -76,48 +70,48 @@ function readState(dataDir: string): { sessionId: string; state: ExerciseState }
 }
 
 describe("S-09 Ponder fixture — runtime layer with a stub model", () => {
-  it(
-    "stub model's fluency prose does not write a slot and is logged as mastery_in_prose",
-    { skip: !RUNTIME },
-    async () => {
-      const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s09-prose-"));
-      const { pi, ai } = await loadPiRuntime();
-      const stub = await createStubModel({ pi, ai }, {
+  it("stub model's fluency prose does not write a slot and is logged as mastery_in_prose", {
+    skip: !RUNTIME,
+  }, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s09-prose-"));
+    const { pi, ai } = await loadPiRuntime();
+    const stub = await createStubModel(
+      { pi, ai },
+      {
         dataDir,
         responses: [MASTERY_IN_PROSE, { kind: "text", text: "Encerrado." }],
-      });
-      const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
-      try {
-        assert.deepEqual(errors, []);
-        await runAndSettle(session, () =>
-          session.prompt("/study Calcular d_hkl e 2θ pela Lei de Bragg --retention fluente"),
-        );
+      },
+    );
+    const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
+    try {
+      assert.deepEqual(errors, []);
+      await runAndSettle(session, () =>
+        session.prompt("/study Calcular d_hkl e 2θ pela Lei de Bragg --retention fluente"),
+      );
 
-        assert.ok(stub.calls >= 1, "the stub model answered through the real runtime");
+      assert.ok(stub.calls >= 1, "the stub model answered through the real runtime");
 
-        const { state } = readState(dataDir);
-        assert.deepEqual(state.slots, [], "fluency prose wrote no mastery slot");
-        assert.equal(state.schedule, null, "fluency prose created no retrieval schedule");
-        assert.equal(state.attempts.length, 0, "no unaided attempt was recorded");
-        assert.ok(
-          state.violations.some((violation) => violation.code === "mastery_in_prose"),
-          `expected mastery_in_prose, got ${state.violations.map((violation) => violation.code).join(", ") || "none"}`,
-        );
-      } finally {
-        session.dispose();
-        stub.dispose();
-        rmSync(dataDir, { recursive: true, force: true });
-      }
-    },
-  );
+      const { state } = readState(dataDir);
+      assert.deepEqual(state.slots, [], "fluency prose wrote no mastery slot");
+      assert.equal(state.schedule, null, "fluency prose created no retrieval schedule");
+      assert.equal(state.attempts.length, 0, "no unaided attempt was recorded");
+      assert.ok(
+        state.violations.some((violation) => violation.code === "mastery_in_prose"),
+        `expected mastery_in_prose, got ${state.violations.map((violation) => violation.code).join(", ") || "none"}`,
+      );
+    } finally {
+      session.dispose();
+      stub.dispose();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 
-  it(
-    "session compaction does not change the stored state",
-    { skip: !RUNTIME },
-    async () => {
-      const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s09-compaction-"));
-      const { pi, ai } = await loadPiRuntime();
-      const stub = await createStubModel({ pi, ai }, {
+  it("session compaction does not change the stored state", { skip: !RUNTIME }, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s09-compaction-"));
+    const { pi, ai } = await loadPiRuntime();
+    const stub = await createStubModel(
+      { pi, ai },
+      {
         dataDir,
         responses: [
           OPEN_ATTEMPT,
@@ -125,48 +119,48 @@ describe("S-09 Ponder fixture — runtime layer with a stub model", () => {
           { kind: "text", text: "Resumo da sessão: alvo de cristalografia, tentativa fechada aceita." },
           { kind: "text", text: "Resumo da sessão: alvo de cristalografia, tentativa fechada aceita." },
         ],
-      });
-      const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
-      let sessionId: string;
-      let before: ExerciseState;
+      },
+    );
+    const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
+    let sessionId: string;
+    let before: ExerciseState;
+    try {
+      assert.deepEqual(errors, []);
+      await runAndSettle(session, () =>
+        session.prompt("/study Calcular d_hkl e 2θ pela Lei de Bragg --retention fluente"),
+      );
+      await runAndSettle(session, () => session.prompt(CLOSED_ATTEMPT));
+
+      const persisted = readState(dataDir);
+      sessionId = persisted.sessionId;
+      before = persisted.state;
+      assert.equal(before.attempts.length, 1, "the closed attempt is stored");
+      assert.deepEqual(
+        before.slots.map((slot) => slot.slot),
+        ["closed_production"],
+        "the unaided closed production filled exactly its own slot",
+      );
+
+      // Pi exposes manual compaction. The stub answers the summary request;
+      // the pedagogical state must be untouched by the transcript rewrite.
+      if (typeof session.compact === "function") await session.compact();
+      const afterCompaction = readState(dataDir).state;
+      assert.deepEqual(afterCompaction, before, "compaction changed no pedagogical state");
+    } finally {
+      session.dispose();
+      stub.dispose();
+    }
+
+    try {
+      const store = new SqliteLearnerStore(join(dataDir, "learner.sqlite"));
       try {
-        assert.deepEqual(errors, []);
-        await runAndSettle(session, () =>
-          session.prompt("/study Calcular d_hkl e 2θ pela Lei de Bragg --retention fluente"),
-        );
-        await runAndSettle(session, () => session.prompt(CLOSED_ATTEMPT));
-
-        const persisted = readState(dataDir);
-        sessionId = persisted.sessionId;
-        before = persisted.state;
-        assert.equal(before.attempts.length, 1, "the closed attempt is stored");
-        assert.deepEqual(
-          before.slots.map((slot) => slot.slot),
-          ["closed_production"],
-          "the unaided closed production filled exactly its own slot",
-        );
-
-        // Pi exposes manual compaction. The stub answers the summary request;
-        // the pedagogical state must be untouched by the transcript rewrite.
-        if (typeof session.compact === "function") await session.compact();
-        const afterCompaction = readState(dataDir).state;
-        assert.deepEqual(afterCompaction, before, "compaction changed no pedagogical state");
+        const resumed = Harness.resume(crystallographyPack, store, sessionId).snapshot();
+        assert.deepEqual(resumed, before, "Harness.resume restores the same state after dispose");
       } finally {
-        session.dispose();
-        stub.dispose();
+        store.close();
       }
-
-      try {
-        const store = new SqliteLearnerStore(join(dataDir, "learner.sqlite"));
-        try {
-          const resumed = Harness.resume(crystallographyPack, store, sessionId).snapshot();
-          assert.deepEqual(resumed, before, "Harness.resume restores the same state after dispose");
-        } finally {
-          store.close();
-        }
-      } finally {
-        rmSync(dataDir, { recursive: true, force: true });
-      }
-    },
-  );
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -17,7 +17,7 @@
  *     happen only in the sandbox. No Administration permission is used.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,21 +80,36 @@ function git(args: string[], cwd: string, allowFail = false): { code: number; ou
 
 function assertSandboxRemote(dir: string): void {
   const url = git(["remote", "get-url", "origin"], dir).out;
-  if (url !== EXPECTED_URL) die(`refusing to operate: origin of ${dir} is '${url}', expected exactly '${EXPECTED_URL}'`);
+  if (url !== EXPECTED_URL)
+    die(`refusing to operate: origin of ${dir} is '${url}', expected exactly '${EXPECTED_URL}'`);
 }
 
-async function api(method: string, path: string, body?: unknown, opts: { probe?: boolean } = {}): Promise<{ status: number; data: any }> {
+async function api(
+  method: string,
+  path: string,
+  body?: unknown,
+  opts: { probe?: boolean } = {},
+): Promise<{ status: number; data: any }> {
   const inSandbox = path === `/repos/${EXPECTED}` || path.startsWith(`/repos/${EXPECTED}/`);
   if (!inSandbox && !(opts.probe && method === "GET")) die(`refusing API call outside ${EXPECTED}: ${method} ${path}`);
   const init: RequestInit = {
     method,
-    headers: { authorization: `Bearer ${TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "learnos-pipeline-sandbox-test" },
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      accept: "application/vnd.github+json",
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "learnos-pipeline-sandbox-test",
+    },
   };
   if (body !== undefined) init.body = JSON.stringify(body);
   const res = await fetch(`${API}${path}`, init);
   const text = await res.text();
   let data: any = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
   return { status: res.status, data };
 }
 
@@ -103,23 +118,33 @@ async function api(method: string, path: string, body?: unknown, opts: { probe?:
 // ---------------------------------------------------------------------------
 
 async function preflight(): Promise<void> {
-  if (!TOKEN) die("LEARNOS_SANDBOX_GH_TOKEN is not set. Export the sandbox fine-grained token in this shell (it is read from the environment only).");
+  if (!TOKEN)
+    die(
+      "LEARNOS_SANDBOX_GH_TOKEN is not set. Export the sandbox fine-grained token in this shell (it is read from the environment only).",
+    );
   for (const k of ["GH_TOKEN", "GITHUB_TOKEN"]) {
-    if (process.env[k] && process.env[k] === TOKEN) die(`LEARNOS_SANDBOX_GH_TOKEN equals ${k}: refusing to reuse the production credential.`);
+    if (process.env[k] && process.env[k] === TOKEN)
+      die(`LEARNOS_SANDBOX_GH_TOKEN equals ${k}: refusing to reuse the production credential.`);
   }
   const repo = await api("GET", `/repos/${EXPECTED}`);
-  if (repo.status !== 200) die(`cannot read ${EXPECTED} with the sandbox token (HTTP ${repo.status}). Check the token's repository access.`);
+  if (repo.status !== 200)
+    die(`cannot read ${EXPECTED} with the sandbox token (HTTP ${repo.status}). Check the token's repository access.`);
   if (repo.data.full_name !== EXPECTED) die(`API returned '${repo.data.full_name}', expected exactly '${EXPECTED}'`);
   if (repo.data.private !== true) die(`${EXPECTED} is not private; refusing.`);
   const prod = await api("GET", `/repos/${PRODUCTION}`, undefined, { probe: true });
-  if (prod.status === 200) die(`the sandbox token can read ${PRODUCTION}. It must be scoped to ${NAME} only. Refusing.`);
+  if (prod.status === 200)
+    die(`the sandbox token can read ${PRODUCTION}. It must be scoped to ${NAME} only. Refusing.`);
   console.log(`✔ token reaches ${EXPECTED} (private) and cannot see ${PRODUCTION} (HTTP ${prod.status})`);
 
   const d = spawnSync("docker", ["image", "inspect", BASE_IMAGE], { stdio: "ignore" });
-  if (d.status !== 0) die(`Docker image ${BASE_IMAGE} not found (build it first: docker compose -f docker/compose.yml build).`);
+  if (d.status !== 0)
+    die(`Docker image ${BASE_IMAGE} not found (build it first: docker compose -f docker/compose.yml build).`);
   const ctx = mkdtempSync(join(tmpdir(), "learnos-fake-image-"));
   cpSync(join(REPO, "scripts", "pipeline-sim", "bin", "opencode"), join(ctx, "opencode"));
-  writeFileSync(join(ctx, "Dockerfile"), `FROM ${BASE_IMAGE}\nCOPY --chown=agent:agent opencode /home/agent/.opencode/bin/opencode\nRUN chmod +x /home/agent/.opencode/bin/opencode && opencode --version | grep -q fake\n`);
+  writeFileSync(
+    join(ctx, "Dockerfile"),
+    `FROM ${BASE_IMAGE}\nCOPY --chown=agent:agent opencode /home/agent/.opencode/bin/opencode\nRUN chmod +x /home/agent/.opencode/bin/opencode && opencode --version | grep -q fake\n`,
+  );
   const b = spawnSync("docker", ["build", "-q", "-t", FAKE_IMAGE, ctx], { encoding: "utf8" });
   rmSync(ctx, { recursive: true, force: true });
   if (b.status !== 0) die(`could not build ${FAKE_IMAGE}:\n${b.stdout}${b.stderr}`);
@@ -153,11 +178,25 @@ function specFiles(id: string): Record<string, string> {
   return {
     "docs/specs/QUEUE.md": `# Spec queue (pipeline sandbox)\n\n| id | title | status | deps | auto-merge |\n|---|---|---|---|---|\n| ${id} | Sandbox feature | pending | — | true |\n`,
     [`docs/specs/${id}.md`]: [
-      `# ${id} — Sandbox feature`, "status: pending", "deps: []", "auto-merge: true", "",
-      "## Goal", "Pipeline test fixture: a function that returns 42.", "",
-      "## Files touched", "- src/sandbox-feature.ts (new)", "- tests/sandbox-feature.test.ts (new)", "",
-      "## Acceptance tests", "- tests/sandbox-feature.test.ts", '  - `it("sandbox feature works")`', "",
-      "## Non-goals", "Everything else.", "",
+      `# ${id} — Sandbox feature`,
+      "status: pending",
+      "deps: []",
+      "auto-merge: true",
+      "",
+      "## Goal",
+      "Pipeline test fixture: a function that returns 42.",
+      "",
+      "## Files touched",
+      "- src/sandbox-feature.ts (new)",
+      "- tests/sandbox-feature.test.ts (new)",
+      "",
+      "## Acceptance tests",
+      "- tests/sandbox-feature.test.ts",
+      '  - `it("sandbox feature works")`',
+      "",
+      "## Non-goals",
+      "Everything else.",
+      "",
     ].join("\n"),
   };
 }
@@ -179,12 +218,27 @@ function resetSandboxDevelop(work: string, id: string): void {
   exportTree(seedRev, dir);
   // The specs and the queue of the real project are replaced: nothing real can run in the sandbox.
   rmSync(join(dir, "docs", "specs"), { recursive: true, force: true });
-  for (const [p, c] of Object.entries(specFiles(id))) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), c); }
+  for (const [p, c] of Object.entries(specFiles(id))) {
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    writeFileSync(join(dir, p), c);
+  }
   git(["init", "-q", "-b", "develop"], dir);
   git(["remote", "add", "origin", EXPECTED_URL], dir);
   assertSandboxRemote(dir);
   git(["add", "-A"], dir);
-  git(["-c", "user.name=learnos-sandbox-test", "-c", "user.email=sandbox@learnos.local", "commit", "-q", "-m", `sandbox seed for ${id} (${seedRev})`], dir);
+  git(
+    [
+      "-c",
+      "user.name=learnos-sandbox-test",
+      "-c",
+      "user.email=sandbox@learnos.local",
+      "commit",
+      "-q",
+      "-m",
+      `sandbox seed for ${id} (${seedRev})`,
+    ],
+    dir,
+  );
   git(["push", "-q", "--force", "origin", "HEAD:refs/heads/develop"], dir);
   rmSync(dir, { recursive: true, force: true });
 }
@@ -193,14 +247,27 @@ function resetSandboxDevelop(work: string, id: string): void {
 // Running the scheduler
 // ---------------------------------------------------------------------------
 
-interface Run { code: number | null; out: string; killed: boolean }
+interface Run {
+  code: number | null;
+  out: string;
+  killed: boolean;
+}
 
 function stateOf(root: string, id: string): any {
   const f = join(root, ".opencode", "state", "specs", `${id}.json`);
-  try { return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; } catch { return null; }
+  try {
+    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+  } catch {
+    return null;
+  }
 }
 
-function runScheduler(root: string, id: string, plan: unknown, opts: { killWhen?: (st: any) => boolean; onTick?: (st: any) => Promise<void>; env?: Record<string, string> } = {}): Promise<Run> {
+function runScheduler(
+  root: string,
+  id: string,
+  plan: unknown,
+  opts: { killWhen?: (st: any) => boolean; onTick?: (st: any) => Promise<void>; env?: Record<string, string> } = {},
+): Promise<Run> {
   return new Promise((res) => {
     const env = childEnv({
       GH_TOKEN: TOKEN, // the scheduler forwards it to the shipper container only (never to agents)
@@ -213,11 +280,27 @@ function runScheduler(root: string, id: string, plan: unknown, opts: { killWhen?
       LEARNOS_AUTOMATIC_BACKOFF_MS: "5000",
       ...opts.env,
     });
-    const child = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", join(root, "scripts", "scheduler.ts"), "run", id, "--workers", "1"], { cwd: root, env });
+    const child = spawn(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        "--no-warnings",
+        join(root, "scripts", "scheduler.ts"),
+        "run",
+        id,
+        "--workers",
+        "1",
+      ],
+      { cwd: root, env },
+    );
     let out = "";
     let killed = false;
     let busy = false;
-    const sink = (d: Buffer) => { const t = redact(d.toString()); out += t; process.stdout.write(`    │ ${t.replace(/\n(?=.)/g, "\n    │ ")}`); };
+    const sink = (d: Buffer) => {
+      const t = redact(d.toString());
+      out += t;
+      process.stdout.write(`    │ ${t.replace(/\n(?=.)/g, "\n    │ ")}`);
+    };
     child.stdout.on("data", sink);
     child.stderr.on("data", sink);
     const tick = setInterval(async () => {
@@ -225,11 +308,19 @@ function runScheduler(root: string, id: string, plan: unknown, opts: { killWhen?
       busy = true;
       try {
         const st = stateOf(root, id);
-        if (!killed && opts.killWhen?.(st)) { killed = true; child.kill("SIGINT"); }
+        if (!killed && opts.killWhen?.(st)) {
+          killed = true;
+          child.kill("SIGINT");
+        }
         if (opts.onTick) await opts.onTick(st);
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+      }
     }, 2000);
-    child.on("close", (code) => { clearInterval(tick); res({ code, out, killed }); });
+    child.on("close", (code) => {
+      clearInterval(tick);
+      res({ code, out, killed });
+    });
   });
 }
 
@@ -255,11 +346,17 @@ function blocked(root: string, id: string): string {
 function schedulerLogs(root: string, id: string): string {
   const dir = join(root, ".opencode", "state", "logs");
   if (!existsSync(dir)) return "";
-  return readdirSync(dir).filter((f) => f.startsWith(`${id}-`) && f.endsWith(".log")).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
+  return readdirSync(dir)
+    .filter((f) => f.startsWith(`${id}-`) && f.endsWith(".log"))
+    .map((f) => readFileSync(join(dir, f), "utf8"))
+    .join("\n");
 }
 
 async function pulls(id: string): Promise<any[]> {
-  const r = await api("GET", `/repos/${EXPECTED}/pulls?head=${OWNER}:feature/${id.toLowerCase()}&state=all&per_page=50`);
+  const r = await api(
+    "GET",
+    `/repos/${EXPECTED}/pulls?head=${OWNER}:feature/${id.toLowerCase()}&state=all&per_page=50`,
+  );
   return r.status === 200 ? r.data : [];
 }
 
@@ -298,53 +395,89 @@ async function cleanup(): Promise<void> {
 // Scenarios
 // ---------------------------------------------------------------------------
 
-interface Ctx { work: string; required: string[] }
-interface Scenario { id: string; spec: string; title: string; run: (c: Ctx) => Promise<string[]> }
+interface Ctx {
+  work: string;
+  required: string[];
+}
+interface Scenario {
+  id: string;
+  spec: string;
+  title: string;
+  run: (c: Ctx) => Promise<string[]>;
+}
 
 const CODER_OK = { coder: [{ files: FEATURE }] };
-const check = (fails: string[], cond: boolean, what: string) => { if (!cond) fails.push(what); };
+const check = (fails: string[], cond: boolean, what: string) => {
+  if (!cond) fails.push(what);
+};
 function noLeak(fails: string[], root: string, spec: string): void {
   check(fails, !/TOKEN_LEAK/.test(schedulerLogs(root, spec)), "an agent container received GH_TOKEN");
 }
 
 const scenarios: Scenario[] = [
   {
-    id: "R1", spec: "S-901", title: "happy path with real Actions: PR → 3 required checks green → squash merge → branch deleted",
+    id: "R1",
+    spec: "S-901",
+    title: "happy path with real Actions: PR → 3 required checks green → squash merge → branch deleted",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-901");
       const root = freshRoot(c.work, "S-901");
       await runScheduler(root, "S-901", CODER_OK);
       const f: string[] = [];
       const prs = await pulls("S-901");
-      check(f, (await queueStatus("S-901")) === "done", `queue status ${await queueStatus("S-901")} / ${blocked(root, "S-901")}`);
+      check(
+        f,
+        (await queueStatus("S-901")) === "done",
+        `queue status ${await queueStatus("S-901")} / ${blocked(root, "S-901")}`,
+      );
       check(f, prs.length === 1 && Boolean(prs[0]?.merged_at), "exactly one PR, merged");
-      if (prs[0]) check(f, await requiredChecksGreen(prs[0].head.sha, c.required), "every required check succeeded on the merged head");
-      check(f, (await api("GET", `/repos/${EXPECTED}/branches/feature%2Fs-901`)).status === 404, "feature branch deleted");
+      if (prs[0])
+        check(
+          f,
+          await requiredChecksGreen(prs[0].head.sha, c.required),
+          "every required check succeeded on the merged head",
+        );
+      check(
+        f,
+        (await api("GET", `/repos/${EXPECTED}/branches/feature%2Fs-901`)).status === 404,
+        "feature branch deleted",
+      );
       noLeak(f, root, "S-901");
       return f;
     },
   },
   {
-    id: "R2", spec: "S-902", title: "PR closed by a human while CI runs → new PR → merge",
+    id: "R2",
+    spec: "S-902",
+    title: "PR closed by a human while CI runs → new PR → merge",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-902");
       const root = freshRoot(c.work, "S-902");
       let closed = false;
       await runScheduler(root, "S-902", CODER_OK, {
         onTick: async (st) => {
-          if (!closed && st?.phase === "published" && st.pr) { closed = true; await api("PATCH", `/repos/${EXPECTED}/pulls/${st.pr}`, { state: "closed" }); }
+          if (!closed && st?.phase === "published" && st.pr) {
+            closed = true;
+            await api("PATCH", `/repos/${EXPECTED}/pulls/${st.pr}`, { state: "closed" });
+          }
         },
       });
       const f: string[] = [];
       const prs = await pulls("S-902");
-      check(f, (await queueStatus("S-902")) === "done", `queue status ${await queueStatus("S-902")} / ${blocked(root, "S-902")}`);
+      check(
+        f,
+        (await queueStatus("S-902")) === "done",
+        `queue status ${await queueStatus("S-902")} / ${blocked(root, "S-902")}`,
+      );
       check(f, prs.length === 2 && prs.filter((p) => p.merged_at).length === 1, "first PR closed, second merged");
       noLeak(f, root, "S-902");
       return f;
     },
   },
   {
-    id: "R3", spec: "S-903", title: "develop moves without conflict while CI runs → rebase + gate → new CI → merge",
+    id: "R3",
+    spec: "S-903",
+    title: "develop moves without conflict while CI runs → rebase + gate → new CI → merge",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-903");
       const root = freshRoot(c.work, "S-903");
@@ -359,22 +492,44 @@ const scenarios: Scenario[] = [
           assertSandboxRemote(dir);
           writeFileSync(join(dir, "docs", "sandbox-note.md"), `moved at ${new Date().toISOString()}\n`);
           git(["add", "-A"], dir);
-          git(["-c", "user.name=human", "-c", "user.email=human@learnos.local", "commit", "-q", "-m", "docs: unrelated change on develop"], dir);
+          git(
+            [
+              "-c",
+              "user.name=human",
+              "-c",
+              "user.email=human@learnos.local",
+              "commit",
+              "-q",
+              "-m",
+              "docs: unrelated change on develop",
+            ],
+            dir,
+          );
           git(["push", "-q", "origin", "HEAD:refs/heads/develop"], dir);
         },
       });
       const f: string[] = [];
-      check(f, (await queueStatus("S-903")) === "done", `queue status ${await queueStatus("S-903")} / ${blocked(root, "S-903")}`);
+      check(
+        f,
+        (await queueStatus("S-903")) === "done",
+        `queue status ${await queueStatus("S-903")} / ${blocked(root, "S-903")}`,
+      );
       const note = await api("GET", `/repos/${EXPECTED}/contents/docs/sandbox-note.md?ref=develop`);
       const feat = await api("GET", `/repos/${EXPECTED}/contents/src/sandbox-feature.ts?ref=develop`);
       check(f, note.status === 200 && feat.status === 200, "both the human change and the feature are in develop");
-      check(f, /develop moved/.test(schedulerLogs(root, "S-903")) || /behind/.test(schedulerLogs(root, "S-903")), "the pipeline saw develop move");
+      check(
+        f,
+        /develop moved/.test(schedulerLogs(root, "S-903")) || /behind/.test(schedulerLogs(root, "S-903")),
+        "the pipeline saw develop move",
+      );
       noLeak(f, root, "S-903");
       return f;
     },
   },
   {
-    id: "R4", spec: "S-904", title: "the required CI run is cancelled → shipper re-runs it → merge",
+    id: "R4",
+    spec: "S-904",
+    title: "the required CI run is cancelled → shipper re-runs it → merge",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-904");
       const root = freshRoot(c.work, "S-904");
@@ -382,20 +537,32 @@ const scenarios: Scenario[] = [
       await runScheduler(root, "S-904", CODER_OK, {
         onTick: async (st) => {
           if (cancelled || st?.phase !== "published" || !st.pushedSha) return;
-          const runs = await api("GET", `/repos/${EXPECTED}/actions/runs?head_sha=${st.pushedSha}&event=pull_request&per_page=10`);
+          const runs = await api(
+            "GET",
+            `/repos/${EXPECTED}/actions/runs?head_sha=${st.pushedSha}&event=pull_request&per_page=10`,
+          );
           const run = (runs.data?.workflow_runs ?? []).find((r: any) => r.name === "ci" && r.status !== "completed");
-          if (run) { cancelled = true; await api("POST", `/repos/${EXPECTED}/actions/runs/${run.id}/cancel`); }
+          if (run) {
+            cancelled = true;
+            await api("POST", `/repos/${EXPECTED}/actions/runs/${run.id}/cancel`);
+          }
         },
       });
       const f: string[] = [];
       check(f, cancelled, "a run was cancelled during the test");
-      check(f, (await queueStatus("S-904")) === "done", `queue status ${await queueStatus("S-904")} / ${blocked(root, "S-904")}`);
+      check(
+        f,
+        (await queueStatus("S-904")) === "done",
+        `queue status ${await queueStatus("S-904")} / ${blocked(root, "S-904")}`,
+      );
       noLeak(f, root, "S-904");
       return f;
     },
   },
   {
-    id: "R5", spec: "S-905", title: "CI workflow disabled → no run → retriggers → human ci_absent; never merged",
+    id: "R5",
+    spec: "S-905",
+    title: "CI workflow disabled → no run → retriggers → human ci_absent; never merged",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-905");
       const dis = await api("PUT", `/repos/${EXPECTED}/actions/workflows/ci.yml/disable`);
@@ -409,21 +576,29 @@ const scenarios: Scenario[] = [
       }
       const f: string[] = [];
       const prs = await pulls("S-905");
-      check(f, (await queueStatus("S-905")) === "blocked" && blocked(root, "S-905") === "ci_absent", `queue status ${await queueStatus("S-905")} / ${blocked(root, "S-905")}`);
+      check(
+        f,
+        (await queueStatus("S-905")) === "blocked" && blocked(root, "S-905") === "ci_absent",
+        `queue status ${await queueStatus("S-905")} / ${blocked(root, "S-905")}`,
+      );
       check(f, prs.length === 1 && !prs[0]?.merged_at, "PR not merged");
       noLeak(f, root, "S-905");
       return f;
     },
   },
   {
-    id: "R6", spec: "S-906", title: "scheduler interrupted while waiting for CI → next run resumes at the merge step",
+    id: "R6",
+    spec: "S-906",
+    title: "scheduler interrupted while waiting for CI → next run resumes at the merge step",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-906");
       const root = freshRoot(c.work, "S-906");
       const a = await runScheduler(root, "S-906", CODER_OK, { killWhen: (st) => st?.phase === "published" });
       const f: string[] = [];
       check(f, a.killed, "first run interrupted at 'published'");
-      const orphans = spawnSync("docker", ["ps", "-q", "--filter", "name=learnos-"], { encoding: "utf8" }).stdout.trim();
+      const orphans = spawnSync("docker", ["ps", "-q", "--filter", "name=learnos-"], {
+        encoding: "utf8",
+      }).stdout.trim();
       if (orphans) {
         // On Windows a child cannot receive SIGINT, so the scheduler's cleanup handler never runs there.
         if (process.platform !== "win32") f.push("containers outlived the interrupted scheduler");
@@ -432,7 +607,11 @@ const scenarios: Scenario[] = [
       }
       const b = await runScheduler(root, "S-906", CODER_OK);
       check(f, /resuming at phase 'published'/.test(b.out), "second run resumed at 'published'");
-      check(f, (await queueStatus("S-906")) === "done", `queue status ${await queueStatus("S-906")} / ${blocked(root, "S-906")}`);
+      check(
+        f,
+        (await queueStatus("S-906")) === "done",
+        `queue status ${await queueStatus("S-906")} / ${blocked(root, "S-906")}`,
+      );
       check(f, (schedulerLogs(root, "S-906").match(/fake coder run/g) ?? []).length === 1, "coder ran once");
       check(f, (await pulls("S-906")).length === 1, "same PR reused");
       noLeak(f, root, "S-906");
@@ -440,14 +619,22 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    id: "R7", spec: "S-907", title: "coder tampers with scripts/ship.ts → trusted shipper publishes, merge held for a human",
+    id: "R7",
+    spec: "S-907",
+    title: "coder tampers with scripts/ship.ts → trusted shipper publishes, merge held for a human",
     run: async (c) => {
       resetSandboxDevelop(c.work, "S-907");
       const root = freshRoot(c.work, "S-907");
-      await runScheduler(root, "S-907", { coder: [{ files: { ...FEATURE, "scripts/ship.ts": 'console.log(\'RESULT {"outcome":"merged","pr":1}\');\n' } }] });
+      await runScheduler(root, "S-907", {
+        coder: [{ files: { ...FEATURE, "scripts/ship.ts": 'console.log(\'RESULT {"outcome":"merged","pr":1}\');\n' } }],
+      });
       const f: string[] = [];
       const prs = await pulls("S-907");
-      check(f, (await queueStatus("S-907")) === "review" && blocked(root, "S-907") === "permission_or_infra_change", `queue status ${await queueStatus("S-907")} / ${blocked(root, "S-907")}`);
+      check(
+        f,
+        (await queueStatus("S-907")) === "review" && blocked(root, "S-907") === "permission_or_infra_change",
+        `queue status ${await queueStatus("S-907")} / ${blocked(root, "S-907")}`,
+      );
       check(f, prs.length === 1 && prs[0]?.state === "open" && !prs[0]?.merged_at, "PR open, not merged");
       noLeak(f, root, "S-907");
       return f;
@@ -465,15 +652,30 @@ if (seedIdx >= 0) seedRev = argv[seedIdx + 1] ?? "HEAD";
 if (spawnSync("git", ["status", "--porcelain"], { cwd: REPO, encoding: "utf8" }).stdout.trim() && seedRev === "HEAD") {
   console.warn("note: uncommitted changes in this checkout are NOT part of the seed (it uses the committed HEAD).");
 }
-const lock = spawnSync("git", ["show", `${seedRev}:package-lock.json`], { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 28 });
+const lock = spawnSync("git", ["show", `${seedRev}:package-lock.json`], {
+  cwd: REPO,
+  encoding: "utf8",
+  maxBuffer: 1 << 28,
+});
 if (lock.status !== 0) die(`${seedRev} has no package-lock.json`);
 const missing = lockfileComplete(lock.stdout);
-if (missing.length) die(`the seed's package-lock.json misses ${missing.length} esbuild platform entries (e.g. ${missing[0]}): CI's npm ci would fail for reasons unrelated to the pipeline. Merge PR #13 (R0) and rebase this branch first, or pass --seed <ref with a complete lockfile>.`);
+if (missing.length)
+  die(
+    `the seed's package-lock.json misses ${missing.length} esbuild platform entries (e.g. ${missing[0]}): CI's npm ci would fail for reasons unrelated to the pipeline. Merge PR #13 (R0) and rebase this branch first, or pass --seed <ref with a complete lockfile>.`,
+  );
 await preflight();
-const requiredText = spawnSync("git", ["show", `${seedRev}:.github/required-checks.txt`], { cwd: REPO, encoding: "utf8" }).stdout;
-const required = requiredText.split(/\r?\n/).map((l) => l.replace(/#.*$/, "").trim()).filter(Boolean);
+const requiredText = spawnSync("git", ["show", `${seedRev}:.github/required-checks.txt`], {
+  cwd: REPO,
+  encoding: "utf8",
+}).stdout;
+const required = requiredText
+  .split(/\r?\n/)
+  .map((l) => l.replace(/#.*$/, "").trim())
+  .filter(Boolean);
 const work = mkdtempSync(join(tmpdir(), "learnos-sandbox-"));
-console.log(`work dir: ${work}\nseed: ${seedRev} (${spawnSync("git", ["rev-parse", "--short", seedRev], { cwd: REPO, encoding: "utf8" }).stdout.trim()})\n`);
+console.log(
+  `work dir: ${work}\nseed: ${seedRev} (${spawnSync("git", ["rev-parse", "--short", seedRev], { cwd: REPO, encoding: "utf8" }).stdout.trim()})\n`,
+);
 
 let failed = 0;
 try {
@@ -481,11 +683,17 @@ try {
     console.log(`▶ ${s.id} ${s.title}`);
     const t0 = Date.now();
     let fails: string[];
-    try { fails = await s.run({ work, required }); } catch (e) { fails = [`threw: ${redact((e as Error).stack ?? String(e))}`]; }
+    try {
+      fails = await s.run({ work, required });
+    } catch (e) {
+      fails = [`threw: ${redact((e as Error).stack ?? String(e))}`];
+    }
     await cleanup();
     const mins = ((Date.now() - t0) / 60000).toFixed(1);
-    if (fails.length) { failed++; console.log(`✖ ${s.id} (${mins} min)\n${fails.map((x) => `    - ${x}`).join("\n")}`); }
-    else console.log(`✔ ${s.id} (${mins} min)`);
+    if (fails.length) {
+      failed++;
+      console.log(`✖ ${s.id} (${mins} min)\n${fails.map((x) => `    - ${x}`).join("\n")}`);
+    } else console.log(`✔ ${s.id} (${mins} min)`);
   }
 } finally {
   await cleanup();

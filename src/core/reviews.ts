@@ -12,7 +12,7 @@
  * written by the harness are untouched, and an attempt produced under a hint
  * above H0 (or with the source visible) still fills nothing.
  */
-import { systemClock, type Clock } from "./controller.ts";
+import { type Clock, systemClock } from "./controller.ts";
 import { isUnaided } from "./policy.ts";
 import type { ExerciseState } from "./types.ts";
 

@@ -9,14 +9,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { Harness, MemoryStore, type Clock } from "../../src/core/controller.ts";
+import { type Clock, Harness, MemoryStore } from "../../src/core/controller.ts";
 import type { Target } from "../../src/core/types.ts";
 import {
-  TOLERANCE_DEG,
-  TOLERANCE_D_NM,
   crystallographyPack,
   expectedValues,
   readParameters,
+  TOLERANCE_D_NM,
+  TOLERANCE_DEG,
 } from "../../src/packs/crystallography/index.ts";
 
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/ponder_bragg_2theta.json", import.meta.url), "utf8")) as {
@@ -46,15 +46,36 @@ function answerFor(parameters: Readonly<Record<string, unknown>>): string {
 function startClosedAttempt() {
   const store = new MemoryStore();
   const h = Harness.begin(crystallographyPack, store, "s1", target, clock);
-  const read = h.acceptTurn({ phase: "Input", actionKind: "read", instruction: "Leia o bloco sobre a relação cúbica.", sourceVisibility: "visible", hintLevel: "none", diagnosis: null });
+  const read = h.acceptTurn({
+    phase: "Input",
+    actionKind: "read",
+    instruction: "Leia o bloco sobre a relação cúbica.",
+    sourceVisibility: "visible",
+    hintLevel: "none",
+    diagnosis: null,
+  });
   assert.equal(read.status, "accepted");
-  const attempt = h.acceptTurn({ phase: "ClosedAttempt", actionKind: "attempt", instruction: "Apresente a conta com a fonte fechada.", sourceVisibility: "visible", hintLevel: "none", diagnosis: null });
+  const attempt = h.acceptTurn({
+    phase: "ClosedAttempt",
+    actionKind: "attempt",
+    instruction: "Apresente a conta com a fonte fechada.",
+    sourceVisibility: "visible",
+    hintLevel: "none",
+    diagnosis: null,
+  });
   assert.equal(attempt.status, "accepted");
   return { h, store };
 }
 
 function acceptVary(h: Harness, instruction = "Resolva o novo item com a fonte fechada.") {
-  const decision = h.acceptTurn({ phase: "Vary", actionKind: "vary", instruction, sourceVisibility: "visible", hintLevel: "none", diagnosis: "sem_execucao" });
+  const decision = h.acceptTurn({
+    phase: "Vary",
+    actionKind: "vary",
+    instruction,
+    sourceVisibility: "visible",
+    hintLevel: "none",
+    diagnosis: "sem_execucao",
+  });
   assert.equal(decision.status, "accepted");
 }
 
@@ -72,7 +93,11 @@ describe("S-02 — vary items come from the pack", () => {
       Math.abs(next.two_theta_deg - original.two_theta_deg) > TOLERANCE_DEG;
     assert.ok(expectedDiffers, "the new item must require different expected values");
 
-    const oldAnswer = { dhkl_nm: original.dhkl_nm, theta_deg: original.theta_deg, two_theta_deg: original.two_theta_deg };
+    const oldAnswer = {
+      dhkl_nm: original.dhkl_nm,
+      theta_deg: original.theta_deg,
+      two_theta_deg: original.two_theta_deg,
+    };
     const rechecked = crystallographyPack.verify({ ...target, publicParameters: varied.publicParameters }, oldAnswer);
     assert.equal(rechecked.ok, false, "the original answer must not verify on the varied item");
 
@@ -94,7 +119,10 @@ describe("S-02 — vary items come from the pack", () => {
     const varied = h.submitAttempt(answerFor(item.publicParameters));
     assert.equal(varied.verification.ok, true);
     assert.equal(varied.slotFilled, "new_item_execution");
-    assert.deepEqual(h.snapshot().slots.map((s) => s.slot), ["closed_production", "new_item_execution"]);
+    assert.deepEqual(
+      h.snapshot().slots.map((s) => s.slot),
+      ["closed_production", "new_item_execution"],
+    );
   });
 
   it("after a hinted correction, the same item cannot fill closed_production, but the varied item can fill new_item_execution", () => {
@@ -117,7 +145,10 @@ describe("S-02 — vary items come from the pack", () => {
     const corrected = h.submitAttempt(answerFor(fixture.public_parameters));
     assert.equal(corrected.verification.ok, true);
     assert.equal(corrected.slotFilled, null);
-    assert.equal(h.snapshot().slots.some((s) => s.slot === "closed_production"), false);
+    assert.equal(
+      h.snapshot().slots.some((s) => s.slot === "closed_production"),
+      false,
+    );
 
     acceptVary(h);
     const varied = h.submitAttempt(answerFor(h.snapshot().currentItem.publicParameters));

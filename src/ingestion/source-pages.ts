@@ -16,9 +16,9 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import {
-  EvidenceError,
   type EvidenceBlock,
   type EvidenceBlockInput,
+  EvidenceError,
   type ExtractionConfidence,
   type SourceInput,
   type SourceLineage,

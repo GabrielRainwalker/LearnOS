@@ -23,7 +23,14 @@
       "apiKey": "OPENCODE_GO_API_KEY",
       "headers": { "x-opencode-session": "learning-os-tutor" },
       "models": [
-        { "id": "deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash (Go)", "reasoning": true, "input": ["text", "image"], "contextWindow": 1048576, "maxTokens": 384000 },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash (Go)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 384000
+        },
         { "id": "glm-5.3-flash", "name": "GLM-5.3 Flash (Go)", "reasoning": true, "input": ["text"] },
         { "id": "kimi-k2.7-code", "name": "Kimi K2.7 Code (Go)", "reasoning": true, "input": ["text"] }
       ]

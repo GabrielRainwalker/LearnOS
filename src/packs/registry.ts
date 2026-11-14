@@ -1,6 +1,6 @@
-import type { DomainPack } from "./pack.ts";
 import { arithmeticPack } from "./arithmetic/index.ts";
 import { crystallographyPack } from "./crystallography/index.ts";
+import type { DomainPack } from "./pack.ts";
 
 const packs = new Map<string, DomainPack>();
 

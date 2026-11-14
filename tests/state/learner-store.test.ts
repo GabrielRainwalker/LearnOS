@@ -11,13 +11,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 
-import { Harness, type Clock } from "../../src/core/controller.ts";
+import { type Clock, Harness } from "../../src/core/controller.ts";
 import type { ExerciseState, Target } from "../../src/core/types.ts";
-import {
-  crystallographyPack,
-  expectedValues,
-  readParameters,
-} from "../../src/packs/crystallography/index.ts";
+import { crystallographyPack, expectedValues, readParameters } from "../../src/packs/crystallography/index.ts";
 import { MIGRATIONS } from "../../src/state/db.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
@@ -327,16 +323,7 @@ describe("SqliteLearnerStore", () => {
                (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(
-            "s-legacy",
-            JSON.stringify(target),
-            "Target",
-            "visible",
-            "none",
-            null,
-            0,
-            "2026-11-10T12:00:00.000Z",
-          );
+          .run("s-legacy", JSON.stringify(target), "Target", "visible", "none", null, 0, "2026-11-10T12:00:00.000Z");
       } finally {
         legacy.close();
       }
