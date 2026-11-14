@@ -8,7 +8,7 @@
 
 - Mapeia cada item do plano pós-V1 para o lugar onde ele mora na V2.
 - Renumera as faixas: V1.1…V1.5 viram V2.1…V2.5, mais uma trilha W de UI web.
-- Deixa um backlog de specs S-21+ (só títulos; nenhuma entra na fila ainda).
+- Deixa um backlog de specs S-24+ (só títulos; nenhuma entra na fila ainda).
 
 **Marcas herdadas do plano original.**
 
@@ -315,26 +315,26 @@ Quando a trilha W entra, em paralelo ou depois, é a pergunta 1 da seção 6.
 
 ## 5. Backlog de specs da V2.1
 
-Só títulos, para não perder o desenho. Status `draft`: **não entram na fila ainda** e não estão em `docs/specs/QUEUE.md`. A numeração continua a da fila (último id usado: S-20).
+Só títulos, para não perder o desenho. Status `draft`: **não entram na fila ainda** e não estão em `docs/specs/QUEUE.md`. A numeração continua a da fila (último id usado: S-23).
 
 | id | title | goal (1 frase) | camada | status | deps |
 |---|---|---|---|---|---|
-| S-21 | Profiles | One data directory per learner profile; `/profile` switches without restart | E + state | draft | S-12 |
-| S-22 | Backup, restore and migration pre-check | `/backup`, `/restore --verify` and an automatic backup before any migration | E + state | draft | S-21 |
-| S-23 | Disciplines, goals and course order in the catalog | `/next` picks the next eligible target of the chosen course | P + state + E | draft | S-21 |
-| S-24 | PDF ingestion into a SourceCorpus with page locators | Verbatim blocks with page locator, hash and edition from a PDF | I | draft | S-21 |
-| S-25 | Figure assets with ADR-009 classes in the evidence store | Every figure asset carries exactly one of the three classes, with provenance | I | draft | S-24 |
-| S-26 | `/figure` in the TUI | Opens the original asset only while the source is visible; closure refuses and cleans up; runtime test | E | draft | S-25, S-20 |
-| S-27 | Notebook | `/note` writes Markdown under the profile directory | E | draft | S-21 |
-| S-28 | Explicit stop criterion | `advance` only when `requiredSlots` are filled or retention is `consultar`; the widget shows "objetivo cumprido" | N + E | draft | S-18 |
+| S-24 | Profiles | One data directory per learner profile; `/profile` switches without restart | E + state | draft | S-23 |
+| S-25 | Backup, restore and migration pre-check | `/backup`, `/restore --verify` and an automatic backup before any migration | E + state | draft | S-24 |
+| S-26 | Disciplines, goals and course order in the catalog | `/next` picks the next eligible target of the chosen course | P + state + E | draft | S-24 |
+| S-27 | PDF ingestion into a SourceCorpus with page locators | Verbatim blocks with page locator, hash and edition from a PDF | I | draft | S-24 |
+| S-28 | Figure assets with ADR-009 classes in the evidence store | Every figure asset carries exactly one of the three classes, with provenance | I | draft | S-27 |
+| S-29 | `/figure` in the TUI | Opens the original asset only while the source is visible; closure refuses and cleans up; runtime test | E | draft | S-28, S-20 |
+| S-30 | Notebook | `/note` writes Markdown under the profile directory | E | draft | S-24 |
+| S-31 | Explicit stop criterion | `advance` only when `requiredSlots` are filled or retention is `consultar`; the widget shows "objetivo cumprido" | N + E | draft | S-23 |
 
-Decisão ABERTA dentro da S-24: o extrator de PDF vive fora de `src/`. `scripts/ingest/` pode ter dependência; `src/` não (AGENTS.md: sem dependências de runtime). Alternativa: exigir `pdftotext` instalado. É a pergunta 5 da seção 6.
+Decisão ABERTA dentro da S-27: o extrator de PDF vive fora de `src/`. `scripts/ingest/` pode ter dependência; `src/` não (AGENTS.md: sem dependências de runtime). Alternativa: exigir `pdftotext` instalado. É a pergunta 5 da seção 6.
 
 Observações para quando as specs forem escritas:
 
-- S-21 depende de S-12 (e, por ela, de S-18/S-19/S-20), para só ser pega pela fila depois da regularização.
-- S-26 toca `extensions/`, não os caminhos que exigem merge humano; ainda assim precisa de teste de runtime, por isso depende de S-20.
-- S-28 mexe em `src/core/controller.ts`, que a cadeia S-14…S-18 também edita; por isso depende de S-18.
+- S-24 depende de S-23 (e, por ela, da regularização inteira), para só ser pega pela fila depois da regularização.
+- S-29 toca `extensions/`, não os caminhos que exigem merge humano; ainda assim precisa de teste de runtime, por isso depende de S-20.
+- S-31 mexe em `src/core/controller.ts`, que a cadeia S-14…S-23 também edita; por isso depende de S-23.
 - Nenhuma delas está no formato completo de `docs/specs/README.md` (com testes de aceite nomeados). Isso é o próximo passo, depois da decisão do Gabriel.
 
 ---
@@ -354,7 +354,7 @@ Observações para quando as specs forem escritas:
 ## 7. Próximos passos
 
 1. Gabriel responde a seção 6.
-2. Claude Code escreve S-21…S-28 em formato completo (testes de aceite nomeados) e as adiciona a `QUEUE.md` com deps em S-12, para a fila só pegá-las depois da regularização.
+2. Claude Code escreve S-24…S-31 em formato completo (testes de aceite nomeados) e as adiciona a `QUEUE.md` com deps em S-23, para a fila só pegá-las depois da regularização.
 3. ADRs novos: proveniência visual na V2 (estende o ADR-009 ao `/figure` e ao fechamento), `SessionMode`, bloqueio pedagógico, política de dados e backup.
 4. UAT da V2.0 (auditoria §6.3) antes de qualquer spec da V2.1 entrar na fila.
 
