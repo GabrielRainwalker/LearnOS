@@ -45,7 +45,7 @@ export interface DueRetrieval {
 }
 
 const ATTEMPT_COLUMNS =
-  "attempt_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at";
+  "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at";
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore {
   private readonly db: DatabaseSync;
@@ -77,7 +77,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
   load(sessionId: string): ExerciseState | null {
     const exercise = this.db
       .prepare(
-        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json FROM exercises WHERE session_id = ?",
+        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id FROM exercises WHERE session_id = ?",
       )
       .get(sessionId);
     if (!exercise) return null;
@@ -138,6 +138,10 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       violations,
       lastDiagnosis,
       schedule: this.loadSchedule(target.targetId),
+      // Rows written before S-14 carry the migration default: no taint, no open
+      // retrieval sitting.
+      itemTainted: Number(exercise["item_tainted"]) !== 0,
+      retrievalSessionId: exercise["retrieval_session_id"] === null ? null : String(exercise["retrieval_session_id"]),
       rejectionStreak: Number(exercise["rejection_streak"]),
     };
   }
@@ -148,8 +152,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       this.db
         .prepare(
           `INSERT INTO exercises
-             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(session_id) DO UPDATE SET
              target_json = excluded.target_json,
              phase = excluded.phase,
@@ -158,6 +162,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
              last_diagnosis = excluded.last_diagnosis,
              rejection_streak = excluded.rejection_streak,
              current_item_json = excluded.current_item_json,
+             item_tainted = excluded.item_tainted,
+             retrieval_session_id = excluded.retrieval_session_id,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -169,6 +175,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
           state.lastDiagnosis,
           state.rejectionStreak,
           JSON.stringify(state.currentItem),
+          state.itemTainted ? 1 : 0,
+          state.retrievalSessionId,
           now,
         );
 
@@ -179,13 +187,15 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       this.db.prepare("DELETE FROM violations WHERE session_id = ?").run(state.sessionId);
 
       const insertAttempt = this.db.prepare(
-        `INSERT INTO attempts (attempt_id, session_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO attempts (attempt_id, session_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const attempt of state.attempts) {
         insertAttempt.run(
           attempt.attemptId,
           state.sessionId,
+          attempt.phase,
+          attempt.itemId,
           attempt.production,
           JSON.stringify(attempt.values),
           attempt.sourceVisibility,
@@ -375,6 +385,10 @@ function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt 
     attemptId: String(row["attempt_id"]),
     targetId,
     sessionId,
+    // Rows written before S-14 have no recorded phase or item: the attempt was a
+    // closed production on the exercise's original item.
+    phase: row["phase"] === null ? "ClosedAttempt" : (String(row["phase"]) as Phase),
+    itemId: row["item_id"] === null ? targetId : String(row["item_id"]),
     production: String(row["production"]),
     values: JSON.parse(String(row["values_json"])) as Readonly<Record<string, unknown>>,
     sourceVisibility: String(row["source_visibility"]) as SourceVisibility,
