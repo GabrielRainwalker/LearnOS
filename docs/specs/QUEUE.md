@@ -21,7 +21,7 @@
 | S-17 | Schedule reachable from the product + `/resume` after a restart | done | S-16 | true |
 | S-18 | Contest decisions faithful to the attempt + `/contest-decide` | running | S-17 | true |
 | S-19 | Catalog: hidden cues for Bragg targets + lineage for derived practices | done | S-15 | true |
-| S-20 | Runtime evidence: source stripping, tool veto, attempt capture, `/resume` | running | S-17 | true |
+| S-20 | Runtime evidence: source stripping, tool veto, attempt capture, `/resume` | done | S-17 | true |
 
 Done: M0 scaffold (core types, policy, controller, crystallography pack, ponder fixture) — on branch `v2/pi`.
 
