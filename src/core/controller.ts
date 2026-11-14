@@ -98,14 +98,6 @@ const TERMINATING_ON_REPEAT: ReadonlySet<ViolationCode> = new Set([
 
 export class Harness {
   private state: ExerciseState;
-  /** Items corrected under a hint cannot fill a new slot until a new item exists. */
-  private itemTainted = false;
-  /**
-   * Sitting that opened a later retrieval, if any. It is distinct from the
-   * exercise's original session so the harness can refuse a "retrieval" in the
-   * session that filled `closed_production`.
-   */
-  private retrievalSessionId: string | null = null;
 
   constructor(
     private readonly pack: DomainPack,
@@ -114,16 +106,18 @@ export class Harness {
     initial?: ExerciseState,
   ) {
     if (!initial) throw new HarnessError("no_state", "use Harness.begin or Harness.resume");
-    this.state = initial.currentItem
-      ? initial
-      : {
-          ...initial,
-          currentItem: {
-            itemId: initial.target.targetId,
-            publicParameters: initial.target.publicParameters,
-            kind: "original",
-          },
-        };
+    // A state written before S-14 lacks these fields: no item is tainted and no
+    // retrieval sitting is open.
+    this.state = {
+      ...initial,
+      itemTainted: initial.itemTainted === true,
+      retrievalSessionId: initial.retrievalSessionId ?? null,
+      currentItem: initial.currentItem ?? {
+        itemId: initial.target.targetId,
+        publicParameters: initial.target.publicParameters,
+        kind: "original",
+      },
+    };
   }
 
   /** Trusted host operation: binds a target to a session. Never a model tool. */
@@ -152,6 +146,8 @@ export class Harness {
       violations: [],
       lastDiagnosis: null,
       schedule: null,
+      itemTainted: false,
+      retrievalSessionId: null,
       rejectionStreak: 0,
     };
     store.save(state);
@@ -195,6 +191,8 @@ export class Harness {
       attemptId: this.clock.id(),
       targetId: this.state.target.targetId,
       sessionId: this.state.sessionId,
+      phase: phaseWhenProduced,
+      itemId: this.state.currentItem.itemId,
       production: parsed.production,
       values: parsed.values,
       sourceVisibility: "hidden",
@@ -207,11 +205,17 @@ export class Harness {
     const hintAtProduction = this.state.hintLevel;
     // A retrieval sitting fills at most `later_retrieval`; it never doubles as a
     // closed production of the original item.
-    const retrievalSessionId = this.retrievalSessionId;
-    this.retrievalSessionId = null;
+    const retrievalSessionId = this.state.retrievalSessionId;
+    this.state.retrievalSessionId = null;
     const candidate =
       retrievalSessionId === null
-        ? slotForAttempt(this.state.target, phaseWhenProduced, hintAtProduction, verification.ok, this.itemTainted)
+        ? slotForAttempt(
+            this.state.target,
+            phaseWhenProduced,
+            hintAtProduction,
+            verification.ok,
+            this.state.itemTainted,
+          )
         : null;
     let slotFilled: SlotKind | null = null;
     if (candidate && !this.hasSlot(candidate)) {
@@ -223,7 +227,7 @@ export class Harness {
       });
       slotFilled = candidate;
     }
-    if (hintRank(hintAtProduction) > hintRank("H0")) this.itemTainted = true;
+    if (hintRank(hintAtProduction) > hintRank("H0")) this.state.itemTainted = true;
 
     // Later retrieval: only a correct, unaided retrieval in a session other than
     // the one that filled `closed_production` counts (docs/specs/S-07.md).
@@ -343,10 +347,10 @@ export class Harness {
     if (new Date(entry.dueAt).getTime() > now.getTime()) {
       return { ok: false, reason: `not due until ${entry.dueAt}` };
     }
-    if (this.retrievalSessionId !== null) {
+    if (this.state.retrievalSessionId !== null) {
       return { ok: false, reason: "a retrieval attempt is already open" };
     }
-    this.retrievalSessionId = sessionId;
+    this.state.retrievalSessionId = sessionId;
     this.state.phase = "ClosedAttempt";
     this.state.sourceVisibility = "hidden";
     this.state.hintLevel = "none";
@@ -414,7 +418,7 @@ export class Harness {
       if (last && !last.diagnosis && turn.diagnosis) last.diagnosis = turn.diagnosis;
     } else if (turn.actionKind === "vary" || turn.actionKind === "select_model") {
       this.state.hintLevel = "none";
-      this.itemTainted = false;
+      this.state.itemTainted = false;
       // The pack, never the model, defines the new item's public parameters.
       const produced = this.pack.varyItem(this.state.currentItem.publicParameters, this.state.attempts.length);
       this.state.currentItem = {

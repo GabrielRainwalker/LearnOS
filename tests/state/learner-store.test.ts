@@ -49,6 +49,8 @@ function fullState(): ExerciseState {
         attemptId: "a-1",
         targetId: target.targetId,
         sessionId,
+        phase: "ClosedAttempt",
+        itemId: target.targetId,
         production: "d = 0.2087 nm; θ = 21.68°; 2θ = 41.361°",
         values: { dhkl_nm: 0.2087, theta_deg: 21.68, two_theta_deg: 41.361 },
         sourceVisibility: "hidden",
@@ -68,6 +70,8 @@ function fullState(): ExerciseState {
         attemptId: "a-2",
         targetId: target.targetId,
         sessionId,
+        phase: "Intervene",
+        itemId: target.targetId,
         production: "2θ = 43.361°",
         values: { two_theta_deg: 43.361 },
         sourceVisibility: "hidden",
@@ -98,6 +102,8 @@ function fullState(): ExerciseState {
       retrievals: 1,
       archived: false,
     },
+    itemTainted: true,
+    retrievalSessionId: "r-open",
     rejectionStreak: 2,
   };
 }

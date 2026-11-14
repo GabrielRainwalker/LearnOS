@@ -84,6 +84,10 @@ export interface Attempt {
   attemptId: string;
   targetId: string;
   sessionId: string;
+  /** Phase the harness was in when the learner produced this attempt. */
+  phase: Phase;
+  /** Item the attempt was produced on (`currentItem.itemId` at that moment). */
+  itemId: string;
   production: string;
   values: Readonly<Record<string, unknown>>;
   sourceVisibility: SourceVisibility;
@@ -178,6 +182,10 @@ export interface ExerciseState {
   violations: Violation[];
   lastDiagnosis: Diagnosis | null;
   schedule: ScheduleEntry | null;
+  /** An item corrected under a hint above H0 cannot fill a new slot until `vary`. */
+  itemTainted: boolean;
+  /** Sitting that opened a later retrieval, if any (distinct from the bound session). */
+  retrievalSessionId: string | null;
   /** Count of consecutive turn rejections, reset on acceptance. */
   rejectionStreak: number;
 }
