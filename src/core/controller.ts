@@ -414,6 +414,11 @@ export class Harness {
    * The exercise stays bound to its original store session; `sessionId` names
    * this sitting. A correct unaided retrieval counts only when that sitting is
    * different from the one that filled `closed_production`.
+   *
+   * The question shown is the schedule's statement — the target's original item —
+   * so the sitting pins `currentItem` to that item whatever item (original,
+   * isomorph, selection) was current before. A refusal changes nothing, the
+   * current item included.
    */
   startRetrievalSession(sessionId: string, now: Date = this.clock.now()): { ok: boolean; reason?: string } {
     const entry = this.state.schedule;
@@ -425,6 +430,11 @@ export class Harness {
     if (this.state.retrievalSessionId !== null) {
       return { ok: false, reason: "a retrieval attempt is already open" };
     }
+    this.state.currentItem = {
+      itemId: this.state.target.targetId,
+      publicParameters: this.state.target.publicParameters,
+      kind: "original",
+    };
     this.state.retrievalSessionId = sessionId;
     this.state.phase = "ClosedAttempt";
     this.state.sourceVisibility = "hidden";

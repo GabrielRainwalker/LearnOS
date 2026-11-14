@@ -166,7 +166,8 @@ describe("S-17 schedule wiring", () => {
       nowMs = new Date(entry.dueAt).getTime();
       const resumed = Harness.resume(crystallographyPack, store, "s-primary", clock);
       assert.equal(resumed.startRetrievalSession("r-wiring", new Date(nowMs)).ok, true);
-      const outcome = resumed.submitAttempt(answerFor(resumed.snapshot().currentItem.publicParameters));
+      // The sitting asks the target statement (the original item), not the varied item.
+      const outcome = resumed.submitAttempt(answerFor(target.publicParameters));
       assert.equal(outcome.verification.ok, true);
       assert.equal(outcome.slotFilled, "later_retrieval");
       assert.equal(resumed.snapshot().schedule?.retrievals, 1);

@@ -226,7 +226,8 @@ for (const factory of storeFactories) {
         const resumed = Harness.resume(crystallographyPack, open(), "s-primary", clock);
         assert.equal(resumed.snapshot().retrievalSessionId, "r-2", "the sitting survives Harness.resume");
 
-        const retrieved = resumed.submitAttempt(answerFor(resumed.snapshot().currentItem.publicParameters));
+        // The retrieval asks the target statement: answered from the original item.
+        const retrieved = resumed.submitAttempt(answerFor(target.publicParameters));
         assert.equal(retrieved.verification.ok, true);
         assert.equal(retrieved.slotFilled, "later_retrieval");
         assert.equal(resumed.snapshot().schedule?.retrievals, 1);
