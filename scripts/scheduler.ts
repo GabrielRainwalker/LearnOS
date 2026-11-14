@@ -518,12 +518,15 @@ async function agent(spec: Spec, dir: string, agentName: string, prompt: string,
 }
 
 async function gate(spec: Spec, dir: string, logFile: string): Promise<RunResult> {
-  log(spec.id, "gate (npm ci + check + test, no model) …");
+  log(spec.id, "gate (npm ci + check + test + biome, no model) …");
   // --loglevel=error, not --silent: --silent also hides npm's own error lines, and then an install
   // failure (network, lockfile) is indistinguishable from the coder's failure (pipeline simulator, L19).
   const install =
     "if [ -f package-lock.json ]; then npm ci --no-audit --no-fund --ignore-scripts --loglevel=error; else npm install --no-audit --no-fund --ignore-scripts --loglevel=error; fi";
-  const cmd = `(${install}) || { echo '${GATE_INSTALL_FAILED}'; exit 97; }; npm run check && npm test`;
+  // Biome runs in the gate too (when the tree has biome.json): CI runs `biome ci`, and a formatting
+  // failure found only there would cost a tester run instead of going back to the coder.
+  const lint = "{ [ ! -f biome.json ] || npx --no-install biome ci . ; }";
+  const cmd = `(${install}) || { echo '${GATE_INSTALL_FAILED}'; exit 97; }; npm run check && npm test && ${lint}`;
   return container(`learnos-${spec.id.toLowerCase()}-gate`, dir, cmd, logFile);
 }
 
@@ -623,7 +626,7 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
           st.coderRuns++;
           saveState(st, `${agentName} run ${st.coderRuns}`);
           const prompt =
-            `Implement docs/specs/${spec.id}.md exactly. Read AGENTS.md first. Write the acceptance tests named in the spec, then make npm run check and npm test pass. ` +
+            `Implement docs/specs/${spec.id}.md exactly. Read AGENTS.md first. Write the acceptance tests named in the spec, then make npm run check, npm test and npm run lint pass (npm run format fixes formatting). ` +
             `Do not touch files outside the spec's 'Files touched' list; never edit docs/specs/QUEUE.md; never run git commit, git stash, git reset or git checkout -- . ` +
             (hasWork
               ? `This worker already contains a previous partial implementation (committed and/or in the working tree): continue it, do not start over. `
@@ -931,7 +934,7 @@ async function integrate(
     spec,
     dir,
     "integrator",
-    `${task}\n\nContext:\n${problem}\n\nThen run npm run check && npm test until green. Record your resolutions with git add + git rebase --continue (or git commit). Never use git stash, git reset --hard, git checkout -- ., git clean or git push.`,
+    `${task}\n\nContext:\n${problem}\n\nThen run npm run check && npm test && npm run lint until green (npm run format fixes formatting). Record your resolutions with git add + git rebase --continue (or git commit). Never use git stash, git reset --hard, git checkout -- ., git clean or git push.`,
     logFile,
   );
   if (i.timedOut) return verdict("assisted", "integrator_timeout", "integrator timed out");
@@ -978,7 +981,7 @@ async function fixAfterCi(
     spec,
     dir,
     "tester",
-    `CI failed on this commit although the local gate passed. Failing checks: ${failed.join("; ")}\n${String(m["summary"] ?? "")}\n${String(m["urls"] ?? "")}\nReproduce locally (CI runs: npm ci, npm run check, npm test, the src/ dependency-rule grep, actionlint) and make the smallest fix. Never weaken a test. Do not commit.`,
+    `CI failed on this commit although the local gate passed. Failing checks: ${failed.join("; ")}\n${String(m["summary"] ?? "")}\n${String(m["urls"] ?? "")}\nReproduce locally (CI runs: npm ci, npx biome ci ., npm run check, npm test, the src/ dependency-rule grep, actionlint) and make the smallest fix. Never weaken a test. Do not commit.`,
     logFile,
   );
   const g = await gate(spec, dir, logFile);
