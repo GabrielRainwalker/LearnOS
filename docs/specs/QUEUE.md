@@ -14,7 +14,7 @@
 | S-10 | Tooling: Biome, fast-check property tests, lockfile, CI steps | superseded | — | true |
 | S-11 | Persist `currentItem` in the SQLite LearnerStore | done | S-02, S-03 | true |
 | S-12 | Re-land S-10 tooling: Biome, fast-check property tests, CI steps | done | — | true |
-| S-13 | Runtime (Pi) tests actually run: fix stale `/study` binding + CI job | blocked | S-12 | true |
+| S-13 | Runtime (Pi) tests actually run: fix stale `/study` binding + CI job | pending | S-12 | true |
 | S-14 | Persist taint, retrieval sitting, attempt phase and item (migration 3) | pending | S-13 | true |
 | S-15 | Invariant 4 hardened: no expected value or hidden cue before a reveal | pending | S-14 | true |
 | S-16 | Only a real production is an attempt; reveal needs two real attempts | pending | S-15 | true |
