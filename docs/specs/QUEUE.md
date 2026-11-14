@@ -23,7 +23,7 @@
 | S-19 | Catalog: hidden cues for Bragg targets + lineage for derived practices | done | S-15 | true |
 | S-20 | Runtime evidence: source stripping, tool veto, attempt capture, `/resume` | done | S-17 | true |
 | S-21 | A retrieval sitting verifies exactly the item it asks (audit B-01) | done | S-18 | true |
-| S-22 | Accepted strong hint taints the item at once (audit B-02) | running | S-21 | true |
+| S-22 | Accepted strong hint taints the item at once (audit B-02) | done | S-21 | true |
 | S-23 | `adoptReviewedState` accepts only what a contest can change (audit B-03) | pending | S-22 | true |
 | S-32 | Hidden source: tool allow-list + invariant 4 in Pi (audit B-07, §6) | pending | S-23 | true |
 
