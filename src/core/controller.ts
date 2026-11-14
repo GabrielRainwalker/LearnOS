@@ -12,6 +12,7 @@ import { revealsExpectedValue } from "./leaks.ts";
 import {
   allowedActions,
   hintRank,
+  isProductionPhase,
   isUnaided,
   mayCreateSchedule,
   phaseAfterAction,
@@ -169,14 +170,20 @@ export class Harness {
     return this.state.phase;
   }
 
+  /** The learner's next message is a production: source hidden and awaiting one. */
+  awaitingAttempt(): boolean {
+    return this.state.sourceVisibility === "hidden" && isProductionPhase(this.state.phase);
+  }
+
   /** Host-side act of closing the source (the learner's /close or the tutor's `attempt`). */
   closeSource(): void {
     this.transition("ClosedAttempt");
   }
 
   /**
-   * The learner produced something. Accepted only while the source is hidden.
-   * Records the attempt with the hint level in force; writes at most one slot.
+   * The learner produced something. Accepted only in a production phase, with
+   * the source hidden and in the pack's format. Records the attempt with the
+   * hint level in force; writes at most one slot.
    */
   submitAttempt(raw: string): AttemptOutcome {
     const phaseWhenProduced = this.state.phase;
@@ -184,7 +191,13 @@ export class Harness {
       this.violate("attempt_with_source_visible", `phase=${phaseWhenProduced}`);
       throw new HarnessError("attempt_with_source_visible");
     }
+    if (!isProductionPhase(phaseWhenProduced)) {
+      throw new HarnessError("not_awaiting_attempt");
+    }
     const parsed = this.pack.parseSubmission(raw);
+    if (parsed.formatError !== null) {
+      throw new HarnessError("format_error", parsed.formatError);
+    }
     // The verifier checks the item the learner is actually solving, not the original target.
     const itemTarget: Target = { ...this.state.target, publicParameters: this.state.currentItem.publicParameters };
     const verification = this.pack.verify(itemTarget, parsed.values);
@@ -405,9 +418,14 @@ export class Harness {
         return this.reject("early_reveal", errors);
       }
     }
-    if (turn.actionKind === "hint" && turn.hintLevel === "reveal" && this.state.attempts.length < 2) {
-      errors.push("reveal before the learner insisted (fewer than two attempts)");
-      return this.reject("early_reveal", errors);
+    if (turn.actionKind === "hint" && turn.hintLevel === "reveal") {
+      const attemptsOnCurrentItem = this.state.attempts.filter(
+        (attempt) => attempt.itemId === this.state.currentItem.itemId,
+      ).length;
+      if (attemptsOnCurrentItem < 2) {
+        errors.push("reveal before the learner insisted (fewer than two attempts on the current item)");
+        return this.reject("early_reveal", errors);
+      }
     }
 
     // Accept: the harness, not the model, decides phase and visibility.

@@ -19,6 +19,13 @@ export function visibilityForPhase(phase: Phase): SourceVisibility {
   }
 }
 
+/** Phases in which a learner message is a production and may become an attempt. */
+export const PRODUCTION_PHASES: readonly Phase[] = ["ClosedAttempt", "Intervene", "Vary", "ModelSelect"];
+
+export function isProductionPhase(phase: Phase): boolean {
+  return PRODUCTION_PHASES.includes(phase);
+}
+
 /** Phase the harness enters when it accepts a turn with this action. */
 export function phaseAfterAction(action: ActionKind): Phase {
   switch (action) {

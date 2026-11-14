@@ -17,7 +17,7 @@ import type { AgentToolResult, ExtensionAPI, ExtensionContext } from "@earendil-
 import { Type } from "typebox";
 
 import { stripSourceMessages } from "../../src/core/context.ts";
-import { Harness, type LearnerStore } from "../../src/core/controller.ts";
+import { Harness, HarnessError, type LearnerStore } from "../../src/core/controller.ts";
 import { publicVerification } from "../../src/core/leaks.ts";
 import { allowedActions } from "../../src/core/policy.ts";
 import { type ContestKind, openContest } from "../../src/core/reviews.ts";
@@ -293,13 +293,12 @@ export default function learningOs(pi: ExtensionAPI) {
     return messages.length === event.messages.length ? undefined : { messages };
   });
 
-  // While the source is closed, the learner's message IS the attempt.
+  // While the source is closed and an attempt is awaited, the learner's message IS the attempt.
   pi.on("input", async (event, ctx) => {
     if (!session) return undefined;
     const text = typeof event.text === "string" ? event.text : "";
     if (!text || text.startsWith("/")) return undefined;
-    const s = session.harness.snapshot();
-    if (s.sourceVisibility !== "hidden") return undefined;
+    if (!session.harness.awaitingAttempt()) return undefined;
     try {
       const outcome = session.harness.submitAttempt(text);
       refreshUi(ctx);
@@ -307,6 +306,9 @@ export default function learningOs(pi: ExtensionAPI) {
       const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
       return { action: "transform", text: `${text}\n\n${summary}` };
     } catch (err) {
+      if (err instanceof HarnessError && err.code === "format_error") {
+        return { action: "transform", text: `${text}\n\n[not recorded as an attempt: ${err.message}]` };
+      }
       if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
       return undefined;
     }
