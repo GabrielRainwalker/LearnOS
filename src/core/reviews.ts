@@ -13,7 +13,7 @@
  * above H0 (or with the source visible) still fills nothing.
  */
 import { type Clock, systemClock } from "./controller.ts";
-import { isUnaided } from "./policy.ts";
+import { hintRank, isUnaided, slotForAttempt } from "./policy.ts";
 import type { ExerciseState } from "./types.ts";
 
 export type ContestKind = "verification" | "diagnosis";
@@ -141,9 +141,11 @@ export function decide(
  * The contested verification was recorded as failed, so the attempt never had
  * a chance to fill its slot. Upholding the contest restores that chance, using
  * the same rules as `Harness.submitAttempt`: the source must have been hidden,
- * the hint must be unaided, the attempt must not already own a slot, and the
- * slot must be one the target requires (later retrieval excepted). Upheld
- * diagnosis contests clear the contested diagnosis without touching slots.
+ * the hint must be unaided, the attempt must not already own a slot, its item
+ * must not have been corrected under a hint above H0 before it was produced,
+ * and the slot must be the one its phase earns (later retrieval excepted).
+ * Upheld diagnosis contests clear the contested diagnosis without touching
+ * slots.
  */
 export function reapply(state: ExerciseState, contests: readonly Contest[] = []): ExerciseState {
   const next = structuredClone(state);
@@ -170,22 +172,29 @@ export function reapply(state: ExerciseState, contests: readonly Contest[] = [])
     next.lastDiagnosis = null;
   }
 
-  const required = next.target.requiredSlots.filter((slot) => slot !== "later_retrieval");
-  for (const attemptId of upheldVerifications) {
-    const attempt = next.attempts.find((candidate) => candidate.attemptId === attemptId);
-    if (!attempt) continue;
-    if (next.slots.some((slot) => slot.attemptId === attemptId)) continue;
+  for (const [index, attempt] of next.attempts.entries()) {
+    if (!upheldVerifications.has(attempt.attemptId)) continue;
+    if (next.slots.some((slot) => slot.attemptId === attempt.attemptId)) continue;
     if (attempt.sourceVisibility !== "hidden" || !isUnaided(attempt.hintLevel)) continue;
     // Only a failed verification can be overturned; a passing one already had
     // its chance when the harness recorded the attempt.
     if (attempt.verification?.ok !== false) continue;
 
-    const slot = required.find((candidate) => !next.slots.some((filled) => filled.slot === candidate));
-    if (!slot) continue;
+    // The attempt is judged exactly as it was produced: its own phase, its own
+    // hint, and the item's taint at that moment. An earlier attempt on the same
+    // item under a hint above H0 means the item had already been corrected.
+    const taintedAtProduction = next.attempts
+      .slice(0, index)
+      .some((earlier) => earlier.itemId === attempt.itemId && hintRank(earlier.hintLevel) > hintRank("H0"));
+    const slot = slotForAttempt(next.target, attempt.phase, attempt.hintLevel, true, taintedAtProduction);
+    // A retrieval sitting is a distinct act: upholding its failed verification
+    // never manufactures the later-retrieval slot.
+    if (!slot || slot === "later_retrieval") continue;
+    if (next.slots.some((filled) => filled.slot === slot)) continue;
     next.slots.push({
       targetId: next.target.targetId,
       slot,
-      attemptId,
+      attemptId: attempt.attemptId,
       filledAt: attempt.createdAt,
     });
   }

@@ -166,6 +166,46 @@ export class Harness {
     return structuredClone(this.state);
   }
 
+  /**
+   * Replaces the live state with one produced by `reviews.decide`/`reapply` and
+   * persists it. The reviewed state may add the slots an upheld contest earned,
+   * but it can never rewrite the session identity, the target, the attempts or
+   * the current item, nor drop a slot the harness already wrote.
+   */
+  adoptReviewedState(next: ExerciseState): void {
+    if (next.sessionId !== this.state.sessionId) {
+      throw new HarnessError("review_mismatch", "the reviewed state belongs to another session");
+    }
+    if (JSON.stringify(next.target) !== JSON.stringify(this.state.target)) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the target");
+    }
+    if (next.attempts.length !== this.state.attempts.length) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
+    }
+    for (let index = 0; index < this.state.attempts.length; index++) {
+      if (next.attempts[index]?.attemptId !== this.state.attempts[index]?.attemptId) {
+        throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
+      }
+    }
+    if (JSON.stringify(next.currentItem) !== JSON.stringify(this.state.currentItem)) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the current item");
+    }
+    for (const filled of this.state.slots) {
+      const kept = next.slots.some(
+        (slot) =>
+          slot.slot === filled.slot &&
+          slot.attemptId === filled.attemptId &&
+          slot.targetId === filled.targetId &&
+          slot.filledAt === filled.filledAt,
+      );
+      if (!kept) {
+        throw new HarnessError("review_mismatch", `the reviewed state dropped the '${filled.slot}' slot`);
+      }
+    }
+    this.state = structuredClone(next);
+    this.persist();
+  }
+
   get phase(): Phase {
     return this.state.phase;
   }
