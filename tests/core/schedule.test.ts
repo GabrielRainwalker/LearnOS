@@ -139,7 +139,9 @@ describe("S-07 schedule and later retrievals", () => {
     assert.equal(pending.retrievals, 2, "the input entry is not mutated");
 
     const harness = readyForSchedule();
-    const parameters = harness.snapshot().currentItem.publicParameters;
+    // A retrieval sitting asks the target statement, so it is answered from the
+    // target's original item, not from the isomorph the Vary attempt left current.
+    const parameters = target.publicParameters;
     const due = new Date(Date.UTC(2026, 10, 12, 12, 0, 0));
     const scheduled = harness.requestSchedule("Enuncie d_hkl e 2θ para o item atual.", due);
     assert.equal(scheduled.ok, true);
@@ -182,7 +184,9 @@ describe("S-07 schedule and later retrievals", () => {
 
   it("a retrieval in the same session as closed_production does not count", () => {
     const harness = readyForSchedule();
-    const parameters = harness.snapshot().currentItem.publicParameters;
+    // A retrieval sitting asks the target statement, so it is answered from the
+    // target's original item, not from the isomorph the Vary attempt left current.
+    const parameters = target.publicParameters;
     const due = new Date(Date.UTC(2026, 10, 12, 12, 0, 0));
     assert.equal(harness.requestSchedule("Enuncie d_hkl e 2θ para o item atual.", due).ok, true);
 
@@ -226,7 +230,7 @@ describe("S-07 schedule and later retrievals", () => {
       // `/retrieve` resumes from the store; three sittings archive the persisted entry.
       // (S-11 persists the live item; until then a resumed exercise verifies the target's original item.)
       const resumed = Harness.resume(crystallographyPack, store, "s-primary", clock);
-      const resumedAnswer = answerFor(resumed.snapshot().currentItem.publicParameters);
+      const resumedAnswer = answerFor(target.publicParameters);
       for (const sessionId of ["r-a", "r-b", "r-c"]) {
         const next = new Date(resumed.snapshot().schedule!.dueAt);
         nowMs = next.getTime();
