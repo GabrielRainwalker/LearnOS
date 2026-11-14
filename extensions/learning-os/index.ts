@@ -20,7 +20,7 @@ import { stripSourceMessages } from "../../src/core/context.ts";
 import { Harness, HarnessError, type LearnerStore } from "../../src/core/controller.ts";
 import { publicVerification } from "../../src/core/leaks.ts";
 import { allowedActions } from "../../src/core/policy.ts";
-import { type ContestKind, openContest } from "../../src/core/reviews.ts";
+import { type ContestDecision, ContestError, type ContestKind, decide, openContest } from "../../src/core/reviews.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { Target } from "../../src/core/types.ts";
 import { ingestSourceCorpus } from "../../src/ingestion/source-pages.ts";
@@ -438,6 +438,40 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
+  pi.registerCommand("contest-decide", {
+    description:
+      "Registrar a decisão do host sobre uma contestação: /contest-decide <contestId> upheld|rejected <rationale>.",
+    handler: async (args, ctx) => {
+      if (!session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
+      const parsed = parseContestDecisionArgs(args ?? "");
+      if (!parsed) {
+        return ctx.ui.notify("Uso: /contest-decide <contestId> upheld|rejected <rationale>", "error");
+      }
+      try {
+        const result = decide(
+          parsed.contestId,
+          parsed.outcome,
+          parsed.rationale,
+          session.harness.snapshot(),
+          sqliteStore,
+        );
+        session.harness.adoptReviewedState(result.state);
+        refreshUi(ctx);
+        ctx.ui.notify(
+          `Contestação ${result.contest.contestId} decidida: ${result.contest.outcome}. ${result.contest.rationale}`,
+          "info",
+        );
+      } catch (error) {
+        if (error instanceof ContestError) {
+          ctx.ui.notify(`Learning_OS: ${error.code}: ${error.message}`, "error");
+          return;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+      }
+    },
+  });
+
   pi.registerCommand("retrieve", {
     description: "Abrir a recuperação vencida da agenda (fonte fechada; a próxima mensagem é a tentativa).",
     handler: async (_args, ctx) => {
@@ -473,6 +507,16 @@ export default function learningOs(pi: ExtensionAPI) {
     if (!latest || latest.phase === "Advance") return;
     ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /resume.`, "info");
   });
+}
+
+function parseContestDecisionArgs(
+  args: string,
+): { contestId: string; outcome: ContestDecision; rationale: string } | null {
+  const [contestId, outcome, ...words] = args.trim().split(/\s+/);
+  if (!contestId || (outcome !== "upheld" && outcome !== "rejected")) return null;
+  const rationale = words.join(" ").trim();
+  if (!rationale) return null;
+  return { contestId, outcome, rationale };
 }
 
 function parseContestArgs(args: string): { justification: string; kind: ContestKind } {
