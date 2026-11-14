@@ -85,9 +85,15 @@ export function parseCatalog(packId: string, raw: unknown): { targets: Target[] 
   const rawTargets = catalog["targets"];
   if (!Array.isArray(rawTargets)) throw new Error("catalog: 'targets' must be an array");
 
+  // Lineage needs every targetId up front, so ids are collected before parsing.
+  const entries = rawTargets.map((entry, index) => asRecord(entry, `catalog.targets[${index}]`));
+  const knownIds = new Set(
+    entries.map((entry, index) => requireString(entry, "targetId", `catalog.targets[${index}]`)),
+  );
+
   const seen = new Set<string>();
-  const targets = rawTargets.map((entry, index) => {
-    const target = parseTarget(pack, entry, index);
+  const targets = entries.map((entry, index) => {
+    const target = parseTarget(pack, entry, index, knownIds);
     if (seen.has(target.targetId)) {
       throw new Error(`catalog: duplicate targetId '${target.targetId}'`);
     }
@@ -98,9 +104,13 @@ export function parseCatalog(packId: string, raw: unknown): { targets: Target[] 
   return { targets };
 }
 
-function parseTarget(pack: DomainPack, raw: unknown, index: number): Target {
+function parseTarget(
+  pack: DomainPack,
+  entry: Record<string, unknown>,
+  index: number,
+  knownIds: ReadonlySet<string>,
+): Target {
   const where = `catalog.targets[${index}]`;
-  const entry = asRecord(raw, where);
 
   const targetId = requireString(entry, "targetId", where);
   const statement = requireString(entry, "statement", where);
@@ -138,6 +148,8 @@ function parseTarget(pack: DomainPack, raw: unknown, index: number): Target {
 
   const publicParameters = asRecord(entry["publicParameters"] ?? {}, `${where}.publicParameters`);
 
+  const lineage = parseLineage(entry, targetId, knownIds, where);
+
   const domainId = entry["domainId"] ?? pack.id;
   if (domainId !== pack.id) {
     throw new Error(`${where}: domainId '${String(domainId)}' does not match registered pack '${pack.id}'`);
@@ -159,5 +171,30 @@ function parseTarget(pack: DomainPack, raw: unknown, index: number): Target {
     requiredSlots,
     hiddenCues,
     publicParameters,
+    ...(lineage ? { lineage } : {}),
   };
+}
+
+/**
+ * Optional catalog lineage: a derived practice points at the original target
+ * of the same catalog. Unknown parents and self-references are refused.
+ */
+function parseLineage(
+  entry: Record<string, unknown>,
+  targetId: string,
+  knownIds: ReadonlySet<string>,
+  where: string,
+): { readonly from: string } | undefined {
+  const rawLineage = entry["lineage"];
+  if (rawLineage === undefined) return undefined;
+
+  const lineage = asRecord(rawLineage, `${where}.lineage`);
+  const from = requireString(lineage, "from", `${where}.lineage`);
+  if (from === targetId) {
+    throw new Error(`${where}: lineage.from must not point to the target itself ('${targetId}')`);
+  }
+  if (!knownIds.has(from)) {
+    throw new Error(`${where}: lineage.from '${from}' is not another targetId of this catalog`);
+  }
+  return { from };
 }

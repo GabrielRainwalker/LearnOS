@@ -20,7 +20,8 @@
       "hiddenCues": [],
       "publicParameters": {
         "addends": [4, 9, 3]
-      }
+      },
+      "lineage": { "from": "adicao-tres-grupos" }
     },
     {
       "targetId": "adicao-tres-grupos-03",
@@ -30,7 +31,8 @@
       "hiddenCues": [],
       "publicParameters": {
         "addends": [8, 6, 5]
-      }
+      },
+      "lineage": { "from": "adicao-tres-grupos" }
     }
   ]
 }

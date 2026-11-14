@@ -78,6 +78,8 @@ export interface Target {
   hiddenCues: readonly string[];
   /** Public parameters of the exercise item the learner sees. */
   publicParameters: Readonly<Record<string, unknown>>;
+  /** Catalog target this item was derived from, when it is a derived practice. */
+  lineage?: { readonly from: string };
 }
 
 export interface Attempt {
