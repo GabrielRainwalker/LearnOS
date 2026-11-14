@@ -204,6 +204,7 @@ import {
   GATE_INSTALL_FAILED,
   packageGateChanges,
   parseSpecContract,
+  SANDBOX_BROKEN,
   skippedAcceptance,
 } from "../../scripts/pipeline/policy.ts";
 
@@ -349,6 +350,13 @@ describe("A-13: gate failures that are not the coder's", () => {
     const out = `npm error code E401\nnpm error Unable to authenticate\n${GATE_INSTALL_FAILED}`;
     assert.equal(classifyGateFailure(out, false)?.code, "install_failed");
     assert.equal(classifyGateFailure(out, true), null);
+  });
+  it("a root-owned volume in the sandbox is human, never the coder's", () => {
+    const out = `${SANDBOX_BROKEN}: /home/agent/.npm is not writable by agent (owner: root). Fix once on the host:`;
+    const v = classifyGateFailure(out, true);
+    assert.equal(v?.category, "human");
+    assert.equal(v?.code, "sandbox_volume_not_writable");
+    assert.match(v?.reason ?? "", /\/home\/agent\/\.npm/);
   });
   it("a failing test after a successful install is still the coder's", () => {
     assert.equal(classifyGateFailure("added 0 packages\n✖ feature works\nnot ok 1 - feature works", false), null);

@@ -357,8 +357,15 @@ const DISK_RE = /no space left on device|ENOSPC/i;
  * `specTouchesDeps` = the spec lists package.json or package-lock.json (then a lockfile mismatch is
  * the coder's change, not a broken base).
  */
+/** Printed by docker/entrypoint.sh when a volume-mounted home dir is not writable by the agent user. */
+export const SANDBOX_BROKEN = "LEARNOS_SANDBOX_BROKEN";
+
 export function classifyGateFailure(output: string, specTouchesDeps: boolean): Verdict | null {
   const tail = output.slice(-12000);
+  if (tail.includes(SANDBOX_BROKEN)) {
+    const line = tail.split("\n").find((l) => l.includes(SANDBOX_BROKEN)) ?? SANDBOX_BROKEN;
+    return { category: "human", code: "sandbox_volume_not_writable", reason: line.trim() };
+  }
   if (DISK_RE.test(tail))
     return { category: "human", code: "infra_disk_full", reason: "the gate ran out of disk space" };
   if (DOCKER_RE.test(tail))
