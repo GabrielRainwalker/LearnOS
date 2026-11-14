@@ -8,6 +8,7 @@
  */
 
 import type { DomainPack } from "../packs/pack.ts";
+import { revealsExpectedValue } from "./leaks.ts";
 import {
   allowedActions,
   hintRank,
@@ -387,17 +388,20 @@ export class Harness {
       errors.push("instruction narrates mastery; the harness writes slots, not prose");
       return this.reject("mastery_in_prose", errors);
     }
-    if (turn.actionKind === "select_model" || turn.actionKind === "hint") {
+    // A cue is never acceptable while the source is about to be hidden, whatever
+    // the action; a hint with `reveal` is the only turn allowed to state a value.
+    if (visibilityForPhase(phaseAfterAction(turn.actionKind)) === "hidden") {
       const cue = leaksHiddenCue(turn.instruction, target.hiddenCues);
       if (cue) {
         errors.push(`instruction reveals hidden cue '${cue}'`);
         return this.reject("hidden_cue_leaked", errors);
       }
     }
-    if (turn.actionKind === "hint" && turn.hintLevel !== "reveal") {
-      const leaked = this.revealsFailedValue(turn.instruction);
+    const revealTurn = turn.actionKind === "hint" && turn.hintLevel === "reveal";
+    if (!revealTurn && this.state.hintLevel !== "reveal") {
+      const leaked = revealsExpectedValue(turn.instruction, this.state.attempts.at(-1)?.verification);
       if (leaked) {
-        errors.push(`hint '${turn.hintLevel}' contains the expected value for '${leaked}'`);
+        errors.push(`instruction contains the expected value for '${leaked}'`);
         return this.reject("early_reveal", errors);
       }
     }
@@ -441,19 +445,6 @@ export class Harness {
     this.persist();
     if (repeat && TERMINATING_ON_REPEAT.has(code)) return { status: "terminate", errors, violation };
     return { status: "rejected", errors, violation };
-  }
-
-  private revealsFailedValue(instruction: string): string | null {
-    const last = this.state.attempts.at(-1);
-    if (!last?.verification) return null;
-    for (const f of last.verification.fields) {
-      if (f.ok) continue;
-      const candidates = new Set([f.expected.toFixed(1), f.expected.toFixed(2), f.expected.toFixed(3)]);
-      for (const c of candidates) {
-        if (instruction.includes(c) || instruction.includes(c.replace(".", ","))) return f.field;
-      }
-    }
-    return null;
   }
 
   private transition(phase: Phase): void {
