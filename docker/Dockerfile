@@ -16,9 +16,13 @@ RUN apt-get update \
 # Pi (to smoke-test the extension inside the sandbox; S-01/S-09).
 RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION}
 
-# Non-root user; home dirs are volume-mounted by compose so auth/config persist.
+# Non-root user; home dirs are volume-mounted by compose and the scheduler so auth/config/cache persist.
+# Every mount point MUST exist here, owned by agent: Docker initialises a NEW named volume from the
+# image's directory (content and owner). A mount point missing from the image yields a root-owned
+# volume — that is how learnos-npm (/home/agent/.npm) broke `npm ci` in the gate (2026-11-13).
+# Keep this list in sync with docker/compose.yml and AGENT_VOLUMES in scripts/scheduler.ts.
 RUN useradd -m -s /bin/bash agent \
- && mkdir -p /home/agent/.config/opencode /home/agent/.local/share/opencode /home/agent/.local/state/opencode /home/agent/.cache/opencode /home/agent/.pi \
+ && mkdir -p /home/agent/.config/opencode /home/agent/.local/share/opencode /home/agent/.local/state/opencode /home/agent/.cache/opencode /home/agent/.pi /home/agent/.npm \
  && chown -R agent:agent /home/agent
 USER agent
 ENV PATH=/home/agent/.opencode/bin:$PATH
