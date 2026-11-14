@@ -30,7 +30,7 @@ import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
-const TOOLS_BLOCKED_WHILE_HIDDEN = new Set(["read", "bash", "grep", "find", "ls", "source_read"]);
+const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
 
 interface Session {
   harness: Harness;
@@ -249,7 +249,7 @@ export default function learningOs(pi: ExtensionAPI) {
   pi.on("tool_call", async (event) => {
     if (!session) return undefined;
     const s = session.harness.snapshot();
-    if (s.sourceVisibility === "hidden" && TOOLS_BLOCKED_WHILE_HIDDEN.has(event.toolName)) {
+    if (s.sourceVisibility === "hidden" && !TOOLS_ALLOWED_WHILE_HIDDEN.has(event.toolName)) {
       return {
         block: true,
         reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.`,
