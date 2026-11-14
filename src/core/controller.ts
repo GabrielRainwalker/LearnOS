@@ -348,6 +348,27 @@ export class Harness {
   }
 
   /**
+   * Creates the schedule when the fluency conditions hold and none exists yet;
+   * otherwise returns null and records no violation. The question is the target
+   * statement and the first due date is one heuristic interval from now. Does not
+   * change the phase. Idempotent: an existing entry is left untouched.
+   */
+  scheduleIfFluent(): ScheduleEntry | null {
+    if (this.state.schedule) return null;
+    if (!mayCreateSchedule(this.state.target, this.state.slots)) return null;
+    const entry: ScheduleEntry = {
+      targetId: this.state.target.targetId,
+      question: this.state.target.statement,
+      dueAt: nextDueAt(0, this.clock.now()).toISOString(),
+      retrievals: 0,
+      archived: false,
+    };
+    this.state.schedule = entry;
+    this.persist();
+    return entry;
+  }
+
+  /**
    * Host operation: open a later retrieval sitting for a due schedule entry.
    *
    * The exercise stays bound to its original store session; `sessionId` names

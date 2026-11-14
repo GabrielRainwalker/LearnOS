@@ -301,10 +301,12 @@ export default function learningOs(pi: ExtensionAPI) {
     if (!session.harness.awaitingAttempt()) return undefined;
     try {
       const outcome = session.harness.submitAttempt(text);
+      const scheduled = session.harness.scheduleIfFluent();
       refreshUi(ctx);
       const v = outcome.verification;
       const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
-      return { action: "transform", text: `${text}\n\n${summary}` };
+      const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
+      return { action: "transform", text: `${text}\n\n${summary}${scheduleNote}` };
     } catch (err) {
       if (err instanceof HarnessError && err.code === "format_error") {
         return { action: "transform", text: `${text}\n\n[not recorded as an attempt: ${err.message}]` };
@@ -359,6 +361,32 @@ export default function learningOs(pi: ExtensionAPI) {
         pi.sendUserMessage(
           `Novo alvo ${target.targetId} (${target.retention}): ${target.statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
         );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+      }
+    },
+  });
+
+  pi.registerCommand("resume", {
+    description: "Retomar um exercício após reinício: /resume [sessionId].",
+    handler: async (args, ctx) => {
+      const requested = (args ?? "").trim();
+      const sessionId = requested || sqliteStore.listExercises(1)[0]?.sessionId;
+      if (!sessionId) {
+        ctx.ui.notify("Learning_OS: nenhum exercício para retomar.", "info");
+        return;
+      }
+      const stored = sqliteStore.load(sessionId);
+      if (!stored) {
+        ctx.ui.notify(`Learning_OS: sessão '${sessionId}' não encontrada.`, "error");
+        return;
+      }
+      try {
+        const harness = Harness.resume(getPack(stored.target.domainId), store, sessionId);
+        session = { harness, target: stored.target };
+        refreshUi(ctx);
+        ctx.ui.notify(`Exercício ${stored.target.targetId} retomado (fase ${harness.phase}).`, "info");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         ctx.ui.notify(`Learning_OS: ${message}`, "error");
@@ -438,7 +466,13 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.on("session_start", async (_event, ctx) => refreshUi(ctx));
+  pi.on("session_start", async (_event, ctx) => {
+    refreshUi(ctx);
+    if (session) return;
+    const latest = sqliteStore.listExercises(1)[0];
+    if (!latest || latest.phase === "Advance") return;
+    ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /resume.`, "info");
+  });
 }
 
 function parseContestArgs(args: string): { justification: string; kind: ContestKind } {
