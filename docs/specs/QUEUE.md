@@ -25,8 +25,9 @@
 | S-21 | A retrieval sitting verifies exactly the item it asks (audit B-01) | pending | S-18 | true |
 | S-22 | Accepted strong hint taints the item at once (audit B-02) | pending | S-21 | true |
 | S-23 | `adoptReviewedState` accepts only what a contest can change (audit B-03) | pending | S-22 | true |
+| S-32 | Hidden source: tool allow-list + invariant 4 in Pi (audit B-07, §6) | pending | S-23 | true |
 
-Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round), B-05 (squash title), B-07 (tool allow-list) and the runtime test for invariant 4 are infra and wait for a reviewed PR; the V2.1 backlog starts at S-24.
+Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
 
 Done: M0 scaffold (core types, policy, controller, crystallography pack, ponder fixture) — on branch `v2/pi`.
 

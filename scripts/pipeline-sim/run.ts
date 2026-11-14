@@ -352,6 +352,9 @@ const scenarios: Scenario[] = [
         agentCalls(w, "coder").length === 1 && agentCalls(w, "reviewer").length === 1,
         "one coder + one reviewer call",
       );
+      const subjects = git(["log", "--format=%s", "develop"], w.bare, w.env).split("\n");
+      const squash = subjects.find((line) => line.endsWith("(#1)")) ?? "(none)";
+      expect(f, /^S-901: .+ \(#1\)$/.test(squash), `squash title is the PR title (got "${squash}")`);
       expect(f, r.code === 0, `scheduler exit ${r.code}`);
       common(w, f);
       return f;
@@ -912,6 +915,34 @@ const scenarios: Scenario[] = [
       );
       expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
+      common(w, f);
+      return f;
+    },
+  },
+  {
+    id: "L23",
+    title: "B-04: coder container killed (exit 137) → retried, not charged → paused; the next run finishes",
+    plan: { coder: [{ exit: 137 }, { exit: 137 }, { exit: 137 }, CODER_OK] },
+    run: async (w) => {
+      const f: string[] = [];
+      await runScheduler(w);
+      expect(
+        f,
+        developStatus(w) === "paused" && blockedCode(w) === "infra_agent_killed",
+        `run 1: ${developStatus(w)} / ${blockedCode(w)}`,
+      );
+      expect(
+        f,
+        state(w)?.coderRuns === 0,
+        `coderRuns = ${state(w)?.coderRuns} (want 0: a killed container is not a coder attempt)`,
+      );
+      expect(
+        f,
+        agentCalls(w, "coder").length === 3,
+        `coder containers = ${agentCalls(w, "coder").length} (want 3: first try + 2 automatic retries)`,
+      );
+      await runScheduler(w);
+      expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
       common(w, f);
       return f;
     },

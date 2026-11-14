@@ -343,7 +343,11 @@ export class FakeGitHub {
         send(405, { message: "Pull Request is not mergeable" });
         return;
       }
-      this.git(["commit", "-q", "-m", `${pr.title} (#${n})`], dir);
+      // GitHub's default squash title is the PR title only when the PR has several commits; with a
+      // single commit it is that commit's message. The fake mimics that so B-05 is observable.
+      const single = this.git(["rev-list", "--count", `origin/${pr.base}..origin/${pr.head}`], dir).out === "1";
+      const fallback = single ? this.git(["log", "-1", "--format=%s", `origin/${pr.head}`], dir).out : pr.title;
+      this.git(["commit", "-q", "-m", String(body?.commit_title ?? `${fallback} (#${n})`)], dir);
       const p = this.git(["push", "-q", "origin", `HEAD:refs/heads/${pr.base}`], dir);
       if (p.code !== 0) {
         send(405, { message: p.out });
