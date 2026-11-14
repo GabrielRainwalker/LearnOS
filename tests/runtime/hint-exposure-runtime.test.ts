@@ -144,7 +144,10 @@ describe("S-22 runtime hint exposure", () => {
       const final = readState(dataDir).state;
       assert.ok(final.attempts.length >= 2, "the attempts were recorded");
       assert.equal(final.attempts.at(-1)?.verification?.ok, true, "the final attempt is verified ok");
-      assert.equal(final.attempts.at(-1)?.hintLevel, "none", "the final attempt was unaided");
+      // `retry` does not clear the hint in force: H0 stays recorded, and H0 is
+      // still unaided (src/core/policy.ts `isUnaided`). It was the H3 exposure
+      // that tainted the item, not this attempt.
+      assert.equal(final.attempts.at(-1)?.hintLevel, "H0", "the final attempt was unaided");
       assert.deepEqual(final.slots, [], "no slot was filled");
       assert.equal(final.itemTainted, true, "the exposure taint is persisted in SQLite");
     } finally {
