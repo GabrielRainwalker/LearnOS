@@ -18,6 +18,7 @@ import { Type } from "typebox";
 
 import { stripSourceMessages } from "../../src/core/context.ts";
 import { Harness, type LearnerStore } from "../../src/core/controller.ts";
+import { publicVerification } from "../../src/core/leaks.ts";
 import { allowedActions } from "../../src/core/policy.ts";
 import { type ContestKind, openContest } from "../../src/core/reviews.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
@@ -164,7 +165,11 @@ export default function learningOs(pi: ExtensionAPI) {
         slotsFilled: s.slots.map((x) => x.slot),
         slotsRequired: s.target.requiredSlots,
         lastAttempt: last
-          ? { verification: last.verification, hintLevel: last.hintLevel, diagnosis: last.diagnosis ?? null }
+          ? {
+              verification: last.verification ? publicVerification(last.verification) : undefined,
+              hintLevel: last.hintLevel,
+              diagnosis: last.diagnosis ?? null,
+            }
           : null,
         lastDiagnosis: s.lastDiagnosis,
         // Pending and decided contests: the tutor may read the justification and
