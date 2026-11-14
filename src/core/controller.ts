@@ -506,6 +506,10 @@ export class Harness {
     if (turn.actionKind === "hint") {
       this.state.hintLevel = turn.hintLevel;
       this.state.lastDiagnosis = turn.diagnosis;
+      // Exposure taints the item the moment the hint is accepted, not only when
+      // an attempt is produced under it: lowering the hint afterwards cannot
+      // launder what the learner already saw (S-22, invariant 1).
+      if (hintRank(turn.hintLevel) > hintRank("H0")) this.state.itemTainted = true;
       // Diagnosis is recorded on the attempt it explains.
       const last = this.state.attempts.at(-1);
       if (last && !last.diagnosis && turn.diagnosis) last.diagnosis = turn.diagnosis;
