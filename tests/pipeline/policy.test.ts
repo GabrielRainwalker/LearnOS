@@ -9,13 +9,14 @@ import {
   decidePr,
   destructiveFindings,
   evaluateChecks,
+  isAgentKilled,
   isTransient,
   lostPaths,
-  type PullSummary,
   parseNameStatus,
   parseRequiredChecks,
   prePublish,
   protectedPathsTouched,
+  type PullSummary,
   secretFindings,
   statusFor,
 } from "../../scripts/pipeline/policy.ts";
@@ -360,5 +361,21 @@ describe("A-13: gate failures that are not the coder's", () => {
   });
   it("a failing test after a successful install is still the coder's", () => {
     assert.equal(classifyGateFailure("added 0 packages\n✖ feature works\nnot ok 1 - feature works", false), null);
+  });
+});
+
+describe("B-04: a killed agent container is infrastructure, not the agent's failure", () => {
+  it("exit 137/143 or an out-of-memory message is killed, whatever the duration", () => {
+    assert.equal(isAgentKilled(137, "", 60_000), true);
+    assert.equal(isAgentKilled(143, "", 60_000), true);
+    assert.equal(isAgentKilled(1, "fatal: Killed", 60_000), true);
+    assert.equal(isAgentKilled(1, "JavaScript heap out of memory", 60_000), true);
+  });
+  it("a non-zero exit within a few seconds means the model never ran", () => {
+    assert.equal(isAgentKilled(1, "", 200), true);
+  });
+  it("a long run that fails, or any successful run, is the agent's own result", () => {
+    assert.equal(isAgentKilled(1, "tests failed", 90_000), false);
+    assert.equal(isAgentKilled(0, "", 100), false);
   });
 });

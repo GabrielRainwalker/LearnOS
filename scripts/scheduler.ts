@@ -39,6 +39,7 @@ import {
   conformanceFindings,
   countTestCases,
   GATE_INSTALL_FAILED,
+  isAgentKilled,
   isRateLimited,
   isTransient,
   lostPaths,
@@ -293,6 +294,8 @@ interface RunResult {
   code: number;
   out: string;
   timedOut: boolean;
+  /** Agent runs only: the container was killed or died before the model ran (infrastructure). */
+  killed?: boolean;
 }
 
 function sh(cmd: string, args: string[], cwd = ROOT): RunResult {
@@ -505,14 +508,27 @@ function testCaseCount(dir: string, rev: string): number {
 async function agent(spec: Spec, dir: string, agentName: string, prompt: string, logFile: string): Promise<RunResult> {
   const name = `learnos-${spec.id.toLowerCase()}-${agentName}`;
   log(spec.id, `${agentName} …`);
-  let r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
+  const run = async (): Promise<RunResult> => {
+    const started = Date.now();
+    const r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
+    return { ...r, killed: !r.timedOut && isAgentKilled(r.code, r.out, Date.now() - started) };
+  };
+  let r = await run();
   for (let i = 0; i < 2 && !r.timedOut && (isRateLimited(r.out) || (r.code !== 0 && isTransient(r.out))); i++) {
     log(
       spec.id,
       `${agentName}: provider rate limit / transient error → backoff ${RATE_BACKOFF_MS / 1000}s (automatic)`,
     );
     await sleep(RATE_BACKOFF_MS);
-    r = await container(name, dir, `opencode run --auto --agent ${agentName} ${q(prompt)}`, logFile);
+    r = await run();
+  }
+  for (let i = 0; i < 2 && r.killed; i++) {
+    log(
+      spec.id,
+      `${agentName}: container killed or died at start (exit ${r.code}) → backoff ${AUTOMATIC_BACKOFF_MS / 1000}s (automatic)`,
+    );
+    await sleep(AUTOMATIC_BACKOFF_MS);
+    r = await run();
   }
   return r;
 }
@@ -530,7 +546,11 @@ async function gate(spec: Spec, dir: string, logFile: string): Promise<RunResult
   return container(`learnos-${spec.id.toLowerCase()}-gate`, dir, cmd, logFile);
 }
 
-async function reviewer(spec: Spec, dir: string, logFile: string): Promise<{ pass: boolean; out: string }> {
+async function reviewer(
+  spec: Spec,
+  dir: string,
+  logFile: string,
+): Promise<{ pass: boolean; out: string; killed: boolean }> {
   const r = await agent(
     spec,
     dir,
@@ -538,7 +558,7 @@ async function reviewer(spec: Spec, dir: string, logFile: string): Promise<{ pas
     `Review \`git diff ${BASE_BRANCH}...HEAD\` for docs/specs/${spec.id}.md against AGENTS.md (the work is committed; the tree should be clean). First line: VERDICT: PASS or VERDICT: FAIL.`,
     logFile,
   );
-  return { pass: /VERDICT:\s*PASS/.test(r.out), out: r.out };
+  return { pass: /VERDICT:\s*PASS/.test(r.out), out: r.out, killed: r.killed === true };
 }
 
 // ---------------------------------------------------------------------------
@@ -636,6 +656,11 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
               ? `\n\nPrevious attempt${agentName === "coder-pro" ? " (by a weaker model)" : ""} failed. Fix exactly this:\n${st.feedback.slice(-6000)}`
               : "");
           const c = await agent(spec, dir, agentName, prompt, logFile);
+          if (c.killed) {
+            // The model never ran: refund the run instead of charging the coder (B-04).
+            st.coderRuns--;
+            return stop(st, agentKilled(agentName, c.out));
+          }
           if (c.timedOut) {
             st.feedback = `${agentName} timed out after ${STEP_TIMEOUT_S}s`;
             saveState(st, "coder timeout");
@@ -688,6 +713,7 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
       // ---------------------------------------------------------------- gated: reviewer
       case "gated": {
         const r = await reviewer(spec, dir, logFile);
+        if (r.killed) return stop(st, agentKilled("reviewer", r.out));
         if (!r.pass) {
           st.feedback = `Reviewer verdict FAIL:\n${r.out.slice(-6000)}`;
           st.phase = "coding";
@@ -937,6 +963,10 @@ async function integrate(
     `${task}\n\nContext:\n${problem}\n\nThen run npm run check && npm test && npm run lint until green (npm run format fixes formatting). Record your resolutions with git add + git rebase --continue (or git commit). Never use git stash, git reset --hard, git checkout -- ., git clean or git push.`,
     logFile,
   );
+  if (i.killed) {
+    st.assisted--;
+    return agentKilled("integrator", i.out);
+  }
   if (i.timedOut) return verdict("assisted", "integrator_timeout", "integrator timed out");
   if (rebaseInProgress(dir)) {
     sh("git", ["rebase", "--abort"], dir);
@@ -977,13 +1007,17 @@ async function fixAfterCi(
   st.assisted++;
   saveState(st, `tester after CI failure ${st.assisted}`);
   const head = sh("git", ["rev-parse", "HEAD"], dir).out;
-  await agent(
+  const t = await agent(
     spec,
     dir,
     "tester",
     `CI failed on this commit although the local gate passed. Failing checks: ${failed.join("; ")}\n${String(m["summary"] ?? "")}\n${String(m["urls"] ?? "")}\nReproduce locally (CI runs: npm ci, npx biome ci ., npm run check, npm test, the src/ dependency-rule grep, actionlint) and make the smallest fix. Never weaken a test. Do not commit.`,
     logFile,
   );
+  if (t.killed) {
+    st.assisted--;
+    return agentKilled("tester", t.out);
+  }
   const g = await gate(spec, dir, logFile);
   if (g.code !== 0)
     return (
@@ -1039,6 +1073,15 @@ async function automaticRetry(spec: Spec, st: SpecState, what: string): Promise<
   log(spec.id, `${what.split("\n")[0]} → retry in ${Math.round(wait / 1000)}s (automatic)`);
   await sleep(wait);
   return null;
+}
+
+/** Automatic: the agent container was killed (memory) or died at start after the automatic retries. */
+function agentKilled(agentName: string, out: string): Verdict {
+  return verdict(
+    "automatic",
+    "infra_agent_killed",
+    `${agentName} container was killed or died before the model ran (memory pressure? Docker?); not charged to the agent. Last output:\n${out.slice(-800)}`,
+  );
 }
 
 function stop(st: SpecState, v: Verdict): Outcome {

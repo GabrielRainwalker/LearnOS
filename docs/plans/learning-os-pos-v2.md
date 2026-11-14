@@ -319,14 +319,14 @@ Só títulos, para não perder o desenho. Status `draft`: **não entram na fila 
 
 | id | title | goal (1 frase) | camada | status | deps |
 |---|---|---|---|---|---|
-| S-24 | Profiles | One data directory per learner profile; `/profile` switches without restart | E + state | draft | S-23 |
+| S-24 | Profiles | One data directory per learner profile; `/profile` switches without restart | E + state | draft | S-23, S-32 |
 | S-25 | Backup, restore and migration pre-check | `/backup`, `/restore --verify` and an automatic backup before any migration | E + state | draft | S-24 |
 | S-26 | Disciplines, goals and course order in the catalog | `/next` picks the next eligible target of the chosen course | P + state + E | draft | S-24 |
 | S-27 | PDF ingestion into a SourceCorpus with page locators | Verbatim blocks with page locator, hash and edition from a PDF | I | draft | S-24 |
 | S-28 | Figure assets with ADR-009 classes in the evidence store | Every figure asset carries exactly one of the three classes, with provenance | I | draft | S-27 |
 | S-29 | `/figure` in the TUI | Opens the original asset only while the source is visible; closure refuses and cleans up; runtime test | E | draft | S-28, S-20 |
 | S-30 | Notebook | `/note` writes Markdown under the profile directory | E | draft | S-24 |
-| S-31 | Explicit stop criterion | `advance` only when `requiredSlots` are filled or retention is `consultar`; the widget shows "objetivo cumprido" | N + E | draft | S-23 |
+| S-31 | Explicit stop criterion | `advance` only when `requiredSlots` are filled or retention is `consultar`; the widget shows "objetivo cumprido" | N + E | draft | S-23, S-32 |
 
 Decisão ABERTA dentro da S-27: o extrator de PDF vive fora de `src/`. `scripts/ingest/` pode ter dependência; `src/` não (AGENTS.md: sem dependências de runtime). Alternativa: exigir `pdftotext` instalado. É a pergunta 5 da seção 6.
 

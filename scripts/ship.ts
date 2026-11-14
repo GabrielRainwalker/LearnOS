@@ -329,7 +329,14 @@ async function merge(prNumber: string, expected: string): Promise<void> {
     await sleep(POLL_MS);
   }
 
-  const m = await api("PUT", `/repos/${slug}/pulls/${prNumber}/merge`, { merge_method: "squash", sha: expected });
+  // Squash title = PR title, not the single checkpoint commit's "wip(S-xx): gated after coder run 1"
+  // (audit 2026-11-14, B-05): develop's history must say what each spec delivered.
+  const title = String((await api("GET", `/repos/${slug}/pulls/${prNumber}`)).data?.title ?? "").trim();
+  const m = await api("PUT", `/repos/${slug}/pulls/${prNumber}/merge`, {
+    merge_method: "squash",
+    sha: expected,
+    ...(title ? { commit_title: `${title} (#${prNumber})` } : {}),
+  });
   if (m.status === 200 && m.data?.merged) {
     await api(
       "DELETE",

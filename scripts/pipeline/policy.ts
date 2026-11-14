@@ -43,6 +43,23 @@ export function isRateLimited(output: string): boolean {
   return RATE_LIMIT_RE.test(output.slice(-4000));
 }
 
+const AGENT_KILLED_RE = /\bKilled\b|out of memory|OOMKilled|cannot allocate memory/i;
+/** An agent container that dies this fast with an error never got to the model: infrastructure. */
+export const AGENT_INSTANT_DEATH_MS = 3000;
+
+/**
+ * True when an agent container was killed (SIGKILL/SIGTERM, out of memory) or died instantly,
+ * i.e. the model never ran. Such a run is infrastructure, never the agent's failure: it must not
+ * consume the coder's (or integrator's) budget (audit 2026-11-14, B-04: S-16 runs 2–3 died in
+ * 0.2 s under memory pressure and exhausted the coder budget).
+ */
+export function isAgentKilled(code: number, output: string, durationMs: number): boolean {
+  if (code === 0) return false;
+  if (code === 137 || code === 143) return true;
+  if (AGENT_KILLED_RE.test(output.slice(-4000))) return true;
+  return durationMs < AGENT_INSTANT_DEATH_MS;
+}
+
 /** Exponential backoff with a ceiling, in milliseconds. attempt starts at 0. */
 export function backoffMs(attempt: number, baseMs = 5_000, maxMs = 120_000): number {
   return Math.min(maxMs, baseMs * 2 ** attempt);
