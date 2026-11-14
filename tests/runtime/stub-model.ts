@@ -76,6 +76,8 @@ export interface StubModel {
   readonly model: StubModelDescriptor;
   readonly providerId: string;
   readonly calls: number;
+  /** Deep copies of every `context` the runtime passed to `streamSimple`, in order. */
+  readonly requests: unknown[];
   setResponses(responses: readonly StubStep[]): void;
   appendResponses(responses: readonly StubStep[]): void;
   /** The number of scripted responses still waiting to be consumed. */
@@ -158,6 +160,9 @@ export async function createStubModel(
   const modelId = options.modelId ?? "stub-tutor";
   let queue: StubStep[] = [...(options.responses ?? [])];
   let calls = 0;
+  // Every model request, kept for assertions about what the model was allowed
+  // to see. Deep-copied: later context filtering must not rewrite history.
+  const requests: unknown[] = [];
 
   const runtime = await pi.ModelRuntime.create({
     authPath: join(options.dataDir, "auth.json"),
@@ -182,7 +187,8 @@ export async function createStubModel(
         maxTokens: 4_096,
       },
     ],
-    streamSimple: (model: StubModelDescriptor) => {
+    streamSimple: (model: StubModelDescriptor, context: unknown) => {
+      requests.push(structuredClone(context));
       calls += 1;
       const step = queue.shift() ?? { kind: "text", text: "(stub has no more scripted steps)" };
       const stream = ai.createAssistantMessageEventStream();
@@ -200,6 +206,9 @@ export async function createStubModel(
     providerId,
     get calls() {
       return calls;
+    },
+    get requests() {
+      return requests;
     },
     setResponses(responses: readonly StubStep[]): void {
       queue = [...responses];
@@ -227,7 +236,7 @@ export interface LearningOsSession {
 export async function openLearningOsSession(
   pi: PiSdk,
   stub: StubModel,
-  options: { dataDir: string },
+  options: { dataDir: string; tools?: string[] },
 ): Promise<LearningOsSession> {
   process.env["LEARNING_OS_DATA_DIR"] = options.dataDir;
   const settingsManager = pi.SettingsManager.inMemory({
@@ -252,7 +261,7 @@ export async function openLearningOsSession(
     sessionManager: pi.SessionManager.inMemory(),
     modelRuntime: stub.runtime,
     model: stub.model,
-    tools: ["tutor_turn", "study_status"],
+    tools: options.tools ?? ["tutor_turn", "study_status"],
   });
   return { session, errors: extensionsResult.errors };
 }
