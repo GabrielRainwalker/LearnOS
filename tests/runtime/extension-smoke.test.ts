@@ -104,8 +104,8 @@ describe("S-01 extension smoke", () => {
     try {
       assert.deepEqual(errors, []);
 
-      // Bind a target so the gate has a live exercise to validate against.
-      await session.prompt("/study Smoke target --retention fluente");
+      // Bind a catalog target so the gate has a live exercise to validate against.
+      await session.prompt("/study ponder-bragg-2theta");
 
       const tutorTurn = session.getToolDefinition("tutor_turn");
       assert.ok(tutorTurn, "tutor_turn is registered");

@@ -2,5 +2,6 @@
 # Names are the `name:` of jobs in .github/workflows/ci.yml. Missing, queued or cancelled = not approved.
 # Changing this file is a permission change: PRs touching it are never auto-merged.
 check + test (node 22)
+runtime (pi)
 secrets scan
 workflow lint
