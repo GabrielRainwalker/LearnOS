@@ -172,6 +172,22 @@ export class Harness {
   }
 
   /**
+   * The item that an accepted vary/select_model would bind now: the same pack
+   * call with the same seed as `apply()`. The harness shows it to the tutor
+   * before the turn and binds exactly this item (S-44).
+   */
+  previewVariation(actionKind: "vary" | "select_model"): {
+    publicParameters: Record<string, unknown>;
+    kind: "isomorph" | "selection";
+  } {
+    const produced = this.pack.varyItem(this.state.currentItem.publicParameters, this.state.attempts.length);
+    return {
+      publicParameters: produced.publicParameters,
+      kind: actionKind === "vary" ? "isomorph" : "selection",
+    };
+  }
+
+  /**
    * Replaces the live state with one produced by `reviews.decide`/`reapply` and
    * persists it. A contest decision can only add the slots an upheld
    * verification earns by the same rule `reapply` uses, lift that attempt's
@@ -641,6 +657,19 @@ export class Harness {
       }
     }
 
+    // A vary/select_model binds an item the tutor has not seen yet. The harness
+    // drew it in advance and refuses an instruction that states another item:
+    // the learner would otherwise answer an item nobody asked (S-44).
+    let variation: ReturnType<Harness["previewVariation"]> | null = null;
+    if (turn.actionKind === "vary" || turn.actionKind === "select_model") {
+      variation = this.previewVariation(turn.actionKind);
+      const contradiction = this.pack.contradictsItem?.(turn.instruction, variation.publicParameters) ?? null;
+      if (contradiction) {
+        errors.push(`the instruction states parameters that are not the new item's: ${contradiction}; use next_item`);
+        return this.reject("invalid_turn_object", errors);
+      }
+    }
+
     // Accept: the harness, not the model, decides phase and visibility.
     const nextPhase = phaseAfterAction(turn.actionKind);
     this.state.phase = nextPhase;
@@ -658,12 +687,13 @@ export class Harness {
     } else if (turn.actionKind === "vary" || turn.actionKind === "select_model") {
       this.state.hintLevel = "none";
       this.state.itemTainted = false;
-      // The pack, never the model, defines the new item's public parameters.
-      const produced = this.pack.varyItem(this.state.currentItem.publicParameters, this.state.attempts.length);
+      if (!variation) throw new HarnessError("no_variation", "vary without a previewed item");
+      // The pack, never the model, defines the new item's public parameters;
+      // the item bound is exactly the one `previewVariation` showed.
       this.state.currentItem = {
         itemId: this.clock.id(),
-        publicParameters: produced.publicParameters,
-        kind: turn.actionKind === "vary" ? "isomorph" : "selection",
+        publicParameters: variation.publicParameters,
+        kind: variation.kind,
       };
     } else if (turn.actionKind === "attempt" || turn.actionKind === "read" || turn.actionKind === "advance") {
       // A fresh attempt on the same item keeps the hint in force; reading resets nothing.

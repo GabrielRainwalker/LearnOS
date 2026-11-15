@@ -113,6 +113,26 @@ export function varyItem(
   };
 }
 
+/**
+ * Every integer the instruction states must be one of the new item's addends.
+ * The total is the expected value and is already refused as a leak (S-44).
+ */
+export function contradictsItem(
+  instruction: string,
+  publicParameters: Readonly<Record<string, unknown>>,
+): string | null {
+  const { addends } = readParameters(publicParameters);
+  for (const match of instruction.matchAll(/-?\d+(?:[.,]\d+)?/g)) {
+    // A decimal is not an integer: the addends are integers.
+    if (/[.,]/.test(match[0])) continue;
+    const stated = Number(match[0]);
+    if (!addends.includes(stated)) {
+      return `${match[0]} is not one of the item's addends (${addends.join(" + ")})`;
+    }
+  }
+  return null;
+}
+
 export function defaultSlots(retention: Target["retention"]): readonly SlotKind[] {
   switch (retention) {
     case "descartar":
@@ -166,4 +186,5 @@ export const arithmeticPack: DomainPack = {
   defaultSlots,
   canonicalInstruction,
   varyItem,
+  contradictsItem,
 };

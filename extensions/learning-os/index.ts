@@ -95,6 +95,28 @@ function nowLine(state: ExerciseState): string {
   return `NOW   ${state.currentItem.kind}: ${compactParameters(state.currentItem.publicParameters)}`;
 }
 
+/**
+ * S-44: while `vary`/`select_model` is authorized, the tutor sees the item the
+ * harness will bind before it writes its instruction. Public parameters only,
+ * never expected values or `hiddenCues`.
+ */
+function nextItemLines(state: ExerciseState, harness: Harness): string[] {
+  const authorized = allowedActions(state.phase);
+  if (!authorized.includes("vary") && !authorized.includes("select_model")) return [];
+  try {
+    const lines = [`next_item_if_vary: ${JSON.stringify(harness.previewVariation("vary").publicParameters)}`];
+    if (getPack(state.target.domainId).selectionSet) {
+      lines.push(
+        `next_item_if_select_model: ${JSON.stringify(harness.previewVariation("select_model").publicParameters)}`,
+      );
+    }
+    return lines;
+  } catch {
+    // A pack that cannot draw the next item now will refuse the vary anyway.
+    return [];
+  }
+}
+
 interface Session {
   harness: Harness;
   target: Target;
@@ -340,6 +362,7 @@ export default function learningOs(pi: ExtensionAPI) {
       "<learning_os_state>",
       `target: ${s.target.statement}`,
       `current_item: ${s.currentItem.kind} ${JSON.stringify(s.currentItem.publicParameters)}`,
+      ...nextItemLines(s, session.harness),
       `retention: ${s.target.retention}`,
       `phase: ${s.phase}`,
       `source_visibility: ${s.sourceVisibility}`,

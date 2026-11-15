@@ -47,6 +47,13 @@ export interface DomainPack {
     base: Readonly<Record<string, unknown>>,
     seed: number,
   ): Array<{ publicParameters: Record<string, unknown>; hiddenCues: string[] }>;
+
+  /**
+   * Null when the instruction is consistent with these public parameters;
+   * otherwise a short reason. An instruction may omit parameters, but every
+   * parameter-like value it states must be the item's.
+   */
+  contradictsItem?(instruction: string, publicParameters: Readonly<Record<string, unknown>>): string | null;
 }
 
 /** Numeric helper shared by quantitative packs. */

@@ -153,6 +153,54 @@ export function varyItem(
   throw new Error("crystallography: no isomorphic item available");
 }
 
+/** A decimal token: both `0,3615` and `0.3615` count (S-44). */
+const DECIMAL_TOKEN = /\d+(?:[.,]\d+)/g;
+/** `(220)`, `d_200`, `d_{220}` and `d(220)` all name a plane. */
+const MILLER_TOKEN = /(?:\(\s*(\d)\s*(\d)\s*(\d)\s*\)|d\s*_\s*\{?\s*\(?\s*(\d)\s*(\d)\s*(\d)\s*\)?\s*\}?)/g;
+const PARAMETER_TOLERANCE_NM = 5e-5;
+
+/** True when the decimal is a measured angle (`38,371°`, `θ = 38,371`, `38.371 deg`). */
+function isDegree(text: string, start: number, end: number): boolean {
+  if (/^\s*(?:°|º|deg\b|graus?\b)/i.test(text.slice(end))) return true;
+  return /(?:2\s*)?(?:θ|theta)\s*[=≈:]?\s*$/i.test(text.slice(Math.max(0, start - 16), start));
+}
+
+/**
+ * Every parameter-like value the instruction states must be the new item's:
+ * a lattice parameter or a wavelength (decimal), or the Miller plane. Integers
+ * outside the plane and degrees are ignored — the expected values are covered
+ * by the leak check (S-44).
+ */
+export function contradictsItem(
+  instruction: string,
+  publicParameters: Readonly<Record<string, unknown>>,
+): string | null {
+  const parameters = readParameters(publicParameters);
+
+  for (const match of instruction.matchAll(MILLER_TOKEN)) {
+    const digits = match.slice(1).filter((group): group is string => group !== undefined);
+    if (digits.length !== 3) continue;
+    const stated = digits.map(Number);
+    const [h, k, l] = parameters.hkl;
+    if (stated[0] !== h || stated[1] !== k || stated[2] !== l) {
+      return `the instruction states plane (${stated.join("")}), the item is (${parameters.hkl.join("")})`;
+    }
+  }
+
+  for (const match of instruction.matchAll(DECIMAL_TOKEN)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (isDegree(instruction, start, end)) continue;
+    const value = asNumber(match[0]);
+    if (value === undefined) continue;
+    if (Math.abs(value - parameters.a_nm) <= PARAMETER_TOLERANCE_NM) continue;
+    if (Math.abs(value - parameters.wavelength_nm) <= PARAMETER_TOLERANCE_NM) continue;
+    return `${match[0]} is neither the item's a_nm (${parameters.a_nm}) nor its wavelength_nm (${parameters.wavelength_nm})`;
+  }
+
+  return null;
+}
+
 const FIELD_PATTERNS: Array<{ field: "dhkl_nm" | "theta_deg" | "two_theta_deg"; re: RegExp }> = [
   { field: "two_theta_deg", re: /(?:2\s*θ|2\s*theta|2θ|two[_\s-]?theta)\s*[=≈:]\s*(-?\d+(?:[.,]\d+)?)/i },
   { field: "theta_deg", re: /(?<![0-9]\s*)(?:θ|theta)\s*[=≈:]\s*(-?\d+(?:[.,]\d+)?)/i },
@@ -244,4 +292,5 @@ export const crystallographyPack: DomainPack = {
   defaultSlots,
   canonicalInstruction,
   varyItem,
+  contradictsItem,
 };
