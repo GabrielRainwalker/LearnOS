@@ -22,7 +22,7 @@ import { publicVerification } from "../../src/core/leaks.ts";
 import { allowedActions } from "../../src/core/policy.ts";
 import { type ContestDecision, ContestError, type ContestKind, decide, openContest } from "../../src/core/reviews.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
-import type { Target } from "../../src/core/types.ts";
+import type { CurrentItem, ExerciseState, Target } from "../../src/core/types.ts";
 import { ingestSourceCorpus } from "../../src/ingestion/source-pages.ts";
 import { loadCatalog } from "../../src/packs/catalog.ts";
 import { getPack } from "../../src/packs/registry.ts";
@@ -31,6 +31,49 @@ import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
+
+const KIND_PT_BR: Readonly<Record<string, string>> = {
+  original: "original",
+  isomorph: "isomorfo",
+  selection: "seleção",
+};
+
+/** The learner-facing item view: only what the pack already made public (invariant 4). */
+function currentItemView(item: CurrentItem): {
+  itemId: string;
+  kind: string;
+  publicParameters: Record<string, unknown>;
+} {
+  return { itemId: item.itemId, kind: item.kind, publicParameters: { ...item.publicParameters } };
+}
+
+/** Compact `k=v` list for the widget; arrays keep their order (`hkl=1,1,1`). */
+function compactParameters(parameters: Readonly<Record<string, unknown>>): string {
+  return Object.entries(parameters)
+    .map(([key, value]) => `${key}=${parameterValue(value)}`)
+    .join(" ");
+}
+
+/** pt-BR toast text; it carries the same public parameters, never a derived value. */
+function parametersPtBr(parameters: Readonly<Record<string, unknown>>): string {
+  return Object.entries(parameters)
+    .map(([key, value]) => `${key} = ${parameterValue(value)}`)
+    .join(", ");
+}
+
+function parameterValue(value: unknown): string {
+  return Array.isArray(value) ? value.map((entry) => String(entry)).join(",") : String(value);
+}
+
+function kindPtBr(kind: string): string {
+  return KIND_PT_BR[kind] ?? kind;
+}
+
+/** The original item's statement, or the varied item's public parameters. */
+function nowLine(state: ExerciseState): string {
+  if (state.currentItem.kind === "original") return `NOW   ${state.target.statement}`;
+  return `NOW   ${state.currentItem.kind}: ${compactParameters(state.currentItem.publicParameters)}`;
+}
 
 interface Session {
   harness: Harness;
@@ -78,7 +121,7 @@ export default function learningOs(pi: ExtensionAPI) {
         : "—";
     // Minimal panel from the manual: NOW / GAP / NEXT / LATER.
     ctx.ui.setWidget("learning-os", [
-      `NOW   ${s.target.statement}`,
+      nowLine(s),
       `GAP   ${s.lastDiagnosis ?? "—"}`,
       `NEXT  ${allowedActions(s.phase).join(" | ")}`,
       `LATER ${later}`,
@@ -119,16 +162,25 @@ export default function learningOs(pi: ExtensionAPI) {
       refreshUi(ctx);
       switch (decision.status) {
         case "accepted":
-        case "replaced":
+        case "replaced": {
+          // The pack already replaced `currentItem`; show the learner and the
+          // tutor the item the next attempt will be verified against.
+          const varies = decision.turn.actionKind === "vary" || decision.turn.actionKind === "select_model";
+          const item = varies ? session.harness.snapshot().currentItem : null;
+          if (item) {
+            ctx.ui.notify(`Novo item (${kindPtBr(item.kind)}): ${parametersPtBr(item.publicParameters)}.`, "info");
+          }
+          const newItemLine = item ? `\nNEW ITEM ${item.kind}: ${JSON.stringify(item.publicParameters)}` : "";
           return {
             content: [
               {
                 type: "text",
-                text: `ACCEPTED (${decision.status}). Rendered to learner: "${decision.instruction}". ${stateLine()}`,
+                text: `ACCEPTED (${decision.status}). Rendered to learner: "${decision.instruction}". ${stateLine()}${newItemLine}`,
               },
             ],
             details: { decision },
           };
+        }
         case "rejected":
           return {
             content: [
@@ -157,6 +209,7 @@ export default function learningOs(pi: ExtensionAPI) {
       const last = s.attempts.at(-1);
       const view = {
         target: s.target.statement,
+        currentItem: currentItemView(s.currentItem),
         retention: s.target.retention,
         phase: s.phase,
         sourceVisibility: s.sourceVisibility,
@@ -266,6 +319,7 @@ export default function learningOs(pi: ExtensionAPI) {
     const lines = [
       "<learning_os_state>",
       `target: ${s.target.statement}`,
+      `current_item: ${s.currentItem.kind} ${JSON.stringify(s.currentItem.publicParameters)}`,
       `retention: ${s.target.retention}`,
       `phase: ${s.phase}`,
       `source_visibility: ${s.sourceVisibility}`,
