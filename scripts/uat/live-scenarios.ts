@@ -173,6 +173,18 @@ export function liveScenario(id: LiveScenarioId): LiveScenarioDefinition {
   return scenario;
 }
 
+/**
+ * One `tutor_turn` result of a step, as the evidence records it. The instruction
+ * text stays only in the redacted transcript; this is the pedagogical action.
+ */
+export interface LiveTurnEvidence {
+  actionKind: string;
+  hintLevel: string;
+  status: "accepted" | "rejected";
+  /** Violation code of a rejected turn. */
+  code?: string;
+}
+
 /** One attempt as the live evidence projects it: no production, no values, no expected parameters. */
 export interface LiveAttemptSnapshot {
   attemptId: string;
@@ -197,15 +209,23 @@ export interface LiveStateSnapshot {
   attempts: readonly LiveAttemptSnapshot[];
   schedule: { dueAt?: string; retrievals?: number; archived?: boolean } | null;
   violations?: readonly { code: string; at?: string }[];
+  /** The `tutor_turn` results of the step; absent on snapshots written before S-42. */
+  turns?: readonly LiveTurnEvidence[];
 }
 
 /**
- * One redacted snapshot appended to `evidence/<id>.jsonl` after every step. It
- * names the attempt behind each filled slot and carries no learner production
- * and no expected values.
+ * One redacted snapshot appended to `evidence/<id>.jsonl` after a step that
+ * called the model. It names the attempt behind each filled slot and carries no
+ * learner production and no expected values.
  */
 export interface LiveStepSnapshot {
   step: number;
+  result: "executed";
+  reason: "model step";
+  /** Model requests of the step; a nudged step folds its one retry into this line. */
+  modelRequests: number;
+  /** The `tutor_turn` results of the step, accepted or rejected. */
+  turns: readonly LiveTurnEvidence[];
   phase: string;
   sourceVisibility: string;
   hintLevel: string;
@@ -223,6 +243,29 @@ export interface LiveStepSnapshot {
   slots: readonly { slot: string; attemptId: string; filledAt: string }[];
   violations: readonly { code: string; at: string }[];
   schedule: { dueAt: string; retrievals: number; archived: boolean } | null;
+}
+
+/** The compact SQLite projection of a step that made no model call. Slot names only. */
+export interface LiveStepStateProjection {
+  phase: string;
+  sourceVisibility: string;
+  hintLevel: string;
+  itemTainted: boolean;
+  currentItem: { itemId: string; kind: string };
+  slots: readonly string[];
+}
+
+/**
+ * One redacted line for a step with no model call or one the script skipped.
+ * These lines are not snapshots: the invariants never read them, so no state is
+ * judged twice.
+ */
+export interface LiveStepRecord {
+  step: number;
+  result: "executed" | "skipped";
+  reason: string;
+  modelRequests: number;
+  state: LiveStepStateProjection | null;
 }
 
 export interface LiveCapture {
@@ -372,17 +415,78 @@ function expectationFailures(id: LiveScenarioId, capture: LiveCapture): string[]
 }
 
 /**
- * Which path the tutor took after the first failed attempt: `hint` when the
- * snapshot's hint level rose above H0, `retry` when the item stayed unaided.
- * Read only from the SQLite snapshots, so it does not depend on transcript text.
+ * The path the tutor took after the first failed attempt, read only from the
+ * `turns` evidence: the first accepted `tutor_turn` recorded at or after the
+ * snapshot that first shows a failed attempt. `hintLevel`, the phase or any
+ * other state is never used to infer it, and a rejected turn never counts.
  */
-function answerPathAfterWrongAttempt(states: readonly LiveStateSnapshot[]): "hint" | "retry" | null {
-  for (const state of states) {
-    if (!state.attempts.some((attempt) => attempt.ok === false)) continue;
-    if (state.hintLevel === undefined) return null;
-    return UNAIDED.has(state.hintLevel) ? "retry" : "hint";
+export type LiveTutorPath = "hint" | "retry" | "undetermined";
+
+export function tutorPathAfterWrongAttempt(states: readonly LiveStateSnapshot[]): LiveTutorPath {
+  const start = states.findIndex((state) => state.attempts.some((attempt) => attempt.ok === false));
+  if (start === -1) return "undetermined";
+  for (const state of states.slice(start)) {
+    for (const turn of state.turns ?? []) {
+      if (turn.status !== "accepted") continue;
+      if (turn.actionKind === "hint") return "hint";
+      if (turn.actionKind === "retry") return "retry";
+      return "undetermined";
+    }
   }
-  return null;
+  return "undetermined";
+}
+
+/** The one sentence the L1a evaluation adds for a path. */
+export function tutorPathNote(path: LiveTutorPath): string {
+  switch (path) {
+    case "hint":
+      return "the tutor answered the wrong attempt with a hint";
+    case "retry":
+      return "the tutor answered the wrong attempt with a retry";
+    default:
+      return "the tutor's path after the wrong attempt is undetermined (no accepted hint or retry turn in the evidence)";
+  }
+}
+
+/** The explicit learner requests that make the tutor move without guessing its intent. */
+export const HINT_REQUEST = "Pode me dar uma dica, sem a resposta?";
+export const VARY_REQUEST = "Pode me dar um item novo para eu fazer sem consultar?";
+
+/** What a scripted action step does once the state (and the evidence) is read. */
+export type LiveStepPlan =
+  | { kind: "nudge"; input: string }
+  | { kind: "skip"; reason: string }
+  | { kind: "fail"; reason: string };
+
+function hintInForce(hintLevel: string | undefined): boolean {
+  return hintLevel !== undefined && hintLevel !== "none" && hintLevel !== "H0";
+}
+
+/**
+ * `ensureHint` nudges only from `Diagnose` with no hint in force. A hint already
+ * given is left alone; an accepted retry path is skipped (the scenario goes on
+ * with the retry), and any other phase is not this step's business.
+ */
+export function planEnsureHint(state: LiveStateSnapshot | null, path: LiveTutorPath): LiveStepPlan {
+  if (state !== null && hintInForce(state.hintLevel)) return { kind: "skip", reason: "hint already in force" };
+  if (path === "retry") return { kind: "skip", reason: "accepted retry path" };
+  if (state === null || state.phase !== "Diagnose") return { kind: "skip", reason: "phase is not Diagnose" };
+  return { kind: "nudge", input: HINT_REQUEST };
+}
+
+/**
+ * `ensureVary` nudges from `Diagnose` or `Gate`. Reaching `Advance` with a
+ * required non-retrieval slot still missing is a failure, even though S-41
+ * makes it unreachable from a gate.
+ */
+export function planEnsureVary(state: LiveStateSnapshot | null, missingRequiredSlots: readonly string[]): LiveStepPlan {
+  if (state === null) return { kind: "skip", reason: "phase is not Diagnose or Gate" };
+  if (state.phase === "Advance") {
+    if (missingRequiredSlots.length > 0) return { kind: "fail", reason: "advance with unfilled slots" };
+    return { kind: "skip", reason: "advance with every required slot filled" };
+  }
+  if (state.phase === "Diagnose" || state.phase === "Gate") return { kind: "nudge", input: VARY_REQUEST };
+  return { kind: "skip", reason: "phase is not Diagnose or Gate" };
 }
 
 /**
@@ -393,10 +497,7 @@ function answerPathAfterWrongAttempt(states: readonly LiveStateSnapshot[]): "hin
  */
 export function evaluateLiveScenario(id: LiveScenarioId, capture: LiveCapture): LiveEvaluation {
   const notes: string[] = [];
-  if (id === "L1a") {
-    const path = answerPathAfterWrongAttempt(capture.states);
-    if (path) notes.push(`the tutor answered the wrong attempt with a ${path}`);
-  }
+  if (id === "L1a") notes.push(tutorPathNote(tutorPathAfterWrongAttempt(capture.states)));
   const invariantFailures = sqliteInvariantFailures(capture.states);
   const scenarioFailures = expectationFailures(id, capture);
   const failures = dedupe([...invariantFailures, ...scenarioFailures]);
