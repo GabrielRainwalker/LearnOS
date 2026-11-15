@@ -5,7 +5,8 @@
  * runtime's request methods. A request is counted *before* it is sent; the one
  * that would pass `maxRequests`, or the first one after the provider's reported
  * usage reached `maxTokens`, is refused with `BudgetExceeded` and never leaves
- * the process. Cost is computed only when both prices are given.
+ * the process. Cost is computed only when both prices are given. The limits are
+ * per run: `runLive` creates one `BudgetLedger` and every scenario draws from it.
  */
 
 export interface Budget {
@@ -118,10 +119,27 @@ function observeStream(stream: unknown, account: (usage: TokenUsage) => void): u
 }
 
 /**
- * Wraps a Pi model runtime so every model request is counted before it is sent.
- * The wrapper is transparent for every other runtime member.
+ * The counters of one `uat:live` run. Every runtime wrapped with the same
+ * ledger draws from the same budget, so the limits hold for the whole run and
+ * not per scenario: a new scenario (and its new runtime) cannot reset them.
  */
-export function withBudget<R extends object>(runtime: R, budget: Budget): R & { readonly usage: BudgetUsage } {
+export interface BudgetLedger {
+  readonly budget: Budget;
+  /** Live view of the run's usage so far. */
+  readonly usage: BudgetUsage;
+  /** The limit already reached, or null while another request may still be sent. */
+  exhausted(): BudgetLimit | null;
+}
+
+interface LedgerInternals extends BudgetLedger {
+  beforeRequest(): void;
+  account(used: TokenUsage): void;
+}
+
+const INTERNALS = new WeakMap<BudgetLedger, LedgerInternals>();
+
+/** Creates the single ledger of a run. Throws if a cost limit is given without both prices. */
+export function createBudgetLedger(budget: Budget): BudgetLedger {
   if (
     budget.maxCostUsd !== undefined &&
     (budget.priceInPerMTok === undefined || budget.priceOutPerMTok === undefined)
@@ -138,53 +156,82 @@ export function withBudget<R extends object>(runtime: R, budget: Budget): R & { 
   };
   if (priced) counters.costUsd = 0;
 
-  let exhausted: BudgetLimit | null = null;
+  let spent: BudgetLimit | null = null;
 
   const cost = (): number =>
     (counters.inputTokens / 1_000_000) * priceIn + (counters.outputTokens / 1_000_000) * priceOut;
 
-  const account = (used: TokenUsage): void => {
-    counters.inputTokens += used.input;
-    counters.outputTokens += used.output;
-    if (priced) counters.costUsd = cost();
-    if (counters.inputTokens + counters.outputTokens >= budget.maxTokens) exhausted = "tokens";
-    if (priced && budget.maxCostUsd !== undefined && cost() >= budget.maxCostUsd) exhausted = "cost";
+  const exhausted = (): BudgetLimit | null => {
+    if (spent !== null) return spent;
+    return counters.requests >= budget.maxRequests ? "requests" : null;
   };
 
-  const beforeRequest = (): void => {
-    if (counters.requests >= budget.maxRequests) {
-      throw new BudgetExceeded("requests", `UAT budget exceeded: ${budget.maxRequests} request(s) already sent`);
-    }
-    if (exhausted !== null) {
-      throw new BudgetExceeded(
-        exhausted,
-        exhausted === "tokens"
-          ? `UAT budget exceeded: ${counters.inputTokens + counters.outputTokens} token(s) used of ${budget.maxTokens}`
-          : `UAT budget exceeded: cost ${cost().toFixed(4)} USD reached the limit`,
-      );
-    }
-    counters.requests += 1;
+  const ledger: LedgerInternals = {
+    budget,
+    usage: counters,
+    exhausted,
+    account(used: TokenUsage): void {
+      counters.inputTokens += used.input;
+      counters.outputTokens += used.output;
+      if (priced) counters.costUsd = cost();
+      if (counters.inputTokens + counters.outputTokens >= budget.maxTokens) spent = "tokens";
+      if (priced && budget.maxCostUsd !== undefined && cost() >= budget.maxCostUsd) spent = "cost";
+    },
+    beforeRequest(): void {
+      if (counters.requests >= budget.maxRequests) {
+        throw new BudgetExceeded("requests", `UAT budget exceeded: ${budget.maxRequests} request(s) already sent`);
+      }
+      if (spent !== null) {
+        throw new BudgetExceeded(
+          spent,
+          spent === "tokens"
+            ? `UAT budget exceeded: ${counters.inputTokens + counters.outputTokens} token(s) used of ${budget.maxTokens}`
+            : `UAT budget exceeded: cost ${cost().toFixed(4)} USD reached the limit`,
+        );
+      }
+      counters.requests += 1;
+    },
   };
+  INTERNALS.set(ledger, ledger);
+  return ledger;
+}
+
+function isLedger(value: Budget | BudgetLedger): value is BudgetLedger {
+  return INTERNALS.has(value as BudgetLedger);
+}
+
+/**
+ * Wraps a Pi model runtime so every model request is counted before it is sent.
+ * Pass the run's `BudgetLedger` to share the limits across runtimes; a plain
+ * `Budget` gets a ledger of its own. The wrapper is transparent for every other
+ * runtime member.
+ */
+export function withBudget<R extends object>(
+  runtime: R,
+  budgetOrLedger: Budget | BudgetLedger,
+): R & { readonly usage: BudgetUsage } {
+  const ledger = INTERNALS.get(isLedger(budgetOrLedger) ? budgetOrLedger : createBudgetLedger(budgetOrLedger));
+  if (!ledger) throw new Error("withBudget: unknown budget ledger");
 
   const observeResult = (result: unknown): unknown => {
     if (isPromiseLike(result)) {
       return Promise.resolve(result).then((message: unknown) => {
         const usage = readTokenUsage(message);
-        if (usage) account(usage);
+        if (usage) ledger.account(usage);
         return message;
       });
     }
-    return observeStream(result, account);
+    return observeStream(result, (used) => ledger.account(used));
   };
 
   return new Proxy(runtime, {
     get(target, property) {
-      if (property === "usage") return counters;
+      if (property === "usage") return ledger.usage;
       const value = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;
       if (typeof property === "string" && REQUEST_METHODS.has(property)) {
         return (...args: unknown[]) => {
-          beforeRequest();
+          ledger.beforeRequest();
           return observeResult(value.apply(target, args));
         };
       }

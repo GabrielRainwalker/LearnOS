@@ -12,14 +12,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { BudgetExceeded, withBudget } from "../../scripts/uat/budget.ts";
+import { BudgetExceeded, createBudgetLedger, withBudget } from "../../scripts/uat/budget.ts";
 import {
   evaluateLiveScenario,
   LIVE_SCENARIO_IDS,
   type LiveCapture,
   type LiveStateSnapshot,
 } from "../../scripts/uat/live-scenarios.ts";
-import { runLive, writeLiveTranscript } from "../../scripts/uat/run-live.ts";
+import { buildReport } from "../../scripts/uat/report.ts";
+import { type LiveRuntimeBundle, runLive, writeLiveTranscript } from "../../scripts/uat/run-live.ts";
 
 interface FakeStream {
   push(event: unknown): void;
@@ -93,6 +94,79 @@ const scheduled = snapshot({
   slots: bothSlots.slots,
   schedule: { retrievals: 0, archived: false },
 });
+
+/**
+ * A Pi stand-in for `runLive`: every `prompt` sends `requestsPerPrompt` model
+ * requests through the (budgeted) runtime it was given, then settles. No
+ * extension, no SQLite, no network; only the budget path is real.
+ */
+function fakeLiveFactory(requestsPerPrompt: number): {
+  factory: () => Promise<LiveRuntimeBundle>;
+  readonly created: number;
+  readonly sent: number;
+} {
+  const counts = { created: 0, sent: 0 };
+  const runtime = {
+    streamSimple(): FakeStream {
+      counts.sent += 1;
+      return { push() {}, end() {} };
+    },
+    getModel: () => ({ provider: "fake", id: "fake" }),
+    registerProvider() {},
+    unregisterProvider() {},
+  };
+  const pi = {
+    ModelRuntime: { create: async () => runtime },
+    SettingsManager: { inMemory: () => ({}) },
+    SessionManager: { inMemory: () => ({}) },
+    DefaultResourceLoader: class {
+      async reload(): Promise<void> {}
+    },
+    async createAgentSession(options: Record<string, unknown>) {
+      const modelRuntime = options["modelRuntime"] as { streamSimple(): FakeStream };
+      const listeners = new Set<(event: { type: string }) => void>();
+      const session = {
+        messages: [] as unknown[],
+        async prompt(): Promise<void> {
+          try {
+            for (let index = 0; index < requestsPerPrompt; index++) modelRuntime.streamSimple();
+          } finally {
+            for (const listener of [...listeners]) listener({ type: "agent_settled" });
+          }
+        },
+        subscribe(listener: (event: { type: string }) => void) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        dispose() {},
+        async setModel() {},
+      };
+      return { session, extensionsResult: { errors: [] } };
+    },
+  };
+  return {
+    factory: async () => {
+      counts.created += 1;
+      return { pi, runtime, model: { provider: "fake", id: "fake" } } as unknown as LiveRuntimeBundle;
+    },
+    get created() {
+      return counts.created;
+    },
+    get sent() {
+      return counts.sent;
+    },
+  };
+}
+
+const LIVE_TEST_KEY = ["live", "test", "key", "0123456789"].join("-");
+
+function liveEnv(): NodeJS.ProcessEnv {
+  // Fake secrets are assembled at runtime so the repository scanner never sees a literal key.
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENCODE_GO_API_KEY: LIVE_TEST_KEY };
+  env["LEARNING_OS_DATA_DIR"] = undefined;
+  env["PI_CODING_AGENT_DIR"] = undefined;
+  return env;
+}
 
 describe("S-37 live UAT — budget, refusal, status checks and redaction", () => {
   it("withBudget refuses the request past maxRequests before it is sent", () => {
@@ -247,6 +321,98 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       assert.ok(written.includes("[REDACTED]"), "redaction is visible");
       assert.match(written, /^# L1a/m);
       assert.match(written, /Use a relação entre θ/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the request budget covers the whole run: a new scenario's runtime cannot reset it", () => {
+    const ledger = createBudgetLedger({ maxRequests: 2, maxTokens: 1_000_000 });
+    const first = fakeRuntime();
+    const second = fakeRuntime();
+    withBudget(first, ledger).streamSimple();
+    withBudget(first, ledger).streamSimple();
+    assert.throws(() => withBudget(second, ledger).streamSimple(), BudgetExceeded);
+    assert.equal(first.calls + second.calls, 2, "the third request of the run was never sent");
+    assert.equal(ledger.exhausted(), "requests");
+  });
+
+  it("runLive never sends more than --max-requests in total and skips scenarios once the run's budget is spent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-budget-"));
+    const fake = fakeLiveFactory(3);
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--max-requests", "4"],
+        cwd: dir,
+        createRuntime: fake.factory,
+      });
+
+      assert.equal(fake.sent, 4, "four requests in the whole run, not four per scenario");
+      assert.equal(outcome.requests, 4);
+      assert.equal(outcome.usage.requests, 4);
+      assert.ok(fake.created < LIVE_SCENARIO_IDS.length, "no runtime is created after the budget is spent");
+      const skipped = outcome.results.filter((result) =>
+        result.notes.some((note) => /orçamento global esgotado/.test(note)),
+      );
+      assert.ok(skipped.length > 0, "the scenarios after the exhausted budget are reported as not run");
+      for (const result of skipped) assert.equal(result.status, "bloqueado");
+      assert.equal(
+        outcome.results.reduce((sum, result) => sum + (result.usage?.requests ?? 0), 0),
+        4,
+        "the per-scenario shares add up to the run's total",
+      );
+      assert.notEqual(outcome.exitCode, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the live report takes each live scenario's status from uat:live: falhou stays falhou, never pendente_humano", async () => {
+    const report = buildReport({
+      meta: { kind: "live", model: "opencode-go/glm-5.3-flash" },
+      tap: new Map(),
+      liveAvailable: true,
+      live: {
+        L1a: { status: "falhou", failures: ["closed_production filled while aided"], notes: [] },
+        L1b: { status: "bloqueado", failures: [], notes: ["budget"] },
+        L2: { status: "pendente_humano", failures: [], notes: [] },
+      },
+    });
+    const byId = new Map(report.scenarios.map((scenario) => [scenario.id, scenario.status]));
+    assert.deepEqual(
+      [...byId.keys()].sort(),
+      [...LIVE_SCENARIO_IDS].sort(),
+      "a live results dir reports only the live scenarios",
+    );
+    assert.equal(byId.get("L1a"), "falhou");
+    assert.equal(byId.get("L1b"), "bloqueado");
+    assert.equal(byId.get("L2"), "pendente_humano");
+    assert.equal(byId.get("L3"), "pendente_humano", "a live scenario that did not run is never aprovado");
+
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-report-"));
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--max-requests", "4"],
+        cwd: dir,
+        createRuntime: fakeLiveFactory(3).factory,
+      });
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      assert.equal(outcome.reportError, undefined, "the report was generated");
+      const written = JSON.parse(readFileSync(join(outcome.resultsDir, "UAT_RESULTADOS.json"), "utf8")) as {
+        scenarios: { id: string; status: string }[];
+        meta: { budget?: { scope?: string; usage?: { requests?: number } } };
+      };
+      for (const result of outcome.results) {
+        const reported = written.scenarios.find((scenario) => scenario.id === result.id);
+        assert.equal(reported?.status, result.status, `${result.id} keeps its live status in UAT_RESULTADOS.json`);
+      }
+      assert.equal(written.meta.budget?.scope, "run");
+      assert.equal(written.meta.budget?.usage?.requests, 4);
+      const markdown = readFileSync(join(outcome.resultsDir, "UAT_RESULTADOS.md"), "utf8");
+      assert.match(markdown, /orçamento da execução: 4\/4 requisições/);
+      assert.ok(!markdown.includes(LIVE_TEST_KEY), "the key never reaches the report");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

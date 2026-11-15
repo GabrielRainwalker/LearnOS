@@ -18,7 +18,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { ExerciseState } from "../../src/core/types.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
-import { type Budget, BudgetExceeded, type BudgetUsage, withBudget } from "./budget.ts";
+import {
+  type Budget,
+  BudgetExceeded,
+  type BudgetLedger,
+  type BudgetUsage,
+  createBudgetLedger,
+  withBudget,
+} from "./budget.ts";
 import { makeIsolatedDirs } from "./isolation.ts";
 import {
   answerFor,
@@ -138,6 +145,8 @@ export interface LiveScenarioResult {
   failures: string[];
   notes: string[];
   quality?: LiveQualitySignals;
+  /** This scenario's share of the run's single budget. */
+  usage?: BudgetUsage;
   transcriptPath?: string;
 }
 
@@ -149,6 +158,8 @@ export interface LiveRunOutcome {
   requests: number;
   usage: BudgetUsage;
   resultsDir?: string;
+  /** Set when `UAT_RESULTADOS.{md,json}` could not be written; the exit code is then non-zero. */
+  reportError?: string;
 }
 
 export interface LiveRuntimeContext {
@@ -496,6 +507,14 @@ function delta(after: BudgetUsage, before: BudgetUsage): UsageDelta {
   };
 }
 
+/** Usage between two snapshots of the run's ledger, cost included when priced. */
+function usedSince(after: BudgetUsage, before: BudgetUsage): BudgetUsage {
+  return {
+    ...delta(after, before),
+    ...(after.costUsd === undefined ? {} : { costUsd: after.costUsd - (before.costUsd ?? 0) }),
+  };
+}
+
 function snapshotUsage(usage: BudgetUsage): BudgetUsage {
   return {
     requests: usage.requests,
@@ -583,6 +602,8 @@ async function runScenario(
     cwd: string;
     env: NodeJS.ProcessEnv;
     budget: Budget;
+    /** The run's single ledger: every scenario draws from the same limits. */
+    ledger: BudgetLedger;
     factory: LiveRuntimeFactory;
   },
 ): Promise<ScenarioRun> {
@@ -607,6 +628,7 @@ async function runScenario(
   let broke = false;
   let budgetExceeded = false;
   let statePreserved: boolean | undefined;
+  const usageAtStart = snapshotUsage(options.ledger.usage);
   let usage: BudgetUsage = { requests: 0, inputTokens: 0, outputTokens: 0 };
   let piVersion: string | undefined;
   let bundle: LiveRuntimeBundle | null = null;
@@ -621,12 +643,12 @@ async function runScenario(
       budget: options.budget,
     });
     piVersion = bundle.version;
-    const budgeted = withBudget(bundle.runtime, options.budget);
+    const budgeted = withBudget(bundle.runtime, options.ledger);
     const opened = await openLiveSession(bundle, dirs, options.cwd, budgeted);
     const live = opened.session;
     session = live;
     if (opened.errors.length > 0) notes.push(`${opened.errors.length} extension error(s) at load`);
-    usage = snapshotUsage(budgeted.usage);
+    usage = usedSince(snapshotUsage(budgeted.usage), usageAtStart);
 
     let cursor = live.messages.length;
     let switchedFrom: string | null = null;
@@ -700,7 +722,7 @@ async function runScenario(
       if (state) snapshots.push(state);
       cursor = live.messages.length;
       const used = delta(snapshotUsage(budgeted.usage), before);
-      usage = snapshotUsage(budgeted.usage);
+      usage = usedSince(snapshotUsage(budgeted.usage), usageAtStart);
 
       const changed = live.messages
         .slice(messageCursor)
@@ -760,6 +782,8 @@ async function runScenario(
     notes.push(error instanceof Error ? error.message : String(error));
     broke = true;
   } finally {
+    // The ledger is authoritative: it also counts requests made before a throw.
+    usage = usedSince(snapshotUsage(options.ledger.usage), usageAtStart);
     session?.dispose();
     bundle?.dispose?.();
     process.env["LEARNING_OS_DATA_DIR"] = previous.data;
@@ -860,11 +884,28 @@ function blockedWithoutKey(options: LiveOptions): LiveRunOutcome {
   };
 }
 
+/** A scenario that never started: `bloqueado`, no request, no transcript turns. */
+function notRun(id: LiveScenarioId, reason: string): ScenarioRun {
+  const title = liveScenario(id).title;
+  return {
+    id,
+    title,
+    evaluation: { id, status: "bloqueado", failures: [], notes: [reason] },
+    quality: summarizeQuality([]),
+    transcript: { scenario: id, title, model: LIVE_MODEL, status: "bloqueado", turns: [], notes: [reason] },
+    usage: { requests: 0, inputTokens: 0, outputTokens: 0 },
+  };
+}
+
+/** `live/results.json`: what the report reads to decide each live scenario's status. */
+export const LIVE_RESULTS_FILE = "results.json";
+
 /**
  * With no key, every scenario is `bloqueado ("sem chave")`, the exit code is 2
  * and no runtime (hence no request) is ever created. With a key, each scenario
- * runs in its own isolated dirs; the transcripts, evidence, meta and report go
- * to `uat-results/<ts>/`.
+ * runs in its own isolated dirs but draws from one budget ledger for the whole
+ * run; the transcripts, evidence, live results, meta and report go to
+ * `uat-results/<ts>/`.
  */
 export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
   const env = deps.env ?? process.env;
@@ -881,46 +922,35 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
 
   const factory = deps.createRuntime ?? defaultRuntimeFactory;
   const results: LiveScenarioResult[] = [];
-  let requests = 0;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let costUsd: number | undefined;
+  // One ledger for the whole run: --max-requests, --max-tokens and the cost limit
+  // bound the sum of every scenario, never each scenario on its own.
+  const ledger = createBudgetLedger(options.budget);
   let piVersion: string | undefined;
 
   for (const id of options.scenarios) {
     let run: ScenarioRun;
-    try {
-      run = await runScenario(id, { cwd, env, budget: options.budget, factory });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      run = {
-        id,
-        title: liveScenario(id).title,
-        evaluation: { id, status: "bloqueado", failures: [], notes: [reason] },
-        quality: summarizeQuality([]),
-        transcript: {
-          scenario: id,
-          title: liveScenario(id).title,
-          model: LIVE_MODEL,
-          status: "bloqueado",
-          turns: [],
-          notes: [reason],
-        },
-        usage: { requests: 0, inputTokens: 0, outputTokens: 0 },
-      };
+    const spent = ledger.exhausted();
+    if (spent !== null) {
+      run = notRun(id, `orçamento global esgotado (${spent}) antes deste cenário; nenhuma requisição enviada`);
+    } else {
+      try {
+        run = await runScenario(id, { cwd, env, budget: options.budget, ledger, factory });
+      } catch (error) {
+        run = notRun(id, error instanceof Error ? error.message : String(error));
+      }
     }
-    requests += run.usage.requests;
-    inputTokens += run.usage.inputTokens;
-    outputTokens += run.usage.outputTokens;
-    if (run.usage.costUsd !== undefined) costUsd = (costUsd ?? 0) + run.usage.costUsd;
     if (run.piVersion) piVersion = run.piVersion;
 
     const transcriptPath = writeLiveTranscript(liveDir, id, run.transcript, env);
+    // The transcript notes repeat the evaluation's failures and notes; keep each note once, failures apart.
+    const notes = [...run.evaluation.notes, ...(run.transcript.notes ?? [])].filter(
+      (note, index, all) => all.indexOf(note) === index && !run.evaluation.failures.includes(note),
+    );
     const evidence = {
       scenarioId: id,
       status: run.evaluation.status,
       failures: run.evaluation.failures,
-      notes: [...run.evaluation.notes, ...(run.transcript.notes ?? [])],
+      notes,
       quality: run.quality,
       usage: run.usage,
       recordedAt: new Date().toISOString(),
@@ -932,21 +962,19 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
       title: run.title,
       status: run.evaluation.status,
       failures: run.evaluation.failures,
-      notes: run.evaluation.notes,
+      notes,
       quality: run.quality,
+      usage: run.usage,
       transcriptPath,
     });
   }
 
-  const exitCode = results.some((result) => result.status === "falhou" || result.status === "bloqueado") ? 1 : 0;
-  const usage: BudgetUsage = {
-    requests,
-    inputTokens,
-    outputTokens,
-    ...(costUsd === undefined ? {} : { costUsd }),
-  };
+  let exitCode = results.some((result) => result.status === "falhou" || result.status === "bloqueado") ? 1 : 0;
+  const usage = snapshotUsage(ledger.usage);
+  const { requests, inputTokens, outputTokens } = usage;
   const git = gitCommit(cwd);
   const meta = {
+    kind: "live",
     commit: git.dirty ? `${git.commit}-dirty` : git.commit,
     piVersion: piVersion ?? null,
     node: process.version,
@@ -955,7 +983,7 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
     startedAt: startedAt.toISOString(),
     endedAt: new Date().toISOString(),
     exitCode,
-    budget: { ...options.budget, usage },
+    budget: { ...options.budget, scope: "run", usage, exhausted: ledger.exhausted() },
     scenarios: results.map((result) => ({
       id: result.id,
       status: result.status,
@@ -965,30 +993,42 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
   };
   writeFileSync(join(resultsDir, "meta.json"), `${redact(`${JSON.stringify(meta, null, 2)}\n`, env)}`, "utf8");
   writeFileSync(
-    join(resultsDir, "run.log"),
-    `${redact(
-      [
-        "# uat:live",
-        `model: ${LIVE_MODEL}`,
-        `budget: ${options.budget.maxRequests} requests / ${options.budget.maxTokens} tokens`,
-        `usage: ${requests} requests, ${inputTokens} input tokens, ${outputTokens} output tokens`,
-        ...results.map(
-          (result) =>
-            `${result.id}: ${result.status}${result.failures.length ? ` (${result.failures.join("; ")})` : ""}`,
-        ),
-      ].join("\n"),
-      env,
-    )}\n`,
+    join(liveDir, LIVE_RESULTS_FILE),
+    `${redact(`${JSON.stringify({ model: LIVE_MODEL, scenarios: results }, null, 2)}\n`, env)}`,
     "utf8",
   );
 
+  const log = [
+    "# uat:live",
+    `model: ${LIVE_MODEL}`,
+    `budget (whole run): ${options.budget.maxRequests} requests / ${options.budget.maxTokens} tokens`,
+    `usage: ${requests} requests, ${inputTokens} input tokens, ${outputTokens} output tokens`,
+    ...results.map(
+      (result) => `${result.id}: ${result.status}${result.failures.length ? ` (${result.failures.join("; ")})` : ""}`,
+    ),
+  ];
+  let reportError: string | undefined;
   try {
     generateReport({ dir: resultsDir, cwd, env });
-  } catch {
-    // The live results are complete even if the S-36 report cannot be rebuilt.
+  } catch (error) {
+    // A missing report is a failed run, never a silent one.
+    reportError = error instanceof Error ? error.message : String(error);
+    log.push(`report: FAILED (${reportError})`);
+    process.stderr.write(`${redact(`uat:live: the report could not be generated: ${reportError}`, env)}\n`);
+    exitCode = Math.max(exitCode, 1);
   }
+  writeFileSync(join(resultsDir, "run.log"), `${redact(log.join("\n"), env)}\n`, "utf8");
 
-  return { exitCode, model: LIVE_MODEL, budget: options.budget, results, requests, usage, resultsDir };
+  return {
+    exitCode,
+    model: LIVE_MODEL,
+    budget: options.budget,
+    results,
+    requests,
+    usage,
+    resultsDir,
+    ...(reportError === undefined ? {} : { reportError }),
+  };
 }
 
 function printSummary(outcome: LiveRunOutcome): void {

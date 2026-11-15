@@ -45,6 +45,16 @@ export interface ScenarioReport {
   tests: TapResult[];
   evidence: readonly unknown[];
   log: string;
+  /** Live scenarios only: the `uat:live` outcome the status was taken from, or null when it never ran. */
+  live?: LiveScenarioOutcome | null;
+}
+
+/** One entry of `live/results.json`, written by `npm run uat:live` (S-37). */
+export interface LiveScenarioOutcome {
+  status: UatStatus;
+  failures: readonly string[];
+  notes: readonly string[];
+  transcriptPath?: string;
 }
 
 export interface HumanItemReport {
@@ -81,6 +91,8 @@ export interface BuildReportInput {
   liveAvailable?: boolean;
   logPath?: string;
   generatedAt?: string;
+  /** `live/results.json` by scenario id; absent when `uat:live` did not run in this results dir. */
+  live?: Readonly<Record<string, LiveScenarioOutcome>>;
 }
 
 export interface GenerateReportOptions {
@@ -151,6 +163,23 @@ export function statusForScenario(
   if (tests.some((test) => test.status !== "passed")) return "bloqueado";
   if (scenario.human && !humanAnswered) return "pendente_humano";
   return "aprovado";
+}
+
+/** A live scenario has no deterministic test: its proof is the `uat:live` run (S-37). */
+export function isLiveScenario(scenario: UatScenario): boolean {
+  return scenario.tests.length === 0;
+}
+
+/**
+ * The status of a live scenario comes from its `uat:live` outcome, never from
+ * its (empty) test list: `falhou`/`bloqueado` are kept as they are; a clean run
+ * is `pendente_humano` until its human item is answered. Automation alone never
+ * yields `aprovado`; that still needs the human decision (`scenarioStatusWithDecision`).
+ */
+export function statusForLiveScenario(live: LiveScenarioOutcome | undefined, humanAnswered: boolean): UatStatus {
+  if (!live) return "pendente_humano";
+  if (live.status === "falhou" || live.status === "bloqueado") return live.status;
+  return humanAnswered ? "aprovado" : "pendente_humano";
 }
 
 function validAnswer(answer: HumanAnswer | undefined): answer is HumanAnswer {
@@ -268,19 +297,27 @@ export function buildReport(input: BuildReportInput): UatReport {
   const liveAvailable = input.liveAvailable ?? false;
   const decision = input.decision ?? null;
   const overall = overallHumanStatus(answers, liveAvailable, decision);
-  const scenarios: ScenarioReport[] = SCENARIOS.map((scenario) => ({
-    id: scenario.id,
-    title: scenario.title,
-    status: scenarioStatusWithDecision(
-      statusForScenario(scenario, input.tap, scenarioHumanAnswered(scenario, answers, liveAvailable)),
-      scenario,
-      overall,
-    ),
-    human: scenario.human ?? null,
-    tests: testResultsFor(scenario, input.tap),
-    evidence: input.evidence?.[scenario.id] ?? [],
-    log: input.logPath ?? "",
-  }));
+  // A `uat:live` results dir has no TAP: it reports only the live scenarios, so the
+  // deterministic ones are not shown as `bloqueado` for want of tests that never ran there.
+  const liveOnly = input.meta?.["kind"] === "live";
+  const listed = SCENARIOS.filter((scenario) => !liveOnly || isLiveScenario(scenario));
+  const scenarios: ScenarioReport[] = listed.map((scenario) => {
+    const answered = scenarioHumanAnswered(scenario, answers, liveAvailable);
+    const live = isLiveScenario(scenario) ? input.live?.[scenario.id] : undefined;
+    const base = isLiveScenario(scenario)
+      ? statusForLiveScenario(live, answered)
+      : statusForScenario(scenario, input.tap, answered);
+    return {
+      id: scenario.id,
+      title: scenario.title,
+      status: scenarioStatusWithDecision(base, scenario, overall),
+      human: scenario.human ?? null,
+      tests: testResultsFor(scenario, input.tap),
+      evidence: input.evidence?.[scenario.id] ?? [],
+      log: input.logPath ?? "",
+      ...(isLiveScenario(scenario) ? { live: live ?? null } : {}),
+    };
+  });
 
   return {
     generatedAt: input.generatedAt ?? new Date().toISOString(),
@@ -312,7 +349,22 @@ function metaLine(report: UatReport): string {
   const fields = ["commit", "piVersion", "node", "os", "model", "startedAt", "endedAt", "exitCode"]
     .filter((key) => meta[key] !== undefined)
     .map((key) => `${key}: ${String(meta[key])}`);
+  const budget = budgetLine(meta["budget"]);
+  if (budget) fields.push(budget);
   return fields.join(" · ");
+}
+
+/** `uat:live` writes the whole run's budget and usage into `meta.budget`; the deterministic run has none. */
+function budgetLine(value: unknown): string | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const budget = value as Record<string, unknown>;
+  const usage = budget["usage"];
+  if (usage === null || typeof usage !== "object") return undefined;
+  const used = usage as Record<string, unknown>;
+  if (typeof budget["maxRequests"] !== "number" || typeof used["requests"] !== "number") return undefined;
+  const tokens = (Number(used["inputTokens"]) || 0) + (Number(used["outputTokens"]) || 0);
+  const requests = `${String(used["requests"])}/${String(budget["maxRequests"])} requisições`;
+  return `orçamento da execução: ${requests}, ${tokens}/${String(budget["maxTokens"])} tokens`;
 }
 
 /** The pt-BR Markdown rendering, one section per checklist step, human block last. */
@@ -334,11 +386,15 @@ export function renderMarkdown(report: UatReport): string {
   for (const scenario of report.scenarios) {
     lines.push(`## ${scenario.title}`, "");
     lines.push(`**Status:** ${statusPtBr(scenario.status)}`, "");
-    lines.push("| Teste | Resultado |", "| --- | --- |");
-    for (const test of scenario.tests) {
-      lines.push(`| ${escapeCell(test.name)} | ${test.status} |`);
+    if (scenario.live !== undefined) {
+      renderLive(lines, scenario.live);
+    } else {
+      lines.push("| Teste | Resultado |", "| --- | --- |");
+      for (const test of scenario.tests) {
+        lines.push(`| ${escapeCell(test.name)} | ${test.status} |`);
+      }
+      lines.push("");
     }
-    lines.push("");
     if (scenario.evidence.length > 0) {
       lines.push("<details><summary>Evidência SQLite</summary>", "", "```json");
       lines.push(JSON.stringify(scenario.evidence, null, 2));
@@ -375,6 +431,18 @@ export function renderMarkdown(report: UatReport): string {
   lines.push("");
 
   return lines.join("\n");
+}
+
+function renderLive(lines: string[], live: LiveScenarioOutcome | null): void {
+  if (!live) {
+    lines.push("Cenário live: não executado neste diretório; rode `npm run uat:live`.", "");
+    return;
+  }
+  lines.push(`Cenário live (\`uat:live\`): ${statusPtBr(live.status)}.`, "");
+  for (const failure of live.failures) lines.push(`- Falha: ${escapeCell(failure)}`);
+  for (const note of live.notes) lines.push(`- Nota: ${escapeCell(note)}`);
+  if (live.failures.length > 0 || live.notes.length > 0) lines.push("");
+  if (live.transcriptPath) lines.push(`Transcrição: \`${live.transcriptPath}\``, "");
 }
 
 function escapeCell(text: string): string {
@@ -463,6 +531,33 @@ function readEvidence(dir: string, env: NodeJS.ProcessEnv): Record<string, unkno
   return evidence;
 }
 
+const LIVE_STATUSES: ReadonlySet<string> = new Set(["aprovado", "falhou", "bloqueado", "pendente_humano"]);
+
+/** Reads `live/results.json`. A malformed entry is skipped, so its scenario stays `pendente_humano`, never `aprovado`. */
+function readLiveResults(dir: string, env: NodeJS.ProcessEnv): Record<string, LiveScenarioOutcome> | undefined {
+  const raw = readJson(join(dir, "results.json"));
+  if (!raw || !Array.isArray(raw["scenarios"])) return undefined;
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string").map((item) => redact(item, env))
+      : [];
+  const live: Record<string, LiveScenarioOutcome> = {};
+  for (const entry of raw["scenarios"] as unknown[]) {
+    if (entry === null || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record["id"] !== "string" || typeof record["status"] !== "string") continue;
+    if (!LIVE_STATUSES.has(record["status"])) continue;
+    const outcome: LiveScenarioOutcome = {
+      status: record["status"] as UatStatus,
+      failures: strings(record["failures"]),
+      notes: strings(record["notes"]),
+    };
+    if (typeof record["transcriptPath"] === "string") outcome.transcriptPath = record["transcriptPath"];
+    live[record["id"]] = outcome;
+  }
+  return live;
+}
+
 function hasLiveTranscripts(dir: string): boolean {
   if (!existsSync(dir)) return false;
   return readdirSync(dir, { withFileTypes: true }).some(
@@ -481,6 +576,7 @@ export function generateReport(options: GenerateReportOptions = {}): UatReport {
   const meta = readJson(join(dir, "meta.json")) ?? {};
   const tapText = existsSync(join(dir, "tap.txt")) ? readFileSync(join(dir, "tap.txt"), "utf8") : "";
   const human = readHumanFile(dir, cwd, env);
+  const live = readLiveResults(join(dir, "live"), env);
   const report = buildReport({
     meta,
     tap: parseTap(redact(tapText, env)),
@@ -489,6 +585,7 @@ export function generateReport(options: GenerateReportOptions = {}): UatReport {
     decision: human.decision,
     liveAvailable: hasLiveTranscripts(join(dir, "live")),
     logPath: join(dir, "run.log"),
+    ...(live === undefined ? {} : { live }),
   });
 
   mkdirSync(dir, { recursive: true });
