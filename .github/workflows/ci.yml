@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: package-lock.json
       # Reproducible install: fails if package-lock.json is incomplete or out of sync with package.json.
       - run: npm ci --no-audit --no-fund --ignore-scripts
-      - run: npx biome ci .
+      - run: npx biome ci . --diagnostic-level=error --max-diagnostics=none
       - run: npm run check
       - run: npm test
       - name: dependency rule — src/ must not import Pi or extensions/
