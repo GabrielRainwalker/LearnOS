@@ -7,7 +7,7 @@
  *  - vetoes tools and strips source context while the source is hidden,
  *  - re-injects the structured state every turn,
  *  - turns learner messages into attempts while the source is closed,
- *  - exposes /study, /close, /status, /contest.
+ *  - exposes /study, /study-resume, /close, /status, /contest.
  *
  * Status: M0 skeleton. Each `TODO(S-xx)` points at the spec that completes it.
  */
@@ -31,6 +31,26 @@ import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
+
+/**
+ * The single source of the slash-command names this extension registers.
+ *
+ * A Learning_OS command must never shadow a Pi built-in slash command (S-35):
+ * `/resume` was Pi's session picker, so the exercise resume is `/study-resume`.
+ * `tests/runtime/command-names-runtime.test.ts` fails if a name collides again.
+ */
+const COMMANDS = {
+  study: "study",
+  resume: "study-resume",
+  close: "close",
+  status: "status",
+  contest: "contest",
+  contestDecide: "contest-decide",
+  retrieve: "retrieve",
+} as const;
+
+/** Every slash-command name the extension registers, in registration order. */
+export const LEARNING_OS_COMMANDS: readonly string[] = Object.values(COMMANDS);
 
 const KIND_PT_BR: Readonly<Record<string, string>> = {
   original: "original",
@@ -372,7 +392,7 @@ export default function learningOs(pi: ExtensionAPI) {
 
   // ---- commands ------------------------------------------------------------
 
-  pi.registerCommand("study", {
+  pi.registerCommand(COMMANDS.study, {
     description: "Start a catalog target: /study [targetId] [--pack id] [--retention fluente|consultar|descartar]",
     handler: async (args, ctx) => {
       const { targetId, packId, retention } = parseStudyArgs(args ?? "");
@@ -422,8 +442,8 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerCommand("resume", {
-    description: "Retomar um exercício após reinício: /resume [sessionId].",
+  pi.registerCommand(COMMANDS.resume, {
+    description: "Retomar um exercício após reinício: /study-resume [sessionId].",
     handler: async (args, ctx) => {
       const requested = (args ?? "").trim();
       const sessionId = requested || sqliteStore.listExercises(1)[0]?.sessionId;
@@ -448,7 +468,7 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerCommand("close", {
+  pi.registerCommand(COMMANDS.close, {
     description: "Close the source and open a closed attempt (fecha a fonte; a próxima mensagem é a tentativa).",
     handler: async (_args, ctx) => {
       if (!session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
@@ -458,7 +478,7 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerCommand("status", {
+  pi.registerCommand(COMMANDS.status, {
     description: "Show the learner panel (NOW / GAP / NEXT / LATER).",
     handler: async (_args, ctx) => {
       refreshUi(ctx);
@@ -466,7 +486,7 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerCommand("contest", {
+  pi.registerCommand(COMMANDS.contest, {
     description:
       "Contestar a verificação ou o diagnóstico da última tentativa: /contest <justificativa> [--diagnosis]. A decisão é uma ação do host.",
     handler: async (args, ctx) => {
@@ -492,7 +512,7 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerCommand("contest-decide", {
+  pi.registerCommand(COMMANDS.contestDecide, {
     description:
       "Registrar a decisão do host sobre uma contestação: /contest-decide <contestId> upheld|rejected <rationale>.",
     handler: async (args, ctx) => {
@@ -526,7 +546,7 @@ export default function learningOs(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerCommand("retrieve", {
+  pi.registerCommand(COMMANDS.retrieve, {
     description: "Abrir a recuperação vencida da agenda (fonte fechada; a próxima mensagem é a tentativa).",
     handler: async (_args, ctx) => {
       const now = new Date();
@@ -559,7 +579,7 @@ export default function learningOs(pi: ExtensionAPI) {
     if (session) return;
     const latest = sqliteStore.listExercises(1)[0];
     if (!latest || latest.phase === "Advance") return;
-    ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /resume.`, "info");
+    ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /study-resume.`, "info");
   });
 }
 
