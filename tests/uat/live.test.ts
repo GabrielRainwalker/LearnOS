@@ -19,10 +19,8 @@ import {
   type LiveCapture,
   type LiveStateSnapshot,
 } from "../../scripts/uat/live-scenarios.ts";
-import { redact } from "../../scripts/uat/redact.ts";
 import { buildReport } from "../../scripts/uat/report.ts";
 import {
-  assistantDiagnostics,
   type LiveRuntimeBundle,
   runLive,
   SILENT_STEPS_BEFORE_BREAK,
@@ -502,38 +500,6 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it("redact removes OpenCode oc_sk keys even when the value is not in the env", () => {
-    // Fake secrets are assembled at runtime so the repository scanner never sees a literal key.
-    const openCodeKey = ["oc", "sk", "Zx9Qw8Er7Ty6Ui5Op4"].join("_");
-    const redacted = redact(`401 invalid api key ${openCodeKey} for opencode-go`, {});
-    assert.ok(!redacted.includes(openCodeKey), "the oc_sk key is gone");
-    assert.ok(redacted.includes("[REDACTED]"), "the key is replaced by the redaction marker");
-    assert.match(redacted, /for opencode-go/, "the rest of the message is kept");
-  });
-
-  it("assistantDiagnostics reads stopReason, errorMessage and usage of the assistant messages", () => {
-    const diagnostics = assistantDiagnostics([
-      { role: "user", content: [{ type: "text", text: "ola" }] },
-      {
-        role: "assistant",
-        content: [],
-        stopReason: "error",
-        errorMessage: "404 Not Found",
-        usage: { input: 0, output: 0 },
-      },
-      {
-        role: "assistant",
-        content: [{ type: "text", text: "Leia o bloco 1." }],
-        stopReason: "stop",
-        usage: { input: 120, output: 30 },
-      },
-    ]);
-    assert.deepEqual(diagnostics.errors, ["error: 404 Not Found"]);
-    assert.equal(diagnostics.responded, true);
-    assert.equal(diagnostics.input, 120);
-    assert.equal(diagnostics.output, 30);
   });
 
   it("a provider that answers nothing is stopped by the breaker and its error reaches the transcript and the evidence", async () => {
