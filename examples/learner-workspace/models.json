@@ -5,7 +5,7 @@
     "moonshot": {
       "baseUrl": "https://api.moonshot.ai/v1",
       "api": "openai-completions",
-      "apiKey": "KIMI_API_KEY",
+      "apiKey": "$KIMI_API_KEY",
       "models": [
         {
           "id": "kimi-k3",
@@ -20,7 +20,7 @@
     "opencode-go": {
       "baseUrl": "https://opencode.ai/inference/go/openai/v1",
       "api": "openai-completions",
-      "apiKey": "OPENCODE_GO_API_KEY",
+      "apiKey": "$OPENCODE_GO_API_KEY",
       "headers": { "x-opencode-session": "learning-os-tutor" },
       "models": [
         {
