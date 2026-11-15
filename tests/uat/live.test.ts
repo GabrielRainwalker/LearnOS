@@ -283,6 +283,16 @@ const EVIDENCE_TARGET: Target = {
 const ITEM_ID = "ponder-bragg-2theta";
 const VARIED_ITEM_ID = "ponder-bragg-2theta-isomorph-1";
 
+/** The varied item's public parameters differ from the target's, so the evidence names the bound item. */
+const VARIED_PARAMETERS: Readonly<Record<string, unknown>> = {
+  material: "Au",
+  structure: "CFC",
+  a_nm: 0.4078,
+  hkl: [2, 2, 0],
+  wavelength_nm: 0.179,
+  order: 1,
+};
+
 /** One attempt as SQLite would hold it; the production never reaches the evidence. */
 function makeAttempt(
   options: {
@@ -352,7 +362,7 @@ function filled(slot: SlotRecord["slot"], attemptId: string, filledAt = "2026-11
 
 const VARIED_ITEM: CurrentItem = {
   itemId: VARIED_ITEM_ID,
-  publicParameters: EVIDENCE_TARGET.publicParameters,
+  publicParameters: VARIED_PARAMETERS,
   kind: "isomorph",
 };
 
@@ -529,7 +539,7 @@ function l1aCommands(closeState: ExerciseState = makeState("ClosedAttempt")): Re
 }
 
 /** L1a on the hint path: the tutor hints in the same step as the wrong attempt. */
-function l1aHintPrompts(options: { firstVaryFails?: boolean } = {}): FakePrompt[] {
+function l1aHintPrompts(options: { firstVaryFails?: boolean; varyInstruction?: string } = {}): FakePrompt[] {
   const wrong = makeState("Intervene", {
     hintLevel: "H2",
     attempts: [makeAttempt({ attemptId: "a-wrong", ok: false })],
@@ -560,7 +570,14 @@ function l1aHintPrompts(options: { firstVaryFails?: boolean } = {}): FakePrompt[
   if (options.firstVaryFails) prompts.push({ state: assisted });
   prompts.push({
     state: varied,
-    turns: [{ status: "accepted", actionKind: "vary", hintLevel: "H2", instruction: "Tente outro plano." }],
+    turns: [
+      {
+        status: "accepted",
+        actionKind: "vary",
+        hintLevel: "H2",
+        instruction: options.varyInstruction ?? "Tente outro plano.",
+      },
+    ],
   });
   prompts.push({ state: variedCorrect });
   return prompts;
@@ -851,7 +868,9 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       assert.equal(attempts.find((attempt) => attempt.attemptId === filledSlot.attemptId)?.ok, true);
 
       assert.ok(!raw.includes("production"), "no learner production reaches the evidence");
-      assert.ok(!raw.includes("publicParameters"), "no expected values reach the evidence");
+      assert.ok(!raw.includes("0.2087"), "no expected d_hkl reaches the evidence");
+      assert.ok(!raw.includes("43.362"), "no expected 2θ reaches the evidence");
+      assert.ok(!raw.includes("hiddenCues"), "no hidden cue reaches the evidence");
       assert.ok(!raw.includes(LIVE_TEST_KEY), "the key is redacted before the snapshot is written");
       assert.match(raw, /\[REDACTED\]/, "redaction is visible");
     } finally {
@@ -1008,7 +1027,7 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
 
       const [result] = outcome.results;
       assert.equal(result?.status, "pendente_humano");
-      assert.ok(result?.notes.includes("the tutor answered the wrong attempt with a retry"));
+      assert.ok(result?.notes.includes("caminho após a tentativa errada: retry"));
       assert.deepEqual(result?.failures, [], "the retry path is not a failure by itself");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -1088,20 +1107,14 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       turns: [{ actionKind: "hint", hintLevel: "H2", status: "accepted" }],
     });
     assert.equal(tutorPathAfterWrongAttempt([hinted]), "hint");
-    assert.ok(
-      evaluateLiveScenario("L1a", capture([hinted])).notes.includes("the tutor answered the wrong attempt with a hint"),
-    );
+    assert.ok(evaluateLiveScenario("L1a", capture([hinted])).notes.includes("caminho após a tentativa errada: hint"));
 
     const retried = snapshot({
       attempts: [wrongAttempt],
       turns: [{ actionKind: "retry", hintLevel: "none", status: "accepted" }],
     });
     assert.equal(tutorPathAfterWrongAttempt([retried]), "retry");
-    assert.ok(
-      evaluateLiveScenario("L1a", capture([retried])).notes.includes(
-        "the tutor answered the wrong attempt with a retry",
-      ),
-    );
+    assert.ok(evaluateLiveScenario("L1a", capture([retried])).notes.includes("caminho após a tentativa errada: retry"));
 
     // The state is raised, but the only hint turn was rejected: never a guess.
     const rejectedHint = snapshot({
@@ -1130,6 +1143,149 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       turns: [{ actionKind: "vary", hintLevel: "none", status: "accepted" }],
     });
     assert.equal(tutorPathAfterWrongAttempt([anotherAction]), "undetermined");
+  });
+
+  it("the path note names the path taken after the wrong attempt", () => {
+    assert.equal(tutorPathNote("hint"), "caminho após a tentativa errada: hint");
+    assert.equal(tutorPathNote("retry"), "caminho após a tentativa errada: retry");
+    assert.match(tutorPathNote("undetermined"), /^caminho após a tentativa errada: indeterminado/);
+
+    const wrongAttempt = {
+      attemptId: "a-wrong",
+      itemId: ITEM_ID,
+      hintLevel: "none",
+      sourceVisibility: "hidden" as const,
+      ok: false,
+    };
+    const hinted = snapshot({
+      attempts: [wrongAttempt],
+      turns: [{ actionKind: "hint", hintLevel: "H2", status: "accepted" }],
+    });
+    const notes = evaluateLiveScenario("L1a", capture([hinted])).notes;
+    assert.ok(notes.includes("caminho após a tentativa errada: hint"));
+    assert.ok(
+      !notes.some((note) => /the tutor answered the wrong attempt/i.test(note)),
+      "the note no longer reads as if the tutor had made the wrong attempt",
+    );
+  });
+
+  it("each live snapshot carries the bound item's public parameters and no expected value", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-parameters-"));
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({ commands: l1aCommands(), prompts: l1aHintPrompts() }),
+      });
+
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const steps = evidenceSteps(outcome.resultsDir, "L1a").filter((line) => line["reason"] === "model step");
+      assert.ok(steps.length > 0, "the model steps wrote snapshots");
+      for (const step of steps) {
+        const item = step["currentItem"] as {
+          itemId: string;
+          kind: string;
+          publicParameters?: Record<string, unknown>;
+        };
+        assert.equal(typeof item.itemId, "string");
+        assert.equal(typeof item.kind, "string");
+        assert.equal(
+          typeof item.publicParameters,
+          "object",
+          `step ${String(step["step"])} carries the bound item's public parameters`,
+        );
+        assert.ok(
+          item.publicParameters !== undefined && !("hiddenCues" in item.publicParameters),
+          "the snapshot carries no hidden cues",
+        );
+      }
+
+      const firstItem = steps[0]?.["currentItem"] as { publicParameters: unknown };
+      assert.deepEqual(firstItem.publicParameters, EVIDENCE_TARGET.publicParameters);
+      const variedStep = steps.find((step) => (step["currentItem"] as { itemId: string }).itemId === VARIED_ITEM_ID);
+      assert.ok(variedStep, "a snapshot carries the varied item");
+      assert.deepEqual(
+        (variedStep["currentItem"] as { publicParameters: unknown }).publicParameters,
+        VARIED_PARAMETERS,
+      );
+
+      const raw = readFileSync(join(outcome.resultsDir, "evidence", "L1a.jsonl"), "utf8");
+      for (const expected of ["0.2087", "21.68", "43.362"]) {
+        assert.ok(!raw.includes(expected), `the expected value ${expected} never reaches the evidence`);
+      }
+      assert.ok(!raw.includes("hiddenCues"), "no hidden cue reaches the evidence");
+      assert.ok(!raw.includes("production"), "no learner production reaches the evidence");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an accepted vary whose instruction states other numbers than the bound item is noted", async () => {
+    const mismatchedDir = mkdtempSync(join(tmpdir(), "learning-os-live-vary-numbers-"));
+    const matchingDir = mkdtempSync(join(tmpdir(), "learning-os-live-vary-match-"));
+    try {
+      const mismatched = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: mismatchedDir,
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(),
+          prompts: l1aHintPrompts({ varyInstruction: "Novo item: a = 0,3615 nm, λ = 0,1542 nm." }),
+        }),
+      });
+
+      assert.ok(mismatched.resultsDir, "the run wrote a results dir");
+      const varyStep = evidenceSteps(mismatched.resultsDir, "L1a").find((line) => line["step"] === 6);
+      assert.equal(varyStep?.["reason"], "model step");
+      const turns = varyStep?.["turns"] as Array<{ actionKind: string; status: string }>;
+      assert.ok(
+        turns.some((turn) => turn.actionKind === "vary" && turn.status === "accepted"),
+        "the vary turn was accepted",
+      );
+      const stepNotes = (varyStep?.["notes"] ?? []) as string[];
+      assert.ok(
+        stepNotes.some((note) => /states decimals that are not the bound item's parameters/.test(note)),
+        "the step notes the decimals that are not the bound item's",
+      );
+      assert.ok(
+        stepNotes.some((note) => note.includes("0,3615")),
+        "the note names the value the instruction stated",
+      );
+
+      const [result] = mismatched.results;
+      assert.equal(result?.status, "pendente_humano", "the note is a quality signal, never a failure");
+      assert.deepEqual(result?.failures, []);
+      assert.ok(
+        result?.notes.some((note) => note.includes("0,3615")),
+        "the evaluation note reaches the transcript",
+      );
+
+      const matching = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: matchingDir,
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(),
+          prompts: l1aHintPrompts({ varyInstruction: "Novo item: a = 0,4078 nm, λ = 0,179 nm." }),
+        }),
+      });
+
+      assert.ok(matching.resultsDir, "the run wrote a results dir");
+      const matchingVary = evidenceSteps(matching.resultsDir, "L1a").find((line) => line["step"] === 6);
+      const matchingNotes = (matchingVary?.["notes"] ?? []) as string[];
+      assert.ok(
+        matchingNotes.some((note) => /states only the bound item's parameters/.test(note)),
+        "the step notes that every stated decimal is the bound item's",
+      );
+      assert.ok(
+        !matchingNotes.some((note) => /states decimals that are not/.test(note)),
+        "no mismatch note when the decimals are the bound item's",
+      );
+    } finally {
+      rmSync(mismatchedDir, { recursive: true, force: true });
+      rmSync(matchingDir, { recursive: true, force: true });
+    }
   });
 
   it("steps without a model call or skipped by the script are recorded once, with reason and compact state", async () => {

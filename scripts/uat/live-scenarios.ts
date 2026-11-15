@@ -204,13 +204,26 @@ export interface LiveStateSnapshot {
   sourceVisibility: string;
   hintLevel?: string;
   itemTainted?: boolean;
-  currentItem?: { itemId: string; kind: string };
+  currentItem?: LiveItemSnapshot;
   slots: readonly { slot: string; attemptId: string; filledAt?: string }[];
   attempts: readonly LiveAttemptSnapshot[];
   schedule: { dueAt?: string; retrievals?: number; archived?: boolean } | null;
   violations?: readonly { code: string; at?: string }[];
   /** The `tutor_turn` results of the step; absent on snapshots written before S-42. */
   turns?: readonly LiveTurnEvidence[];
+  /** Quality notes of the step (e.g. a `vary` instruction checked against the item); never failures. */
+  notes?: readonly string[];
+}
+
+/**
+ * The public face of the item bound in a snapshot. `publicParameters` is public
+ * by definition (invariant 4): no expected values and no `hiddenCues`; the
+ * runner still redacts the serialized line.
+ */
+export interface LiveItemSnapshot {
+  itemId: string;
+  kind: string;
+  publicParameters: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -230,7 +243,7 @@ export interface LiveStepSnapshot {
   sourceVisibility: string;
   hintLevel: string;
   itemTainted: boolean;
-  currentItem: { itemId: string; kind: string };
+  currentItem: LiveItemSnapshot;
   attempts: readonly {
     attemptId: string;
     itemId: string;
@@ -243,6 +256,8 @@ export interface LiveStepSnapshot {
   slots: readonly { slot: string; attemptId: string; filledAt: string }[];
   violations: readonly { code: string; at: string }[];
   schedule: { dueAt: string; retrievals: number; archived: boolean } | null;
+  /** Quality notes of the step; never fail the run (S-45). */
+  notes?: readonly string[];
 }
 
 /** The compact SQLite projection of a step that made no model call. Slot names only. */
@@ -251,7 +266,7 @@ export interface LiveStepStateProjection {
   sourceVisibility: string;
   hintLevel: string;
   itemTainted: boolean;
-  currentItem: { itemId: string; kind: string };
+  currentItem: LiveItemSnapshot;
   slots: readonly string[];
 }
 
@@ -440,12 +455,66 @@ export function tutorPathAfterWrongAttempt(states: readonly LiveStateSnapshot[])
 export function tutorPathNote(path: LiveTutorPath): string {
   switch (path) {
     case "hint":
-      return "the tutor answered the wrong attempt with a hint";
+      return "caminho após a tentativa errada: hint";
     case "retry":
-      return "the tutor answered the wrong attempt with a retry";
+      return "caminho após a tentativa errada: retry";
     default:
-      return "the tutor's path after the wrong attempt is undetermined (no accepted hint or retry turn in the evidence)";
+      return "caminho após a tentativa errada: indeterminado (nenhum turno aceito de hint ou retry na evidência)";
   }
+}
+
+/** A decimal stated in an instruction: both `0,3615` and `0.3615` count (S-44). */
+const DECIMAL_TOKEN = /\d+(?:[.,]\d+)/g;
+/** The same rounding tolerance the pack uses on a stated lattice parameter or wavelength. */
+const PARAMETER_TOLERANCE = 5e-5;
+
+function collectNumbers(value: unknown, into: number[]): void {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    into.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectNumbers(entry, into);
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const entry of Object.values(value as Record<string, unknown>)) collectNumbers(entry, into);
+  }
+}
+
+/**
+ * The decimal tokens of an instruction that are not among the bound item's
+ * published numbers (`a_nm`, `wavelength_nm`, the Miller indices, …). They are
+ * a quality signal: S-44 makes the harness refuse such a `vary` before binding.
+ */
+export function instructionDecimalsNotInParameters(
+  instruction: string,
+  publicParameters: Readonly<Record<string, unknown>>,
+): string[] {
+  const known: number[] = [];
+  collectNumbers(publicParameters, known);
+  const missing: string[] = [];
+  for (const match of instruction.matchAll(DECIMAL_TOKEN)) {
+    const value = Number(match[0].replace(",", "."));
+    if (!Number.isFinite(value)) continue;
+    if (known.some((candidate) => Math.abs(candidate - value) <= PARAMETER_TOLERANCE)) continue;
+    missing.push(match[0]);
+  }
+  return dedupe(missing);
+}
+
+/**
+ * The step-level quality note of an accepted `vary`/`select_model`: whether
+ * every decimal its instruction states is the bound item's. Never a failure.
+ */
+export function varyParametersNote(
+  actionKind: string,
+  instruction: string,
+  publicParameters: Readonly<Record<string, unknown>>,
+): string {
+  const missing = instructionDecimalsNotInParameters(instruction, publicParameters);
+  if (missing.length === 0) return `the ${actionKind} instruction states only the bound item's parameters`;
+  return `the ${actionKind} instruction states decimals that are not the bound item's parameters: ${missing.join(", ")}`;
 }
 
 /** The explicit learner requests that make the tutor move without guessing its intent. */

@@ -47,6 +47,7 @@ import {
   planEnsureVary,
   summarizeQuality,
   tutorPathAfterWrongAttempt,
+  varyParametersNote,
 } from "./live-scenarios.ts";
 import { redact } from "./redact.ts";
 import { generateReport } from "./report.ts";
@@ -490,7 +491,11 @@ function projectStepState(state: ExerciseState | null): LiveStepStateProjection 
     sourceVisibility: state.sourceVisibility,
     hintLevel: state.hintLevel,
     itemTainted: state.itemTainted,
-    currentItem: { itemId: state.currentItem.itemId, kind: state.currentItem.kind },
+    currentItem: {
+      itemId: state.currentItem.itemId,
+      kind: state.currentItem.kind,
+      publicParameters: state.currentItem.publicParameters,
+    },
     slots: state.slots.map((slot) => slot.slot).sort(),
   };
 }
@@ -517,6 +522,17 @@ function tutorToolCalls(messages: readonly MessageLike[]): {
  * turn; a rejected one only carries the violation, so its action comes from the
  * tool call that produced it. Neither path reads the instruction text.
  */
+function resolvedTurn(
+  result: MessageLike,
+  calls: { byId: Map<string, Record<string, unknown>>; ordered: readonly Record<string, unknown>[] },
+  position: number,
+): Record<string, unknown> | null {
+  const decision = isRecord(result.details) && isRecord(result.details["decision"]) ? result.details["decision"] : null;
+  const applied = decision !== null && isRecord(decision["turn"]) ? decision["turn"] : null;
+  const called = result.toolCallId === undefined ? undefined : calls.byId.get(result.toolCallId);
+  return applied ?? called ?? calls.ordered[position] ?? null;
+}
+
 function tutorTurnEvidence(
   result: MessageLike,
   calls: { byId: Map<string, Record<string, unknown>>; ordered: readonly Record<string, unknown>[] },
@@ -525,14 +541,37 @@ function tutorTurnEvidence(
   const text = textOf(result);
   const accepted = text.startsWith("ACCEPTED");
   const decision = isRecord(result.details) && isRecord(result.details["decision"]) ? result.details["decision"] : null;
-  const applied = decision !== null && isRecord(decision["turn"]) ? decision["turn"] : null;
-  const called = result.toolCallId === undefined ? undefined : calls.byId.get(result.toolCallId);
-  const turn = applied ?? called ?? calls.ordered[position] ?? null;
+  const turn = resolvedTurn(result, calls, position);
   const actionKind = turn !== null && typeof turn["actionKind"] === "string" ? turn["actionKind"] : "unknown";
   const hintLevel = turn !== null && typeof turn["hintLevel"] === "string" ? turn["hintLevel"] : "none";
   const violation = decision !== null && isRecord(decision["violation"]) ? decision["violation"] : null;
   const code = !accepted && violation !== null && typeof violation["code"] === "string" ? violation["code"] : undefined;
   return { actionKind, hintLevel, status: accepted ? "accepted" : "rejected", ...(code === undefined ? {} : { code }) };
+}
+
+/**
+ * The quality notes of a step: an accepted `vary`/`select_model` is checked
+ * against the item it bound (S-45). The instruction text itself never reaches
+ * the evidence, only the note about its decimals.
+ */
+function varyQualityNotes(
+  results: readonly MessageLike[],
+  calls: { byId: Map<string, Record<string, unknown>>; ordered: readonly Record<string, unknown>[] },
+  state: ExerciseState | null,
+): string[] {
+  if (!state) return [];
+  const notes: string[] = [];
+  results.forEach((result, position) => {
+    if (!textOf(result).startsWith("ACCEPTED")) return;
+    const turn = resolvedTurn(result, calls, position);
+    if (turn === null) return;
+    const actionKind = typeof turn["actionKind"] === "string" ? turn["actionKind"] : undefined;
+    if (actionKind !== "vary" && actionKind !== "select_model") return;
+    const instruction = typeof turn["instruction"] === "string" ? turn["instruction"] : undefined;
+    if (instruction === undefined) return;
+    notes.push(varyParametersNote(actionKind, instruction, state.currentItem.publicParameters));
+  });
+  return notes;
 }
 
 function projectState(state: ExerciseState | null): string {
@@ -564,6 +603,7 @@ export function liveStepSnapshot(
   step: number,
   turns: readonly LiveTurnEvidence[] = [],
   modelRequests = 0,
+  notes: readonly string[] = [],
 ): LiveStepSnapshot {
   return {
     step,
@@ -575,7 +615,11 @@ export function liveStepSnapshot(
     sourceVisibility: state.sourceVisibility,
     hintLevel: state.hintLevel,
     itemTainted: state.itemTainted,
-    currentItem: { itemId: state.currentItem.itemId, kind: state.currentItem.kind },
+    currentItem: {
+      itemId: state.currentItem.itemId,
+      kind: state.currentItem.kind,
+      publicParameters: state.currentItem.publicParameters,
+    },
     attempts: state.attempts.map((attempt) => ({
       attemptId: attempt.attemptId,
       itemId: attempt.itemId,
@@ -590,6 +634,7 @@ export function liveStepSnapshot(
     schedule: state.schedule
       ? { dueAt: state.schedule.dueAt, retrievals: state.schedule.retrievals, archived: state.schedule.archived }
       : null,
+    ...(notes.length > 0 ? { notes } : {}),
   };
 }
 
@@ -756,6 +801,8 @@ interface PromptOutcome {
   state: ExerciseState | null;
   turns: LiveTurnEvidence[];
   requests: number;
+  /** Quality notes only: an accepted vary/select_model checked against the bound item. */
+  notes: string[];
   ok: boolean;
 }
 
@@ -836,8 +883,9 @@ async function runScenario(
       stepNumber: number,
       turns: readonly LiveTurnEvidence[],
       requests: number,
+      stepNotes: readonly string[] = [],
     ): void => {
-      const captured = liveStepSnapshot(state, stepNumber, turns, requests);
+      const captured = liveStepSnapshot(state, stepNumber, turns, requests, stepNotes);
       snapshots.push(captured);
       appendEvidence(options.evidenceFile, captured, options.env);
     };
@@ -855,7 +903,7 @@ async function runScenario(
           notes.push(`request failed: ${error instanceof Error ? error.message : String(error)}`);
         }
         broke = true;
-        return { state: readSnapshot(dirs.dataDir), turns: [], requests: 0, ok: false };
+        return { state: readSnapshot(dirs.dataDir), turns: [], requests: 0, notes: [], ok: false };
       }
 
       const state = readSnapshot(dirs.dataDir);
@@ -883,6 +931,8 @@ async function runScenario(
       );
       const calls = tutorToolCalls(changed);
       const turns = tutorResults.map((result, position) => tutorTurnEvidence(result, calls, position));
+      const qualityNotes = varyQualityNotes(tutorResults, calls, state);
+      for (const note of qualityNotes) notes.push(note);
       const lastViolation = state?.violations.at(-1)?.code;
       const phaseAfter = state?.phase ?? "unknown";
 
@@ -940,7 +990,7 @@ async function runScenario(
         );
         broke = true;
       }
-      return { state, turns, requests: used.requests, ok: !broke };
+      return { state, turns, requests: used.requests, notes: qualityNotes, ok: !broke };
     };
 
     for (let index = 0; index < definition.steps.length; index++) {
@@ -1014,6 +1064,7 @@ async function runScenario(
 
         // One nudge, at most one retry; both requests fold into the same step line.
         const turns: LiveTurnEvidence[] = [];
+        const stepNotes: string[] = [];
         let requests = 0;
         let latest = state;
         let satisfied = false;
@@ -1021,12 +1072,13 @@ async function runScenario(
           const outcome = await runPrompt(plan.input);
           requests += outcome.requests;
           turns.push(...outcome.turns);
+          stepNotes.push(...outcome.notes);
           if (outcome.state) latest = outcome.state;
           if (!outcome.ok) break;
           satisfied = step.action === "ensureHint" ? hintInForce(outcome.state) : outcome.state?.phase === "Vary";
           if (satisfied) break;
         }
-        if (latest) appendModelStep(latest, stepNumber, turns, requests);
+        if (latest) appendModelStep(latest, stepNumber, turns, requests, stepNotes);
         else
           appendStep({
             step: stepNumber,
@@ -1084,7 +1136,7 @@ async function runScenario(
       }
 
       const outcome = await runPrompt(input);
-      if (outcome.state) appendModelStep(outcome.state, stepNumber, outcome.turns, outcome.requests);
+      if (outcome.state) appendModelStep(outcome.state, stepNumber, outcome.turns, outcome.requests, outcome.notes);
       else
         appendStep({
           step: stepNumber,
