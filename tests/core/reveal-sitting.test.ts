@@ -100,13 +100,17 @@ function startClosedAttempt(sessionId: string): Harness {
  * Two attempts on the original item fill `closed_production` (audit probe P12:
  * the original item already has ≥2 attempts before the retrieval sitting), then
  * `vary` fills `new_item_execution` and the schedule becomes due.
+ *
+ * The first attempt is correct and fills the slot; the second one (a retry) is
+ * wrong. "Wrong, then correct" would be the item being corrected, which fills
+ * nothing (S-39).
  */
 function readyForRetrieval(sessionId: string): Harness {
   const h = startClosedAttempt(sessionId);
-  assert.equal(h.submitAttempt(WRONG).verification.ok, false);
-  assert.equal(h.acceptTurn(retryTurn()).status, "accepted");
   const closed = h.submitAttempt(answerFor(h.snapshot().currentItem.publicParameters));
   assert.equal(closed.slotFilled, "closed_production");
+  assert.equal(h.acceptTurn(retryTurn()).status, "accepted");
+  assert.equal(h.submitAttempt(WRONG).verification.ok, false);
 
   assert.equal(h.acceptTurn(varyTurn()).status, "accepted");
   const varied = h.submitAttempt(answerFor(h.snapshot().currentItem.publicParameters));
