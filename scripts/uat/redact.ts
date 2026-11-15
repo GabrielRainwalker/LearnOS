@@ -9,12 +9,20 @@
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD/i;
 const MIN_SECRET_LENGTH = 8;
 
-/** `sk-…` and `Bearer …` are the two shapes the tutor providers use. */
-const TOKEN_PATTERNS: readonly RegExp[] = [/sk-[A-Za-z0-9_-]+/g, /Bearer\s+[A-Za-z0-9._~+/=-]+/gi];
+/**
+ * Key shapes of the configured providers, redacted even when the value is not in
+ * the env (an error body echoing it, a key pasted into a log): `sk-…` (Moonshot,
+ * OpenAI-style), `oc_sk_…` (OpenCode Go / Zen) and any `Bearer …` header.
+ */
+const TOKEN_PATTERNS: readonly RegExp[] = [
+  /\boc_sk[_-]?[A-Za-z0-9_-]+/g,
+  /\bsk-[A-Za-z0-9_-]+/g,
+  /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
+];
 
 /**
  * Replaces the value of every env var whose name matches /KEY|TOKEN|SECRET|PASSWORD/i
- * (length ≥ 8) and any `sk-…`/`Bearer …` pattern with "[REDACTED]".
+ * (length ≥ 8) and any `oc_sk…`/`sk-…`/`Bearer …` pattern with "[REDACTED]".
  */
 export function redact(text: string, env: NodeJS.ProcessEnv): string {
   let output = text;

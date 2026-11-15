@@ -196,6 +196,19 @@ export function createBudgetLedger(budget: Budget): BudgetLedger {
   return ledger;
 }
 
+/**
+ * Adds tokens the stream hook did not see (the provider reported them only on
+ * the final assistant message of the session). The caller passes only the
+ * difference, so nothing is counted twice; the token and cost limits apply.
+ */
+export function reconcileUsage(ledger: BudgetLedger, missing: { input: number; output: number }): void {
+  const internals = INTERNALS.get(ledger);
+  if (!internals) throw new Error("reconcileUsage: unknown budget ledger");
+  const input = Math.max(0, missing.input);
+  const output = Math.max(0, missing.output);
+  if (input > 0 || output > 0) internals.account({ input, output });
+}
+
 function isLedger(value: Budget | BudgetLedger): value is BudgetLedger {
   return INTERNALS.has(value as BudgetLedger);
 }
