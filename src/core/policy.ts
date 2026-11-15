@@ -99,6 +99,37 @@ export function wasItemTaintedBefore(attempts: readonly Attempt[], index: number
 }
 
 /**
+ * The taint the attempt at `index` met: `attempt.itemTaintedAtProduction` when
+ * recorded, otherwise the legacy inference `wasItemTaintedBefore(attempts, index)`.
+ * The recorded value is the only one that sees an exposure no attempt was
+ * produced under (audit C-01): an accepted H3 followed by H0 and a retry.
+ */
+export function taintedAtProduction(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  if (attempt.itemTaintedAtProduction !== undefined) return attempt.itemTaintedAtProduction;
+  return wasItemTaintedBefore(attempts, index);
+}
+
+/**
+ * Attempts that count toward "the learner insisted" for `itemId`: walk
+ * `attempts` from the latest backwards, keep those with `itemId`, and stop
+ * right AFTER the first one carrying a `retrievalSessionId` (that attempt
+ * opens its sitting and is counted; anything older is not). Outside a retrieval
+ * sitting this is every attempt on `itemId`.
+ */
+export function attemptsInCurrentSitting(attempts: readonly Attempt[], itemId: string): number {
+  let count = 0;
+  for (let index = attempts.length - 1; index >= 0; index--) {
+    const attempt = attempts[index];
+    if (!attempt || attempt.itemId !== itemId) continue;
+    count += 1;
+    if (attempt.retrievalSessionId !== undefined) break;
+  }
+  return count;
+}
+
+/**
  * Which slot an accepted, verified, unaided attempt fills, given the phase it was
  * produced in. Returns null when nothing is filled (hint > H0, wrong phase, etc.).
  */

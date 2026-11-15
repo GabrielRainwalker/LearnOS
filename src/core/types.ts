@@ -97,6 +97,12 @@ export interface Attempt {
   hintLevel: HintLevel;
   verification?: VerifyResult;
   diagnosis?: Diagnosis;
+  /** `state.itemTainted` at the moment the attempt was produced (before this attempt could change it).
+   *  Absent on attempts written before migration 4. */
+  itemTaintedAtProduction?: boolean;
+  /** `state.retrievalSessionId` at the moment of production; set only on the attempt that answers a
+   *  `/retrieve` sitting. Absent otherwise and on attempts written before migration 4. */
+  retrievalSessionId?: string;
   createdAt: string;
 }
 
