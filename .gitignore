@@ -27,6 +27,9 @@ dist/
 .pi/sessions/
 .pi/cache/
 
+# Deterministic UAT evidence — never merged into Git
+uat-results/
+
 # OS
 Thumbs.db
 .DS_Store

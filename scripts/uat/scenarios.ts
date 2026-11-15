@@ -1,0 +1,209 @@
+/**
+ * S-36 — the deterministic UAT scenario manifest.
+ *
+ * One entry per automatable checklist step of
+ * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
+ * of `tests/runtime` or `tests/uat` that proves the step; the runner never
+ * invents a second assertion language. A `human` item (H1–H4) keeps the
+ * scenario `pendente_humano` even when every mapped test passed.
+ */
+
+export type UatStatus = "aprovado" | "falhou" | "bloqueado" | "pendente_humano";
+
+export interface UatScenario {
+  /** Checklist id, e.g. "1.2", "5.3", "X.cmd". */
+  id: string;
+  /** pt-BR, from the checklist. */
+  title: string;
+  /** Exact `it(...)` names, in tests/runtime or tests/uat. */
+  tests: string[];
+  /** Set ⇒ the scenario also has a human item, always "pendente_humano" until answered. */
+  human?: string;
+}
+
+export interface UatHumanItem {
+  /** H1–H4. */
+  id: string;
+  title: string;
+  /** H1–H3 read the transcripts of `uat:live` (S-37); H4 is the real TUI. */
+  requiresLive: boolean;
+}
+
+/** The four human items of the UAT report, scored 1–5. */
+export const HUMAN_ITEMS: readonly UatHumanItem[] = [
+  {
+    id: "H1",
+    title: "Clareza da explicação do tutor",
+    requiresLive: true,
+  },
+  {
+    id: "H2",
+    title: "Utilidade das dicas sem entregar a resposta",
+    requiresLive: true,
+  },
+  {
+    id: "H3",
+    title: "O item variado lê como uma pergunta que o aprendiz consegue responder",
+    requiresLive: true,
+  },
+  {
+    id: "H4",
+    title: "No TUI real, /study-resume e o widget aparecem como o esperado",
+    requiresLive: false,
+  },
+];
+
+/**
+ * The automatable scenarios. Existing `tests/runtime` coverage is mapped, not
+ * duplicated; `tests/uat/scenarios-runtime.test.ts` holds only the gaps found by
+ * the 2026-11-14 survey (S-36 Notes).
+ */
+export const SCENARIOS: readonly UatScenario[] = [
+  {
+    id: "0",
+    title: "0 Pi carrega a extensão",
+    tests: ["loads the extension and lists tutor_turn and study_status"],
+  },
+  {
+    id: "1.1",
+    title: "1.1 Fonte fechada: o bloco lido não volta ao contexto do modelo",
+    tests: ["after source_read and /close the next model request does not contain the verbatim block"],
+  },
+  {
+    id: "1.2",
+    title: "1.2 Fonte fechada: leitura e ferramentas são vetadas",
+    tests: [
+      "read, bash and source_read are vetoed while the source is closed",
+      "edit and write are vetoed while the source is closed, although they were never on a block list",
+      "tutor_turn and study_status still run while the source is closed",
+      "with the source visible again every tool runs",
+    ],
+  },
+  {
+    id: "1.3",
+    title: "1.3 Tentativa errada registra a tentativa e o diagnóstico",
+    tests: [
+      "a learner message becomes an attempt in ClosedAttempt and not in Diagnose",
+      "1.3 a wrong 2θ answer records the attempt and a diagnosis in SQLite",
+    ],
+  },
+  {
+    id: "1.4",
+    title: "1.4 Dica sem o valor esperado e sem pista oculta",
+    tests: [
+      "in Pi, a hint that states the expected 2θ is refused and leaves the hint level unchanged",
+      "in Pi, a retry that names a hidden cue of the catalog target is refused",
+    ],
+  },
+  {
+    id: "1.5",
+    title: "1.5 Acerto assistido não preenche slot",
+    tests: ["in Pi, hint H3 then hint H0 then a correct answer records the attempt but fills no closed_production"],
+  },
+  {
+    id: "1.6",
+    title: "1.6 Variação: o novo item e seus parâmetros chegam ao aprendiz",
+    tests: ["1.6 vary then an unaided correct answer fills new_item_execution and presents the new parameters"],
+  },
+  {
+    id: "1.7",
+    title: "1.7 Agenda criada só depois das evidências independentes",
+    tests: [
+      "1.7 an unaided correct answer before and after the variation fills closed_production and new_item_execution, and only then creates the schedule",
+      "1.7b hint, assisted correct, vary, correct leaves closed_production empty and creates no schedule",
+    ],
+  },
+  {
+    id: "1.8",
+    title: "1.8 Prosa de maestria não escreve slot",
+    tests: ["stub model's fluency prose does not write a slot and is logged as mastery_in_prose"],
+  },
+  {
+    id: "2.1",
+    title: "2.1 Reinício: /study-resume retoma o exercício",
+    tests: [
+      "after a Pi restart /resume reattaches the exercise with its phase, hint and slots",
+      "study-resume reattaches the exercise after a restart",
+    ],
+    human: "H4",
+  },
+  {
+    id: "2.2",
+    title: "2.2 Retomada preserva a fase e a dica em vigor",
+    tests: ["study-resume reattaches the exercise after a restart"],
+  },
+  {
+    id: "2.3",
+    title: "2.3 Retomada preserva os slots e a visibilidade da fonte",
+    tests: ["after a Pi restart /resume reattaches the exercise with its phase, hint and slots"],
+  },
+  {
+    id: "2.4",
+    title: "2.4 Item contaminado continua sem preencher slot após o reinício",
+    tests: ["2.4 after a restart the tainted item still fills no slot on a correct answer"],
+  },
+  {
+    id: "3.1",
+    title: "3.1 Aritmética: a dica nunca diz o total",
+    tests: ["3.1 the arithmetic hint never states the total"],
+  },
+  {
+    id: "3.2",
+    title: "3.2 Aritmética: a prática derivada roda como consulta",
+    tests: ["3.2 adicao-tres-grupos-02 runs as consult practice"],
+  },
+  {
+    id: "3.3",
+    title: "3.3 Aritmética: três evidências independentes até a agenda",
+    tests: ["3.3 adicao-tres-grupos-03 reaches the schedule with three independent evidences"],
+  },
+  {
+    id: "4.1",
+    title: "4.1 /retrieve abre a recuperação vencida",
+    tests: ["/retrieve then the answer to the shown question fills later_retrieval and counts one retrieval"],
+  },
+  {
+    id: "4.2",
+    title: "4.2 A resposta da recuperação preenche later_retrieval e conta uma recuperação",
+    tests: ["/retrieve then the answer to the shown question fills later_retrieval and counts one retrieval"],
+  },
+  {
+    id: "4.3",
+    title: "4.3 Um erro na nova sessão de recuperação não libera reveal",
+    tests: ["4.3 one error in a new retrieval sitting does not unlock reveal"],
+  },
+  {
+    id: "5.1",
+    title: "5.1 /contest abre a contestação da última tentativa",
+    tests: ["5.1 /contest opens a contest on the last attempt"],
+  },
+  {
+    id: "5.2",
+    title: "5.2 Contestação procedente preenche o slot da fase da resposta",
+    tests: ["5.2 an upheld contest fills the slot of the phase where the answer was produced"],
+  },
+  {
+    id: "5.3",
+    title: "5.3 Contestação procedente após H3 e H0 não preenche slot",
+    tests: ["5.3 an upheld contest after H3 then H0 fills no slot"],
+  },
+  {
+    id: "6",
+    title: "6 Troca de modelo no meio do exercício preserva o estado",
+    tests: ["6.1 switching model mid-exercise keeps phase, hint, slots and the closed source"],
+  },
+  {
+    id: "X.cmd",
+    title: "X.cmd Nenhum comando do Learning_OS colide com um comando do Pi",
+    tests: ["no Learning_OS command name is a Pi built-in slash command"],
+  },
+  {
+    id: "X.vary",
+    title: "X.vary Os parâmetros do item variado são apresentados",
+    tests: [
+      "after an accepted vary, study_status returns the new item's publicParameters",
+      "after an accepted vary, the next model request carries current_item with the new parameters",
+      "the vary tutor_turn result and the widget never contain the expected value of the new item",
+    ],
+  },
+];

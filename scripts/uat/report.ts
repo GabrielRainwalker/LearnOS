@@ -1,0 +1,435 @@
+/**
+ * S-36 — evidence → `UAT_RESULTADOS.{md,json}`.
+ *
+ * `uat:auto` writes TAP, `meta.json`, `run.log` and the per-scenario evidence;
+ * this module is the only place that decides a scenario status. It is pure
+ * (plus file I/O) and never calls Pi or a model.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { redact } from "./redact.ts";
+import { HUMAN_ITEMS, SCENARIOS, type UatHumanItem, type UatScenario, type UatStatus } from "./scenarios.ts";
+
+export type TestStatus = "passed" | "failed" | "skipped" | "todo" | "cancelled" | "missing";
+
+export interface TapResult {
+  name: string;
+  status: TestStatus;
+}
+
+export interface HumanAnswer {
+  nota: number;
+  obs?: string;
+}
+
+export type HumanAnswers = Readonly<Record<string, HumanAnswer>>;
+
+export interface ScenarioReport {
+  id: string;
+  title: string;
+  status: UatStatus;
+  human: string | null;
+  tests: TapResult[];
+  evidence: readonly unknown[];
+  log: string;
+}
+
+export interface HumanItemReport {
+  id: string;
+  title: string;
+  status: "respondido" | "pendente_humano";
+  nota: number | null;
+  obs: string | null;
+  note: string | null;
+  requiresLive: boolean;
+}
+
+export interface UatReport {
+  generatedAt: string;
+  meta: Record<string, unknown>;
+  humanOverall: "pendente" | "aprovado";
+  human: HumanItemReport[];
+  scenarios: ScenarioReport[];
+}
+
+export interface BuildReportInput {
+  meta?: Record<string, unknown>;
+  tap: ReadonlyMap<string, TestStatus>;
+  evidence?: Readonly<Record<string, readonly unknown[]>>;
+  answers?: HumanAnswers;
+  liveAvailable?: boolean;
+  logPath?: string;
+  generatedAt?: string;
+}
+
+export interface GenerateReportOptions {
+  /** Results dir; latest under `uat-results/` when omitted. */
+  dir?: string;
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+const TAP_LINE = /^\s*(not ok|ok)\s+\d+\s+-\s+(.*)$/;
+const TAP_DIRECTIVE = /\s+#\s*(SKIP|TODO|CANCELLED)\b.*$/i;
+
+/** Status precedence when the same test name appears more than once. */
+const SEVERITY: Readonly<Record<TestStatus, number>> = {
+  passed: 0,
+  skipped: 1,
+  todo: 2,
+  cancelled: 3,
+  missing: 4,
+  failed: 5,
+};
+
+function mergeStatus(current: TestStatus | undefined, next: TestStatus): TestStatus {
+  if (!current) return next;
+  return SEVERITY[next] > SEVERITY[current] ? next : current;
+}
+
+/** Parses the TAP written by `node --test --test-reporter=tap`. */
+export function parseTap(text: string): Map<string, TestStatus> {
+  const results = new Map<string, TestStatus>();
+  for (const line of text.split(/\r?\n/)) {
+    const match = line.match(TAP_LINE);
+    if (!match) continue;
+    const ok = match[1] === "ok";
+    let name = (match[2] ?? "").trim();
+    let status: TestStatus = ok ? "passed" : "failed";
+    const directive = name.match(TAP_DIRECTIVE);
+    if (directive) {
+      const kind = (directive[1] ?? "").toUpperCase();
+      if (kind === "SKIP") status = "skipped";
+      else if (kind === "TODO") status = "todo";
+      else status = "cancelled";
+      name = name.slice(0, directive.index).trim();
+    }
+    if (!name) continue;
+    results.set(name, mergeStatus(results.get(name), status));
+  }
+  return results;
+}
+
+/** Per-test results of a scenario, including tests absent from the TAP. */
+export function testResultsFor(scenario: UatScenario, tap: ReadonlyMap<string, TestStatus>): TapResult[] {
+  return scenario.tests.map((name) => ({ name, status: tap.get(name) ?? "missing" }));
+}
+
+/**
+ * `falhou` if any mapped test failed; `bloqueado` if any was skipped/todo,
+ * absent from the TAP, or cancelled; `aprovado` if all passed and there is no
+ * `human` item; `pendente_humano` if all passed and a human item is unanswered.
+ */
+export function statusForScenario(
+  scenario: UatScenario,
+  tap: ReadonlyMap<string, TestStatus>,
+  humanAnswered: boolean,
+): UatStatus {
+  const tests = testResultsFor(scenario, tap);
+  if (tests.some((test) => test.status === "failed")) return "falhou";
+  if (tests.some((test) => test.status !== "passed")) return "bloqueado";
+  if (scenario.human && !humanAnswered) return "pendente_humano";
+  return "aprovado";
+}
+
+function validAnswer(answer: HumanAnswer | undefined): answer is HumanAnswer {
+  return (
+    answer !== undefined &&
+    Number.isInteger(answer.nota) &&
+    answer.nota >= 1 &&
+    answer.nota <= 5 &&
+    (answer.obs === undefined || typeof answer.obs === "string")
+  );
+}
+
+function answerForHumanItem(item: UatHumanItem, answers: HumanAnswers): HumanAnswer | undefined {
+  if (validAnswer(answers[item.id])) return answers[item.id];
+  // The human file may be keyed by the scenario id instead of the item id.
+  for (const scenario of SCENARIOS) {
+    if (scenario.human !== item.id) continue;
+    const answer = answers[scenario.id];
+    if (validAnswer(answer)) return answer;
+  }
+  return undefined;
+}
+
+/** A scenario's human item is answered only when its answer is valid (and the live transcript exists, for H1–H3). */
+export function scenarioHumanAnswered(
+  scenario: UatScenario,
+  answers: HumanAnswers = {},
+  liveAvailable = false,
+): boolean {
+  if (!scenario.human) return true;
+  const item = HUMAN_ITEMS.find((candidate) => candidate.id === scenario.human);
+  if (item?.requiresLive && !liveAvailable) return false;
+  if (validAnswer(answers[scenario.id])) return true;
+  return item ? validAnswer(answerForHumanItem(item, answers)) : false;
+}
+
+/** The short human block: H1–H4, scored 1–5. */
+export function humanItemsReport(answers: HumanAnswers = {}, liveAvailable = false): HumanItemReport[] {
+  return HUMAN_ITEMS.map((item) => {
+    const answer = answerForHumanItem(item, answers);
+    const requiresLive = item.requiresLive;
+    if (requiresLive && !liveAvailable) {
+      return {
+        id: item.id,
+        title: item.title,
+        status: "pendente_humano",
+        nota: answer?.nota ?? null,
+        obs: answer?.obs ?? null,
+        note: "rode `npm run uat:live`",
+        requiresLive,
+      };
+    }
+    if (validAnswer(answer)) {
+      return {
+        id: item.id,
+        title: item.title,
+        status: "respondido",
+        nota: answer.nota,
+        obs: answer.obs ?? null,
+        note: null,
+        requiresLive,
+      };
+    }
+    return {
+      id: item.id,
+      title: item.title,
+      status: "pendente_humano",
+      nota: null,
+      obs: null,
+      note: requiresLive ? "rode `npm run uat:live`" : "preencha `uat-results/human.json`",
+      requiresLive,
+    };
+  });
+}
+
+/** The overall line is "aprovado" only when every human item is answered. */
+export function overallHumanStatus(answers: HumanAnswers = {}, liveAvailable = false): "pendente" | "aprovado" {
+  return humanItemsReport(answers, liveAvailable).every((item) => item.status === "respondido")
+    ? "aprovado"
+    : "pendente";
+}
+
+export function buildReport(input: BuildReportInput): UatReport {
+  const answers = input.answers ?? {};
+  const liveAvailable = input.liveAvailable ?? false;
+  const scenarios: ScenarioReport[] = SCENARIOS.map((scenario) => ({
+    id: scenario.id,
+    title: scenario.title,
+    status: statusForScenario(scenario, input.tap, scenarioHumanAnswered(scenario, answers, liveAvailable)),
+    human: scenario.human ?? null,
+    tests: testResultsFor(scenario, input.tap),
+    evidence: input.evidence?.[scenario.id] ?? [],
+    log: input.logPath ?? "",
+  }));
+
+  return {
+    generatedAt: input.generatedAt ?? new Date().toISOString(),
+    meta: input.meta ?? {},
+    humanOverall: overallHumanStatus(answers, liveAvailable),
+    human: humanItemsReport(answers, liveAvailable),
+    scenarios,
+  };
+}
+
+function statusPtBr(status: UatStatus): string {
+  switch (status) {
+    case "aprovado":
+      return "aprovado";
+    case "falhou":
+      return "falhou";
+    case "bloqueado":
+      return "bloqueado";
+    case "pendente_humano":
+      return "pendente humano";
+  }
+}
+
+function metaLine(report: UatReport): string {
+  const meta = report.meta;
+  const fields = ["commit", "piVersion", "node", "os", "model", "startedAt", "endedAt"]
+    .filter((key) => meta[key] !== undefined)
+    .map((key) => `${key}: ${String(meta[key])}`);
+  return fields.join(" · ");
+}
+
+/** The pt-BR Markdown rendering, one section per checklist step, human block last. */
+export function renderMarkdown(report: UatReport): string {
+  const lines: string[] = ["# UAT — Resultados", ""];
+  const meta = metaLine(report);
+  if (meta) lines.push(meta, "");
+  lines.push(`Gerado em ${report.generatedAt}.`, "");
+  lines.push(`**UAT humana: ${report.humanOverall}**`, "");
+
+  if (report.meta.blockedReason !== undefined) {
+    lines.push(`> Bloqueado: ${String(report.meta.blockedReason)}`, "");
+  }
+
+  for (const scenario of report.scenarios) {
+    lines.push(`## ${scenario.title}`, "");
+    lines.push(`**Status:** ${statusPtBr(scenario.status)}`, "");
+    lines.push("| Teste | Resultado |", "| --- | --- |");
+    for (const test of scenario.tests) {
+      lines.push(`| ${escapeCell(test.name)} | ${test.status} |`);
+    }
+    lines.push("");
+    if (scenario.evidence.length > 0) {
+      lines.push("<details><summary>Evidência SQLite</summary>", "", "```json");
+      lines.push(JSON.stringify(scenario.evidence, null, 2));
+      lines.push("```", "", "</details>", "");
+    }
+    if (scenario.log) lines.push(`Log: \`${scenario.log}\``, "");
+  }
+
+  lines.push(`## UAT humana: ${report.humanOverall}`, "");
+  lines.push("| Item | Nota (1–5) | Observação |", "| --- | --- | --- |");
+  for (const item of report.human) {
+    const nota = item.nota === null ? "—" : String(item.nota);
+    const obs = item.obs ?? item.note ?? "";
+    lines.push(`| (${item.id}) ${escapeCell(item.title)} | ${nota} | ${escapeCell(obs)} |`);
+  }
+  lines.push("");
+  lines.push(
+    report.humanOverall === "pendente"
+      ? "A UAT humana continua pendente até que todos os itens acima sejam respondidos em `uat-results/human.json`."
+      : "Todos os itens humanos estão respondidos.",
+  );
+  lines.push("");
+
+  return lines.join("\n");
+}
+
+function escapeCell(text: string): string {
+  return text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+function latestResultsDir(cwd: string): string | undefined {
+  const base = join(cwd, "uat-results");
+  if (!existsSync(base)) return undefined;
+  const entries = readdirSync(base, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .reverse();
+  return entries[0] ? join(base, entries[0]) : undefined;
+}
+
+function readJson(path: string): Record<string, unknown> | undefined {
+  if (!existsSync(path)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readHumanAnswers(dir: string, cwd: string, env: NodeJS.ProcessEnv): HumanAnswers {
+  const candidates = [
+    join(cwd, "uat-results", "human.json"),
+    join(dirname(dir), "human.json"),
+    join(dir, "human.json"),
+  ];
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    const raw = readJson(candidate);
+    if (!raw) continue;
+    const answers: Record<string, HumanAnswer> = {};
+    for (const [id, value] of Object.entries(raw)) {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
+      const record = value as Record<string, unknown>;
+      const nota = record.nota;
+      if (typeof nota !== "number" || !Number.isInteger(nota) || nota < 1 || nota > 5) continue;
+      const obs = typeof record.obs === "string" ? redact(record.obs, env) : undefined;
+      answers[id] = obs === undefined ? { nota } : { nota, obs };
+    }
+    return answers;
+  }
+  return {};
+}
+
+function readEvidence(dir: string, env: NodeJS.ProcessEnv): Record<string, unknown[]> {
+  const evidence: Record<string, unknown[]> = {};
+  if (!existsSync(dir)) return evidence;
+  for (const name of readdirSync(dir).sort()) {
+    if (!name.endsWith(".jsonl")) continue;
+    const scenarioId = name.slice(0, -".jsonl".length);
+    const entries: unknown[] = [];
+    for (const line of readFileSync(join(dir, name), "utf8").split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        entries.push(JSON.parse(redact(line, env)));
+      } catch {
+        entries.push({ raw: redact(line, env) });
+      }
+    }
+    evidence[scenarioId] = entries;
+  }
+  return evidence;
+}
+
+function hasLiveTranscripts(dir: string): boolean {
+  if (!existsSync(dir)) return false;
+  return readdirSync(dir, { withFileTypes: true }).some(
+    (entry) => entry.isFile() && (entry.name.endsWith(".md") || entry.name.endsWith(".txt")),
+  );
+}
+
+/** Rebuilds the report from an existing results dir (latest by default). */
+export function generateReport(options: GenerateReportOptions = {}): UatReport {
+  const cwd = options.cwd ?? process.cwd();
+  const env = options.env ?? process.env;
+  const dir = options.dir ? resolve(cwd, options.dir) : latestResultsDir(cwd);
+  if (!dir) throw new Error("no uat-results directory; run `npm run uat:auto` first");
+  if (!existsSync(dir)) throw new Error(`results directory does not exist: ${dir}`);
+
+  const meta = readJson(join(dir, "meta.json")) ?? {};
+  const tapText = existsSync(join(dir, "tap.txt")) ? readFileSync(join(dir, "tap.txt"), "utf8") : "";
+  const report = buildReport({
+    meta,
+    tap: parseTap(redact(tapText, env)),
+    evidence: readEvidence(join(dir, "evidence"), env),
+    answers: readHumanAnswers(dir, cwd, env),
+    liveAvailable: hasLiveTranscripts(join(dir, "live")),
+    logPath: join(dir, "run.log"),
+  });
+
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "UAT_RESULTADOS.json"), `${redact(JSON.stringify(report, null, 2), env)}\n`, "utf8");
+  writeFileSync(join(dir, "UAT_RESULTADOS.md"), redact(renderMarkdown(report), env), "utf8");
+  return report;
+}
+
+export function reportExitCode(report: UatReport): number {
+  return report.scenarios.some((scenario) => scenario.status === "falhou" || scenario.status === "bloqueado") ? 1 : 0;
+}
+
+function isMain(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return resolve(entry) === fileURLToPath(import.meta.url);
+}
+
+if (isMain()) {
+  try {
+    const requested = process.argv[2];
+    const report = generateReport(requested === undefined ? {} : { dir: requested });
+    const failed = report.scenarios.filter(
+      (scenario) => scenario.status === "falhou" || scenario.status === "bloqueado",
+    );
+    process.stdout.write(
+      `${failed.length === 0 ? "UAT automática sem falhas" : `${failed.length} cenário(s) falhou/bloqueou`}; ` +
+        `UAT humana: ${report.humanOverall}.\n`,
+    );
+    process.exitCode = reportExitCode(report);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 2;
+  }
+}
