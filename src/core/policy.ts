@@ -128,6 +128,22 @@ export function taintedAtProduction(attempts: readonly Attempt[], index: number)
 }
 
 /**
+ * The current item is spent when its last attempt passed verification but could
+ * fill no slot: the item had been corrected (`correctedBefore`) or tainted
+ * (`taintedAtProduction`). Repeating it can never produce evidence, so only a
+ * new item (vary/select_model), stop or read make sense.
+ */
+export function itemSpent(attempts: readonly Attempt[], currentItemId: string): boolean {
+  for (let index = attempts.length - 1; index >= 0; index--) {
+    const attempt = attempts[index];
+    if (!attempt || attempt.itemId !== currentItemId) continue;
+    if (attempt.verification?.ok !== true) return false;
+    return correctedBefore(attempts, index) || taintedAtProduction(attempts, index);
+  }
+  return false;
+}
+
+/**
  * Attempts that count toward "the learner insisted" for `itemId`: walk
  * `attempts` from the latest backwards, keep those with `itemId`, and stop
  * right AFTER the first one carrying a `retrievalSessionId` (that attempt

@@ -209,11 +209,12 @@ describe("S-39 — an item corrected after a failed attempt fills no new slot", 
       assert.equal(resumed.snapshot().attempts.length, 2);
       assert.equal(resumed.snapshot().attempts[0]?.verification?.ok, false);
 
-      // The resumed harness still sees the item as corrected.
-      assert.equal(resumed.acceptTurn(retryTurn()).status, "accepted");
-      const corrected = resumed.submitAttempt(answerFor(resumed.snapshot().currentItem.publicParameters));
-      assert.equal(corrected.verification.ok, true);
-      assert.equal(corrected.slotFilled, null);
+      // The resumed harness still sees the item as corrected: a retry is
+      // refused as spent, and a new item is the only way forward.
+      const rejected = resumed.acceptTurn(retryTurn());
+      assert.equal(rejected.status, "rejected");
+      if (rejected.status === "rejected") assert.equal(rejected.violation.code, "phase_not_authorized");
+      assert.equal(resumed.acceptTurn(varyTurn()).status, "accepted");
       assert.deepEqual(resumed.snapshot().slots, []);
     } finally {
       store.close();

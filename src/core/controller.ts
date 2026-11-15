@@ -17,6 +17,7 @@ import {
   hintRank,
   isProductionPhase,
   isUnaided,
+  itemSpent,
   mayCreateSchedule,
   phaseAfterAction,
   slotForAttempt,
@@ -594,6 +595,14 @@ export class Harness {
       errors.push(
         `action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${allowedActions(phase).join(", ")})`,
       );
+      return this.reject("phase_not_authorized", errors);
+    }
+    if (
+      phase === "Diagnose" &&
+      turn.actionKind === "retry" &&
+      itemSpent(this.state.attempts, this.state.currentItem.itemId)
+    ) {
+      errors.push("the current item is spent: vary or select_model, stop or read");
       return this.reject("phase_not_authorized", errors);
     }
     if (turn.actionKind === "advance" && !advanceAllowed(target, phase, this.state.slots)) {

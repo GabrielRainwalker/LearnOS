@@ -70,6 +70,8 @@ export function validateTutorTurn(raw: unknown): TurnValidation {
 
   if (actionKind === "hint" && !DIAGNOSES.includes(diagnosis as Diagnosis)) errors.push("hint requires a diagnosis");
   if (actionKind === "hint" && hintLevel === "none") errors.push("hint requires hintLevel H0..H4 or reveal");
+  if (actionKind === "retry" && hintLevel !== "none" && hintLevel !== "H0")
+    errors.push("content that teaches is a hint: use actionKind 'hint' with that level");
 
   if (typeof instruction === "string" && !isSingleInstruction(instruction))
     errors.push("instruction contains more than one order");
