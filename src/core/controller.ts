@@ -11,6 +11,7 @@ import type { DomainPack } from "../packs/pack.ts";
 import { revealsExpectedValue } from "./leaks.ts";
 import {
   allowedActions,
+  attemptsInCurrentSitting,
   hintRank,
   isProductionPhase,
   isUnaided,
@@ -18,8 +19,8 @@ import {
   phaseAfterAction,
   slotForAttempt,
   slotsRemaining,
+  taintedAtProduction,
   visibilityForPhase,
-  wasItemTaintedBefore,
 } from "./policy.ts";
 import { nextDueAt, recordRetrieval } from "./schedule.ts";
 import { leaksHiddenCue, narratesMastery, validateTutorTurn } from "./tutor-turn.ts";
@@ -285,7 +286,7 @@ export class Harness {
         attempt.phase,
         attempt.hintLevel,
         true,
-        wasItemTaintedBefore(this.state.attempts, attemptIndex),
+        taintedAtProduction(this.state.attempts, attemptIndex),
       );
       if (slot.slot !== expected) {
         throw new HarnessError(
@@ -344,6 +345,11 @@ export class Harness {
     // The verifier checks the item the learner is actually solving, not the original target.
     const itemTarget: Target = { ...this.state.target, publicParameters: this.state.currentItem.publicParameters };
     const verification = this.pack.verify(itemTarget, parsed.values);
+    // The exposure this attempt met is recorded as it is now, before the
+    // attempt can change the taint; a retrieval sitting tags only the attempt
+    // that answers it (S-33, audit C-01/C-02).
+    const taintAtProduction = this.state.itemTainted;
+    const openRetrievalSessionId = this.state.retrievalSessionId;
     const attempt: Attempt = {
       attemptId: this.clock.id(),
       targetId: this.state.target.targetId,
@@ -355,6 +361,8 @@ export class Harness {
       sourceVisibility: "hidden",
       hintLevel: this.state.hintLevel,
       verification,
+      itemTaintedAtProduction: taintAtProduction,
+      ...(openRetrievalSessionId === null ? {} : { retrievalSessionId: openRetrievalSessionId }),
       createdAt: this.clock.now().toISOString(),
     };
     this.state.attempts.push(attempt);
@@ -362,17 +370,11 @@ export class Harness {
     const hintAtProduction = this.state.hintLevel;
     // A retrieval sitting fills at most `later_retrieval`; it never doubles as a
     // closed production of the original item.
-    const retrievalSessionId = this.state.retrievalSessionId;
+    const retrievalSessionId = openRetrievalSessionId;
     this.state.retrievalSessionId = null;
     const candidate =
       retrievalSessionId === null
-        ? slotForAttempt(
-            this.state.target,
-            phaseWhenProduced,
-            hintAtProduction,
-            verification.ok,
-            this.state.itemTainted,
-          )
+        ? slotForAttempt(this.state.target, phaseWhenProduced, hintAtProduction, verification.ok, taintAtProduction)
         : null;
     let slotFilled: SlotKind | null = null;
     if (candidate && !this.hasSlot(candidate)) {
@@ -593,10 +595,10 @@ export class Harness {
       }
     }
     if (turn.actionKind === "hint" && turn.hintLevel === "reveal") {
-      const attemptsOnCurrentItem = this.state.attempts.filter(
-        (attempt) => attempt.itemId === this.state.currentItem.itemId,
-      ).length;
-      if (attemptsOnCurrentItem < 2) {
+      // Only the attempts of the current retrieval sitting count: older
+      // sittings answered the same original item and must not pool in.
+      const insisted = attemptsInCurrentSitting(this.state.attempts, this.state.currentItem.itemId);
+      if (insisted < 2) {
         errors.push("reveal before the learner insisted (fewer than two attempts on the current item)");
         return this.reject("early_reveal", errors);
       }

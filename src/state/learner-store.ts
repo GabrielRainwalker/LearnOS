@@ -54,7 +54,7 @@ export interface DueRetrieval {
 }
 
 const ATTEMPT_COLUMNS =
-  "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at";
+  "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore {
   private readonly db: DatabaseSync;
@@ -196,8 +196,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       this.db.prepare("DELETE FROM violations WHERE session_id = ?").run(state.sessionId);
 
       const insertAttempt = this.db.prepare(
-        `INSERT INTO attempts (attempt_id, session_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO attempts (attempt_id, session_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const attempt of state.attempts) {
         insertAttempt.run(
@@ -211,6 +211,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
           attempt.hintLevel,
           attempt.verification ? JSON.stringify(attempt.verification) : null,
           attempt.diagnosis ?? null,
+          attempt.itemTaintedAtProduction === undefined ? null : attempt.itemTaintedAtProduction ? 1 : 0,
+          attempt.retrievalSessionId ?? null,
           attempt.createdAt,
         );
       }
@@ -410,6 +412,10 @@ function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt 
   const verification =
     row["verification_json"] === null ? undefined : hydrateVerification(String(row["verification_json"]));
   const diagnosis = row["diagnosis"] === null ? undefined : (String(row["diagnosis"]) as Diagnosis);
+  // Rows written before S-33 have NULL in both columns: the field stays absent
+  // and `policy.taintedAtProduction` falls back to the legacy inference.
+  const taintedAtProduction = row["item_tainted_at_production"];
+  const retrievalSessionId = row["retrieval_session_id"];
   return {
     attemptId: String(row["attempt_id"]),
     targetId,
@@ -424,6 +430,12 @@ function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt 
     hintLevel: String(row["hint_level"]) as HintLevel,
     ...(verification ? { verification } : {}),
     ...(diagnosis ? { diagnosis } : {}),
+    ...(taintedAtProduction === null || taintedAtProduction === undefined
+      ? {}
+      : { itemTaintedAtProduction: Number(taintedAtProduction) !== 0 }),
+    ...(retrievalSessionId === null || retrievalSessionId === undefined
+      ? {}
+      : { retrievalSessionId: String(retrievalSessionId) }),
     createdAt: String(row["created_at"]),
   };
 }
