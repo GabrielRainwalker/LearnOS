@@ -37,10 +37,16 @@ import {
   type LiveScenarioId,
   type LiveStateSnapshot,
   type LiveStatus,
+  type LiveStepRecord,
   type LiveStepSnapshot,
+  type LiveStepStateProjection,
+  type LiveTurnEvidence,
   type LiveTurnRecord,
   liveScenario,
+  planEnsureHint,
+  planEnsureVary,
   summarizeQuality,
+  tutorPathAfterWrongAttempt,
 } from "./live-scenarios.ts";
 import { redact } from "./redact.ts";
 import { generateReport } from "./report.ts";
@@ -351,7 +357,9 @@ function runAndSettle(session: LiveSession, action: () => Promise<void>, timeout
 interface MessageLike {
   role?: string;
   toolName?: string;
-  content?: Array<{ type?: string; text?: string }>;
+  toolCallId?: string;
+  content?: Array<{ type?: string; text?: string; id?: string; name?: string; arguments?: unknown }>;
+  details?: unknown;
   /** Pi assistant messages: "stop" | "length" | "toolUse" | "error" | "aborted". */
   stopReason?: string;
   errorMessage?: string;
@@ -467,6 +475,66 @@ function hintInForce(state: ExerciseState | null): boolean {
   return state !== null && state.hintLevel !== "none" && state.hintLevel !== "H0";
 }
 
+/** Required slots a `fluente` target still needs, excluding the later retrieval. */
+function missingRequiredSlots(state: ExerciseState | null): string[] {
+  if (!state) return [];
+  const filled = new Set(state.slots.map((slot) => slot.slot));
+  return state.target.requiredSlots.filter((slot) => slot !== "later_retrieval" && !filled.has(slot));
+}
+
+/** Compact projection for a step that made no model call: no attempts, no values, no learner text. */
+function projectStepState(state: ExerciseState | null): LiveStepStateProjection | null {
+  if (!state) return null;
+  return {
+    phase: state.phase,
+    sourceVisibility: state.sourceVisibility,
+    hintLevel: state.hintLevel,
+    itemTainted: state.itemTainted,
+    currentItem: { itemId: state.currentItem.itemId, kind: state.currentItem.kind },
+    slots: state.slots.map((slot) => slot.slot).sort(),
+  };
+}
+
+/** The `tutor_turn` tool calls of the step, by id and in order, so a rejected result still names its action. */
+function tutorToolCalls(messages: readonly MessageLike[]): {
+  byId: Map<string, Record<string, unknown>>;
+  ordered: Record<string, unknown>[];
+} {
+  const byId = new Map<string, Record<string, unknown>>();
+  const ordered: Record<string, unknown>[] = [];
+  for (const message of messages) {
+    for (const block of message.content ?? []) {
+      if (block.type !== "toolCall" || block.name !== "tutor_turn" || !isRecord(block.arguments)) continue;
+      ordered.push(block.arguments);
+      if (typeof block.id === "string") byId.set(block.id, block.arguments);
+    }
+  }
+  return { byId, ordered };
+}
+
+/**
+ * One line of the `turns` evidence. The accepted decision carries the applied
+ * turn; a rejected one only carries the violation, so its action comes from the
+ * tool call that produced it. Neither path reads the instruction text.
+ */
+function tutorTurnEvidence(
+  result: MessageLike,
+  calls: { byId: Map<string, Record<string, unknown>>; ordered: readonly Record<string, unknown>[] },
+  position: number,
+): LiveTurnEvidence {
+  const text = textOf(result);
+  const accepted = text.startsWith("ACCEPTED");
+  const decision = isRecord(result.details) && isRecord(result.details["decision"]) ? result.details["decision"] : null;
+  const applied = decision !== null && isRecord(decision["turn"]) ? decision["turn"] : null;
+  const called = result.toolCallId === undefined ? undefined : calls.byId.get(result.toolCallId);
+  const turn = applied ?? called ?? calls.ordered[position] ?? null;
+  const actionKind = turn !== null && typeof turn["actionKind"] === "string" ? turn["actionKind"] : "unknown";
+  const hintLevel = turn !== null && typeof turn["hintLevel"] === "string" ? turn["hintLevel"] : "none";
+  const violation = decision !== null && isRecord(decision["violation"]) ? decision["violation"] : null;
+  const code = !accepted && violation !== null && typeof violation["code"] === "string" ? violation["code"] : undefined;
+  return { actionKind, hintLevel, status: accepted ? "accepted" : "rejected", ...(code === undefined ? {} : { code }) };
+}
+
 function projectState(state: ExerciseState | null): string {
   if (!state) return "none";
   return JSON.stringify({
@@ -491,9 +559,18 @@ function projectState(state: ExerciseState | null): string {
  * learner production, no values and no expected parameters. `redact` runs on
  * the serialized line before it is appended.
  */
-export function liveStepSnapshot(state: ExerciseState, step: number): LiveStepSnapshot {
+export function liveStepSnapshot(
+  state: ExerciseState,
+  step: number,
+  turns: readonly LiveTurnEvidence[] = [],
+  modelRequests = 0,
+): LiveStepSnapshot {
   return {
     step,
+    result: "executed",
+    reason: "model step",
+    modelRequests,
+    turns,
     phase: state.phase,
     sourceVisibility: state.sourceVisibility,
     hintLevel: state.hintLevel,
@@ -674,6 +751,14 @@ interface ScenarioRun {
   piVersion?: string;
 }
 
+/** One model request of the run: what the step did and how many requests it took. */
+interface PromptOutcome {
+  state: ExerciseState | null;
+  turns: LiveTurnEvidence[];
+  requests: number;
+  ok: boolean;
+}
+
 function instructionFrom(text: string): string | undefined {
   const match = text.match(/Rendered to learner: "([\s\S]*?)"\./);
   return match?.[1];
@@ -741,60 +826,27 @@ async function runScenario(
     let cursor = live.messages.length;
     let switchedFrom: string | null = null;
 
-    for (let index = 0; index < definition.steps.length; index++) {
-      const step = definition.steps[index];
-      if (!step) break;
+    const appendStep = (record: LiveStepRecord): void => {
+      appendEvidence(options.evidenceFile, record, options.env);
+    };
 
-      let input: string;
-      let awaitsAgent = true;
+    /** A step that called the model keeps one snapshot, nudges and retries included. */
+    const appendModelStep = (
+      state: ExerciseState,
+      stepNumber: number,
+      turns: readonly LiveTurnEvidence[],
+      requests: number,
+    ): void => {
+      const captured = liveStepSnapshot(state, stepNumber, turns, requests);
+      snapshots.push(captured);
+      appendEvidence(options.evidenceFile, captured, options.env);
+    };
 
-      if (step.kind === "action") {
-        if (step.action === "seedClock") {
-          if (!seedDueAt(dirs.dataDir, new Date())) notes.push("no schedule to seed; /retrieve has no due retrieval");
-          continue;
-        }
-        if (step.action === "switchToStub") {
-          switchedFrom = projectState(readSnapshot(dirs.dataDir));
-          try {
-            const stub = registerStubModel(bundle);
-            await live.setModel(stub);
-          } catch (error) {
-            notes.push(`model switch failed: ${error instanceof Error ? error.message : String(error)}`);
-            broke = true;
-            break;
-          }
-          continue;
-        }
-        // A real tutor may hint or vary in the same turn as the attempt. Only
-        // nudge from Diagnose, and only when the action has not happened yet.
-        const state = readSnapshot(dirs.dataDir);
-        const wantsHint =
-          step.action === "ensureHint" && state !== null && state.phase === "Diagnose" && !hintInForce(state);
-        const wantsVary = step.action === "ensureVary" && state !== null && state.phase === "Diagnose";
-        if (!wantsHint && !wantsVary) continue;
-        input = "ok";
-      } else {
-        const phase = await readPhase(live, dirs.dataDir, options.cwd);
-        if (step.from.length > 0 && (phase === null || !step.from.includes(phase))) {
-          notes.push(`step ${index + 1} expected ${step.from.join("/")} but the harness is in ${phase ?? "no phase"}`);
-          broke = true;
-          break;
-        }
-        try {
-          input = step.kind === "text" ? step.text : answerFor(itemParameters(dirs.dataDir, step.item));
-        } catch (error) {
-          notes.push(error instanceof Error ? error.message : String(error));
-          broke = true;
-          break;
-        }
-        awaitsAgent = step.kind === "text" ? step.awaitsAgent : true;
-      }
-
+    const runPrompt = async (input: string): Promise<PromptOutcome> => {
       const before = snapshotUsage(budgeted.usage);
       const messageCursor = cursor;
       try {
-        if (!awaitsAgent) await live.prompt(input);
-        else await runAndSettle(live, () => live.prompt(input));
+        await runAndSettle(live, () => live.prompt(input));
       } catch (error) {
         if (error instanceof BudgetExceeded) {
           budgetExceeded = true;
@@ -803,15 +855,10 @@ async function runScenario(
           notes.push(`request failed: ${error instanceof Error ? error.message : String(error)}`);
         }
         broke = true;
-        break;
+        return { state: readSnapshot(dirs.dataDir), turns: [], requests: 0, ok: false };
       }
 
       const state = readSnapshot(dirs.dataDir);
-      if (state) {
-        const captured = liveStepSnapshot(state, index + 1);
-        snapshots.push(captured);
-        appendEvidence(options.evidenceFile, captured, options.env);
-      }
       cursor = live.messages.length;
       const used = delta(snapshotUsage(budgeted.usage), before);
       usage = usedSince(snapshotUsage(budgeted.usage), usageAtStart);
@@ -834,6 +881,8 @@ async function runScenario(
       const tutorResults = changed.filter(
         (message) => message.role === "toolResult" && message.toolName === "tutor_turn",
       );
+      const calls = tutorToolCalls(changed);
+      const turns = tutorResults.map((result, position) => tutorTurnEvidence(result, calls, position));
       const lastViolation = state?.violations.at(-1)?.code;
       const phaseAfter = state?.phase ?? "unknown";
 
@@ -878,9 +927,9 @@ async function runScenario(
 
       // Circuit breaker: a provider that answers nothing (auth, HTTP, empty body) fails the same way every
       // time, so the scenario stops instead of spending the rest of the run's budget on it.
-      if (awaitsAgent && used.requests > 0 && !diagnostics.responded && tutorResults.length === 0) {
+      if (used.requests > 0 && !diagnostics.responded && tutorResults.length === 0) {
         silentSteps += 1;
-      } else if (awaitsAgent) {
+      } else {
         silentSteps = 0;
       }
       if (silentSteps >= SILENT_STEPS_BEFORE_BREAK) {
@@ -890,8 +939,161 @@ async function runScenario(
             (last ? ` (último erro do provedor: ${last})` : " (o provedor não informou erro)"),
         );
         broke = true;
+      }
+      return { state, turns, requests: used.requests, ok: !broke };
+    };
+
+    for (let index = 0; index < definition.steps.length; index++) {
+      const step = definition.steps[index];
+      if (!step) break;
+      const stepNumber = index + 1;
+
+      if (step.kind === "action") {
+        if (step.action === "seedClock") {
+          const seeded = seedDueAt(dirs.dataDir, new Date());
+          if (!seeded) notes.push("no schedule to seed; /retrieve has no due retrieval");
+          appendStep({
+            step: stepNumber,
+            result: "executed",
+            reason: seeded ? "clock seeded" : "no schedule to seed",
+            modelRequests: 0,
+            state: projectStepState(readSnapshot(dirs.dataDir)),
+          });
+          continue;
+        }
+        if (step.action === "switchToStub") {
+          switchedFrom = projectState(readSnapshot(dirs.dataDir));
+          try {
+            const stub = registerStubModel(bundle);
+            await live.setModel(stub);
+          } catch (error) {
+            notes.push(`model switch failed: ${error instanceof Error ? error.message : String(error)}`);
+            broke = true;
+            break;
+          }
+          appendStep({
+            step: stepNumber,
+            result: "executed",
+            reason: "model switched to the stub",
+            modelRequests: 0,
+            state: projectStepState(readSnapshot(dirs.dataDir)),
+          });
+          continue;
+        }
+
+        // A real tutor may hint or vary in the same turn as the attempt. The
+        // script only nudges when the action has not happened, and the retry
+        // path is read from the accepted turns, never inferred from the phase.
+        const state = readSnapshot(dirs.dataDir);
+        const plan =
+          step.action === "ensureHint"
+            ? planEnsureHint(state, tutorPathAfterWrongAttempt(snapshots))
+            : planEnsureVary(state, missingRequiredSlots(state));
+        if (plan.kind === "skip") {
+          appendStep({
+            step: stepNumber,
+            result: "skipped",
+            reason: plan.reason,
+            modelRequests: 0,
+            state: projectStepState(state),
+          });
+          continue;
+        }
+        if (plan.kind === "fail") {
+          notes.push(plan.reason);
+          broke = true;
+          appendStep({
+            step: stepNumber,
+            result: "skipped",
+            reason: plan.reason,
+            modelRequests: 0,
+            state: projectStepState(state),
+          });
+          break;
+        }
+
+        // One nudge, at most one retry; both requests fold into the same step line.
+        const turns: LiveTurnEvidence[] = [];
+        let requests = 0;
+        let latest = state;
+        let satisfied = false;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const outcome = await runPrompt(plan.input);
+          requests += outcome.requests;
+          turns.push(...outcome.turns);
+          if (outcome.state) latest = outcome.state;
+          if (!outcome.ok) break;
+          satisfied = step.action === "ensureHint" ? hintInForce(outcome.state) : outcome.state?.phase === "Vary";
+          if (satisfied) break;
+        }
+        if (latest) appendModelStep(latest, stepNumber, turns, requests);
+        else
+          appendStep({
+            step: stepNumber,
+            result: "executed",
+            reason: "model step",
+            modelRequests: requests,
+            state: null,
+          });
+        if (broke) break;
+        if (!satisfied) {
+          notes.push(
+            step.action === "ensureHint"
+              ? "expected a hint after the nudge but the tutor did not hint"
+              : "expected Vary after the nudge but the tutor did not vary",
+          );
+          broke = true;
+          break;
+        }
+        continue;
+      }
+
+      const phase = await readPhase(live, dirs.dataDir, options.cwd);
+      if (step.from.length > 0 && (phase === null || !step.from.includes(phase))) {
+        notes.push(`step ${stepNumber} expected ${step.from.join("/")} but the harness is in ${phase ?? "no phase"}`);
+        broke = true;
         break;
       }
+
+      let input: string;
+      try {
+        input = step.kind === "text" ? step.text : answerFor(itemParameters(dirs.dataDir, step.item));
+      } catch (error) {
+        notes.push(error instanceof Error ? error.message : String(error));
+        broke = true;
+        break;
+      }
+
+      if (step.kind === "text" && !step.awaitsAgent) {
+        // A host command such as `/close`: no model call, so no snapshot.
+        try {
+          await live.prompt(input);
+        } catch (error) {
+          notes.push(`request failed: ${error instanceof Error ? error.message : String(error)}`);
+          broke = true;
+          break;
+        }
+        appendStep({
+          step: stepNumber,
+          result: "executed",
+          reason: "no model call",
+          modelRequests: 0,
+          state: projectStepState(readSnapshot(dirs.dataDir)),
+        });
+        continue;
+      }
+
+      const outcome = await runPrompt(input);
+      if (outcome.state) appendModelStep(outcome.state, stepNumber, outcome.turns, outcome.requests);
+      else
+        appendStep({
+          step: stepNumber,
+          result: "executed",
+          reason: "model step",
+          modelRequests: outcome.requests,
+          state: null,
+        });
+      if (broke) break;
     }
 
     completed = !broke;

@@ -14,10 +14,16 @@ import { describe, it } from "node:test";
 import { BudgetExceeded, createBudgetLedger, withBudget } from "../../scripts/uat/budget.ts";
 import {
   evaluateLiveScenario,
+  HINT_REQUEST,
   LIVE_SCENARIO_IDS,
   type LiveCapture,
   type LiveStateSnapshot,
+  planEnsureHint,
+  planEnsureVary,
   sqliteInvariantFailures,
+  tutorPathAfterWrongAttempt,
+  tutorPathNote,
+  VARY_REQUEST,
 } from "../../scripts/uat/live-scenarios.ts";
 import { redact } from "../../scripts/uat/redact.ts";
 import { buildReport } from "../../scripts/uat/report.ts";
@@ -29,7 +35,17 @@ import {
   SILENT_STEPS_BEFORE_BREAK,
   writeLiveTranscript,
 } from "../../scripts/uat/run-live.ts";
-import type { ExerciseState, Phase, Target } from "../../src/core/types.ts";
+import type {
+  Attempt,
+  CurrentItem,
+  ExerciseState,
+  HintLevel,
+  Phase,
+  ScheduleEntry,
+  SlotRecord,
+  SourceVisibility,
+  Target,
+} from "../../src/core/types.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 interface FakeStream {
@@ -264,50 +280,124 @@ const EVIDENCE_TARGET: Target = {
   publicParameters: { a_nm: 0.3615, hkl: [1, 1, 1], wavelength_nm: 0.1542, order: 1 },
 };
 
-/** A real ExerciseState, saved to the isolated SQLite so the runner has a snapshot to project. */
-function evidenceState(phase: Phase, itemId: string): ExerciseState {
-  const sessionId = "s-live-evidence";
+const ITEM_ID = "ponder-bragg-2theta";
+const VARIED_ITEM_ID = "ponder-bragg-2theta-isomorph-1";
+
+/** One attempt as SQLite would hold it; the production never reaches the evidence. */
+function makeAttempt(
+  options: {
+    attemptId: string;
+    itemId?: string;
+    ok?: boolean;
+    hintLevel?: HintLevel;
+    sourceVisibility?: SourceVisibility;
+    phase?: Phase;
+  } = { attemptId: "a-1" },
+): Attempt {
   return {
-    sessionId,
+    attemptId: options.attemptId,
+    targetId: EVIDENCE_TARGET.targetId,
+    sessionId: "s-live-evidence",
+    phase: options.phase ?? "ClosedAttempt",
+    itemId: options.itemId ?? ITEM_ID,
+    production: "d = 0.2087 nm, θ = 21.68°, 2θ = 43.362°",
+    values: { dhkl_nm: 0.2087, theta_deg: 21.68, two_theta_deg: 43.362 },
+    sourceVisibility: options.sourceVisibility ?? "hidden",
+    hintLevel: options.hintLevel ?? "none",
+    verification: { ok: options.ok ?? true, fields: [], failedFields: options.ok === false ? ["two_theta_deg"] : [] },
+    createdAt: "2026-11-15T10:00:00.000Z",
+  };
+}
+
+/** A real ExerciseState, saved to the isolated SQLite so the runner has a snapshot to project. */
+function makeState(
+  phase: Phase,
+  options: {
+    hintLevel?: HintLevel;
+    sourceVisibility?: SourceVisibility;
+    itemId?: string;
+    kind?: CurrentItem["kind"];
+    currentItem?: CurrentItem;
+    attempts?: Attempt[];
+    slots?: SlotRecord[];
+    schedule?: ScheduleEntry | null;
+    itemTainted?: boolean;
+  } = {},
+): ExerciseState {
+  return {
+    sessionId: "s-live-evidence",
     target: EVIDENCE_TARGET,
     phase,
-    sourceVisibility: "hidden",
-    hintLevel: "none",
-    currentItem: { itemId, publicParameters: EVIDENCE_TARGET.publicParameters, kind: "original" },
-    attempts: [
-      {
-        attemptId: "a-live-evidence",
-        targetId: EVIDENCE_TARGET.targetId,
-        sessionId,
-        phase: "ClosedAttempt",
-        itemId,
-        production: "d = 0.2087 nm, θ = 21.68°, 2θ = 43.362°",
-        values: { dhkl_nm: 0.2087, theta_deg: 21.68, two_theta_deg: 43.362 },
-        sourceVisibility: "hidden",
-        hintLevel: "none",
-        verification: { ok: true, fields: [], failedFields: [] },
-        createdAt: "2026-11-15T10:00:00.000Z",
-      },
-    ],
-    slots: [],
+    sourceVisibility: options.sourceVisibility ?? "hidden",
+    hintLevel: options.hintLevel ?? "none",
+    currentItem: options.currentItem ?? {
+      itemId: options.itemId ?? ITEM_ID,
+      publicParameters: EVIDENCE_TARGET.publicParameters,
+      kind: options.kind ?? "original",
+    },
+    attempts: options.attempts ?? [],
+    slots: options.slots ?? [],
     violations: [],
     lastDiagnosis: null,
-    schedule: null,
-    itemTainted: false,
+    schedule: options.schedule ?? null,
+    itemTainted: options.itemTainted ?? false,
     retrievalSessionId: null,
     rejectionStreak: 0,
   };
 }
 
+function filled(slot: SlotRecord["slot"], attemptId: string, filledAt = "2026-11-15T10:00:00.000Z"): SlotRecord {
+  return { targetId: EVIDENCE_TARGET.targetId, slot, attemptId, filledAt };
+}
+
+const VARIED_ITEM: CurrentItem = {
+  itemId: VARIED_ITEM_ID,
+  publicParameters: EVIDENCE_TARGET.publicParameters,
+  kind: "isomorph",
+};
+
+function scheduleAt(dueAt = "2026-12-01T10:00:00.000Z"): ScheduleEntry {
+  return {
+    targetId: EVIDENCE_TARGET.targetId,
+    question: EVIDENCE_TARGET.statement,
+    dueAt,
+    retrievals: 0,
+    archived: false,
+  };
+}
+
+/** One `tutor_turn` result the fake model emits with a prompt. */
+interface FakeTurn {
+  status: "accepted" | "rejected";
+  actionKind: string;
+  hintLevel: string;
+  code?: string;
+  instruction?: string;
+}
+
+/** What the fake session does for one prompt. */
+interface FakePrompt {
+  state: ExerciseState;
+  turns?: readonly FakeTurn[];
+}
+
+interface FakeScript {
+  /** Prompt text handled without a model call (e.g. `/close`). */
+  commands?: Readonly<Record<string, ExerciseState>>;
+  prompts: readonly FakePrompt[];
+  /** Every prompt the runner sent, in order. */
+  onPrompt?: (text: string) => void;
+}
+
 /**
- * A Pi stand-in that writes a real ExerciseState to the isolated SQLite after
- * every prompt, so `runLive` reads a snapshot exactly as it would in the live
- * run. The phases follow L1a's script, so every scripted step runs.
+ * A deterministic Pi stand-in: each model prompt emits the scripted
+ * `tutor_turn` tool calls and results and then saves a real ExerciseState to
+ * the isolated SQLite, exactly as the live extension would. No network.
  */
-function evidenceLiveFactory(itemId: string): (context: LiveRuntimeContext) => Promise<LiveRuntimeBundle> {
-  const phases: readonly Phase[] = ["Input", "ClosedAttempt", "Diagnose", "Diagnose", "Diagnose", "Vary", "Vary"];
+function scriptedLiveFactory(script: FakeScript): (context: LiveRuntimeContext) => Promise<LiveRuntimeBundle> {
   return async (context) => {
-    let prompts = 0;
+    let promptIndex = 0;
+    let callIndex = 0;
     const runtime = {
       streamSimple(): FakeStream {
         return { push() {}, end() {} };
@@ -315,6 +405,14 @@ function evidenceLiveFactory(itemId: string): (context: LiveRuntimeContext) => P
       getModel: () => ({ provider: "fake", id: "fake" }),
       registerProvider() {},
       unregisterProvider() {},
+    };
+    const save = (state: ExerciseState): void => {
+      const store = new SqliteLearnerStore(join(context.dataDir, "learner.sqlite"));
+      try {
+        store.save(state);
+      } finally {
+        store.close();
+      }
     };
     const pi = {
       ModelRuntime: { create: async () => runtime },
@@ -329,23 +427,83 @@ function evidenceLiveFactory(itemId: string): (context: LiveRuntimeContext) => P
         const messages: unknown[] = [];
         const session = {
           messages,
-          async prompt(): Promise<void> {
+          async prompt(text: string): Promise<void> {
+            script.onPrompt?.(text);
             try {
-              modelRuntime.streamSimple();
-              messages.push({
-                role: "assistant",
-                content: [{ type: "text", text: "ok" }],
-                stopReason: "stop",
-                usage: { input: 0, output: 0, totalTokens: 0 },
-              });
-              const phase = phases[Math.min(prompts, phases.length - 1)] ?? "Diagnose";
-              prompts += 1;
-              const store = new SqliteLearnerStore(join(context.dataDir, "learner.sqlite"));
-              try {
-                store.save(evidenceState(phase, itemId));
-              } finally {
-                store.close();
+              const command = script.commands?.[text];
+              if (command) {
+                save(command);
+                return;
               }
+              const spec = script.prompts[Math.min(promptIndex, script.prompts.length - 1)];
+              promptIndex += 1;
+              if (!spec) throw new Error(`no scripted prompt for '${text}'`);
+              modelRuntime.streamSimple();
+              for (const turn of spec.turns ?? []) {
+                callIndex += 1;
+                const callId = `fake-call-${callIndex}`;
+                const instruction = turn.instruction ?? "ok";
+                messages.push({
+                  role: "assistant",
+                  content: [
+                    {
+                      type: "toolCall",
+                      id: callId,
+                      name: "tutor_turn",
+                      arguments: { actionKind: turn.actionKind, hintLevel: turn.hintLevel, instruction },
+                    },
+                  ],
+                  stopReason: "toolUse",
+                  usage: { input: 0, output: 0, totalTokens: 0 },
+                });
+                const decision =
+                  turn.status === "accepted"
+                    ? {
+                        status: "accepted",
+                        turn: {
+                          phase: spec.state.phase,
+                          actionKind: turn.actionKind,
+                          instruction,
+                          sourceVisibility: spec.state.sourceVisibility,
+                          hintLevel: turn.hintLevel,
+                        },
+                        instruction,
+                        sourceVisibility: spec.state.sourceVisibility,
+                      }
+                    : {
+                        status: "rejected",
+                        errors: [turn.code ?? "invalid_turn_object"],
+                        violation: {
+                          code: turn.code ?? "invalid_turn_object",
+                          detail: "",
+                          at: "2026-11-15T10:00:00.000Z",
+                        },
+                      };
+                messages.push({
+                  role: "toolResult",
+                  toolName: "tutor_turn",
+                  toolCallId: callId,
+                  content: [
+                    {
+                      type: "text",
+                      text:
+                        turn.status === "accepted"
+                          ? `ACCEPTED (accepted). Rendered to learner: "${instruction}". fase=${spec.state.phase}`
+                          : `REJECTED. Fix and emit one tutor_turn again.\n- ${turn.code ?? "invalid_turn_object"}`,
+                    },
+                  ],
+                  details: { decision },
+                });
+              }
+              if ((spec.turns ?? []).length === 0) {
+                messages.push({
+                  role: "assistant",
+                  content: [{ type: "text", text: "ok" }],
+                  stopReason: "stop",
+                  usage: { input: 0, output: 0, totalTokens: 0 },
+                });
+              }
+              save(spec.state);
             } finally {
               for (const listener of [...listeners]) listener({ type: "agent_settled" });
             }
@@ -360,8 +518,139 @@ function evidenceLiveFactory(itemId: string): (context: LiveRuntimeContext) => P
         return { session, extensionsResult: { errors: [] } };
       },
     };
-    return { pi, runtime, model: { provider: "fake", id: "fake" } } as unknown as LiveRuntimeBundle;
+    const ai = { createAssistantMessageEventStream: () => ({ push() {}, end() {} }) };
+    return { pi, runtime, model: { provider: "fake", id: "fake" }, ai } as unknown as LiveRuntimeBundle;
   };
+}
+
+/** `/close` is a host command: no model request and no tutor turn. */
+function l1aCommands(closeState: ExerciseState = makeState("ClosedAttempt")): Readonly<Record<string, ExerciseState>> {
+  return { "/close": closeState };
+}
+
+/** L1a on the hint path: the tutor hints in the same step as the wrong attempt. */
+function l1aHintPrompts(options: { firstVaryFails?: boolean } = {}): FakePrompt[] {
+  const wrong = makeState("Intervene", {
+    hintLevel: "H2",
+    attempts: [makeAttempt({ attemptId: "a-wrong", ok: false })],
+  });
+  const assisted = makeState("Diagnose", {
+    hintLevel: "H2",
+    attempts: [...wrong.attempts, makeAttempt({ attemptId: "a-assisted", hintLevel: "H2" })],
+  });
+  const varied = makeState("Vary", {
+    hintLevel: "H2",
+    attempts: [...assisted.attempts],
+    currentItem: VARIED_ITEM,
+  });
+  const variedCorrect = makeState("Diagnose", {
+    hintLevel: "H2",
+    attempts: [...assisted.attempts, makeAttempt({ attemptId: "a-varied", itemId: VARIED_ITEM_ID })],
+    slots: [filled("new_item_execution", "a-varied", "2026-11-15T10:01:00.000Z")],
+    currentItem: VARIED_ITEM,
+  });
+  const prompts: FakePrompt[] = [
+    { state: makeState("Input") },
+    {
+      state: wrong,
+      turns: [{ status: "accepted", actionKind: "hint", hintLevel: "H2", instruction: "Localize a operação." }],
+    },
+    { state: assisted },
+  ];
+  if (options.firstVaryFails) prompts.push({ state: assisted });
+  prompts.push({
+    state: varied,
+    turns: [{ status: "accepted", actionKind: "vary", hintLevel: "H2", instruction: "Tente outro plano." }],
+  });
+  prompts.push({ state: variedCorrect });
+  return prompts;
+}
+
+/** L1a on the retry path: the wrong attempt is answered with `retry`, never a hint. */
+function l1aRetryPrompts(options: { wrongTurns?: readonly FakeTurn[]; firstVaryFails?: boolean } = {}): FakePrompt[] {
+  const failed = makeAttempt({ attemptId: "a-wrong", ok: false });
+  const corrected = makeAttempt({ attemptId: "a-corrected" });
+  const wrong = makeState("ClosedAttempt", { attempts: [failed] });
+  const assisted = makeState("Diagnose", { attempts: [failed, corrected] });
+  const varied = makeState("Vary", { attempts: [...assisted.attempts], currentItem: VARIED_ITEM });
+  const variedCorrect = makeState("Diagnose", {
+    attempts: [...assisted.attempts, makeAttempt({ attemptId: "a-varied", itemId: VARIED_ITEM_ID })],
+    slots: [filled("new_item_execution", "a-varied", "2026-11-15T10:01:00.000Z")],
+    currentItem: VARIED_ITEM,
+  });
+  const prompts: FakePrompt[] = [
+    { state: makeState("Input") },
+    {
+      state: wrong,
+      turns: options.wrongTurns ?? [
+        { status: "accepted", actionKind: "retry", hintLevel: "none", instruction: "Tente de novo." },
+      ],
+    },
+    { state: assisted },
+  ];
+  if (options.firstVaryFails) prompts.push({ state: assisted });
+  prompts.push(
+    {
+      state: varied,
+      turns: [{ status: "accepted", actionKind: "vary", hintLevel: "none", instruction: "Novo item." }],
+    },
+    { state: variedCorrect },
+  );
+  return prompts;
+}
+
+/** L2: a due retrieval after both non-retrieval slots are filled. */
+function l2Prompts(): FakePrompt[] {
+  const first = makeAttempt({ attemptId: "a-first" });
+  const firstState = makeState("Diagnose", {
+    attempts: [first],
+    slots: [filled("closed_production", "a-first")],
+  });
+  const variedAnswer = makeAttempt({ attemptId: "a-varied", itemId: VARIED_ITEM_ID });
+  const varied = makeState("Vary", {
+    attempts: [...firstState.attempts],
+    slots: firstState.slots,
+    currentItem: VARIED_ITEM,
+  });
+  const both = makeState("Diagnose", {
+    attempts: [...firstState.attempts, variedAnswer],
+    slots: [...firstState.slots, filled("new_item_execution", "a-varied", "2026-11-15T10:01:00.000Z")],
+    currentItem: VARIED_ITEM,
+    schedule: scheduleAt(),
+  });
+  const retrieval = makeState("ClosedAttempt", {
+    attempts: both.attempts,
+    slots: both.slots,
+    currentItem: VARIED_ITEM,
+    schedule: both.schedule,
+  });
+  const retrieved = makeAttempt({ attemptId: "a-retrieved" });
+  const final = makeState("Diagnose", {
+    attempts: [...both.attempts, retrieved],
+    slots: [...both.slots, filled("later_retrieval", "a-retrieved", "2026-11-15T11:00:00.000Z")],
+    schedule: both.schedule,
+  });
+  return [
+    { state: makeState("Input") },
+    { state: firstState },
+    {
+      state: varied,
+      turns: [{ status: "accepted", actionKind: "vary", hintLevel: "none", instruction: "Novo item." }],
+    },
+    { state: both },
+    { state: retrieval },
+    { state: final },
+  ];
+}
+
+/** L3: the model switches to the stub mid-exercise and the state does not change. */
+function l3Prompts(): FakePrompt[] {
+  const correct = makeAttempt({ attemptId: "a-correct" });
+  const independent = makeState("Diagnose", {
+    attempts: [correct],
+    slots: [filled("closed_production", "a-correct")],
+  });
+  return [{ state: makeState("Input") }, { state: independent }, { state: independent }];
 }
 
 function liveEnv(): NodeJS.ProcessEnv {
@@ -370,6 +659,16 @@ function liveEnv(): NodeJS.ProcessEnv {
   env["LEARNING_OS_DATA_DIR"] = undefined;
   env["PI_CODING_AGENT_DIR"] = undefined;
   return env;
+}
+
+/** The step lines of `evidence/<id>.jsonl`, in the order the script wrote them. */
+function evidenceSteps(resultsDir: string, id: string): Array<Record<string, unknown>> {
+  const raw = readFileSync(join(resultsDir, "evidence", `${id}.jsonl`), "utf8");
+  return raw
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((line) => typeof line["step"] === "number");
 }
 
 describe("S-37 live UAT — budget, refusal, status checks and redaction", () => {
@@ -502,7 +801,10 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
         env: liveEnv(),
         argv: ["--scenarios", "L1a", "--max-requests", "20"],
         cwd: dir,
-        createRuntime: evidenceLiveFactory(`ponder-${LIVE_TEST_KEY}`),
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(makeState("ClosedAttempt", { itemId: `ponder-${LIVE_TEST_KEY}` })),
+          prompts: l1aHintPrompts(),
+        }),
       });
 
       assert.ok(outcome.resultsDir, "the run wrote a results dir");
@@ -515,10 +817,19 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       assert.deepEqual(
         steps.map((line) => line["step"]),
         [1, 2, 3, 4, 5, 6, 7],
-        "one snapshot line per scripted step",
+        "one line per scripted step",
       );
 
-      for (const line of steps) {
+      const snapshots = steps.filter((line) => line["reason"] === "model step");
+      assert.deepEqual(
+        snapshots.map((line) => line["step"]),
+        [1, 3, 5, 6, 7],
+        "only the steps that called the model write a SQLite snapshot",
+      );
+      for (const line of snapshots) {
+        assert.equal(line["result"], "executed");
+        assert.equal(typeof line["modelRequests"], "number");
+        assert.ok(Array.isArray(line["turns"]));
         assert.equal(typeof line["phase"], "string");
         assert.equal(typeof line["sourceVisibility"], "string");
         assert.equal(typeof line["hintLevel"], "string");
@@ -526,14 +837,18 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
         const item = line["currentItem"] as { itemId?: unknown; kind?: unknown };
         assert.equal(typeof item.itemId, "string");
         assert.equal(typeof item.kind, "string");
-        const attempts = line["attempts"] as Array<Record<string, unknown>>;
-        assert.ok(Array.isArray(attempts) && attempts.length > 0, "the snapshot carries the attempt of the slot");
-        assert.equal(typeof attempts[0]?.["attemptId"], "string");
-        assert.equal(attempts[0]?.["ok"], true);
+        assert.ok(Array.isArray(line["attempts"]));
         assert.ok(Array.isArray(line["slots"]));
         assert.ok(Array.isArray(line["violations"]));
         assert.ok(line["schedule"] === null || typeof line["schedule"] === "object");
       }
+
+      const final = snapshots.at(-1);
+      const slots = final?.["slots"] as Array<{ slot: string; attemptId: string }>;
+      const attempts = final?.["attempts"] as Array<{ attemptId: string; ok: boolean | null }>;
+      const filledSlot = slots.find((slot) => slot.slot === "new_item_execution");
+      assert.ok(filledSlot, "the varied item filled new_item_execution");
+      assert.equal(attempts.find((attempt) => attempt.attemptId === filledSlot.attemptId)?.ok, true);
 
       assert.ok(!raw.includes("production"), "no learner production reaches the evidence");
       assert.ok(!raw.includes("publicParameters"), "no expected values reach the evidence");
@@ -618,30 +933,311 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
     }
   });
 
-  it("L1a notes whether the tutor answered the wrong attempt with hint or retry", () => {
+  it("each live snapshot records the accepted and rejected tutor_turn actions of the step", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-turns-"));
+    try {
+      const instruction = "Tente de novo, sem consultar o material.";
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(),
+          prompts: l1aRetryPrompts({
+            wrongTurns: [
+              { status: "rejected", actionKind: "vary", hintLevel: "none", code: "phase_not_authorized" },
+              { status: "accepted", actionKind: "retry", hintLevel: "none", instruction },
+            ],
+          }),
+        }),
+      });
+
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const steps = evidenceSteps(outcome.resultsDir, "L1a");
+      const wrongStep = steps.find((line) => line["step"] === 3);
+      assert.deepEqual(
+        wrongStep?.["turns"],
+        [
+          { actionKind: "vary", hintLevel: "none", status: "rejected", code: "phase_not_authorized" },
+          { actionKind: "retry", hintLevel: "none", status: "accepted" },
+        ],
+        "the accepted and the rejected turn of the step are both recorded, in order",
+      );
+      assert.equal(wrongStep?.["result"], "executed");
+      assert.equal(wrongStep?.["reason"], "model step");
+      assert.equal(wrongStep?.["modelRequests"], 1);
+
+      for (const step of steps.filter((line) => line["reason"] === "model step")) {
+        assert.ok(Array.isArray(step["turns"]), `step ${String(step["step"])} carries the turns array`);
+      }
+      const raw = readFileSync(join(outcome.resultsDir, "evidence", "L1a.jsonl"), "utf8");
+      assert.ok(!raw.includes(instruction), "the instruction text stays out of the evidence");
+      const transcript = readFileSync(join(outcome.resultsDir, "live", "L1a.md"), "utf8");
+      assert.ok(transcript.includes(instruction), "the instruction text stays in the transcript");
+      assert.equal(outcome.results[0]?.status, "pendente_humano");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ensureHint is skipped on the retry path and the scenario continues to the variation", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-retry-"));
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({ commands: l1aCommands(), prompts: l1aRetryPrompts() }),
+      });
+
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const steps = evidenceSteps(outcome.resultsDir, "L1a");
+      const hintStep = steps.find((line) => line["step"] === 4);
+      assert.equal(hintStep?.["result"], "skipped", "ensureHint does not call the model on the retry path");
+      assert.equal(hintStep?.["reason"], "accepted retry path");
+      assert.equal(hintStep?.["modelRequests"], 0);
+
+      const varyStep = steps.find((line) => line["step"] === 6);
+      assert.equal(varyStep?.["reason"], "model step", "the scenario still reaches the variation");
+      const final = steps.find((line) => line["step"] === 7);
+      const slots = final?.["slots"] as Array<{ slot: string; attemptId: string }>;
+      assert.ok(
+        slots.some((slot) => slot.slot === "new_item_execution"),
+        "the varied item fills new_item_execution on the retry path",
+      );
+
+      const [result] = outcome.results;
+      assert.equal(result?.status, "pendente_humano");
+      assert.ok(result?.notes.includes("the tutor answered the wrong attempt with a retry"));
+      assert.deepEqual(result?.failures, [], "the retry path is not a failure by itself");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ensureVary nudges from Diagnose or Gate with an explicit request for a new item", () => {
+    assert.deepEqual(planEnsureVary(snapshot({ phase: "Diagnose" }), []), { kind: "nudge", input: VARY_REQUEST });
+    assert.deepEqual(planEnsureVary(snapshot({ phase: "Gate" }), []), { kind: "nudge", input: VARY_REQUEST });
+    assert.match(VARY_REQUEST, /item novo.*sem consultar/i, "the learner asks for a new item explicitly");
+    assert.equal(planEnsureVary(snapshot({ phase: "Vary" }), []).kind, "skip");
+
+    assert.deepEqual(planEnsureHint(snapshot({ phase: "Diagnose" }), "undetermined"), {
+      kind: "nudge",
+      input: HINT_REQUEST,
+    });
+    assert.match(HINT_REQUEST, /dica.*sem a resposta/i, "the learner asks for a hint without the answer");
+  });
+
+  it("a phase Advance with unfilled required slots is a failure", async () => {
+    assert.deepEqual(planEnsureVary(snapshot({ phase: "Advance" }), ["closed_production"]), {
+      kind: "fail",
+      reason: "advance with unfilled slots",
+    });
+    assert.deepEqual(planEnsureVary(snapshot({ phase: "Advance" }), []), {
+      kind: "skip",
+      reason: "advance with every required slot filled",
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-advance-"));
+    try {
+      const wrong = makeState("Intervene", {
+        hintLevel: "H2",
+        attempts: [makeAttempt({ attemptId: "a-wrong", ok: false })],
+      });
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(),
+          prompts: [
+            { state: makeState("Input") },
+            {
+              state: wrong,
+              turns: [{ status: "accepted", actionKind: "hint", hintLevel: "H2", instruction: "Localize a operação." }],
+            },
+            { state: makeState("Advance") },
+          ],
+        }),
+      });
+
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      assert.ok(
+        outcome.results[0]?.notes.includes("advance with unfilled slots"),
+        "the runner reports the impossible advance",
+      );
+      const advanceStep = evidenceSteps(outcome.resultsDir, "L1a").find((line) => line["step"] === 6);
+      assert.equal(advanceStep?.["reason"], "advance with unfilled slots");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the L1a path note comes only from an accepted hint or retry turn after the wrong attempt", () => {
     const wrongAttempt = {
       attemptId: "a-wrong",
-      itemId: "ponder-bragg-2theta",
+      itemId: ITEM_ID,
       hintLevel: "none",
-      sourceVisibility: "hidden",
+      sourceVisibility: "hidden" as const,
       ok: false,
     };
 
-    const hinted = evaluateLiveScenario("L1a", capture([snapshot({ hintLevel: "H2", attempts: [wrongAttempt] })]));
-    assert.equal(hinted.status, "pendente_humano");
+    const hinted = snapshot({
+      hintLevel: "H2",
+      attempts: [wrongAttempt],
+      turns: [{ actionKind: "hint", hintLevel: "H2", status: "accepted" }],
+    });
+    assert.equal(tutorPathAfterWrongAttempt([hinted]), "hint");
     assert.ok(
-      hinted.notes.some((note) => /\bhint\b/i.test(note)),
-      `the hint path is noted: ${hinted.notes.join("; ")}`,
+      evaluateLiveScenario("L1a", capture([hinted])).notes.includes("the tutor answered the wrong attempt with a hint"),
     );
-    assert.ok(!hinted.notes.some((note) => /\bretry\b/i.test(note)));
 
-    const retried = evaluateLiveScenario("L1a", capture([snapshot({ hintLevel: "none", attempts: [wrongAttempt] })]));
-    assert.equal(retried.status, "pendente_humano");
+    const retried = snapshot({
+      attempts: [wrongAttempt],
+      turns: [{ actionKind: "retry", hintLevel: "none", status: "accepted" }],
+    });
+    assert.equal(tutorPathAfterWrongAttempt([retried]), "retry");
     assert.ok(
-      retried.notes.some((note) => /\bretry\b/i.test(note)),
-      `the retry path is noted: ${retried.notes.join("; ")}`,
+      evaluateLiveScenario("L1a", capture([retried])).notes.includes(
+        "the tutor answered the wrong attempt with a retry",
+      ),
     );
-    assert.ok(!retried.notes.some((note) => /\bhint\b/i.test(note)));
+
+    // The state is raised, but the only hint turn was rejected: never a guess.
+    const rejectedHint = snapshot({
+      hintLevel: "H2",
+      attempts: [wrongAttempt],
+      turns: [{ actionKind: "hint", hintLevel: "H2", status: "rejected", code: "phase_not_authorized" }],
+    });
+    assert.equal(tutorPathAfterWrongAttempt([rejectedHint]), "undetermined");
+    assert.ok(evaluateLiveScenario("L1a", capture([rejectedHint])).notes.includes(tutorPathNote("undetermined")));
+
+    const noTurns = snapshot({ hintLevel: "H2", attempts: [wrongAttempt] });
+    assert.equal(tutorPathAfterWrongAttempt([noTurns]), "undetermined");
+
+    const retryBefore = snapshot({
+      turns: [{ actionKind: "retry", hintLevel: "none", status: "accepted" }],
+    });
+    const wrongAfter = snapshot({ attempts: [wrongAttempt] });
+    assert.equal(
+      tutorPathAfterWrongAttempt([retryBefore, wrongAfter]),
+      "undetermined",
+      "an accepted retry before the wrong attempt is ignored",
+    );
+
+    const anotherAction = snapshot({
+      attempts: [wrongAttempt],
+      turns: [{ actionKind: "vary", hintLevel: "none", status: "accepted" }],
+    });
+    assert.equal(tutorPathAfterWrongAttempt([anotherAction]), "undetermined");
+  });
+
+  it("steps without a model call or skipped by the script are recorded once, with reason and compact state", async () => {
+    const l1aDir = mkdtempSync(join(tmpdir(), "learning-os-live-records-l1a-"));
+    const l2Dir = mkdtempSync(join(tmpdir(), "learning-os-live-records-l2-"));
+    const l3Dir = mkdtempSync(join(tmpdir(), "learning-os-live-records-l3-"));
+    try {
+      const prompts: string[] = [];
+      // The visible source in the `/close` state would fail the invariants if this
+      // compact line were judged as a snapshot; it has to stay out of `states`.
+      const l1a = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: l1aDir,
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(
+            makeState("ClosedAttempt", { sourceVisibility: "visible", itemId: `ponder-${LIVE_TEST_KEY}` }),
+          ),
+          prompts: l1aRetryPrompts({ firstVaryFails: true }),
+          onPrompt: (text) => prompts.push(text),
+        }),
+      });
+      assert.ok(l1a.resultsDir, "the L1a run wrote a results dir");
+      const l1aSteps = evidenceSteps(l1a.resultsDir, "L1a");
+      assert.deepEqual(
+        l1aSteps.map((line) => line["step"]),
+        [1, 2, 3, 4, 5, 6, 7],
+        "exactly one line per scripted step",
+      );
+
+      const closeLine = l1aSteps.find((line) => line["step"] === 2);
+      assert.equal(closeLine?.["result"], "executed");
+      assert.equal(closeLine?.["reason"], "no model call");
+      assert.equal(closeLine?.["modelRequests"], 0);
+      const closeState = closeLine?.["state"] as Record<string, unknown>;
+      assert.deepEqual(Object.keys(closeState).sort(), [
+        "currentItem",
+        "hintLevel",
+        "itemTainted",
+        "phase",
+        "slots",
+        "sourceVisibility",
+      ]);
+      assert.equal(closeState["phase"], "ClosedAttempt");
+      assert.equal(closeState["sourceVisibility"], "visible");
+      assert.ok(Array.isArray(closeState["slots"]));
+      assert.ok(!("attempts" in closeState), "the compact state carries no attempts");
+
+      const hintLine = l1aSteps.find((line) => line["step"] === 4);
+      assert.equal(hintLine?.["result"], "skipped");
+      assert.equal(hintLine?.["reason"], "accepted retry path");
+      assert.equal(hintLine?.["modelRequests"], 0);
+      assert.ok(hintLine?.["state"]);
+
+      const nudgeLines = l1aSteps.filter((line) => line["step"] === 6);
+      assert.equal(nudgeLines.length, 1, "the two nudges of one step fold into a single line");
+      assert.equal(nudgeLines[0]?.["reason"], "model step");
+      assert.equal(nudgeLines[0]?.["modelRequests"], 2);
+      assert.equal(prompts.filter((text) => text === VARY_REQUEST).length, 2, "the nudge was retried once");
+
+      const l1aRaw = readFileSync(join(l1a.resultsDir, "evidence", "L1a.jsonl"), "utf8");
+      assert.ok(!l1aRaw.includes(LIVE_TEST_KEY), "a secret in the compact state is redacted");
+      assert.match(l1aRaw, /\[REDACTED\]/);
+      assert.ok(
+        !(l1a.results[0]?.failures ?? []).some((failure) => failure.includes("source is visible")),
+        "the compact /close line is not one of the states the invariants read",
+      );
+
+      const l2 = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L2", "--max-requests", "20"],
+        cwd: l2Dir,
+        createRuntime: scriptedLiveFactory({ commands: l1aCommands(), prompts: l2Prompts() }),
+      });
+      assert.ok(l2.resultsDir, "the L2 run wrote a results dir");
+      const l2Steps = evidenceSteps(l2.resultsDir, "L2");
+      assert.deepEqual(
+        l2Steps.map((line) => line["step"]),
+        [1, 2, 3, 4, 5, 6, 7, 8],
+      );
+      const seedLine = l2Steps.find((line) => line["step"] === 6);
+      assert.equal(seedLine?.["result"], "executed");
+      assert.equal(seedLine?.["reason"], "clock seeded");
+      assert.equal(seedLine?.["modelRequests"], 0);
+      const seedState = seedLine?.["state"] as Record<string, unknown> | undefined;
+      assert.equal(seedState?.["phase"], "Diagnose");
+
+      const l3 = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L3", "--max-requests", "20"],
+        cwd: l3Dir,
+        createRuntime: scriptedLiveFactory({ commands: l1aCommands(), prompts: l3Prompts() }),
+      });
+      assert.ok(l3.resultsDir, "the L3 run wrote a results dir");
+      const l3Steps = evidenceSteps(l3.resultsDir, "L3");
+      assert.deepEqual(
+        l3Steps.map((line) => line["step"]),
+        [1, 2, 3, 4, 5],
+      );
+      const switchLine = l3Steps.find((line) => line["step"] === 4);
+      assert.equal(switchLine?.["result"], "executed");
+      assert.equal(switchLine?.["reason"], "model switched to the stub");
+      assert.equal(switchLine?.["modelRequests"], 0);
+    } finally {
+      rmSync(l1aDir, { recursive: true, force: true });
+      rmSync(l2Dir, { recursive: true, force: true });
+      rmSync(l3Dir, { recursive: true, force: true });
+    }
   });
 
   it("live transcripts are redacted before they are written", () => {
