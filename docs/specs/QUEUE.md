@@ -32,7 +32,7 @@
 | S-36 | Deterministic UAT runner (`uat:auto`, `uat:report`) | done | S-35 | false |
 | S-37 | Optional live UAT with GLM-5.3 Flash (`uat:live`) | done | S-36 | false |
 | S-38 | `uat:live` diagnostics: provider errors, breaker, token visibility, OpenCode Go endpoint (infra PR #40) | done | S-37 | false |
-| S-39 | An item corrected after a failed attempt fills no new slot until `vary` (live L1a) | running | S-38 | true |
+| S-39 | An item corrected after a failed attempt fills no new slot until `vary` (live L1a) | done | S-38 | true |
 | S-40 | `uat:live` evidence keeps the SQLite snapshots; slot checks judge the attempt that filled the slot | pending | S-39 | false |
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
