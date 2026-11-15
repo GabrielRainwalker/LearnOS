@@ -29,7 +29,7 @@
 | S-33 | A contest judges the exposure recorded at production; `reveal` counts only the current sitting (audit C-01, C-02) | done | S-32 | true |
 | S-34 | The varied item's public parameters reach the learner and the tutor (UAT survey) | done | S-33 | true |
 | S-35 | Extension commands never shadow or get shadowed by Pi built-ins (`/resume` → `/study-resume`) | done | S-34 | true |
-| S-36 | Deterministic UAT runner (`uat:auto`, `uat:report`) | pending | S-35 | false |
+| S-36 | Deterministic UAT runner (`uat:auto`, `uat:report`) | running | S-35 | false |
 | S-37 | Optional live UAT with GLM-5.3 Flash (`uat:live`) | pending | S-36 | false |
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
