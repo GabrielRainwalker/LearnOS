@@ -13,7 +13,7 @@
  * above H0 (or with the source visible) still fills nothing.
  */
 import { type Clock, systemClock } from "./controller.ts";
-import { isUnaided, slotForAttempt, taintedAtProduction } from "./policy.ts";
+import { correctedBefore, isUnaided, slotForAttempt, taintedAtProduction } from "./policy.ts";
 import type { ExerciseState } from "./types.ts";
 
 export type ContestKind = "verification" | "diagnosis";
@@ -142,10 +142,11 @@ export function decide(
  * a chance to fill its slot. Upholding the contest restores that chance, using
  * the same rules as `Harness.submitAttempt`: the source must have been hidden,
  * the hint must be unaided, the attempt must not already own a slot, its item
- * must not have been corrected under a hint above H0 before it was produced,
- * and the slot must be the one its phase earns (later retrieval excepted).
- * Upheld diagnosis contests clear the contested diagnosis without touching
- * slots.
+ * must not have been corrected before it was produced, and the slot must be
+ * the one its phase earns (later retrieval excepted). Upholding it also lifts
+ * the recorded failure — the earlier attempt no longer failed — so later
+ * attempts on the same item are not corrections (S-39). Upheld diagnosis
+ * contests clear the contested diagnosis without touching slots.
  */
 export function reapply(state: ExerciseState, contests: readonly Contest[] = []): ExerciseState {
   const next = structuredClone(state);
@@ -174,18 +175,29 @@ export function reapply(state: ExerciseState, contests: readonly Contest[] = [])
 
   for (const [index, attempt] of next.attempts.entries()) {
     if (!upheldVerifications.has(attempt.attemptId)) continue;
-    if (next.slots.some((slot) => slot.attemptId === attempt.attemptId)) continue;
-    if (attempt.sourceVisibility !== "hidden" || !isUnaided(attempt.hintLevel)) continue;
     // Only a failed verification can be overturned; a passing one already had
     // its chance when the harness recorded the attempt.
     if (attempt.verification?.ok !== false) continue;
+
+    // The contest upheld the production: the recorded verification is no longer
+    // a failure, so later attempts on the item are not correcting it (S-39).
+    attempt.verification = { ...attempt.verification, ok: true };
+
+    if (next.slots.some((slot) => slot.attemptId === attempt.attemptId)) continue;
+    if (attempt.sourceVisibility !== "hidden" || !isUnaided(attempt.hintLevel)) continue;
 
     // The attempt is judged exactly as it was produced: its own phase, its own
     // hint, and the item's taint at that moment. The taint recorded at
     // production wins; only an attempt written before migration 4 falls back to
     // inferring it from earlier attempts' hints.
     const tainted = taintedAtProduction(next.attempts, index);
-    const slot = slotForAttempt(next.target, attempt.phase, attempt.hintLevel, true, tainted);
+    const slot = slotForAttempt(
+      next.target,
+      attempt.phase,
+      attempt.hintLevel,
+      true,
+      tainted || correctedBefore(next.attempts, index),
+    );
     // A retrieval sitting is a distinct act: upholding its failed verification
     // never manufactures the later-retrieval slot.
     if (!slot || slot === "later_retrieval") continue;

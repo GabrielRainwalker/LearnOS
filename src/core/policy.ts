@@ -99,6 +99,22 @@ export function wasItemTaintedBefore(attempts: readonly Attempt[], index: number
 }
 
 /**
+ * True when an attempt before `index` on the same `itemId` failed verification
+ * (`verification.ok === false`). Such an item has just been corrected: a later
+ * attempt on it fills no slot, whatever its hint level. `vary`/`select_model`
+ * bind a new item and so end it. A contest that upholds the earlier failure
+ * (its stored verification becomes ok) lifts it, because the earlier attempt
+ * no longer failed.
+ */
+export function correctedBefore(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  return attempts
+    .slice(0, index)
+    .some((earlier) => earlier.itemId === attempt.itemId && earlier.verification?.ok === false);
+}
+
+/**
  * The taint the attempt at `index` met: `attempt.itemTaintedAtProduction` when
  * recorded, otherwise the legacy inference `wasItemTaintedBefore(attempts, index)`.
  * The recorded value is the only one that sees an exposure no attempt was

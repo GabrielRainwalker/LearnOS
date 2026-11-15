@@ -12,6 +12,7 @@ import { revealsExpectedValue } from "./leaks.ts";
 import {
   allowedActions,
   attemptsInCurrentSitting,
+  correctedBefore,
   hintRank,
   isProductionPhase,
   isUnaided,
@@ -171,9 +172,10 @@ export class Harness {
   /**
    * Replaces the live state with one produced by `reviews.decide`/`reapply` and
    * persists it. A contest decision can only add the slots an upheld
-   * verification earns by the same rule `reapply` uses, or clear a contested
-   * diagnosis: it can never change phase, source visibility, hint, schedule,
-   * taint, violations, the retrieval sitting, the current item or an attempt.
+   * verification earns by the same rule `reapply` uses, lift that attempt's
+   * recorded failure to ok, or clear a contested diagnosis: it can never change
+   * phase, source visibility, hint, schedule, taint, violations, the retrieval
+   * sitting, the current item or another attempt field.
    */
   adoptReviewedState(next: ExerciseState): void {
     if (next.sessionId !== this.state.sessionId) {
@@ -191,9 +193,18 @@ export class Harness {
       if (!live || !reviewed || reviewed.attemptId !== live.attemptId) {
         throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
       }
-      const { diagnosis: liveDiagnosis, ...liveRest } = live;
-      const { diagnosis: reviewedDiagnosis, ...reviewedRest } = reviewed;
+      const { diagnosis: liveDiagnosis, verification: liveVerification, ...liveRest } = live;
+      const { diagnosis: reviewedDiagnosis, verification: reviewedVerification, ...reviewedRest } = reviewed;
       if (JSON.stringify(liveRest) !== JSON.stringify(reviewedRest)) {
+        throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
+      }
+      // An upheld verification contest lifts the recorded failure: only `ok`
+      // may flip from false to true, with every recorded field unchanged.
+      const upheldVerification =
+        liveVerification?.ok === false &&
+        reviewedVerification?.ok === true &&
+        JSON.stringify({ ...liveVerification, ok: true }) === JSON.stringify(reviewedVerification);
+      if (!upheldVerification && JSON.stringify(liveVerification) !== JSON.stringify(reviewedVerification)) {
         throw new HarnessError("review_mismatch", "the reviewed state changed the attempts");
       }
       // A diagnosis may be cleared, never gained or changed.
@@ -286,7 +297,7 @@ export class Harness {
         attempt.phase,
         attempt.hintLevel,
         true,
-        taintedAtProduction(this.state.attempts, attemptIndex),
+        taintedAtProduction(this.state.attempts, attemptIndex) || correctedBefore(this.state.attempts, attemptIndex),
       );
       if (slot.slot !== expected) {
         throw new HarnessError(
@@ -365,6 +376,7 @@ export class Harness {
       ...(openRetrievalSessionId === null ? {} : { retrievalSessionId: openRetrievalSessionId }),
       createdAt: this.clock.now().toISOString(),
     };
+    const attemptIndex = this.state.attempts.length;
     this.state.attempts.push(attempt);
 
     const hintAtProduction = this.state.hintLevel;
@@ -374,7 +386,13 @@ export class Harness {
     this.state.retrievalSessionId = null;
     const candidate =
       retrievalSessionId === null
-        ? slotForAttempt(this.state.target, phaseWhenProduced, hintAtProduction, verification.ok, taintAtProduction)
+        ? slotForAttempt(
+            this.state.target,
+            phaseWhenProduced,
+            hintAtProduction,
+            verification.ok,
+            taintAtProduction || correctedBefore(this.state.attempts, attemptIndex),
+          )
         : null;
     let slotFilled: SlotKind | null = null;
     if (candidate && !this.hasSlot(candidate)) {
