@@ -28,7 +28,7 @@
 | S-32 | Hidden source: tool allow-list + invariant 4 in Pi (audit B-07, §6) | done | S-23 | true |
 | S-33 | A contest judges the exposure recorded at production; `reveal` counts only the current sitting (audit C-01, C-02) | done | S-32 | true |
 | S-34 | The varied item's public parameters reach the learner and the tutor (UAT survey) | done | S-33 | true |
-| S-35 | Extension commands never shadow or get shadowed by Pi built-ins (`/resume` → `/study-resume`) | running | S-34 | true |
+| S-35 | Extension commands never shadow or get shadowed by Pi built-ins (`/resume` → `/study-resume`) | review | S-34 | true |
 | S-36 | Deterministic UAT runner (`uat:auto`, `uat:report`) | pending | S-35 | false |
 | S-37 | Optional live UAT with GLM-5.3 Flash (`uat:live`) | pending | S-36 | false |
 
