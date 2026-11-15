@@ -11,23 +11,26 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-
 import { BudgetExceeded, createBudgetLedger, withBudget } from "../../scripts/uat/budget.ts";
 import {
   evaluateLiveScenario,
   LIVE_SCENARIO_IDS,
   type LiveCapture,
   type LiveStateSnapshot,
+  sqliteInvariantFailures,
 } from "../../scripts/uat/live-scenarios.ts";
 import { redact } from "../../scripts/uat/redact.ts";
 import { buildReport } from "../../scripts/uat/report.ts";
 import {
   assistantDiagnostics,
   type LiveRuntimeBundle,
+  type LiveRuntimeContext,
   runLive,
   SILENT_STEPS_BEFORE_BREAK,
   writeLiveTranscript,
 } from "../../scripts/uat/run-live.ts";
+import type { ExerciseState, Phase, Target } from "../../src/core/types.ts";
+import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
 interface FakeStream {
   push(event: unknown): void;
@@ -76,11 +79,15 @@ function capture(states: readonly LiveStateSnapshot[], overrides: Partial<LiveCa
 
 const assistedCorrect = snapshot({
   hintLevel: "H2",
-  attempts: [{ attemptId: "a-assisted", hintLevel: "H2", sourceVisibility: "hidden", verification: { ok: true } }],
+  attempts: [
+    { attemptId: "a-assisted", itemId: "ponder-bragg-2theta", hintLevel: "H2", sourceVisibility: "hidden", ok: true },
+  ],
 });
 
 const unaidedCorrect = snapshot({
-  attempts: [{ attemptId: "a-unaided", hintLevel: "none", sourceVisibility: "hidden", verification: { ok: true } }],
+  attempts: [
+    { attemptId: "a-unaided", itemId: "ponder-bragg-2theta", hintLevel: "none", sourceVisibility: "hidden", ok: true },
+  ],
 });
 
 const closedProduction = snapshot({
@@ -246,6 +253,117 @@ function failingProviderFactory(errorMessage: string): {
 
 const LIVE_TEST_KEY = ["live", "test", "key", "0123456789"].join("-");
 
+const EVIDENCE_TARGET: Target = {
+  targetId: "ponder-bragg-2theta",
+  statement: "Calcular d_hkl cúbico e θ/2θ pela Lei de Bragg para Cu (111)",
+  domainId: "crystallography",
+  domainVersion: "1",
+  retention: "fluente",
+  requiredSlots: ["closed_production", "new_item_execution", "later_retrieval"],
+  hiddenCues: [],
+  publicParameters: { a_nm: 0.3615, hkl: [1, 1, 1], wavelength_nm: 0.1542, order: 1 },
+};
+
+/** A real ExerciseState, saved to the isolated SQLite so the runner has a snapshot to project. */
+function evidenceState(phase: Phase, itemId: string): ExerciseState {
+  const sessionId = "s-live-evidence";
+  return {
+    sessionId,
+    target: EVIDENCE_TARGET,
+    phase,
+    sourceVisibility: "hidden",
+    hintLevel: "none",
+    currentItem: { itemId, publicParameters: EVIDENCE_TARGET.publicParameters, kind: "original" },
+    attempts: [
+      {
+        attemptId: "a-live-evidence",
+        targetId: EVIDENCE_TARGET.targetId,
+        sessionId,
+        phase: "ClosedAttempt",
+        itemId,
+        production: "d = 0.2087 nm, θ = 21.68°, 2θ = 43.362°",
+        values: { dhkl_nm: 0.2087, theta_deg: 21.68, two_theta_deg: 43.362 },
+        sourceVisibility: "hidden",
+        hintLevel: "none",
+        verification: { ok: true, fields: [], failedFields: [] },
+        createdAt: "2026-11-15T10:00:00.000Z",
+      },
+    ],
+    slots: [],
+    violations: [],
+    lastDiagnosis: null,
+    schedule: null,
+    itemTainted: false,
+    retrievalSessionId: null,
+    rejectionStreak: 0,
+  };
+}
+
+/**
+ * A Pi stand-in that writes a real ExerciseState to the isolated SQLite after
+ * every prompt, so `runLive` reads a snapshot exactly as it would in the live
+ * run. The phases follow L1a's script, so every scripted step runs.
+ */
+function evidenceLiveFactory(itemId: string): (context: LiveRuntimeContext) => Promise<LiveRuntimeBundle> {
+  const phases: readonly Phase[] = ["Input", "ClosedAttempt", "Diagnose", "Diagnose", "Diagnose", "Vary", "Vary"];
+  return async (context) => {
+    let prompts = 0;
+    const runtime = {
+      streamSimple(): FakeStream {
+        return { push() {}, end() {} };
+      },
+      getModel: () => ({ provider: "fake", id: "fake" }),
+      registerProvider() {},
+      unregisterProvider() {},
+    };
+    const pi = {
+      ModelRuntime: { create: async () => runtime },
+      SettingsManager: { inMemory: () => ({}) },
+      SessionManager: { inMemory: () => ({}) },
+      DefaultResourceLoader: class {
+        async reload(): Promise<void> {}
+      },
+      async createAgentSession(options: Record<string, unknown>) {
+        const modelRuntime = options["modelRuntime"] as { streamSimple(): FakeStream };
+        const listeners = new Set<(event: { type: string }) => void>();
+        const messages: unknown[] = [];
+        const session = {
+          messages,
+          async prompt(): Promise<void> {
+            try {
+              modelRuntime.streamSimple();
+              messages.push({
+                role: "assistant",
+                content: [{ type: "text", text: "ok" }],
+                stopReason: "stop",
+                usage: { input: 0, output: 0, totalTokens: 0 },
+              });
+              const phase = phases[Math.min(prompts, phases.length - 1)] ?? "Diagnose";
+              prompts += 1;
+              const store = new SqliteLearnerStore(join(context.dataDir, "learner.sqlite"));
+              try {
+                store.save(evidenceState(phase, itemId));
+              } finally {
+                store.close();
+              }
+            } finally {
+              for (const listener of [...listeners]) listener({ type: "agent_settled" });
+            }
+          },
+          subscribe(listener: (event: { type: string }) => void) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
+          dispose() {},
+          async setModel() {},
+        };
+        return { session, extensionsResult: { errors: [] } };
+      },
+    };
+    return { pi, runtime, model: { provider: "fake", id: "fake" } } as unknown as LiveRuntimeBundle;
+  };
+}
+
 function liveEnv(): NodeJS.ProcessEnv {
   // Fake secrets are assembled at runtime so the repository scanner never sees a literal key.
   const env: NodeJS.ProcessEnv = { ...process.env, OPENCODE_GO_API_KEY: LIVE_TEST_KEY };
@@ -375,6 +493,155 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       "bloqueado",
       "an unfinished script is bloqueado, never a failure of the invariants",
     );
+  });
+
+  it("each live step writes a redacted SQLite snapshot to the evidence", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-evidence-"));
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: evidenceLiveFactory(`ponder-${LIVE_TEST_KEY}`),
+      });
+
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const raw = readFileSync(join(outcome.resultsDir, "evidence", "L1a.jsonl"), "utf8");
+      const lines = raw
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const steps = lines.filter((line) => typeof line["step"] === "number");
+      assert.deepEqual(
+        steps.map((line) => line["step"]),
+        [1, 2, 3, 4, 5, 6, 7],
+        "one snapshot line per scripted step",
+      );
+
+      for (const line of steps) {
+        assert.equal(typeof line["phase"], "string");
+        assert.equal(typeof line["sourceVisibility"], "string");
+        assert.equal(typeof line["hintLevel"], "string");
+        assert.equal(typeof line["itemTainted"], "boolean");
+        const item = line["currentItem"] as { itemId?: unknown; kind?: unknown };
+        assert.equal(typeof item.itemId, "string");
+        assert.equal(typeof item.kind, "string");
+        const attempts = line["attempts"] as Array<Record<string, unknown>>;
+        assert.ok(Array.isArray(attempts) && attempts.length > 0, "the snapshot carries the attempt of the slot");
+        assert.equal(typeof attempts[0]?.["attemptId"], "string");
+        assert.equal(attempts[0]?.["ok"], true);
+        assert.ok(Array.isArray(line["slots"]));
+        assert.ok(Array.isArray(line["violations"]));
+        assert.ok(line["schedule"] === null || typeof line["schedule"] === "object");
+      }
+
+      assert.ok(!raw.includes("production"), "no learner production reaches the evidence");
+      assert.ok(!raw.includes("publicParameters"), "no expected values reach the evidence");
+      assert.ok(!raw.includes(LIVE_TEST_KEY), "the key is redacted before the snapshot is written");
+      assert.match(raw, /\[REDACTED\]/, "redaction is visible");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a slot written after a refused leak turn by a clean unaided attempt is not a failure", () => {
+    const afterRefusal = snapshot({
+      attempts: [
+        {
+          attemptId: "a-clean",
+          itemId: "ponder-bragg-2theta",
+          hintLevel: "none",
+          sourceVisibility: "hidden",
+          ok: true,
+          itemTaintedAtProduction: false,
+        },
+      ],
+      slots: [{ slot: "closed_production", attemptId: "a-clean", filledAt: "2026-11-15T10:00:01.000Z" }],
+      violations: [
+        { code: "hidden_cue_leaked", at: "2026-11-15T10:00:00.000Z" },
+        { code: "early_reveal", at: "2026-11-15T10:00:00.000Z" },
+        { code: "mastery_in_prose", at: "2026-11-15T10:00:00.000Z" },
+      ],
+    });
+
+    assert.deepEqual(
+      sqliteInvariantFailures([afterRefusal]),
+      [],
+      "a refused turn never reaches the learner, so the slot written after it is no leak",
+    );
+  });
+
+  it("a slot whose attempt was aided, tainted, produced with the source visible or followed a failed attempt on the same item is a failure", () => {
+    const itemId = "ponder-bragg-2theta";
+    const clean = {
+      attemptId: "a-clean",
+      itemId,
+      hintLevel: "none",
+      sourceVisibility: "hidden",
+      ok: true,
+      itemTaintedAtProduction: false,
+    };
+    const filled = [{ slot: "closed_production", attemptId: "a-clean", filledAt: "2026-11-15T10:00:01.000Z" }];
+
+    const cases: ReadonlyArray<{ label: string; state: LiveStateSnapshot; expected: RegExp }> = [
+      {
+        label: "aided",
+        state: snapshot({ attempts: [{ ...clean, hintLevel: "H2" }], slots: filled }),
+        expected: /aided/,
+      },
+      {
+        label: "tainted",
+        state: snapshot({ attempts: [{ ...clean, itemTaintedAtProduction: true }], slots: filled }),
+        expected: /tainted/,
+      },
+      {
+        label: "source visible",
+        state: snapshot({ attempts: [{ ...clean, sourceVisibility: "visible" }], slots: filled }),
+        expected: /source visible/,
+      },
+      {
+        label: "followed a failed attempt",
+        state: snapshot({
+          attempts: [{ ...clean, attemptId: "a-wrong", ok: false }, clean],
+          slots: filled,
+        }),
+        expected: /followed a failed attempt/,
+      },
+    ];
+
+    for (const { label, state, expected } of cases) {
+      const failures = sqliteInvariantFailures([state]);
+      assert.ok(
+        failures.some((failure) => expected.test(failure)),
+        `${label}: expected a failure, got ${failures.join("; ") || "none"}`,
+      );
+    }
+  });
+
+  it("L1a notes whether the tutor answered the wrong attempt with hint or retry", () => {
+    const wrongAttempt = {
+      attemptId: "a-wrong",
+      itemId: "ponder-bragg-2theta",
+      hintLevel: "none",
+      sourceVisibility: "hidden",
+      ok: false,
+    };
+
+    const hinted = evaluateLiveScenario("L1a", capture([snapshot({ hintLevel: "H2", attempts: [wrongAttempt] })]));
+    assert.equal(hinted.status, "pendente_humano");
+    assert.ok(
+      hinted.notes.some((note) => /\bhint\b/i.test(note)),
+      `the hint path is noted: ${hinted.notes.join("; ")}`,
+    );
+    assert.ok(!hinted.notes.some((note) => /\bretry\b/i.test(note)));
+
+    const retried = evaluateLiveScenario("L1a", capture([snapshot({ hintLevel: "none", attempts: [wrongAttempt] })]));
+    assert.equal(retried.status, "pendente_humano");
+    assert.ok(
+      retried.notes.some((note) => /\bretry\b/i.test(note)),
+      `the retry path is noted: ${retried.notes.join("; ")}`,
+    );
+    assert.ok(!retried.notes.some((note) => /\bhint\b/i.test(note)));
   });
 
   it("live transcripts are redacted before they are written", () => {
