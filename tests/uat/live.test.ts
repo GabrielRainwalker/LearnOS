@@ -551,7 +551,10 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       assert.equal(failing.sent, SILENT_STEPS_BEFORE_BREAK, "the breaker stopped before the budget was spent");
       const [result] = outcome.results;
       assert.equal(result?.status, "bloqueado");
-      assert.ok(result?.notes.some((note) => note.startsWith("disjuntor:")), "the breaker reason is recorded");
+      assert.ok(
+        result?.notes.some((note) => note.startsWith("disjuntor:")),
+        "the breaker reason is recorded",
+      );
       assert.ok(
         result?.notes.some((note) => note.includes("401 Unauthorized")),
         "the provider error is in the results",
