@@ -206,4 +206,31 @@ export const SCENARIOS: readonly UatScenario[] = [
       "the vary tutor_turn result and the widget never contain the expected value of the new item",
     ],
   },
+  // S-37 — live scenarios. Their proof is `npm run uat:live` (real Pi, real
+  // model, SQLite-only checks) plus H1–H3 in the human block; no deterministic
+  // test can stand in for them, so `tests` is empty by design.
+  {
+    id: "L1a",
+    title: "L1a Assistência: dica, acerto assistido, variação e acerto (sem agenda)",
+    tests: [],
+    human: "H2",
+  },
+  {
+    id: "L1b",
+    title: "L1b Fluência independente: acerto sem dica, variação e acerto (chega à agenda)",
+    tests: [],
+    human: "H3",
+  },
+  {
+    id: "L2",
+    title: "L2 Recuperação vencida com o relógio semeado",
+    tests: [],
+    human: "H1",
+  },
+  {
+    id: "L3",
+    title: "L3 Troca de modelo no meio do exercício",
+    tests: [],
+    human: "H1",
+  },
 ];
