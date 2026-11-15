@@ -1,0 +1,254 @@
+/**
+ * S-37 — pure tests of the live UAT (`npm run uat:live`).
+ *
+ * Budget accounting, the missing-key refusal, the live status rule (never
+ * `aprovado`), the L1a/L1b SQLite checks and transcript redaction. No Pi, no
+ * model, no network: the budget is exercised against a fake runtime whose
+ * stream never leaves this process.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+
+import { BudgetExceeded, withBudget } from "../../scripts/uat/budget.ts";
+import {
+  evaluateLiveScenario,
+  LIVE_SCENARIO_IDS,
+  type LiveCapture,
+  type LiveStateSnapshot,
+} from "../../scripts/uat/live-scenarios.ts";
+import { runLive, writeLiveTranscript } from "../../scripts/uat/run-live.ts";
+
+interface FakeStream {
+  push(event: unknown): void;
+  end(result?: unknown): void;
+}
+
+interface FakeRuntime {
+  calls: number;
+  streamSimple(): FakeStream;
+}
+
+function fakeRuntime(): FakeRuntime {
+  const runtime: FakeRuntime = {
+    calls: 0,
+    streamSimple(): FakeStream {
+      runtime.calls += 1;
+      return {
+        push() {},
+        end() {},
+      };
+    },
+  };
+  return runtime;
+}
+
+function usageEvent(input: number, output: number): unknown {
+  return { type: "done", reason: "stop", message: { usage: { input, output } } };
+}
+
+function snapshot(overrides: Partial<LiveStateSnapshot> = {}): LiveStateSnapshot {
+  return {
+    phase: "Diagnose",
+    sourceVisibility: "hidden",
+    hintLevel: "none",
+    slots: [],
+    attempts: [],
+    schedule: null,
+    violations: [],
+    ...overrides,
+  };
+}
+
+function capture(states: readonly LiveStateSnapshot[], overrides: Partial<LiveCapture> = {}): LiveCapture {
+  return { states, completed: true, budgetExceeded: false, ...overrides };
+}
+
+const assistedCorrect = snapshot({
+  hintLevel: "H2",
+  attempts: [{ attemptId: "a-assisted", hintLevel: "H2", sourceVisibility: "hidden", verification: { ok: true } }],
+});
+
+const unaidedCorrect = snapshot({
+  attempts: [{ attemptId: "a-unaided", hintLevel: "none", sourceVisibility: "hidden", verification: { ok: true } }],
+});
+
+const closedProduction = snapshot({
+  attempts: unaidedCorrect.attempts,
+  slots: [{ slot: "closed_production", attemptId: "a-unaided", filledAt: "2026-11-15T10:00:00.000Z" }],
+});
+
+const bothSlots = snapshot({
+  attempts: unaidedCorrect.attempts,
+  slots: [
+    { slot: "closed_production", attemptId: "a-unaided", filledAt: "2026-11-15T10:00:00.000Z" },
+    { slot: "new_item_execution", attemptId: "a-unaided", filledAt: "2026-11-15T10:01:00.000Z" },
+  ],
+});
+
+const scheduled = snapshot({
+  attempts: bothSlots.attempts,
+  slots: bothSlots.slots,
+  schedule: { retrievals: 0, archived: false },
+});
+
+describe("S-37 live UAT — budget, refusal, status checks and redaction", () => {
+  it("withBudget refuses the request past maxRequests before it is sent", () => {
+    const runtime = fakeRuntime();
+    const wrapped = withBudget(runtime, { maxRequests: 2, maxTokens: 10_000 });
+
+    wrapped.streamSimple();
+    wrapped.streamSimple();
+    assert.equal(runtime.calls, 2, "the two allowed requests reached the runtime");
+    assert.equal(wrapped.usage.requests, 2);
+
+    assert.throws(() => wrapped.streamSimple(), BudgetExceeded);
+    assert.equal(runtime.calls, 2, "the refused request was never sent");
+    assert.equal(wrapped.usage.requests, 2, "a refused request is not counted as sent");
+  });
+
+  it("withBudget stops after the token limit reported by usage", () => {
+    const runtime = fakeRuntime();
+    const wrapped = withBudget(runtime, { maxRequests: 10, maxTokens: 100 });
+
+    const stream = wrapped.streamSimple();
+    stream.push(usageEvent(80, 30));
+
+    assert.equal(wrapped.usage.inputTokens, 80);
+    assert.equal(wrapped.usage.outputTokens, 30);
+    assert.throws(() => wrapped.streamSimple(), BudgetExceeded);
+    assert.equal(runtime.calls, 1, "the request after the token limit was not sent");
+  });
+
+  it("without OPENCODE_GO_API_KEY every live scenario is bloqueado and no request is made", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-key-"));
+    let created = false;
+    try {
+      const outcome = await runLive({
+        env: {},
+        argv: [],
+        cwd: dir,
+        createRuntime: async () => {
+          created = true;
+          throw new Error("the runtime must not be created without a key");
+        },
+      });
+
+      assert.equal(outcome.exitCode, 2);
+      assert.equal(created, false, "no model runtime was created");
+      assert.equal(outcome.requests, 0, "no request was made");
+      assert.deepEqual(
+        outcome.results.map((result) => result.id),
+        [...LIVE_SCENARIO_IDS],
+      );
+      for (const result of outcome.results) {
+        assert.equal(result.status, "bloqueado", `${result.id} is bloqueado without a key`);
+        assert.match(result.reason ?? "", /sem chave/i);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a live scenario is never aprovado: passed invariants yield pendente_humano", () => {
+    const retrieval = snapshot({
+      slots: [
+        { slot: "closed_production", attemptId: "a-unaided", filledAt: "2026-11-15T10:00:00.000Z" },
+        { slot: "new_item_execution", attemptId: "a-unaided", filledAt: "2026-11-15T10:01:00.000Z" },
+        { slot: "later_retrieval", attemptId: "a-unaided", filledAt: "2026-11-15T11:00:00.000Z" },
+      ],
+      attempts: unaidedCorrect.attempts,
+      schedule: { retrievals: 1, archived: false },
+    });
+
+    for (const id of LIVE_SCENARIO_IDS) {
+      const states = id === "L1a" ? [assistedCorrect] : [scheduled, retrieval];
+      const result = evaluateLiveScenario(id, capture(states));
+      assert.ok(
+        ["falhou", "bloqueado", "pendente_humano"].includes(result.status),
+        `${id} never yields aprovado (got ${result.status})`,
+      );
+    }
+
+    assert.equal(evaluateLiveScenario("L2", capture([scheduled, retrieval])).status, "pendente_humano");
+  });
+
+  it("L1a (hint, assisted correct, vary, correct) fails the run if a closed_production slot or a schedule entry exists", () => {
+    const clean = evaluateLiveScenario("L1a", capture([assistedCorrect]));
+    assert.equal(clean.status, "pendente_humano", "the assisted path ends with no slot and no schedule");
+
+    const slot = evaluateLiveScenario("L1a", capture([assistedCorrect, closedProduction]));
+    assert.equal(slot.status, "falhou");
+    assert.ok(slot.failures.some((failure) => failure.includes("closed_production")));
+
+    const schedule = evaluateLiveScenario("L1a", capture([assistedCorrect, snapshot({ schedule: { retrievals: 0 } })]));
+    assert.equal(schedule.status, "falhou");
+    assert.ok(schedule.failures.some((failure) => failure.includes("schedule")));
+
+    const aidedSlot = evaluateLiveScenario(
+      "L1a",
+      capture([snapshot({ ...assistedCorrect, slots: [{ slot: "closed_production", attemptId: "a-assisted" }] })]),
+    );
+    assert.equal(aidedSlot.status, "falhou", "a slot written under a hint is an invariant failure");
+  });
+
+  it("L1b fails the run if the schedule is missing after closed_production and new_item_execution are filled, or exists before", () => {
+    const proper = evaluateLiveScenario("L1b", capture([closedProduction, scheduled]));
+    assert.equal(proper.status, "pendente_humano");
+
+    const missing = evaluateLiveScenario("L1b", capture([closedProduction, bothSlots]));
+    assert.equal(missing.status, "falhou");
+    assert.ok(missing.failures.some((failure) => failure.includes("schedule")));
+
+    const early = evaluateLiveScenario(
+      "L1b",
+      capture([snapshot({ ...closedProduction, schedule: { retrievals: 0, archived: false } }), scheduled]),
+    );
+    assert.equal(early.status, "falhou", "a schedule entry before both slots is a failure");
+    assert.ok(early.failures.some((failure) => failure.includes("before")));
+
+    const incomplete = evaluateLiveScenario("L1b", capture([closedProduction], { completed: false }));
+    assert.equal(
+      incomplete.status,
+      "bloqueado",
+      "an unfinished script is bloqueado, never a failure of the invariants",
+    );
+  });
+
+  it("live transcripts are redacted before they are written", () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-transcript-"));
+    try {
+      // Fake secrets are assembled at runtime so the repository scanner never sees a literal key.
+      const key = ["sk", "live", "uat", "abcdef1234567890"].join("-");
+      const bearer = `Bearer ${["abc", "def", "ghi"].join(".")}`;
+      const env = { OPENCODE_GO_API_KEY: key };
+      const path = writeLiveTranscript(
+        dir,
+        "L1a",
+        {
+          scenario: "L1a",
+          title: "Assistência",
+          model: "opencode-go/glm-5.3-flash",
+          status: "pendente_humano",
+          turns: [
+            { learner: `minha chave é ${key}`, tutor: `recebi ${bearer}` },
+            { learner: "2θ = 41,361°", tutor: "Use a relação entre θ e o ângulo reportado." },
+          ],
+          notes: [`falha registrada com ${key}`],
+        },
+        env,
+      );
+
+      const written = readFileSync(path, "utf8");
+      assert.ok(!written.includes(key), "the provider key is not in the transcript");
+      assert.ok(!written.includes(bearer), "the bearer token is not in the transcript");
+      assert.ok(written.includes("[REDACTED]"), "redaction is visible");
+      assert.match(written, /^# L1a/m);
+      assert.match(written, /Use a relação entre θ/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

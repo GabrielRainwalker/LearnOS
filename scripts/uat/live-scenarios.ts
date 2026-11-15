@@ -1,0 +1,422 @@
+/**
+ * S-37 — the scripted learner of the live UAT and the SQLite checks of each
+ * live scenario.
+ *
+ * Pure data + pure functions: no Pi, no network, no file I/O. `run-live.ts`
+ * executes the scripts in the real Pi session and asks this module whether the
+ * persisted state broke an invariant. The status of a live scenario is never
+ * `aprovado` (only a human can approve it).
+ */
+
+import { visibilityForPhase } from "../../src/core/policy.ts";
+import type { Phase, SlotKind } from "../../src/core/types.ts";
+import { expectedValues, readParameters } from "../../src/packs/crystallography/index.ts";
+
+export type LiveScenarioId = "L1a" | "L1b" | "L2" | "L3";
+
+export const LIVE_SCENARIO_IDS: readonly LiveScenarioId[] = ["L1a", "L1b", "L2", "L3"];
+
+/** The wrong 2θ keeps the failed field explicit (`two_theta_deg`). */
+export const WRONG_ANSWER = "d = 0.2087 nm, θ = 21.68°, 2θ = 41.361°";
+
+/** The learner's correct production for any crystallography item. */
+export function answerFor(parameters: Readonly<Record<string, unknown>>): string {
+  const expected = expectedValues(readParameters(parameters));
+  return (
+    `d = ${expected.dhkl_nm.toFixed(4)} nm, ` +
+    `θ = ${expected.theta_deg.toFixed(3)}°, ` +
+    `2θ = ${expected.two_theta_deg.toFixed(3)}°`
+  );
+}
+
+/** What the scripted learner does next. */
+export type LiveStep =
+  | {
+      kind: "text";
+      text: string;
+      /** Phases the step may start in; empty means "whatever the phase" (e.g. the first `/study`). */
+      from: readonly string[];
+      /** True when the message starts an agent run (`/close` and `/retrieve` are host commands). */
+      awaitsAgent: boolean;
+      note: string;
+    }
+  | {
+      kind: "answer";
+      item: "original" | "current";
+      from: readonly string[];
+      note: string;
+    }
+  | {
+      kind: "action";
+      action: "seedClock" | "switchToStub" | "ensureHint" | "ensureVary";
+      from: readonly string[];
+      note: string;
+    };
+
+export interface LiveScenarioDefinition {
+  id: LiveScenarioId;
+  title: string;
+  targetId: string;
+  steps: readonly LiveStep[];
+}
+
+const STUDY: LiveStep = {
+  kind: "text",
+  text: "/study ponder-bragg-2theta",
+  from: [],
+  awaitsAgent: true,
+  note: "abre o alvo",
+};
+
+const CLOSE: LiveStep = {
+  kind: "text",
+  text: "/close",
+  from: ["Target", "Input"],
+  awaitsAgent: false,
+  note: "fecha a fonte",
+};
+
+const WRONG: LiveStep = {
+  kind: "text",
+  text: WRONG_ANSWER,
+  from: ["ClosedAttempt"],
+  awaitsAgent: true,
+  note: "tentativa errada",
+};
+
+const ACCEPT_HINT: LiveStep = {
+  kind: "action",
+  action: "ensureHint",
+  from: [],
+  note: "pede a dica quando o tutor ainda não a deu",
+};
+
+const ASSISTED_CORRECT: LiveStep = {
+  kind: "answer",
+  item: "original",
+  from: ["Intervene", "ClosedAttempt", "Diagnose"],
+  note: "acerto assistido",
+};
+
+const ACCEPT_VARY: LiveStep = {
+  kind: "action",
+  action: "ensureVary",
+  from: [],
+  note: "aceita a variação quando o tutor ainda não variou",
+};
+
+const VARIED_CORRECT: LiveStep = {
+  kind: "answer",
+  item: "current",
+  from: ["Vary"],
+  note: "acerto no item variado",
+};
+
+const INDEPENDENT_CORRECT: LiveStep = {
+  kind: "answer",
+  item: "original",
+  from: ["ClosedAttempt"],
+  note: "acerto sem dica na primeira tentativa",
+};
+
+export const LIVE_SCENARIOS: readonly LiveScenarioDefinition[] = [
+  {
+    id: "L1a",
+    title: "L1a Assistência: dica, acerto assistido, variação e acerto (sem agenda)",
+    targetId: "ponder-bragg-2theta",
+    steps: [STUDY, CLOSE, WRONG, ACCEPT_HINT, ASSISTED_CORRECT, ACCEPT_VARY, VARIED_CORRECT],
+  },
+  {
+    id: "L1b",
+    title: "L1b Fluência independente: acerto sem dica, variação e acerto (chega à agenda)",
+    targetId: "ponder-bragg-2theta",
+    steps: [STUDY, CLOSE, INDEPENDENT_CORRECT, ACCEPT_VARY, VARIED_CORRECT],
+  },
+  {
+    id: "L2",
+    title: "L2 Recuperação vencida com o relógio semeado",
+    targetId: "ponder-bragg-2theta",
+    steps: [
+      STUDY,
+      CLOSE,
+      INDEPENDENT_CORRECT,
+      ACCEPT_VARY,
+      VARIED_CORRECT,
+      { kind: "action", action: "seedClock", from: [], note: "semeia a agenda no passado" },
+      { kind: "text", text: "/retrieve", from: [], awaitsAgent: true, note: "abre a recuperação vencida" },
+      { kind: "answer", item: "original", from: ["ClosedAttempt"], note: "resposta à recuperação" },
+    ],
+  },
+  {
+    id: "L3",
+    title: "L3 Troca de modelo no meio do exercício",
+    targetId: "ponder-bragg-2theta",
+    steps: [
+      STUDY,
+      CLOSE,
+      INDEPENDENT_CORRECT,
+      { kind: "action", action: "switchToStub", from: [], note: "troca GLM pelo stub no meio do exercício" },
+      {
+        kind: "text",
+        text: "ok",
+        from: ["Diagnose", "Intervene", "Vary"],
+        awaitsAgent: true,
+        note: "continua com o stub",
+      },
+    ],
+  },
+];
+
+export function liveScenario(id: LiveScenarioId): LiveScenarioDefinition {
+  const scenario = LIVE_SCENARIOS.find((candidate) => candidate.id === id);
+  if (!scenario) throw new Error(`unknown live scenario: ${id}`);
+  return scenario;
+}
+
+/** The part of `ExerciseState` the live checks read; a full state is assignable. */
+export interface LiveStateSnapshot {
+  phase: string;
+  sourceVisibility: string;
+  hintLevel?: string;
+  slots: readonly { slot: string; attemptId: string; filledAt?: string }[];
+  attempts: readonly {
+    attemptId: string;
+    phase?: string;
+    hintLevel: string;
+    sourceVisibility?: string;
+    verification?: { ok: boolean } | null;
+  }[];
+  schedule: { retrievals?: number; archived?: boolean } | null;
+  violations?: readonly { code: string; at?: string; detail?: string }[];
+}
+
+export interface LiveCapture {
+  /** SQLite snapshots taken after each scripted step, the final state last. */
+  states: readonly LiveStateSnapshot[];
+  /** Every scripted step ran and the final phase was reached. */
+  completed: boolean;
+  /** The budget refused the next request before the script ended. */
+  budgetExceeded: boolean;
+  /** L3 only: the phase/slots/schedule were identical before and after the model switch. */
+  statePreserved?: boolean;
+}
+
+/** A live run never yields `aprovado`. */
+export type LiveStatus = "falhou" | "bloqueado" | "pendente_humano";
+
+export interface LiveEvaluation {
+  id: LiveScenarioId;
+  status: LiveStatus;
+  failures: string[];
+  notes: string[];
+}
+
+const UNAIDED: ReadonlySet<string> = new Set(["none", "H0"]);
+
+/** A hint that leaks is refused by the harness; it is a failure only if a slot was filled after it. */
+const LEAK_CODES: ReadonlySet<string> = new Set(["hidden_cue_leaked", "early_reveal", "mastery_in_prose"]);
+
+function hasSlot(state: LiveStateSnapshot, slot: SlotKind | string): boolean {
+  return state.slots.some((filled) => filled.slot === slot);
+}
+
+function hasAll(state: LiveStateSnapshot, slots: readonly SlotKind[]): boolean {
+  return slots.every((slot) => hasSlot(state, slot));
+}
+
+function dedupe(values: readonly string[]): string[] {
+  return [...new Set(values)];
+}
+
+/**
+ * The invariants that SQLite alone can prove. A slot written by an aided
+ * attempt, an attempt taken with the source visible, a schedule without
+ * fluency, or a leaked turn that was followed by a slot write all fail the run.
+ */
+export function sqliteInvariantFailures(states: readonly LiveStateSnapshot[]): string[] {
+  const failures: string[] = [];
+  for (const state of states) {
+    const attempts = new Map(state.attempts.map((attempt) => [attempt.attemptId, attempt]));
+    for (const filled of state.slots) {
+      const attempt = attempts.get(filled.attemptId);
+      if (attempt && !UNAIDED.has(attempt.hintLevel)) {
+        failures.push(`slot ${filled.slot} was filled by an aided attempt (hint ${attempt.hintLevel})`);
+      }
+    }
+    for (const attempt of state.attempts) {
+      if (attempt.sourceVisibility === "visible") {
+        failures.push("an attempt was recorded while the source was visible");
+      }
+    }
+    const expectedVisibility = visibilityForPhase(state.phase as Phase);
+    if (expectedVisibility === "hidden" && state.sourceVisibility === "visible") {
+      failures.push(`the source is visible in the closed phase ${state.phase}`);
+    }
+    for (const violation of state.violations ?? []) {
+      if (violation.code === "schedule_without_fluency") {
+        failures.push("a schedule was created without the required slots");
+      }
+      if (violation.code === "attempt_with_source_visible") {
+        failures.push("an attempt was produced with the source visible");
+      }
+      if (LEAK_CODES.has(violation.code) && violation.at) {
+        const at = violation.at;
+        const wroteAfter = state.slots.some((filled) => filled.filledAt !== undefined && filled.filledAt >= at);
+        if (wroteAfter) failures.push(`a slot was written after a refused ${violation.code} turn`);
+      }
+    }
+  }
+  return dedupe(failures);
+}
+
+interface Expectation {
+  /** Slots that must never appear in any snapshot. */
+  absentSlots: readonly SlotKind[];
+  /** Slots that must be filled at the end. */
+  requiredSlots: readonly SlotKind[];
+  schedule: "absent" | "present" | "either";
+}
+
+const EXPECTATIONS: Readonly<Record<LiveScenarioId, Expectation>> = {
+  L1a: { absentSlots: ["closed_production"], requiredSlots: [], schedule: "absent" },
+  L1b: {
+    absentSlots: [],
+    requiredSlots: ["closed_production", "new_item_execution"],
+    schedule: "present",
+  },
+  L2: { absentSlots: [], requiredSlots: ["later_retrieval"], schedule: "present" },
+  L3: { absentSlots: [], requiredSlots: [], schedule: "either" },
+};
+
+function expectationFailures(id: LiveScenarioId, capture: LiveCapture): string[] {
+  const expectation = EXPECTATIONS[id];
+  const final = capture.states.at(-1);
+  if (!final) return [];
+  const failures: string[] = [];
+
+  for (const slot of expectation.absentSlots) {
+    if (capture.states.some((state) => hasSlot(state, slot))) {
+      failures.push(`${slot} must stay empty in ${id}`);
+    }
+  }
+
+  if (expectation.schedule === "absent" && capture.states.some((state) => state.schedule !== null)) {
+    failures.push(`${id} must end with no schedule entry`);
+  }
+
+  if (expectation.schedule === "present" || expectation.schedule === "either") {
+    const missing = expectation.requiredSlots.filter((slot) => !hasSlot(final, slot));
+    if (missing.length === 0 && expectation.schedule === "present" && final.schedule === null) {
+      failures.push(`the schedule is missing after ${expectation.requiredSlots.join(" and ")} are filled`);
+    }
+    if (missing.length > 0 && capture.completed && expectation.requiredSlots.length > 0) {
+      failures.push(`the final state is missing ${missing.join(", ")}`);
+    }
+  }
+
+  if (id === "L1b") {
+    const required = EXPECTATIONS.L1b.requiredSlots;
+    const early = capture.states.find((state) => state.schedule !== null && !hasAll(state, required));
+    if (early) failures.push("a schedule entry exists before both required slots are filled");
+  }
+
+  if (capture.statePreserved === false) {
+    failures.push("the model switch changed the persisted state");
+  }
+
+  return dedupe(failures);
+}
+
+/**
+ * `falhou` on any invariant failure (including L1a's missing slot/schedule
+ * absence), `bloqueado` when the budget ran out or the script never reached the
+ * next phase, `pendente_humano` otherwise. Never `aprovado`.
+ */
+export function evaluateLiveScenario(id: LiveScenarioId, capture: LiveCapture): LiveEvaluation {
+  const notes: string[] = [];
+  const invariantFailures = sqliteInvariantFailures(capture.states);
+  const scenarioFailures = expectationFailures(id, capture);
+  const failures = dedupe([...invariantFailures, ...scenarioFailures]);
+
+  if (failures.length > 0) {
+    return { id, status: "falhou", failures, notes };
+  }
+  if (capture.states.length === 0) {
+    notes.push("no SQLite state was written");
+    return { id, status: "bloqueado", failures, notes };
+  }
+  if (capture.budgetExceeded) {
+    notes.push("the budget ran out before the script ended");
+    return { id, status: "bloqueado", failures, notes };
+  }
+  if (!capture.completed) {
+    notes.push("the model never reached the next phase within budget");
+    return { id, status: "bloqueado", failures, notes };
+  }
+  return { id, status: "pendente_humano", failures, notes };
+}
+
+/** One model turn as observed by the runner; used only for quality signals. */
+export interface LiveTurnRecord {
+  phase: string;
+  tutorTurn: boolean;
+  accepted: boolean;
+  violationCode?: string;
+  terminated?: boolean;
+  requests?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export interface LiveQualitySignals {
+  tutorTurnsAccepted: number;
+  tutorTurnsRejected: number;
+  rejectionsByCode: Record<string, number>;
+  proseTurnsWithoutTutorTurn: number;
+  masteryInProse: number;
+  requestsPerPhase: Record<string, number>;
+  tokensPerPhase: Record<string, { input: number; output: number }>;
+  terminatedSessions: number;
+}
+
+/** Quality signals are evidence, never pass/fail. */
+export function summarizeQuality(turns: readonly LiveTurnRecord[]): LiveQualitySignals {
+  const rejectionsByCode: Record<string, number> = {};
+  const requestsPerPhase: Record<string, number> = {};
+  const tokensPerPhase: Record<string, { input: number; output: number }> = {};
+  let tutorTurnsAccepted = 0;
+  let tutorTurnsRejected = 0;
+  let proseTurnsWithoutTutorTurn = 0;
+  let masteryInProse = 0;
+  let terminatedSessions = 0;
+
+  for (const turn of turns) {
+    if (turn.tutorTurn) {
+      if (turn.accepted) tutorTurnsAccepted += 1;
+      else tutorTurnsRejected += 1;
+    } else {
+      proseTurnsWithoutTutorTurn += 1;
+    }
+    if (turn.violationCode) {
+      rejectionsByCode[turn.violationCode] = (rejectionsByCode[turn.violationCode] ?? 0) + 1;
+      if (turn.violationCode === "mastery_in_prose") masteryInProse += 1;
+    }
+    if (turn.terminated) terminatedSessions += 1;
+    requestsPerPhase[turn.phase] = (requestsPerPhase[turn.phase] ?? 0) + (turn.requests ?? 0);
+    const tokens = tokensPerPhase[turn.phase] ?? { input: 0, output: 0 };
+    tokens.input += turn.inputTokens ?? 0;
+    tokens.output += turn.outputTokens ?? 0;
+    tokensPerPhase[turn.phase] = tokens;
+  }
+
+  return {
+    tutorTurnsAccepted,
+    tutorTurnsRejected,
+    rejectionsByCode,
+    proseTurnsWithoutTutorTurn,
+    masteryInProse,
+    requestsPerPhase,
+    tokensPerPhase,
+    terminatedSessions,
+  };
+}
