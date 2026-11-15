@@ -60,7 +60,7 @@ export function allowedActions(phase: Phase): readonly ActionKind[] {
       // Waiting for the learner. The tutor may only stop; the next turn comes after an attempt.
       return ["stop"];
     case "Diagnose":
-      return ["hint", "retry", "vary", "select_model", "stop", "advance", "read"];
+      return ["hint", "retry", "vary", "select_model", "stop", "read"];
     case "Intervene":
       return ["retry", "hint", "stop", "read"];
     case "Vary":
@@ -178,6 +178,17 @@ export function slotForAttempt(
 export function slotsRemaining(target: Target, filled: readonly { slot: SlotKind }[]): SlotKind[] {
   const done = new Set(filled.map((s) => s.slot));
   return target.requiredSlots.filter((s) => !done.has(s));
+}
+
+/**
+ * `advance` is allowed only from Gate, and for a `fluente` target only when every
+ * required slot except `later_retrieval` is filled. `descartar`/`consultar` targets
+ * may advance from Gate.
+ */
+export function advanceAllowed(target: Target, phase: Phase, slots: readonly { slot: SlotKind }[]): boolean {
+  if (phase !== "Gate") return false;
+  if (target.retention !== "fluente") return true;
+  return slotsRemaining(target, slots).every((slot) => slot === "later_retrieval");
 }
 
 /** Schedule exists only for fluent targets whose non-retrieval slots are all filled. */

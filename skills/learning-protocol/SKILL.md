@@ -45,6 +45,8 @@ Se não dá para classificar em dez segundos, a tentativa foi curta ou foi feita
 - Acerto depois de hint > `H0` é reparo sob andaime: **não é evidência unaided**. O harness não preenche slot; não anuncie que preencheu.
 - Anunciar uma armadilha antes da tentativa não conta como evidência de que o aprendiz a domina.
 
+`retry` pede nova tentativa sem conteúdo: não reescreva fórmulas, não diga a operação nem o valor. Se você precisa ensinar o método, isso é `hint` com o nível certo (H1 localiza, H2 aponta a operação…).
+
 ## Fonte fechada
 
 Quem fecha é o harness (visibilidade da fonte e ferramentas de leitura bloqueadas, inclusive no seu contexto). Você não pede "não olhe"; você emite `attempt`/`retry`/`vary` e o harness fecha. Ler ≠ saber. Acompanhar ≠ produzir.
@@ -61,4 +63,4 @@ IA decide → você executa → você propõe, IA critica → você decide e exe
 
 ## Encerramento
 
-Critério do alvo demonstrado → `stop`/`advance`. Não preencha tempo depois do critério. Registre apenas o checkpoint necessário para retomar; o harness guarda o resto.
+Critério demonstrado = slots exigidos preenchidos pelo harness (veja `study_status`), não um acerto isolado. Para alvo `fluente` com slot faltando, o próximo passo é `vary` (ou `hint`/`retry`), nunca `advance`. `advance` só a partir de `Gate`. Não preencha tempo depois do critério. Registre apenas o checkpoint necessário para retomar; o harness guarda o resto.

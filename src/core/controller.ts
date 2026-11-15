@@ -10,6 +10,7 @@
 import type { DomainPack } from "../packs/pack.ts";
 import { revealsExpectedValue } from "./leaks.ts";
 import {
+  advanceAllowed,
   allowedActions,
   attemptsInCurrentSitting,
   correctedBefore,
@@ -585,15 +586,24 @@ export class Harness {
     const phase = this.state.phase;
     const target = this.state.target;
 
+    if (narratesMastery(turn.instruction)) {
+      errors.push("instruction narrates mastery; the harness writes slots, not prose");
+      return this.reject("mastery_in_prose", errors);
+    }
     if (!allowedActions(phase).includes(turn.actionKind)) {
       errors.push(
         `action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${allowedActions(phase).join(", ")})`,
       );
       return this.reject("phase_not_authorized", errors);
     }
-    if (narratesMastery(turn.instruction)) {
-      errors.push("instruction narrates mastery; the harness writes slots, not prose");
-      return this.reject("mastery_in_prose", errors);
+    if (turn.actionKind === "advance" && !advanceAllowed(target, phase, this.state.slots)) {
+      const missing = slotsRemaining(target, this.state.slots).filter((slot) => slot !== "later_retrieval");
+      errors.push(
+        missing.length > 0
+          ? `advance for a '${target.retention}' target from phase '${phase}' requires the slots: ${missing.join(", ")}`
+          : `advance is authorized only from Gate (current phase '${phase}')`,
+      );
+      return this.reject("phase_not_authorized", errors);
     }
     // A cue is never acceptable while the source is about to be hidden, whatever
     // the action; a hint with `reveal` is the only turn allowed to state a value.
