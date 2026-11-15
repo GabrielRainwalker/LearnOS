@@ -221,8 +221,11 @@ function failingProviderFactory(errorMessage: string): {
         },
         getToolDefinition(name: string) {
           if (name !== "study_status") return undefined;
+          const phase = phases[Math.max(0, counts.prompts - 1)];
           return {
-            execute: async () => ({ content: [], details: { phase: phases[Math.max(0, counts.prompts - 1)] } }),
+            execute: async () => {
+              return { content: [], details: { phase } };
+            },
           };
         },
         dispose() {},
@@ -232,7 +235,9 @@ function failingProviderFactory(errorMessage: string): {
     },
   };
   return {
-    factory: async () => ({ pi, runtime, model: { provider: "fake", id: "fake" } }) as unknown as LiveRuntimeBundle,
+    factory: async () => {
+      return { pi, runtime, model: { provider: "fake", id: "fake" } } as unknown as LiveRuntimeBundle;
+    },
     get sent() {
       return counts.sent;
     },
@@ -504,7 +509,7 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
     const openCodeKey = ["oc", "sk", "Zx9Qw8Er7Ty6Ui5Op4"].join("_");
     const redacted = redact(`401 invalid api key ${openCodeKey} for opencode-go`, {});
     assert.ok(!redacted.includes(openCodeKey), "the oc_sk key is gone");
-    assert.match(redacted, /\[REDACTED\]/);
+    assert.ok(redacted.includes("[REDACTED]"), "the key is replaced by the redaction marker");
     assert.match(redacted, /for opencode-go/, "the rest of the message is kept");
   });
 
@@ -559,7 +564,10 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       assert.ok(outcome.resultsDir);
       assert.equal(result?.transcriptPath, join("live", "L1a.md"), "the transcript path is relative to the results");
       const transcript = readFileSync(join(outcome.resultsDir, "live", "L1a.md"), "utf8");
-      assert.match(transcript, /Erro do provedor:\*\* error: 401 Unauthorized/);
+      assert.ok(
+        transcript.includes("**Erro do provedor:** error: 401 Unauthorized"),
+        "the provider error is in the transcript",
+      );
       const evidence = readFileSync(join(outcome.resultsDir, "evidence", "L1a.jsonl"), "utf8");
       assert.match(evidence, /401 Unauthorized/);
       for (const text of [transcript, evidence, readFileSync(join(outcome.resultsDir, "UAT_RESULTADOS.md"), "utf8")]) {
