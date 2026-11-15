@@ -26,6 +26,17 @@ export interface HumanAnswer {
 
 export type HumanAnswers = Readonly<Record<string, HumanAnswer>>;
 
+/** All of H1-H4 scored (`concluida`) is not the same as the human UAT being approved. */
+export type HumanEvaluation = "pendente" | "concluida";
+
+/** The explicit, final human call, read from the `decisao` key of `human.json`. */
+export interface HumanDecision {
+  resultado: "aprovado" | "reprovado";
+  obs?: string;
+}
+
+export type HumanOverall = "pendente" | "aprovado" | "reprovado";
+
 export interface ScenarioReport {
   id: string;
   title: string;
@@ -49,7 +60,14 @@ export interface HumanItemReport {
 export interface UatReport {
   generatedAt: string;
   meta: Record<string, unknown>;
-  humanOverall: "pendente" | "aprovado";
+  /** Are all of H1-H4 scored? Says nothing about approval. */
+  humanEvaluation: HumanEvaluation;
+  /** The recorded human decision, or null while there is none. */
+  humanDecision: HumanDecision | null;
+  /** `aprovado`/`reprovado` only with a complete evaluation AND an explicit decision; otherwise `pendente`. */
+  humanOverall: HumanOverall;
+  /** Scores of 1-2 are surfaced next to the decision, never turned into one. */
+  humanWarnings: string[];
   human: HumanItemReport[];
   scenarios: ScenarioReport[];
 }
@@ -59,6 +77,7 @@ export interface BuildReportInput {
   tap: ReadonlyMap<string, TestStatus>;
   evidence?: Readonly<Record<string, readonly unknown[]>>;
   answers?: HumanAnswers;
+  decision?: HumanDecision | null;
   liveAvailable?: boolean;
   logPath?: string;
   generatedAt?: string;
@@ -207,20 +226,56 @@ export function humanItemsReport(answers: HumanAnswers = {}, liveAvailable = fal
   });
 }
 
-/** The overall line is "aprovado" only when every human item is answered. */
-export function overallHumanStatus(answers: HumanAnswers = {}, liveAvailable = false): "pendente" | "aprovado" {
+/** `concluida` when every human item is scored (and H1-H3 have their live transcripts). */
+export function humanEvaluationStatus(answers: HumanAnswers = {}, liveAvailable = false): HumanEvaluation {
   return humanItemsReport(answers, liveAvailable).every((item) => item.status === "respondido")
-    ? "aprovado"
+    ? "concluida"
     : "pendente";
+}
+
+/**
+ * The overall human line. Scores alone never approve: it is `pendente` until the
+ * evaluation is complete AND a human recorded an explicit decision. A decision
+ * recorded before the evaluation is complete is ignored.
+ */
+export function overallHumanStatus(
+  answers: HumanAnswers = {},
+  liveAvailable = false,
+  decision?: HumanDecision | null,
+): HumanOverall {
+  if (humanEvaluationStatus(answers, liveAvailable) !== "concluida") return "pendente";
+  return decision?.resultado ?? "pendente";
+}
+
+const LOW_SCORE = 2;
+
+/** One line per scored item at or below 2/5, shown beside the decision. */
+export function humanWarnings(answers: HumanAnswers = {}, liveAvailable = false): string[] {
+  return humanItemsReport(answers, liveAvailable)
+    .filter((item) => item.status === "respondido" && item.nota !== null && item.nota <= LOW_SCORE)
+    .map((item) => `${item.id}: nota ${item.nota}/5`);
+}
+
+/** A scenario with a human item is approved or failed only by the overall human decision, never by a score. */
+function scenarioStatusWithDecision(status: UatStatus, scenario: UatScenario, overall: HumanOverall): UatStatus {
+  if (status !== "aprovado" || !scenario.human) return status;
+  if (overall === "aprovado") return "aprovado";
+  return overall === "reprovado" ? "falhou" : "pendente_humano";
 }
 
 export function buildReport(input: BuildReportInput): UatReport {
   const answers = input.answers ?? {};
   const liveAvailable = input.liveAvailable ?? false;
+  const decision = input.decision ?? null;
+  const overall = overallHumanStatus(answers, liveAvailable, decision);
   const scenarios: ScenarioReport[] = SCENARIOS.map((scenario) => ({
     id: scenario.id,
     title: scenario.title,
-    status: statusForScenario(scenario, input.tap, scenarioHumanAnswered(scenario, answers, liveAvailable)),
+    status: scenarioStatusWithDecision(
+      statusForScenario(scenario, input.tap, scenarioHumanAnswered(scenario, answers, liveAvailable)),
+      scenario,
+      overall,
+    ),
     human: scenario.human ?? null,
     tests: testResultsFor(scenario, input.tap),
     evidence: input.evidence?.[scenario.id] ?? [],
@@ -230,7 +285,10 @@ export function buildReport(input: BuildReportInput): UatReport {
   return {
     generatedAt: input.generatedAt ?? new Date().toISOString(),
     meta: input.meta ?? {},
-    humanOverall: overallHumanStatus(answers, liveAvailable),
+    humanEvaluation: humanEvaluationStatus(answers, liveAvailable),
+    humanDecision: decision,
+    humanOverall: overall,
+    humanWarnings: humanWarnings(answers, liveAvailable),
     human: humanItemsReport(answers, liveAvailable),
     scenarios,
   };
@@ -251,7 +309,7 @@ function statusPtBr(status: UatStatus): string {
 
 function metaLine(report: UatReport): string {
   const meta = report.meta;
-  const fields = ["commit", "piVersion", "node", "os", "model", "startedAt", "endedAt"]
+  const fields = ["commit", "piVersion", "node", "os", "model", "startedAt", "endedAt", "exitCode"]
     .filter((key) => meta[key] !== undefined)
     .map((key) => `${key}: ${String(meta[key])}`);
   return fields.join(" · ");
@@ -263,7 +321,11 @@ export function renderMarkdown(report: UatReport): string {
   const meta = metaLine(report);
   if (meta) lines.push(meta, "");
   lines.push(`Gerado em ${report.generatedAt}.`, "");
-  lines.push(`**UAT humana: ${report.humanOverall}**`, "");
+  const evaluation = report.humanEvaluation === "concluida" ? "concluída" : "pendente";
+  lines.push(
+    `**UAT humana: ${report.humanOverall}** · avaliação: ${evaluation} · decisão final: ${report.humanDecision?.resultado ?? "pendente"}`,
+    "",
+  );
 
   if (report.meta.blockedReason !== undefined) {
     lines.push(`> Bloqueado: ${String(report.meta.blockedReason)}`, "");
@@ -293,11 +355,23 @@ export function renderMarkdown(report: UatReport): string {
     lines.push(`| (${item.id}) ${escapeCell(item.title)} | ${nota} | ${escapeCell(obs)} |`);
   }
   lines.push("");
-  lines.push(
-    report.humanOverall === "pendente"
-      ? "A UAT humana continua pendente até que todos os itens acima sejam respondidos em `uat-results/human.json`."
-      : "Todos os itens humanos estão respondidos.",
-  );
+  lines.push(`**Avaliação:** ${evaluation}.`, "");
+  for (const warning of report.humanWarnings) lines.push(`> Atenção — ${warning}`, "");
+  if (report.humanEvaluation !== "concluida") {
+    lines.push(
+      "A UAT humana continua pendente até que todos os itens acima sejam respondidos em `uat-results/human.json`.",
+    );
+    if (report.humanDecision) {
+      lines.push("", "A decisão registrada foi ignorada: a avaliação ainda não está concluída.");
+    }
+  } else if (report.humanDecision) {
+    const obs = report.humanDecision.obs ? ` — ${escapeCell(report.humanDecision.obs)}` : "";
+    lines.push(`**Decisão final (humana):** ${report.humanDecision.resultado}${obs}`);
+  } else {
+    lines.push(
+      'Avaliação concluída, mas a UAT humana segue pendente: notas não aprovam. Registre `"decisao": { "resultado": "aprovado" | "reprovado" }` em `uat-results/human.json`.',
+    );
+  }
   lines.push("");
 
   return lines.join("\n");
@@ -330,7 +404,21 @@ function readJson(path: string): Record<string, unknown> | undefined {
   }
 }
 
-function readHumanAnswers(dir: string, cwd: string, env: NodeJS.ProcessEnv): HumanAnswers {
+interface HumanFile {
+  answers: HumanAnswers;
+  decision: HumanDecision | null;
+}
+
+function readHumanDecision(raw: Record<string, unknown>, env: NodeJS.ProcessEnv): HumanDecision | null {
+  const value = raw.decisao;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (record.resultado !== "aprovado" && record.resultado !== "reprovado") return null;
+  const obs = typeof record.obs === "string" ? redact(record.obs, env) : undefined;
+  return obs === undefined ? { resultado: record.resultado } : { resultado: record.resultado, obs };
+}
+
+function readHumanFile(dir: string, cwd: string, env: NodeJS.ProcessEnv): HumanFile {
   const candidates = [
     join(cwd, "uat-results", "human.json"),
     join(dirname(dir), "human.json"),
@@ -342,6 +430,7 @@ function readHumanAnswers(dir: string, cwd: string, env: NodeJS.ProcessEnv): Hum
     if (!raw) continue;
     const answers: Record<string, HumanAnswer> = {};
     for (const [id, value] of Object.entries(raw)) {
+      if (id === "decisao") continue;
       if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
       const record = value as Record<string, unknown>;
       const nota = record.nota;
@@ -349,9 +438,9 @@ function readHumanAnswers(dir: string, cwd: string, env: NodeJS.ProcessEnv): Hum
       const obs = typeof record.obs === "string" ? redact(record.obs, env) : undefined;
       answers[id] = obs === undefined ? { nota } : { nota, obs };
     }
-    return answers;
+    return { answers, decision: readHumanDecision(raw, env) };
   }
-  return {};
+  return { answers: {}, decision: null };
 }
 
 function readEvidence(dir: string, env: NodeJS.ProcessEnv): Record<string, unknown[]> {
@@ -391,11 +480,13 @@ export function generateReport(options: GenerateReportOptions = {}): UatReport {
 
   const meta = readJson(join(dir, "meta.json")) ?? {};
   const tapText = existsSync(join(dir, "tap.txt")) ? readFileSync(join(dir, "tap.txt"), "utf8") : "";
+  const human = readHumanFile(dir, cwd, env);
   const report = buildReport({
     meta,
     tap: parseTap(redact(tapText, env)),
     evidence: readEvidence(join(dir, "evidence"), env),
-    answers: readHumanAnswers(dir, cwd, env),
+    answers: human.answers,
+    decision: human.decision,
     liveAvailable: hasLiveTranscripts(join(dir, "live")),
     logPath: join(dir, "run.log"),
   });

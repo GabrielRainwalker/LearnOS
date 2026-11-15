@@ -3,7 +3,7 @@
  * report. No Pi, no model, no SQLite: this file is part of `npm test`.
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -12,16 +12,19 @@ import { makeIsolatedDirs } from "../../scripts/uat/isolation.ts";
 import { redact } from "../../scripts/uat/redact.ts";
 import {
   buildReport,
+  generateReport,
   type HumanAnswers,
+  humanEvaluationStatus,
   humanItemsReport,
   overallHumanStatus,
   parseTap,
   renderMarkdown,
+  reportExitCode,
   scenarioHumanAnswered,
   statusForScenario,
   type TestStatus,
 } from "../../scripts/uat/report.ts";
-import { buildChildEnv } from "../../scripts/uat/run-auto.ts";
+import { buildChildEnv, resolveExitCode } from "../../scripts/uat/run-auto.ts";
 import { HUMAN_ITEMS, SCENARIOS, type UatScenario } from "../../scripts/uat/scenarios.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
 
@@ -148,7 +151,9 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
     assert.equal(overallHumanStatus(allButLast, true), "pendente");
 
     const all = answers({ H1: 4, H2: 5, H3: 4, H4: 5 });
-    assert.equal(overallHumanStatus(all, true), "aprovado");
+    assert.equal(humanEvaluationStatus(all, true), "concluida");
+    assert.equal(overallHumanStatus(all, true), "pendente", "scores alone never approve");
+    assert.equal(overallHumanStatus(all, true, { resultado: "aprovado" }), "aprovado");
 
     // H1–H3 need the live transcripts of S-37, even when human.json has notes.
     assert.equal(overallHumanStatus(all, false), "pendente");
@@ -162,6 +167,121 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       ["H1", "H2", "H3", "H4"],
       "the human block holds the four items",
     );
+  });
+
+  it("a complete evaluation is not an approval: only an explicit human decision approves, whatever the scores", () => {
+    const humanScenario = SCENARIOS.find((candidate) => candidate.human !== undefined);
+    assert.ok(humanScenario?.human, "the manifest has a human scenario");
+    const tap = new Map<string, TestStatus>(
+      SCENARIOS.flatMap((scenario) => scenario.tests).map((name) => [name, "passed"]),
+    );
+    const statusOfHumanScenario = (report: ReturnType<typeof buildReport>): string | undefined =>
+      report.scenarios.find((scenario) => scenario.id === humanScenario.id)?.status;
+
+    // Every item scored 1/5: the evaluation is complete, the human UAT is still pendente.
+    const worst = answers({ H1: 1, H2: 1, H3: 1, H4: 1 });
+    assert.equal(humanEvaluationStatus(worst, true), "concluida");
+    assert.equal(overallHumanStatus(worst, true), "pendente");
+    const undecided = buildReport({ tap, answers: worst, liveAvailable: true });
+    assert.equal(undecided.humanEvaluation, "concluida");
+    assert.equal(undecided.humanDecision, null);
+    assert.equal(undecided.humanOverall, "pendente");
+    assert.equal(statusOfHumanScenario(undecided), "pendente_humano", "a 1/5 never approves the scenario");
+    assert.deepEqual(undecided.humanWarnings, ["H1: nota 1/5", "H2: nota 1/5", "H3: nota 1/5", "H4: nota 1/5"]);
+    assert.match(renderMarkdown(undecided), /UAT humana: pendente/);
+    assert.match(renderMarkdown(undecided), /notas não aprovam/);
+
+    // 5/5 everywhere is not an approval either.
+    const best = answers({ H1: 5, H2: 5, H3: 5, H4: 5 });
+    assert.equal(buildReport({ tap, answers: best, liveAvailable: true }).humanOverall, "pendente");
+
+    // A recorded decision is what counts; it is shown next to the warnings, never derived from them.
+    const approved = buildReport({
+      tap,
+      answers: worst,
+      liveAvailable: true,
+      decision: { resultado: "aprovado", obs: "aceito com ressalvas" },
+    });
+    assert.equal(approved.humanOverall, "aprovado");
+    assert.equal(statusOfHumanScenario(approved), "aprovado");
+    assert.ok(approved.humanWarnings.length > 0, "low scores stay visible beside the decision");
+    assert.match(renderMarkdown(approved), /Decisão final \(humana\):\*\* aprovado/);
+
+    const rejected = buildReport({ tap, answers: best, liveAvailable: true, decision: { resultado: "reprovado" } });
+    assert.equal(rejected.humanOverall, "reprovado");
+    assert.equal(statusOfHumanScenario(rejected), "falhou");
+    assert.equal(reportExitCode(rejected), 1);
+
+    // A decision written before the evaluation is complete is ignored.
+    const early = buildReport({
+      tap,
+      answers: answers({ H1: 5 }),
+      liveAvailable: true,
+      decision: { resultado: "aprovado" },
+    });
+    assert.equal(early.humanEvaluation, "pendente");
+    assert.equal(early.humanOverall, "pendente");
+    assert.equal(statusOfHumanScenario(early), "pendente_humano");
+    assert.match(renderMarkdown(early), /decisão registrada foi ignorada/);
+
+    // Without the live transcripts H1-H3 stay pendente, so no decision can approve.
+    assert.equal(overallHumanStatus(best, false, { resultado: "aprovado" }), "pendente");
+  });
+
+  it("human.json carries the decision under `decisao`; a bare score file never approves", () => {
+    const dir = mkdtempSync(join(tmpdir(), "uat-human-"));
+    try {
+      const resultsDir = join(dir, "uat-results", "run");
+      mkdirSync(join(resultsDir, "live"), { recursive: true });
+      writeFileSync(join(resultsDir, "live", "transcript.md"), "# live\n", "utf8");
+      writeFileSync(join(resultsDir, "meta.json"), JSON.stringify({ exitCode: 0 }), "utf8");
+      writeFileSync(join(resultsDir, "tap.txt"), "", "utf8");
+      const notes = { H1: { nota: 2 }, H2: { nota: 2 }, H3: { nota: 2 }, H4: { nota: 2 } };
+
+      writeFileSync(join(dir, "uat-results", "human.json"), JSON.stringify(notes), "utf8");
+      const scored = generateReport({ dir: resultsDir, cwd: dir, env: {} });
+      assert.equal(scored.humanEvaluation, "concluida");
+      assert.equal(scored.humanOverall, "pendente");
+
+      writeFileSync(
+        join(dir, "uat-results", "human.json"),
+        JSON.stringify({ ...notes, decisao: { resultado: "aprovado", obs: "ok" } }),
+        "utf8",
+      );
+      const decided = generateReport({ dir: resultsDir, cwd: dir, env: {} });
+      assert.equal(decided.humanOverall, "aprovado");
+      assert.deepEqual(decided.humanDecision, { resultado: "aprovado", obs: "ok" });
+
+      writeFileSync(
+        join(dir, "uat-results", "human.json"),
+        JSON.stringify({ ...notes, decisao: { resultado: "talvez" } }),
+        "utf8",
+      );
+      assert.equal(generateReport({ dir: resultsDir, cwd: dir, env: {} }).humanOverall, "pendente");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a non-zero exit code of the test subprocess fails uat:auto even when every mapped test passed", () => {
+    const tap = new Map<string, TestStatus>(
+      SCENARIOS.flatMap((scenario) => scenario.tests).map((name) => [name, "passed"]),
+    );
+    const clean = buildReport({ tap, meta: { exitCode: 1 } });
+    assert.equal(
+      clean.scenarios.filter((scenario) => scenario.status === "falhou" || scenario.status === "bloqueado").length,
+      0,
+      "the report alone sees no failure",
+    );
+    assert.equal(reportExitCode(clean), 0);
+
+    assert.equal(resolveExitCode(0, clean), 0, "exit 0 and a clean report succeeds");
+    assert.equal(resolveExitCode(1, clean), 1, "exit 1 fails despite a clean report");
+    assert.equal(resolveExitCode(7, clean), 1, "any non-zero code fails");
+    assert.equal(resolveExitCode(null, clean), 1, "a killed or unspawnable subprocess fails");
+
+    const failed = buildReport({ tap: new Map() });
+    assert.equal(resolveExitCode(0, failed), 1, "exit 0 with a failing report still fails");
   });
 
   it("redact removes env secrets and bearer tokens from logs and evidence", () => {

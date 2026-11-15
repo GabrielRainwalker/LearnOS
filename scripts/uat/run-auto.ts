@@ -171,10 +171,24 @@ function blockedRun(reason: string): number {
   return 2;
 }
 
-function printSummary(report: UatReport): void {
+/**
+ * The process exit code of `uat:auto`. A test process that did not exit 0 (a crash,
+ * a signal, a failure outside any mapped test) fails the run even when every mapped
+ * test in the TAP passed; otherwise the report decides.
+ */
+export function resolveExitCode(childStatus: number | null, report: UatReport): number {
+  if (childStatus !== 0) return 1;
+  return reportExitCode(report);
+}
+
+function printSummary(report: UatReport, childStatus: number | null = 0): void {
   const failed = report.scenarios.filter((scenario) => scenario.status === "falhou" || scenario.status === "bloqueado");
+  const childNote =
+    childStatus === 0
+      ? ""
+      : `; subprocesso de testes terminou com ${childStatus === null ? "sinal/erro" : `código ${childStatus}`}`;
   process.stdout.write(
-    `${failed.length === 0 ? "UAT automática sem falhas" : `${failed.length} cenário(s) falhou/bloqueou`}; ` +
+    `${failed.length === 0 ? "UAT automática sem falhas" : `${failed.length} cenário(s) falhou/bloqueou`}${childNote}; ` +
       `UAT humana: ${report.humanOverall}.\n`,
   );
 }
@@ -238,8 +252,8 @@ export async function main(): Promise<number> {
   rmSync(dirs.root, { recursive: true, force: true });
 
   const report = generateReport({ dir: resultsDir });
-  printSummary(report);
-  return reportExitCode(report);
+  printSummary(report, child.status);
+  return resolveExitCode(child.status, report);
 }
 
 const ENTRY = resolve(process.argv[1] ?? "");
