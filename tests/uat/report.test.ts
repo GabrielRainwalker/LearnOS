@@ -10,7 +10,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { makeIsolatedDirs } from "../../scripts/uat/isolation.ts";
 import { redact } from "../../scripts/uat/redact.ts";
-import { buildChildEnv } from "../../scripts/uat/run-auto.ts";
 import {
   buildReport,
   type HumanAnswers,
@@ -22,6 +21,7 @@ import {
   statusForScenario,
   type TestStatus,
 } from "../../scripts/uat/report.ts";
+import { buildChildEnv } from "../../scripts/uat/run-auto.ts";
 import { HUMAN_ITEMS, SCENARIOS, type UatScenario } from "../../scripts/uat/scenarios.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
 
@@ -203,7 +203,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       LEARNING_OS_DATA_DIR: "/real/learner/data",
       PI_CODING_AGENT_DIR: "/real/home/.pi/agent",
       Path: "/usr/bin",
-      SystemRoot: "C:\Windows",
+      SystemRoot: "C:/Windows",
       TEMP: "/tmp",
       HOME: "/home/learner",
       UNRELATED_SETTING: "dropped-too",
@@ -233,7 +233,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
     }
 
     assert.equal(child["Path"], "/usr/bin", "PATH keeps the parent's own spelling");
-    assert.equal(child["SystemRoot"], "C:\Windows");
+    assert.equal(child["SystemRoot"], "C:/Windows");
     assert.equal(child["TEMP"], "/tmp");
     assert.equal(child["HOME"], "/home/learner");
     assert.equal(child["LEARNING_OS_RUNTIME_TESTS"], "1");
