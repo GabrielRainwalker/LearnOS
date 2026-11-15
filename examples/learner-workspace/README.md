@@ -7,6 +7,11 @@ npm install -g --ignore-scripts @earendil-works/pi-coding-agent   # uma vez
 cp models.json ~/.pi/agent/models.json                             # Kimi K3 + OpenCode Go
 export KIMI_API_KEY=...            # PowerShell: $env:KIMI_API_KEY="..."
 export OPENCODE_GO_API_KEY=...     # opcional
+```
+
+No `models.json`, `apiKey` usa a sintaxe `$NOME` (o Pi 1.5 trata `NOME` sem `$` como texto literal e o enviaria como credencial).
+
+```bash
 cd examples/learner-workspace
 pi                                 # instala o pacote git declarado em .pi/settings.json
 ```

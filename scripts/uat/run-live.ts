@@ -261,7 +261,8 @@ function readPiVersion(entry: string): string | undefined {
 
 /**
  * Writes only the `opencode-go` provider from the example workspace into the
- * isolated agent dir. The `apiKey` field is the env var *name*; the key itself
+ * isolated agent dir. The `apiKey` field is `$OPENCODE_GO_API_KEY` (Pi 1.5 interpolation;
+ * a bare name is a literal string and would be sent as the credential); the key itself
  * is never copied.
  */
 function writeModelsConfig(agentDir: string, cwd: string): void {
