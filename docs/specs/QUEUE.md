@@ -26,8 +26,11 @@
 | S-22 | Accepted strong hint taints the item at once (audit B-02) | done | S-21 | true |
 | S-23 | `adoptReviewedState` accepts only what a contest can change (audit B-03) | done | S-22 | true |
 | S-32 | Hidden source: tool allow-list + invariant 4 in Pi (audit B-07, §6) | done | S-23 | true |
+| S-33 | A contest judges the exposure recorded at production; `reveal` counts only the current sitting (audit C-01, C-02) | pending | S-32 | true |
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
+
+Follow-up audit 2026-11-14 (night): S-21/S-22/S-23/S-32 verified, no Critical/High open. S-33 closes the two Médio findings C-01 (taint recorded on the attempt, migration 4) and C-02 (`reveal` counts the current sitting); optional before the UAT, serial after S-32 because it edits `src/core/controller.ts`.
 
 Done: M0 scaffold (core types, policy, controller, crystallography pack, ponder fixture) — on branch `v2/pi`.
 
