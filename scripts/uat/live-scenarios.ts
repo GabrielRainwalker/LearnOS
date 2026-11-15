@@ -173,21 +173,56 @@ export function liveScenario(id: LiveScenarioId): LiveScenarioDefinition {
   return scenario;
 }
 
+/** One attempt as the live evidence projects it: no production, no values, no expected parameters. */
+export interface LiveAttemptSnapshot {
+  attemptId: string;
+  itemId?: string;
+  phase?: string;
+  hintLevel: string;
+  sourceVisibility?: string;
+  ok?: boolean | null;
+  itemTaintedAtProduction?: boolean | null;
+}
+
 /** The part of `ExerciseState` the live checks read; a full state is assignable. */
 export interface LiveStateSnapshot {
+  /** 1-based scripted step; present on the per-step evidence line. */
+  step?: number;
   phase: string;
   sourceVisibility: string;
   hintLevel?: string;
+  itemTainted?: boolean;
+  currentItem?: { itemId: string; kind: string };
   slots: readonly { slot: string; attemptId: string; filledAt?: string }[];
+  attempts: readonly LiveAttemptSnapshot[];
+  schedule: { dueAt?: string; retrievals?: number; archived?: boolean } | null;
+  violations?: readonly { code: string; at?: string }[];
+}
+
+/**
+ * One redacted snapshot appended to `evidence/<id>.jsonl` after every step. It
+ * names the attempt behind each filled slot and carries no learner production
+ * and no expected values.
+ */
+export interface LiveStepSnapshot {
+  step: number;
+  phase: string;
+  sourceVisibility: string;
+  hintLevel: string;
+  itemTainted: boolean;
+  currentItem: { itemId: string; kind: string };
   attempts: readonly {
     attemptId: string;
-    phase?: string;
+    itemId: string;
+    phase: string;
     hintLevel: string;
-    sourceVisibility?: string;
-    verification?: { ok: boolean } | null;
+    sourceVisibility: string;
+    ok: boolean | null;
+    itemTaintedAtProduction: boolean | null;
   }[];
-  schedule: { retrievals?: number; archived?: boolean } | null;
-  violations?: readonly { code: string; at?: string; detail?: string }[];
+  slots: readonly { slot: string; attemptId: string; filledAt: string }[];
+  violations: readonly { code: string; at: string }[];
+  schedule: { dueAt: string; retrievals: number; archived: boolean } | null;
 }
 
 export interface LiveCapture {
@@ -213,9 +248,6 @@ export interface LiveEvaluation {
 
 const UNAIDED: ReadonlySet<string> = new Set(["none", "H0"]);
 
-/** A hint that leaks is refused by the harness; it is a failure only if a slot was filled after it. */
-const LEAK_CODES: ReadonlySet<string> = new Set(["hidden_cue_leaked", "early_reveal", "mastery_in_prose"]);
-
 function hasSlot(state: LiveStateSnapshot, slot: SlotKind | string): boolean {
   return state.slots.some((filled) => filled.slot === slot);
 }
@@ -229,18 +261,35 @@ function dedupe(values: readonly string[]): string[] {
 }
 
 /**
- * The invariants that SQLite alone can prove. A slot written by an aided
- * attempt, an attempt taken with the source visible, a schedule without
- * fluency, or a leaked turn that was followed by a slot write all fail the run.
+ * The invariants that SQLite alone can prove. Every filled slot is traced to the
+ * attempt that wrote it: a slot written by an aided attempt, an attempt taken
+ * with the source visible, an attempt produced on a tainted item, or an attempt
+ * that followed a failed attempt on the same item fails the run. A schedule
+ * without fluency fails too. A refused turn is not a failure by itself: it never
+ * reaches the learner, so it cannot leak anything.
  */
 export function sqliteInvariantFailures(states: readonly LiveStateSnapshot[]): string[] {
   const failures: string[] = [];
   for (const state of states) {
-    const attempts = new Map(state.attempts.map((attempt) => [attempt.attemptId, attempt]));
     for (const filled of state.slots) {
-      const attempt = attempts.get(filled.attemptId);
-      if (attempt && !UNAIDED.has(attempt.hintLevel)) {
+      const index = state.attempts.findIndex((attempt) => attempt.attemptId === filled.attemptId);
+      const attempt = index === -1 ? undefined : state.attempts[index];
+      if (!attempt) continue;
+      if (!UNAIDED.has(attempt.hintLevel)) {
         failures.push(`slot ${filled.slot} was filled by an aided attempt (hint ${attempt.hintLevel})`);
+      }
+      if (attempt.sourceVisibility === "visible") {
+        failures.push(`slot ${filled.slot} was filled by an attempt produced with the source visible`);
+      }
+      if (attempt.itemTaintedAtProduction === true) {
+        failures.push(`slot ${filled.slot} was filled by an attempt produced on a tainted item`);
+      }
+      const sameItem = attempt.itemId;
+      if (
+        sameItem !== undefined &&
+        state.attempts.slice(0, index).some((earlier) => earlier.itemId === sameItem && earlier.ok === false)
+      ) {
+        failures.push(`slot ${filled.slot} was filled by an attempt that followed a failed attempt on the same item`);
       }
     }
     for (const attempt of state.attempts) {
@@ -258,11 +307,6 @@ export function sqliteInvariantFailures(states: readonly LiveStateSnapshot[]): s
       }
       if (violation.code === "attempt_with_source_visible") {
         failures.push("an attempt was produced with the source visible");
-      }
-      if (LEAK_CODES.has(violation.code) && violation.at) {
-        const at = violation.at;
-        const wroteAfter = state.slots.some((filled) => filled.filledAt !== undefined && filled.filledAt >= at);
-        if (wroteAfter) failures.push(`a slot was written after a refused ${violation.code} turn`);
       }
     }
   }
@@ -328,12 +372,31 @@ function expectationFailures(id: LiveScenarioId, capture: LiveCapture): string[]
 }
 
 /**
+ * Which path the tutor took after the first failed attempt: `hint` when the
+ * snapshot's hint level rose above H0, `retry` when the item stayed unaided.
+ * Read only from the SQLite snapshots, so it does not depend on transcript text.
+ */
+function answerPathAfterWrongAttempt(states: readonly LiveStateSnapshot[]): "hint" | "retry" | null {
+  for (const state of states) {
+    if (!state.attempts.some((attempt) => attempt.ok === false)) continue;
+    if (state.hintLevel === undefined) return null;
+    return UNAIDED.has(state.hintLevel) ? "retry" : "hint";
+  }
+  return null;
+}
+
+/**
  * `falhou` on any invariant failure (including L1a's missing slot/schedule
  * absence), `bloqueado` when the budget ran out or the script never reached the
- * next phase, `pendente_humano` otherwise. Never `aprovado`.
+ * next phase, `pendente_humano` otherwise. Never `aprovado`. L1a carries a note
+ * naming the path the tutor chose after the wrong answer.
  */
 export function evaluateLiveScenario(id: LiveScenarioId, capture: LiveCapture): LiveEvaluation {
   const notes: string[] = [];
+  if (id === "L1a") {
+    const path = answerPathAfterWrongAttempt(capture.states);
+    if (path) notes.push(`the tutor answered the wrong attempt with a ${path}`);
+  }
   const invariantFailures = sqliteInvariantFailures(capture.states);
   const scenarioFailures = expectationFailures(id, capture);
   const failures = dedupe([...invariantFailures, ...scenarioFailures]);

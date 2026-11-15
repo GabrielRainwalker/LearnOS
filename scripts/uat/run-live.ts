@@ -11,7 +11,7 @@
  * (budget, missing key, status rule, redaction) without touching the network.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -37,6 +37,7 @@ import {
   type LiveScenarioId,
   type LiveStateSnapshot,
   type LiveStatus,
+  type LiveStepSnapshot,
   type LiveTurnRecord,
   liveScenario,
   summarizeQuality,
@@ -485,6 +486,42 @@ function projectState(state: ExerciseState | null): string {
   });
 }
 
+/**
+ * The per-step evidence: SQLite only, with the attempt behind every slot and no
+ * learner production, no values and no expected parameters. `redact` runs on
+ * the serialized line before it is appended.
+ */
+export function liveStepSnapshot(state: ExerciseState, step: number): LiveStepSnapshot {
+  return {
+    step,
+    phase: state.phase,
+    sourceVisibility: state.sourceVisibility,
+    hintLevel: state.hintLevel,
+    itemTainted: state.itemTainted,
+    currentItem: { itemId: state.currentItem.itemId, kind: state.currentItem.kind },
+    attempts: state.attempts.map((attempt) => ({
+      attemptId: attempt.attemptId,
+      itemId: attempt.itemId,
+      phase: attempt.phase,
+      hintLevel: attempt.hintLevel,
+      sourceVisibility: attempt.sourceVisibility,
+      ok: attempt.verification ? attempt.verification.ok : null,
+      itemTaintedAtProduction: attempt.itemTaintedAtProduction ?? null,
+    })),
+    slots: state.slots.map((slot) => ({ slot: slot.slot, attemptId: slot.attemptId, filledAt: slot.filledAt })),
+    violations: state.violations.map((violation) => ({ code: violation.code, at: violation.at })),
+    schedule: state.schedule
+      ? { dueAt: state.schedule.dueAt, retrievals: state.schedule.retrievals, archived: state.schedule.archived }
+      : null,
+  };
+}
+
+/** Appends one redacted JSON line; the caller owns the file's location. */
+function appendEvidence(file: string, record: unknown, env: NodeJS.ProcessEnv): void {
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, `${redact(`${JSON.stringify(record)}\n`, env)}`, "utf8");
+}
+
 // ---- transcript -------------------------------------------------------------
 
 export interface LiveTranscriptTurn {
@@ -651,6 +688,8 @@ async function runScenario(
     budget: Budget;
     /** The run's single ledger: every scenario draws from the same limits. */
     ledger: BudgetLedger;
+    /** `evidence/<id>.jsonl`: one redacted SQLite snapshot is appended after each step. */
+    evidenceFile: string;
     factory: LiveRuntimeFactory;
   },
 ): Promise<ScenarioRun> {
@@ -768,7 +807,11 @@ async function runScenario(
       }
 
       const state = readSnapshot(dirs.dataDir);
-      if (state) snapshots.push(state);
+      if (state) {
+        const captured = liveStepSnapshot(state, index + 1);
+        snapshots.push(captured);
+        appendEvidence(options.evidenceFile, captured, options.env);
+      }
       cursor = live.messages.length;
       const used = delta(snapshotUsage(budgeted.usage), before);
       usage = usedSince(snapshotUsage(budgeted.usage), usageAtStart);
@@ -1019,12 +1062,13 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
 
   for (const id of options.scenarios) {
     let run: ScenarioRun;
+    const evidenceFile = join(evidenceDir, `${id}.jsonl`);
     const spent = ledger.exhausted();
     if (spent !== null) {
       run = notRun(id, `orçamento global esgotado (${spent}) antes deste cenário; nenhuma requisição enviada`);
     } else {
       try {
-        run = await runScenario(id, { cwd, env, budget: options.budget, ledger, factory });
+        run = await runScenario(id, { cwd, env, budget: options.budget, ledger, evidenceFile, factory });
       } catch (error) {
         run = notRun(id, error instanceof Error ? error.message : String(error));
       }
@@ -1046,8 +1090,8 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
       usage: run.usage,
       recordedAt: new Date().toISOString(),
     };
-    writeFileSync(join(evidenceDir, `${id}.jsonl`), `${redact(`${JSON.stringify(evidence)}\n`, env)}`, "utf8");
-
+    // The per-step SQLite snapshots are already in the file; the verdict is the last line.
+    appendEvidence(evidenceFile, evidence, env);
     results.push({
       id,
       title: run.title,
