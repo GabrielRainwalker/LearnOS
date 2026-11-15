@@ -305,3 +305,41 @@ describe("S-34 runtime — the varied item reaches the learner and the tutor", (
     }
   });
 });
+
+describe("S-44 runtime — the tutor sees the next item before it varies", () => {
+  it("while vary is authorized the model request carries next_item_if_vary with the parameters vary will bind", {
+    skip: !RUNTIME,
+  }, async () => {
+    const open = await openDiagnosedSession("learning-os-s44-preview-");
+    try {
+      // Diagnose authorizes vary/select_model; any learner message starts a
+      // model run, and "ok" carries no numbers so no attempt is recorded.
+      const requestsBefore = open.stub.requests.length;
+      await runAndSettle(open.session, () => open.session.prompt("ok"));
+
+      const request = open.stub.requests[requestsBefore];
+      assert.ok(request, "the runtime made a model request while vary is authorized");
+      const line = requestText(request)
+        .split("\n")
+        .filter((entry) => entry.startsWith("next_item_if_vary: "))
+        .at(-1);
+      assert.ok(line, "the request carries next_item_if_vary");
+      const previewed = JSON.parse(line.slice("next_item_if_vary: ".length)) as Record<string, unknown>;
+
+      const result = await toolDefinition(open.session, "tutor_turn").execute(
+        "call-vary",
+        VARY_TURN,
+        undefined,
+        undefined,
+        plainUi,
+      );
+      assert.match(textOf(result), /^ACCEPTED/, "the vary was accepted");
+
+      const bound = readState(open.dataDir).currentItem;
+      assert.equal(bound.kind, "isomorph");
+      assert.deepEqual(bound.publicParameters, previewed, "vary binds the item the model was shown");
+    } finally {
+      closeSession(open);
+    }
+  });
+});
