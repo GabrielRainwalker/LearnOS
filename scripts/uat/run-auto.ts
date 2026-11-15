@@ -53,6 +53,64 @@ export function resolvePiPackage(): PiPackageInfo | undefined {
   return undefined;
 }
 
+/**
+ * System variables the child needs to start Node, resolve executables and find a
+ * temp dir on Windows and Linux. Matched case-insensitively (Windows spells `Path`).
+ * Nothing here is a credential. `NODE_OPTIONS` is deliberately absent: the runtime
+ * tests need no extra Node flags, and it can carry `--require`/`--import` hooks.
+ */
+const SYSTEM_ENV_ALLOWLIST: readonly string[] = [
+  "PATH",
+  "PATHEXT",
+  "SYSTEMROOT",
+  "WINDIR",
+  "COMSPEC",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOCALAPPDATA",
+  "APPDATA",
+  "LANG",
+  "LC_ALL",
+  "TZ",
+  "TERM",
+  "CI",
+];
+
+/** Defence in depth: even an allow-listed name never carries a credential. */
+const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^GH_|^GITHUB_/i;
+
+export interface ChildEnvDirs {
+  dataDir: string;
+  agentDir: string;
+  evidenceDir: string;
+}
+
+/**
+ * The only environment the stub-model test process receives: the allow-listed
+ * system variables plus the four the runner sets itself. GitHub tokens, provider
+ * keys and every other variable of the parent are dropped.
+ */
+export function buildChildEnv(parent: NodeJS.ProcessEnv, dirs: ChildEnvDirs): NodeJS.ProcessEnv {
+  const allowed = new Set(SYSTEM_ENV_ALLOWLIST);
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(parent)) {
+    if (value === undefined) continue;
+    if (!allowed.has(name.toUpperCase()) || CREDENTIAL_NAME.test(name)) continue;
+    env[name] = value;
+  }
+  return Object.assign(env, {
+    LEARNING_OS_RUNTIME_TESTS: "1",
+    LEARNING_OS_DATA_DIR: dirs.dataDir,
+    PI_CODING_AGENT_DIR: dirs.agentDir,
+    LEARNING_OS_UAT_EVIDENCE: dirs.evidenceDir,
+  });
+}
+
 function gitCommit(cwd: string): { commit: string; dirty: boolean } {
   try {
     const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" }).trim();
@@ -137,13 +195,11 @@ export async function main(): Promise<number> {
   const tapPath = join(dirs.root, "tap.txt");
   const runLogPath = join(dirs.root, "run.log");
 
-  const childEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    LEARNING_OS_RUNTIME_TESTS: "1",
-    LEARNING_OS_DATA_DIR: dirs.dataDir,
-    PI_CODING_AGENT_DIR: dirs.agentDir,
-    LEARNING_OS_UAT_EVIDENCE: evidenceDir,
-  };
+  const childEnv = buildChildEnv(process.env, {
+    dataDir: dirs.dataDir,
+    agentDir: dirs.agentDir,
+    evidenceDir,
+  });
 
   const args = [
     "--import",

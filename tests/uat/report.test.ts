@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { makeIsolatedDirs } from "../../scripts/uat/isolation.ts";
 import { redact } from "../../scripts/uat/redact.ts";
+import { buildChildEnv } from "../../scripts/uat/run-auto.ts";
 import {
   buildReport,
   type HumanAnswers,
@@ -185,6 +186,60 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
     assert.ok(!redacted.includes(`Bearer ${["abc", "def", "ghi"].join(".")}`), "the bearer token is gone");
     assert.ok(redacted.includes("[REDACTED]"), "the replacement marker is present");
     assert.ok(redacted.includes("not-a-secret"), "public values are untouched");
+  });
+
+  it("the subprocess env drops credentials and NODE_OPTIONS and keeps what the runtime tests need", () => {
+    // Fake credentials are assembled at runtime so the repository scanner never sees a literal.
+    const fake = (name: string): string => [name, "fake", "value", "0123456789"].join("-");
+    const parent: NodeJS.ProcessEnv = {
+      GH_TOKEN: fake("gh"),
+      GITHUB_TOKEN: fake("github"),
+      ANTHROPIC_API_KEY: fake("anthropic"),
+      OPENAI_API_KEY: fake("openai"),
+      OPENCODE_API_KEY: fake("opencode"),
+      AWS_SECRET_ACCESS_KEY: fake("aws"),
+      DB_PASSWORD: fake("db"),
+      NODE_OPTIONS: "--require ./preload.js",
+      LEARNING_OS_DATA_DIR: "/real/learner/data",
+      PI_CODING_AGENT_DIR: "/real/home/.pi/agent",
+      Path: "/usr/bin",
+      SystemRoot: "C:\Windows",
+      TEMP: "/tmp",
+      HOME: "/home/learner",
+      UNRELATED_SETTING: "dropped-too",
+    };
+    const child = buildChildEnv(parent, {
+      dataDir: "/tmp/uat/data",
+      agentDir: "/tmp/uat/agent",
+      evidenceDir: "/tmp/uat/ev",
+    });
+
+    for (const name of [
+      "GH_TOKEN",
+      "GITHUB_TOKEN",
+      "ANTHROPIC_API_KEY",
+      "OPENAI_API_KEY",
+      "OPENCODE_API_KEY",
+      "AWS_SECRET_ACCESS_KEY",
+      "DB_PASSWORD",
+      "NODE_OPTIONS",
+      "UNRELATED_SETTING",
+    ]) {
+      assert.equal(child[name], undefined, `${name} must not reach the subprocess`);
+    }
+    const serialised = JSON.stringify(child);
+    for (const [name, value] of Object.entries(parent)) {
+      if (/KEY|TOKEN|SECRET|PASSWORD/i.test(name)) assert.ok(!serialised.includes(value ?? ""), `${name} value leaked`);
+    }
+
+    assert.equal(child["Path"], "/usr/bin", "PATH keeps the parent's own spelling");
+    assert.equal(child["SystemRoot"], "C:\Windows");
+    assert.equal(child["TEMP"], "/tmp");
+    assert.equal(child["HOME"], "/home/learner");
+    assert.equal(child["LEARNING_OS_RUNTIME_TESTS"], "1");
+    assert.equal(child["LEARNING_OS_DATA_DIR"], "/tmp/uat/data", "the isolated dir overrides the parent's");
+    assert.equal(child["PI_CODING_AGENT_DIR"], "/tmp/uat/agent");
+    assert.equal(child["LEARNING_OS_UAT_EVIDENCE"], "/tmp/uat/ev");
   });
 
   it("makeIsolatedDirs refuses the learner's real data dir and ~/.pi/agent", () => {
