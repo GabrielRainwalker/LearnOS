@@ -329,7 +329,7 @@ describe("S-20 runtime invariants — source hides, tools veto, attempts capture
     const secondSession = await openLearningOsSession(pi, second, { dataDir });
     try {
       assert.deepEqual(secondSession.errors, []);
-      await secondSession.session.prompt("/resume");
+      await secondSession.session.prompt("/study-resume");
 
       const tool = (
         secondSession.session as unknown as {
@@ -341,12 +341,12 @@ describe("S-20 runtime invariants — source hides, tools veto, attempts capture
       const view = result.details;
       assert.ok(view, "study_status returns the structured state");
 
-      assert.equal(view.phase, restored.phase, "/resume restores the phase");
-      assert.equal(view.hintLevel, "H2", "/resume restores the hint in force");
+      assert.equal(view.phase, restored.phase, "/study-resume restores the phase");
+      assert.equal(view.hintLevel, "H2", "/study-resume restores the hint in force");
       assert.deepEqual(
         view.slotsFilled,
         restored.slots.map((slot) => slot.slot),
-        "/resume restores the filled slots",
+        "/study-resume restores the filled slots",
       );
       assert.equal(view.sourceVisibility, restored.sourceVisibility);
     } finally {
