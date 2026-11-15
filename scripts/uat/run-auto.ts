@@ -111,13 +111,16 @@ export function buildChildEnv(parent: NodeJS.ProcessEnv, dirs: ChildEnvDirs): No
   });
 }
 
-function gitCommit(cwd: string): { commit: string; dirty: boolean } {
+function gitCommit(cwd: string, env: NodeJS.ProcessEnv = process.env): { commit: string; dirty: boolean } {
+  // Outside a Git checkout (an archive copied into a container) the caller passes the SHA in LEARNOS_UAT_COMMIT.
+  const fallback = env["LEARNOS_UAT_COMMIT"]?.trim();
+  const quiet = { cwd, encoding: "utf8" as const, stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"] };
   try {
-    const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" }).trim();
-    const status = execFileSync("git", ["status", "--porcelain"], { cwd, encoding: "utf8" }).trim();
-    return { commit: commit || "unknown", dirty: status.length > 0 };
+    const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], quiet).trim();
+    const status = execFileSync("git", ["status", "--porcelain"], quiet).trim();
+    return { commit: commit || fallback || "unknown", dirty: status.length > 0 };
   } catch {
-    return { commit: "unknown", dirty: false };
+    return { commit: fallback || "unknown", dirty: false };
   }
 }
 

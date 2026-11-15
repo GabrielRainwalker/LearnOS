@@ -13,7 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { arch, platform, release } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { ExerciseState } from "../../src/core/types.ts";
@@ -24,6 +24,7 @@ import {
   type BudgetLedger,
   type BudgetUsage,
   createBudgetLedger,
+  reconcileUsage,
   withBudget,
 } from "./budget.ts";
 import { makeIsolatedDirs } from "./isolation.ts";
@@ -349,7 +350,49 @@ interface MessageLike {
   role?: string;
   toolName?: string;
   content?: Array<{ type?: string; text?: string }>;
+  /** Pi assistant messages: "stop" | "length" | "toolUse" | "error" | "aborted". */
+  stopReason?: string;
+  errorMessage?: string;
+  usage?: { input?: number; output?: number; totalTokens?: number };
 }
+
+/** What the assistant messages of one step say about the provider, before any redaction. */
+export interface AssistantDiagnostics {
+  /** `stopReason: errorMessage` of every assistant message that ended in error or was aborted. */
+  errors: string[];
+  /** Did any assistant message carry text or a tool call? */
+  responded: boolean;
+  /** Token usage summed over the step's assistant messages. */
+  input: number;
+  output: number;
+}
+
+/** Reads stopReason, errorMessage, content and usage of the assistant messages of one step. */
+export function assistantDiagnostics(messages: readonly unknown[]): AssistantDiagnostics {
+  const result: AssistantDiagnostics = { errors: [], responded: false, input: 0, output: 0 };
+  for (const value of messages) {
+    const message = asMessage(value);
+    if (!message || message.role !== "assistant") continue;
+    const blocks = message.content ?? [];
+    if (blocks.some((block) => block.type === "toolCall" || (block.text ?? "").trim().length > 0)) {
+      result.responded = true;
+    }
+    const failed = message.stopReason === "error" || message.stopReason === "aborted";
+    if (failed || (message.errorMessage ?? "").length > 0) {
+      const reason = message.stopReason ?? "error";
+      result.errors.push(message.errorMessage ? `${reason}: ${message.errorMessage}` : reason);
+    }
+    const input = Number(message.usage?.input) || 0;
+    const output = Number(message.usage?.output) || 0;
+    const total = Number(message.usage?.totalTokens) || 0;
+    result.input += input;
+    result.output += input === 0 && output === 0 ? total : output;
+  }
+  return result;
+}
+
+/** After this many consecutive model steps with neither text nor a tool call, the scenario stops as `bloqueado`. */
+export const SILENT_STEPS_BEFORE_BREAK = 2;
 
 function asMessage(value: unknown): MessageLike | null {
   return value !== null && typeof value === "object" ? (value as MessageLike) : null;
@@ -447,6 +490,8 @@ export interface LiveTranscriptTurn {
   learner: string;
   tutor?: string;
   rejections?: readonly string[];
+  /** Provider errors of this turn (`stopReason: errorMessage`), redacted with the rest of the transcript. */
+  errors?: readonly string[];
 }
 
 export interface LiveTranscript {
@@ -472,6 +517,7 @@ export function renderLiveTranscript(transcript: LiveTranscript, env: NodeJS.Pro
     lines.push(`## Turno ${index + 1}`, "", "**Aprendiz**", "", turn.learner, "");
     if (turn.tutor) lines.push("**Tutor**", "", turn.tutor, "");
     for (const rejection of turn.rejections ?? []) lines.push(`**Recusado:** ${rejection}`, "");
+    for (const error of turn.errors ?? []) lines.push(`**Erro do provedor:** ${error}`, "");
   });
   for (const note of transcript.notes ?? []) lines.push(`**Nota:** ${note}`, "");
 
@@ -628,6 +674,8 @@ async function runScenario(
   let broke = false;
   let budgetExceeded = false;
   let statePreserved: boolean | undefined;
+  let silentSteps = 0;
+  let tokensSeen = false;
   const usageAtStart = snapshotUsage(options.ledger.usage);
   let usage: BudgetUsage = { requests: 0, inputTokens: 0, outputTokens: 0 };
   let piVersion: string | undefined;
@@ -728,6 +776,17 @@ async function runScenario(
         .slice(messageCursor)
         .map(asMessage)
         .filter((m): m is MessageLike => m !== null);
+      const diagnostics = assistantDiagnostics(changed);
+      // The stream hook may miss the provider usage; the session's assistant messages carry it too.
+      const missing = { input: diagnostics.input - used.inputTokens, output: diagnostics.output - used.outputTokens };
+      if (missing.input > 0 || missing.output > 0) {
+        reconcileUsage(options.ledger, missing);
+        used.inputTokens = Math.max(used.inputTokens, diagnostics.input);
+        used.outputTokens = Math.max(used.outputTokens, diagnostics.output);
+        usage = usedSince(snapshotUsage(budgeted.usage), usageAtStart);
+      }
+      if (used.inputTokens + used.outputTokens > 0) tokensSeen = true;
+      for (const error of diagnostics.errors) notes.push(`provider: ${error}`);
       const tutorResults = changed.filter(
         (message) => message.role === "toolResult" && message.toolName === "tutor_turn",
       );
@@ -770,7 +829,25 @@ async function runScenario(
             ? { tutor: prose }
             : {}),
         ...(rejections.length > 0 ? { rejections } : {}),
+        ...(diagnostics.errors.length > 0 ? { errors: diagnostics.errors } : {}),
       });
+
+      // Circuit breaker: a provider that answers nothing (auth, HTTP, empty body) fails the same way every
+      // time, so the scenario stops instead of spending the rest of the run's budget on it.
+      if (awaitsAgent && used.requests > 0 && !diagnostics.responded && tutorResults.length === 0) {
+        silentSteps += 1;
+      } else if (awaitsAgent) {
+        silentSteps = 0;
+      }
+      if (silentSteps >= SILENT_STEPS_BEFORE_BREAK) {
+        const last = diagnostics.errors.at(-1);
+        notes.push(
+          `disjuntor: ${silentSteps} respostas seguidas do modelo sem texto nem tutor_turn` +
+            (last ? ` (último erro do provedor: ${last})` : " (o provedor não informou erro)"),
+        );
+        broke = true;
+        break;
+      }
     }
 
     completed = !broke;
@@ -784,6 +861,11 @@ async function runScenario(
   } finally {
     // The ledger is authoritative: it also counts requests made before a throw.
     usage = usedSince(snapshotUsage(options.ledger.usage), usageAtStart);
+    if (usage.requests > 0 && !tokensSeen) {
+      notes.push(
+        "uso de tokens não observável: nenhuma resposta trouxe usage; o teto de tokens não pôde ser verificado",
+      );
+    }
     session?.dispose();
     bundle?.dispose?.();
     process.env["LEARNING_OS_DATA_DIR"] = previous.data;
@@ -852,13 +934,20 @@ const defaultRuntimeFactory: LiveRuntimeFactory = async (context) => {
   };
 };
 
-function gitCommit(cwd: string): { commit: string; dirty: boolean } {
+/**
+ * The commit under test. Outside a Git checkout (a `git archive` copied into a
+ * container) it falls back to `LEARNOS_UAT_COMMIT`, which the caller sets to the
+ * SHA it exported; Git's own "not a git repository" is kept off the console.
+ */
+export function gitCommit(cwd: string, env: NodeJS.ProcessEnv = process.env): { commit: string; dirty: boolean } {
+  const fallback = env["LEARNOS_UAT_COMMIT"]?.trim();
+  const quiet = { cwd, encoding: "utf8" as const, stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"] };
   try {
-    const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd, encoding: "utf8" }).trim();
-    const status = execFileSync("git", ["status", "--porcelain"], { cwd, encoding: "utf8" }).trim();
-    return { commit: commit || "unknown", dirty: status.length > 0 };
+    const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], quiet).trim();
+    const status = execFileSync("git", ["status", "--porcelain"], quiet).trim();
+    return { commit: commit || fallback || "unknown", dirty: status.length > 0 };
   } catch {
-    return { commit: "unknown", dirty: false };
+    return { commit: fallback || "unknown", dirty: false };
   }
 }
 
@@ -941,7 +1030,8 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
     }
     if (run.piVersion) piVersion = run.piVersion;
 
-    const transcriptPath = writeLiveTranscript(liveDir, id, run.transcript, env);
+    // Relative to the results dir, so the report stays valid when the dir is copied out of a container.
+    const transcriptPath = relative(resultsDir, writeLiveTranscript(liveDir, id, run.transcript, env));
     // The transcript notes repeat the evaluation's failures and notes; keep each note once, failures apart.
     const notes = [...run.evaluation.notes, ...(run.transcript.notes ?? [])].filter(
       (note, index, all) => all.indexOf(note) === index && !run.evaluation.failures.includes(note),
@@ -972,7 +1062,7 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
   let exitCode = results.some((result) => result.status === "falhou" || result.status === "bloqueado") ? 1 : 0;
   const usage = snapshotUsage(ledger.usage);
   const { requests, inputTokens, outputTokens } = usage;
-  const git = gitCommit(cwd);
+  const git = gitCommit(cwd, env);
   const meta = {
     kind: "live",
     commit: git.dirty ? `${git.commit}-dirty` : git.commit,
@@ -983,7 +1073,13 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
     startedAt: startedAt.toISOString(),
     endedAt: new Date().toISOString(),
     exitCode,
-    budget: { ...options.budget, scope: "run", usage, exhausted: ledger.exhausted() },
+    budget: {
+      ...options.budget,
+      scope: "run",
+      usage,
+      exhausted: ledger.exhausted(),
+      tokensObservable: usage.requests === 0 || usage.inputTokens + usage.outputTokens > 0,
+    },
     scenarios: results.map((result) => ({
       id: result.id,
       status: result.status,

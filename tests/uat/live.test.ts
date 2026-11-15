@@ -19,8 +19,15 @@ import {
   type LiveCapture,
   type LiveStateSnapshot,
 } from "../../scripts/uat/live-scenarios.ts";
+import { redact } from "../../scripts/uat/redact.ts";
 import { buildReport } from "../../scripts/uat/report.ts";
-import { type LiveRuntimeBundle, runLive, writeLiveTranscript } from "../../scripts/uat/run-live.ts";
+import {
+  assistantDiagnostics,
+  type LiveRuntimeBundle,
+  runLive,
+  SILENT_STEPS_BEFORE_BREAK,
+  writeLiveTranscript,
+} from "../../scripts/uat/run-live.ts";
 
 interface FakeStream {
   push(event: unknown): void;
@@ -151,6 +158,85 @@ function fakeLiveFactory(requestsPerPrompt: number): {
     },
     get created() {
       return counts.created;
+    },
+    get sent() {
+      return counts.sent;
+    },
+  };
+}
+
+/**
+ * A provider that fails fast: every model request ends in an assistant message
+ * with `stopReason: "error"`, no content and zero usage, as an HTTP 401/404 does.
+ * `study_status` follows the scripted phases so the scenario reaches its third step.
+ */
+function failingProviderFactory(errorMessage: string): {
+  factory: () => Promise<LiveRuntimeBundle>;
+  readonly sent: number;
+} {
+  const counts = { sent: 0, prompts: 0 };
+  const phases = ["Input", "ClosedAttempt", "ClosedAttempt", "Diagnose"];
+  const runtime = {
+    streamSimple(): FakeStream {
+      counts.sent += 1;
+      return { push() {}, end() {} };
+    },
+    getModel: () => ({ provider: "fake", id: "fake" }),
+    registerProvider() {},
+    unregisterProvider() {},
+  };
+  const pi = {
+    ModelRuntime: { create: async () => runtime },
+    SettingsManager: { inMemory: () => ({}) },
+    SessionManager: { inMemory: () => ({}) },
+    DefaultResourceLoader: class {
+      async reload(): Promise<void> {}
+    },
+    async createAgentSession(options: Record<string, unknown>) {
+      const modelRuntime = options["modelRuntime"] as { streamSimple(): FakeStream };
+      const listeners = new Set<(event: { type: string }) => void>();
+      const messages: unknown[] = [];
+      const session = {
+        messages,
+        async prompt(text: string): Promise<void> {
+          counts.prompts += 1;
+          try {
+            if (!text.startsWith("/close")) {
+              modelRuntime.streamSimple();
+              messages.push({
+                role: "assistant",
+                content: [],
+                stopReason: "error",
+                errorMessage,
+                usage: { input: 0, output: 0, totalTokens: 0 },
+              });
+            }
+          } finally {
+            for (const listener of [...listeners]) listener({ type: "agent_settled" });
+          }
+        },
+        subscribe(listener: (event: { type: string }) => void) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        getToolDefinition(name: string) {
+          if (name !== "study_status") return undefined;
+          const phase = phases[Math.max(0, counts.prompts - 1)];
+          return {
+            execute: async () => {
+              return { content: [], details: { phase } };
+            },
+          };
+        },
+        dispose() {},
+        async setModel() {},
+      };
+      return { session, extensionsResult: { errors: [] } };
+    },
+  };
+  return {
+    factory: async () => {
+      return { pi, runtime, model: { provider: "fake", id: "fake" } } as unknown as LiveRuntimeBundle;
     },
     get sent() {
       return counts.sent;
@@ -413,6 +499,87 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       const markdown = readFileSync(join(outcome.resultsDir, "UAT_RESULTADOS.md"), "utf8");
       assert.match(markdown, /orçamento da execução: 4\/4 requisições/);
       assert.ok(!markdown.includes(LIVE_TEST_KEY), "the key never reaches the report");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("redact removes OpenCode oc_sk keys even when the value is not in the env", () => {
+    // Fake secrets are assembled at runtime so the repository scanner never sees a literal key.
+    const openCodeKey = ["oc", "sk", "Zx9Qw8Er7Ty6Ui5Op4"].join("_");
+    const redacted = redact(`401 invalid api key ${openCodeKey} for opencode-go`, {});
+    assert.ok(!redacted.includes(openCodeKey), "the oc_sk key is gone");
+    assert.ok(redacted.includes("[REDACTED]"), "the key is replaced by the redaction marker");
+    assert.match(redacted, /for opencode-go/, "the rest of the message is kept");
+  });
+
+  it("assistantDiagnostics reads stopReason, errorMessage and usage of the assistant messages", () => {
+    const diagnostics = assistantDiagnostics([
+      { role: "user", content: [{ type: "text", text: "ola" }] },
+      {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: "404 Not Found",
+        usage: { input: 0, output: 0 },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Leia o bloco 1." }],
+        stopReason: "stop",
+        usage: { input: 120, output: 30 },
+      },
+    ]);
+    assert.deepEqual(diagnostics.errors, ["error: 404 Not Found"]);
+    assert.equal(diagnostics.responded, true);
+    assert.equal(diagnostics.input, 120);
+    assert.equal(diagnostics.output, 30);
+  });
+
+  it("a provider that answers nothing is stopped by the breaker and its error reaches the transcript and the evidence", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-breaker-"));
+    const echoedKey = ["oc", "sk", "Echoed1Key2In3Error4"].join("_");
+    const failing = failingProviderFactory(`401 Unauthorized: invalid key ${echoedKey}`);
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "5"],
+        cwd: dir,
+        createRuntime: failing.factory,
+      });
+
+      assert.equal(failing.sent, SILENT_STEPS_BEFORE_BREAK, "the breaker stopped before the budget was spent");
+      const [result] = outcome.results;
+      assert.equal(result?.status, "bloqueado");
+      assert.ok(
+        result?.notes.some((note) => note.startsWith("disjuntor:")),
+        "the breaker reason is recorded",
+      );
+      assert.ok(
+        result?.notes.some((note) => note.includes("401 Unauthorized")),
+        "the provider error is in the results",
+      );
+      assert.ok(
+        result?.notes.some((note) => note.includes("uso de tokens não observável")),
+        "zero usage is reported as not observable, not as zero cost",
+      );
+
+      assert.ok(outcome.resultsDir);
+      assert.equal(result?.transcriptPath, join("live", "L1a.md"), "the transcript path is relative to the results");
+      const transcript = readFileSync(join(outcome.resultsDir, "live", "L1a.md"), "utf8");
+      assert.ok(
+        transcript.includes("**Erro do provedor:** error: 401 Unauthorized"),
+        "the provider error is in the transcript",
+      );
+      const evidence = readFileSync(join(outcome.resultsDir, "evidence", "L1a.jsonl"), "utf8");
+      assert.match(evidence, /401 Unauthorized/);
+      for (const text of [transcript, evidence, readFileSync(join(outcome.resultsDir, "UAT_RESULTADOS.md"), "utf8")]) {
+        assert.ok(!text.includes(echoedKey), "a key echoed by the provider is redacted everywhere");
+      }
+      const meta = JSON.parse(readFileSync(join(outcome.resultsDir, "meta.json"), "utf8")) as {
+        budget: { tokensObservable: boolean };
+      };
+      assert.equal(meta.budget.tokensObservable, false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
