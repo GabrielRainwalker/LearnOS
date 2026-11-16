@@ -45,6 +45,7 @@
 | S-49 | `uat:live --model` for the production tutor, and transcript labels a reviewer cannot misread | done | S-48 | false |
 | S-50 | A `retry` or `hint` instruction cannot state another item than the one the learner will answer (live L1b run 1) | done | S-49 | true |
 | S-51 | `/retrieve` shows the question without starting a model run (live L2 run 1) | done | S-50 | false |
+| S-52 | Hidden-cue matching ignores spacing and notation; the source formulas cannot ride along a `vary` (live L2 run 2) | pending | S-51 | true |
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
 
