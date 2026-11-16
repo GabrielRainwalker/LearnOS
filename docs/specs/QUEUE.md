@@ -42,7 +42,7 @@
 | S-46 | One item, one piece of evidence; the tutor closes the cycle when nothing more can be credited (live L1a run 5) | done | S-45 | true |
 | S-47 | No `vary`/`select_model` when the slot it could fill is already filled (live L1a run 6) | done | S-46 | true |
 | S-48 | The leak check sees through worked arithmetic and narrow intervals (live L1a run 7) | done | S-47 | true |
-| S-49 | `uat:live --model` for the production tutor, and transcript labels a reviewer cannot misread | pending | S-48 | false |
+| S-49 | `uat:live --model` for the production tutor, and transcript labels a reviewer cannot misread | running | S-48 | false |
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
 
