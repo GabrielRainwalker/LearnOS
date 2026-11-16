@@ -60,6 +60,8 @@ const DEFAULT_PROVIDER_ID = "opencode-go";
 const DEFAULT_MODEL_ID = "glm-5.3-flash";
 /** The cheap regression model the live UAT uses unless `--model` says otherwise. */
 export const LIVE_MODEL = `${DEFAULT_PROVIDER_ID}/${DEFAULT_MODEL_ID}`;
+/** The only env var names a tutor key may come from (e.g. KIMI_API_KEY, OPENCODE_GO_API_KEY). */
+export const PROVIDER_KEY_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_API_KEY$/;
 const STUB_PROVIDER = "learning-os-live-stub";
 const STUB_MODEL = "live-stub";
 const DEFAULT_MAX_REQUESTS = 30;
@@ -209,6 +211,13 @@ function resolveTutor(model: string, models: ModelsFile): TutorResolution {
   if (typeof provider.apiKey !== "string" || !provider.apiKey.startsWith("$")) {
     throw new Error(
       `provider '${providerId}' in models.json must name its key as an env var (e.g. $OPENCODE_GO_API_KEY)`,
+    );
+  }
+  // The key is sent to the provider's baseUrl, so only a model-API key name is accepted: a models.json edit
+  // must never make the runner forward GH_TOKEN, LEARNOS_SANDBOX_GH_TOKEN or any other credential.
+  if (!PROVIDER_KEY_NAME.test(provider.apiKey.slice(1))) {
+    throw new Error(
+      `provider '${providerId}' in models.json names '${provider.apiKey.slice(1)}'; only <PROVIDER>_API_KEY names are accepted`,
     );
   }
   return {
