@@ -139,7 +139,7 @@ describe("S-39 — an item corrected after a failed attempt fills no new slot", 
     );
   });
 
-  it("an upheld contest of the failed attempt fills its slot, and the item is no longer corrected for later attempts", () => {
+  it("an upheld contest of the failed attempt fills its slot, and a later repeat of that item fills nothing", () => {
     const sessionId = "s-corrected-upheld";
     const store = new SqliteLearnerStore(":memory:");
     try {
@@ -179,16 +179,17 @@ describe("S-39 — an item corrected after a failed attempt fills no new slot", 
       h.adoptReviewedState(decision.state);
       assert.equal(h.snapshot().attempts[1]?.verification?.ok, true, "the earlier failure was lifted");
 
-      // A retry keeps the same item. It is no longer a correction of a failed
-      // attempt, so a correct unaided answer fills the remaining slot.
+      // A retry keeps the same item. The contest upheld it, so it is no longer
+      // a correction of a failed attempt — but the item already passed once,
+      // and one item is one piece of evidence: the repeat fills nothing.
       assert.equal(h.acceptTurn(retryTurn()).status, "accepted");
       const later = h.submitAttempt(answerFor(h.snapshot().currentItem.publicParameters));
       assert.equal(later.verification.ok, true);
       assert.equal(later.attempt.itemId, failed.attempt.itemId, "still the same isomorph");
-      assert.equal(later.slotFilled, "closed_production");
+      assert.equal(later.slotFilled, null);
       assert.deepEqual(
         h.snapshot().slots.map((slot) => slot.slot),
-        ["new_item_execution", "closed_production"],
+        ["new_item_execution"],
       );
     } finally {
       store.close();

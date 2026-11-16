@@ -115,6 +115,21 @@ export function correctedBefore(attempts: readonly Attempt[], index: number): bo
 }
 
 /**
+ * True when an attempt before `index` on the same `itemId` passed verification.
+ *
+ * An item is evidence at most once: repeating an item the learner already
+ * answered correctly credits nothing. `later_retrieval` is unaffected — it is
+ * by design a later re-answer of the original item through its own path.
+ */
+export function solvedBefore(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  return attempts
+    .slice(0, index)
+    .some((earlier) => earlier.itemId === attempt.itemId && earlier.verification?.ok === true);
+}
+
+/**
  * The taint the attempt at `index` met: `attempt.itemTaintedAtProduction` when
  * recorded, otherwise the legacy inference `wasItemTaintedBefore(attempts, index)`.
  * The recorded value is the only one that sees an exposure no attempt was
