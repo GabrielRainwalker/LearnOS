@@ -597,8 +597,18 @@ export default function learningOs(pi: ExtensionAPI) {
       refreshUi(ctx);
       const extra = due.length > 1 ? ` Há ${due.length - 1} outra(s) recuperação(ões) vencida(s).` : "";
       ctx.ui.notify("Recuperação aberta com a fonte fechada.", "info");
-      pi.sendUserMessage(
-        `Recuperação (fonte fechada): ${next.entry.question}\nResponda sem consultar a fonte.${extra}`,
+      // S-51: show the question and start nothing. `sendUserMessage` triggers an
+      // agent run, and in ClosedAttempt the only authorized action is `stop`, so
+      // a real tutor turn would end the sitting before the learner answered.
+      // `sendMessage(..., { triggerTurn: false })` appends a displayed custom
+      // message: no `input` event, no model request, no turn.
+      pi.sendMessage(
+        {
+          customType: "learning-os-retrieval",
+          content: `Recuperação (fonte fechada): ${next.entry.question}\nResponda sem consultar a fonte.${extra}`,
+          display: true,
+        },
+        { triggerTurn: false },
       );
     },
   });

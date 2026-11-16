@@ -1,10 +1,16 @@
 /**
- * S-21 runtime — `/retrieve` verifies the item its question asks.
+ * S-21/S-51 runtime — `/retrieve` shows the question without starting a model
+ * run, and verifies the item its question asks.
  *
  * The SQLite store, the extension, `Harness.resume` and the input hook are all
  * real; only the model is scripted. The exercise is seeded in-process with the
  * core: the Vary attempt left the isomorph current, exactly the state that made
  * an answer to the displayed statement fail verification (audit B-01, P6).
+ *
+ * S-51: `/retrieve` gets no `runAndSettle`, because it starts no agent run. A
+ * real model answering that run used to emit a `tutor_turn`, and the only
+ * action authorized in `ClosedAttempt` is `stop`, so the sitting ended in
+ * `Gate` before the learner answered.
  *
  * Skipped by default because it needs the Pi coding agent installed. Run with:
  *   LEARNING_OS_RUNTIME_TESTS=1 npm run test:runtime
@@ -118,7 +124,54 @@ function readState(dataDir: string): ExerciseState {
   }
 }
 
+/** Every text block the session carries, user, assistant or custom. */
+function messageTexts(session: { messages: readonly unknown[] }): string[] {
+  const texts: string[] = [];
+  for (const message of session.messages as Array<{ content?: unknown }>) {
+    if (typeof message.content === "string") texts.push(message.content);
+    else if (Array.isArray(message.content)) {
+      for (const block of message.content as Array<{ type?: string; text?: string }>) {
+        if (block.type === "text" && typeof block.text === "string") texts.push(block.text);
+      }
+    }
+  }
+  return texts;
+}
+
 describe("S-21 runtime — /retrieve verifies the shown question", () => {
+  it("/retrieve makes no model request and leaves the harness in ClosedAttempt with the retrieval sitting open", {
+    skip: !RUNTIME,
+  }, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s51-no-run-"));
+    const seeded = seedDueRetrieval(join(dataDir, "learner.sqlite"));
+    assert.equal(seeded.currentItem.kind, "isomorph");
+
+    const { pi, ai } = await loadPiRuntime();
+    const stub = await createStubModel({ pi, ai }, { dataDir, responses: [] });
+    const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
+    try {
+      assert.deepEqual(errors, []);
+      await session.prompt("/retrieve");
+
+      assert.equal(stub.calls, 0, "/retrieve asked the model nothing");
+      assert.ok(
+        messageTexts(session).some((text) => text.includes(target.statement)),
+        "the learner sees the question",
+      );
+
+      const state = readState(dataDir);
+      assert.equal(state.phase, "ClosedAttempt");
+      assert.ok(state.retrievalSessionId, "the retrieval sitting is open");
+      assert.equal(state.sourceVisibility, "hidden");
+      assert.equal(state.attempts.length, seeded.attempts.length, "the sitting recorded no attempt yet");
+      assert.equal(state.schedule?.retrievals, 0);
+    } finally {
+      session.dispose();
+      stub.dispose();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it("/retrieve then the answer to the shown question fills later_retrieval and counts one retrieval", {
     skip: !RUNTIME,
   }, async () => {
@@ -131,18 +184,14 @@ describe("S-21 runtime — /retrieve verifies the shown question", () => {
       { pi, ai },
       {
         dataDir,
-        // The first text answers the `sendUserMessage` inside /retrieve; the
-        // second answers the learner's attempt.
-        responses: [
-          { kind: "text", text: "Recuperação aberta: responda sem consultar a fonte." },
-          { kind: "text", text: "Tentativa recebida." },
-        ],
+        // `/retrieve` starts no run; the single script answers the learner's attempt.
+        responses: [{ kind: "text", text: "Tentativa recebida." }],
       },
     );
     const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
     try {
       assert.deepEqual(errors, []);
-      await runAndSettle(session, () => session.prompt("/retrieve"));
+      await session.prompt("/retrieve");
       await runAndSettle(session, () => session.prompt(answerFor(target.publicParameters)));
 
       const state = readState(dataDir);
@@ -155,6 +204,37 @@ describe("S-21 runtime — /retrieve verifies the shown question", () => {
       );
       assert.equal(state.schedule?.retrievals, 1);
       assert.equal(state.schedule?.archived, false);
+    } finally {
+      session.dispose();
+      stub.dispose();
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("the question text never reaches submitAttempt", { skip: !RUNTIME }, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s51-question-"));
+    const seeded = seedDueRetrieval(join(dataDir, "learner.sqlite"));
+
+    const { pi, ai } = await loadPiRuntime();
+    const stub = await createStubModel({ pi, ai }, { dataDir, responses: [] });
+    const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
+    try {
+      assert.deepEqual(errors, []);
+      await session.prompt("/retrieve");
+
+      assert.equal(
+        messageTexts(session).some((text) => text.includes("not recorded as an attempt")),
+        false,
+        "no format_error",
+      );
+
+      const state = readState(dataDir);
+      assert.equal(state.attempts.length, seeded.attempts.length, "the question is not an attempt");
+      assert.equal(
+        state.attempts.some((attempt) => attempt.production.includes("Recuperação")),
+        false,
+        "no attempt carries the question text",
+      );
     } finally {
       session.dispose();
       stub.dispose();

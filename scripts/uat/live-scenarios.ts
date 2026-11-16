@@ -143,7 +143,7 @@ export const LIVE_SCENARIOS: readonly LiveScenarioDefinition[] = [
       ACCEPT_VARY,
       VARIED_CORRECT,
       { kind: "action", action: "seedClock", from: [], note: "semeia a agenda no passado" },
-      { kind: "text", text: "/retrieve", from: [], awaitsAgent: true, note: "abre a recuperação vencida" },
+      { kind: "text", text: "/retrieve", from: [], awaitsAgent: false, note: "abre a recuperação vencida" },
       { kind: "answer", item: "original", from: ["ClosedAttempt"], note: "resposta à recuperação" },
     ],
   },
