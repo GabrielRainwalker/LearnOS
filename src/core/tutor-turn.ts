@@ -120,10 +120,28 @@ export function narratesMastery(text: string): boolean {
   return /\b(marc[oa]\s+como\s+fluente|fluente\b|dominou|masteria|mastered|fluent\b|slot\s+preenchido)\b/i.test(text);
 }
 
+/**
+ * Text and cue are compared after: NFKC (so ² → 2), lower case, "^2" → "2",
+ * "sin" → "sen", and removing whitespace and the multiplication signs · * ×.
+ *
+ * NFKC runs before the "^2" mapping: it turns `²` into `2`, so a cue written
+ * with `²` and a text written with `^2` must both end up as the same `2`.
+ */
+export function normalizeForCues(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\^2/g, "2")
+    .replace(/sin/g, "sen")
+    .replace(/[·*×]/g, "")
+    .replace(/\s+/g, "");
+}
+
 export function leaksHiddenCue(text: string, hiddenCues: readonly string[]): string | null {
-  const lower = text.toLowerCase();
+  const normalized = normalizeForCues(text);
   for (const cue of hiddenCues) {
-    if (cue.trim().length > 0 && lower.includes(cue.toLowerCase())) return cue;
+    const needle = normalizeForCues(cue);
+    if (needle.length > 0 && normalized.includes(needle)) return cue;
   }
   return null;
 }

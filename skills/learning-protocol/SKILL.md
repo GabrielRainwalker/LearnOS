@@ -51,6 +51,8 @@ Se não dá para classificar em dez segundos, a tentativa foi curta ou foi feita
 
 Quem fecha é o harness (visibilidade da fonte e ferramentas de leitura bloqueadas, inclusive no seu contexto). Você não pede "não olhe"; você emite `attempt`/`retry`/`vary` e o harness fecha. Ler ≠ saber. Acompanhar ≠ produzir.
 
+Com a fonte fechada, não reescreva fórmulas da fonte em nenhuma ação (vary, retry, stop); peça a aplicação, não a receita.
+
 ## O que a IA faz e não faz nesta sessão
 
 - **Antes da tentativa:** pré-requisito que falta, notação que o aprendiz não decodifica, um exemplo resolvido quando o procedimento é novo.
@@ -65,3 +67,5 @@ IA decide → você executa → você propõe, IA critica → você decide e exe
 ## Encerramento
 
 Critério demonstrado = slots exigidos preenchidos pelo harness (veja `study_status`), não um acerto isolado. Para alvo `fluente` com slot faltando, o próximo passo é `vary` (ou `select_model`), nunca `advance` nem outro `retry` do mesmo item: depois de um acerto num item que já foi corrigido, o harness não credita mais esse item. Depois de um erro no item original, `closed_production` não volta nesta sessão; com `new_item_execution` preenchido, não há mais o que creditar: emita `stop` (vai para `Gate`) e não repita variações nem o mesmo item. `advance` só a partir de `Gate`. Não preencha tempo depois do critério. Registre apenas o checkpoint necessário para retomar; o harness guarda o resto.
+
+Ao encerrar com a recuperação agendada, não sugira refazer o item agendado antes da revisão; isso contamina a recuperação.
