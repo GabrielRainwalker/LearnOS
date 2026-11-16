@@ -15,8 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import type { CurrentItem, ExerciseState, HintLevel, Phase } from "../../src/core/types.ts";
-import { expectedValues, readParameters } from "../../src/packs/crystallography/index.ts";
+import { type Clock, Harness } from "../../src/core/controller.ts";
+import type { CurrentItem, ExerciseState, HintLevel, Phase, Target } from "../../src/core/types.ts";
+import { crystallographyPack, expectedValues, readParameters } from "../../src/packs/crystallography/index.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 import {
   createStubModel,
@@ -340,6 +341,103 @@ describe("S-44 runtime — the tutor sees the next item before it varies", () =>
       assert.deepEqual(bound.publicParameters, previewed, "vary binds the item the model was shown");
     } finally {
       closeSession(open);
+    }
+  });
+});
+
+const SEED_SESSION = "s-runtime";
+
+const seededTarget: Target = {
+  targetId: TARGET_ID,
+  statement: "Calcular d_hkl cúbico e θ/2θ pela Lei de Bragg para Cu (111), λ = 0,1542 nm",
+  domainId: crystallographyPack.id,
+  domainVersion: crystallographyPack.version,
+  retention: "fluente",
+  requiredSlots: ["closed_production", "new_item_execution", "later_retrieval"],
+  hiddenCues: [],
+  publicParameters: { a_nm: 0.3615, hkl: [1, 1, 1], wavelength_nm: 0.1542, order: 1 },
+};
+
+function seededAnswerFor(parameters: Readonly<Record<string, unknown>>): string {
+  const expected = expectedValues(readParameters(parameters));
+  return `d = ${expected.dhkl_nm.toFixed(4)} nm; theta = ${expected.theta_deg.toFixed(3)}; 2theta = ${expected.two_theta_deg.toFixed(3)}`;
+}
+
+/**
+ * S-47: seeds the state the product reaches after an unaided correct answer on
+ * the varied item, so `new_item_execution` is filled and the phase is Diagnose.
+ */
+function seedFilledNewItemExecution(path: string): ExerciseState {
+  let tick = 0;
+  const clock: Clock = {
+    now: () => new Date(Date.UTC(2026, 10, 17, 12, 0, tick++)),
+    id: () => `id-${tick++}`,
+  };
+  const store = new SqliteLearnerStore(path);
+  try {
+    const h = Harness.begin(crystallographyPack, store, SEED_SESSION, seededTarget, clock);
+    const accepted = (turn: unknown) => assert.equal(h.acceptTurn(turn).status, "accepted");
+    accepted({
+      phase: "Input",
+      actionKind: "read",
+      instruction: "Leia o bloco sobre a relação cúbica.",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      diagnosis: null,
+    });
+    accepted({
+      phase: "ClosedAttempt",
+      actionKind: "attempt",
+      instruction: "Apresente a conta com a fonte fechada.",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      diagnosis: null,
+    });
+    assert.equal(h.submitAttempt(WRONG_ANSWER).verification.ok, false);
+    accepted(VARY_TURN);
+    const varied = h.snapshot().currentItem;
+    assert.equal(varied.kind, "isomorph");
+    assert.equal(h.submitAttempt(seededAnswerFor(varied.publicParameters)).slotFilled, "new_item_execution");
+    assert.equal(h.phase, "Diagnose");
+    return h.snapshot();
+  } finally {
+    store.close();
+  }
+}
+
+describe("S-47 runtime — a filled new_item_execution removes the invitation to vary", () => {
+  it("after new_item_execution is filled the model request carries no next_item_if_vary", {
+    skip: !RUNTIME,
+  }, async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "learning-os-s47-"));
+    const seeded = seedFilledNewItemExecution(join(dataDir, "learner.sqlite"));
+    assert.ok(
+      seeded.slots.some((slot) => slot.slot === "new_item_execution"),
+      "the seed filled new_item_execution",
+    );
+
+    const { pi, ai } = await loadPiRuntime();
+    const stub = await createStubModel({ pi, ai }, { dataDir });
+    const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
+    try {
+      assert.deepEqual(errors, []);
+      await runAndSettle(session, () => session.prompt(`/study-resume ${SEED_SESSION}`));
+
+      const requestsBefore = stub.requests.length;
+      // Diagnose still authorizes vary; any learner message starts a model run.
+      await runAndSettle(session, () => session.prompt("ok"));
+
+      const request = stub.requests[requestsBefore];
+      assert.ok(request, "the runtime made a model request");
+      const injected = requestText(request);
+      assert.match(injected, /phase: Diagnose/);
+      assert.match(injected, /slots_filled: .*new_item_execution/);
+      assert.ok(
+        !injected.includes("next_item_if_vary"),
+        "the injected state no longer offers an item the vary cannot credit",
+      );
+    } finally {
+      closeSession({ dataDir, stub, session, original: seededTarget.publicParameters });
     }
   });
 });

@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { stripSourceMessages } from "../../src/core/context.ts";
 import { Harness, HarnessError, type LearnerStore } from "../../src/core/controller.ts";
 import { publicVerification } from "../../src/core/leaks.ts";
-import { allowedActions } from "../../src/core/policy.ts";
+import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import { type ContestDecision, ContestError, type ContestKind, decide, openContest } from "../../src/core/reviews.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { CurrentItem, ExerciseState, Target } from "../../src/core/types.ts";
@@ -102,10 +102,16 @@ function nowLine(state: ExerciseState): string {
  */
 function nextItemLines(state: ExerciseState, harness: Harness): string[] {
   const authorized = allowedActions(state.phase);
-  if (!authorized.includes("vary") && !authorized.includes("select_model")) return [];
   try {
-    const lines = [`next_item_if_vary: ${JSON.stringify(harness.previewVariation("vary").publicParameters)}`];
-    if (getPack(state.target.domainId).selectionSet) {
+    const lines: string[] = [];
+    if (authorized.includes("vary") && variationCanCredit("vary", state.slots)) {
+      lines.push(`next_item_if_vary: ${JSON.stringify(harness.previewVariation("vary").publicParameters)}`);
+    }
+    if (
+      authorized.includes("select_model") &&
+      variationCanCredit("select_model", state.slots) &&
+      getPack(state.target.domainId).selectionSet
+    ) {
       lines.push(
         `next_item_if_select_model: ${JSON.stringify(harness.previewVariation("select_model").publicParameters)}`,
       );

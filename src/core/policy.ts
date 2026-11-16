@@ -212,6 +212,17 @@ export function slotsRemaining(target: Target, filled: readonly { slot: SlotKind
 }
 
 /**
+ * `vary` can credit only while `new_item_execution` is not filled;
+ * `select_model` only while `unlabelled_selection` is not filled. A target that
+ * does not require the slot keeps today's behaviour (vary stays allowed), so
+ * packs and tests that use vary for practice are unaffected.
+ */
+export function variationCanCredit(action: "vary" | "select_model", slots: readonly { slot: SlotKind }[]): boolean {
+  const filledByAction: SlotKind = action === "vary" ? "new_item_execution" : "unlabelled_selection";
+  return !slots.some((filled) => filled.slot === filledByAction);
+}
+
+/**
  * `advance` is allowed only from Gate, and for a `fluente` target only when every
  * required slot except `later_retrieval` is filled. `descartar`/`consultar` targets
  * may advance from Gate.

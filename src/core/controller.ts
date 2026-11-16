@@ -24,6 +24,7 @@ import {
   slotsRemaining,
   solvedBefore,
   taintedAtProduction,
+  variationCanCredit,
   visibilityForPhase,
 } from "./policy.ts";
 import { nextDueAt, recordRetrieval } from "./schedule.ts";
@@ -616,6 +617,16 @@ export class Harness {
       errors.push(
         `action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${allowedActions(phase).join(", ")})`,
       );
+      return this.reject("phase_not_authorized", errors);
+    }
+    // A new item that can fill no slot only costs the learner time and requests
+    // (S-47): the attempt after vary can only refill `new_item_execution`, and
+    // the attempt after select_model only `unlabelled_selection`.
+    if (
+      (turn.actionKind === "vary" || turn.actionKind === "select_model") &&
+      !variationCanCredit(turn.actionKind, this.state.slots)
+    ) {
+      errors.push("nothing left to credit with a new item: stop (Gate)");
       return this.reject("phase_not_authorized", errors);
     }
     if (
