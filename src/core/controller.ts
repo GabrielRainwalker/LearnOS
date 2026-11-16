@@ -22,6 +22,7 @@ import {
   phaseAfterAction,
   slotForAttempt,
   slotsRemaining,
+  solvedBefore,
   taintedAtProduction,
   visibilityForPhase,
 } from "./policy.ts";
@@ -315,7 +316,9 @@ export class Harness {
         attempt.phase,
         attempt.hintLevel,
         true,
-        taintedAtProduction(this.state.attempts, attemptIndex) || correctedBefore(this.state.attempts, attemptIndex),
+        taintedAtProduction(this.state.attempts, attemptIndex) ||
+          correctedBefore(this.state.attempts, attemptIndex) ||
+          solvedBefore(this.state.attempts, attemptIndex),
       );
       if (slot.slot !== expected) {
         throw new HarnessError(
@@ -409,7 +412,9 @@ export class Harness {
             phaseWhenProduced,
             hintAtProduction,
             verification.ok,
-            taintAtProduction || correctedBefore(this.state.attempts, attemptIndex),
+            taintAtProduction ||
+              correctedBefore(this.state.attempts, attemptIndex) ||
+              solvedBefore(this.state.attempts, attemptIndex),
           )
         : null;
     let slotFilled: SlotKind | null = null;

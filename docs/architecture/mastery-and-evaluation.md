@@ -8,7 +8,7 @@ Slots, o que não os preenche, e o fixture canônico. Quem grava slot: [harness-
 
 Resposta certa não é maestria. Acerto depois de um hint não preenche automaticamente um slot unaided.
 
-Uma resposta certa preenche no máximo o slot daquela tentativa, e só quando a tentativa é unaided e está no formato do alvo. Hint, solução revelada ou o mesmo item que acabou de ser corrigido não preenchem slot novo.
+Uma resposta certa preenche no máximo o slot daquela tentativa, e só quando a tentativa é unaided e está no formato do alvo. Hint, solução revelada ou o mesmo item que acabou de ser corrigido não preenchem slot novo. Cada item vale como evidência uma vez: só a primeira tentativa certa e unaided de um item preenche slot; repetir um item já resolvido não credita (a recuperação posterior do item original segue o seu próprio caminho).
 
 ## Slots
 

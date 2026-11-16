@@ -13,7 +13,7 @@
  * above H0 (or with the source visible) still fills nothing.
  */
 import { type Clock, systemClock } from "./controller.ts";
-import { correctedBefore, isUnaided, slotForAttempt, taintedAtProduction } from "./policy.ts";
+import { correctedBefore, isUnaided, slotForAttempt, solvedBefore, taintedAtProduction } from "./policy.ts";
 import type { ExerciseState } from "./types.ts";
 
 export type ContestKind = "verification" | "diagnosis";
@@ -196,7 +196,7 @@ export function reapply(state: ExerciseState, contests: readonly Contest[] = [])
       attempt.phase,
       attempt.hintLevel,
       true,
-      tainted || correctedBefore(next.attempts, index),
+      tainted || correctedBefore(next.attempts, index) || solvedBefore(next.attempts, index),
     );
     // A retrieval sitting is a distinct act: upholding its failed verification
     // never manufactures the later-retrieval slot.
