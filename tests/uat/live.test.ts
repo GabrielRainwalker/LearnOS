@@ -29,8 +29,10 @@ import { redact } from "../../scripts/uat/redact.ts";
 import { buildReport } from "../../scripts/uat/report.ts";
 import {
   assistantDiagnostics,
+  LIVE_MODEL,
   type LiveRuntimeBundle,
   type LiveRuntimeContext,
+  type LiveRuntimeFactory,
   runLive,
   SILENT_STEPS_BEFORE_BREAK,
   writeLiveTranscript,
@@ -536,6 +538,21 @@ function scriptedLiveFactory(script: FakeScript): (context: LiveRuntimeContext) 
 /** `/close` is a host command: no model request and no tutor turn. */
 function l1aCommands(closeState: ExerciseState = makeState("ClosedAttempt")): Readonly<Record<string, ExerciseState>> {
   return { "/close": closeState };
+}
+
+/** Wraps a fake factory: records the isolated agent dir's models.json and the key in force. */
+function capturingFactory(
+  inner: LiveRuntimeFactory,
+  seen: { models?: { providers?: Record<string, { apiKey?: string }> }; kimiKey?: string | undefined },
+): LiveRuntimeFactory {
+  return async (context) => {
+    const parsed = JSON.parse(readFileSync(join(context.agentDir, "models.json"), "utf8")) as {
+      providers?: Record<string, { apiKey?: string }>;
+    };
+    seen.models = parsed;
+    seen.kimiKey = process.env["KIMI_API_KEY"];
+    return inner(context);
+  };
 }
 
 /** L1a on the hint path: the tutor hints in the same step as the wrong attempt. */
@@ -1393,6 +1410,169 @@ describe("S-37 live UAT — budget, refusal, status checks and redaction", () =>
       rmSync(l1aDir, { recursive: true, force: true });
       rmSync(l2Dir, { recursive: true, force: true });
       rmSync(l3Dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--model moonshot/kimi-k3 reads KIMI_API_KEY and writes only the moonshot provider into the isolated agent dir", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-kimi-"));
+    try {
+      // Fake secrets are assembled at runtime so the repository scanner never sees a literal key.
+      const kimiKey = ["sk", "kimi", "live", "0123456789abcdef"].join("-");
+      const seen: { models?: { providers?: Record<string, { apiKey?: string }> }; kimiKey?: string } = {};
+      const outcome = await runLive({
+        env: { KIMI_API_KEY: kimiKey },
+        argv: ["--model", "moonshot/kimi-k3", "--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: capturingFactory(
+          scriptedLiveFactory({ commands: l1aCommands(), prompts: l1aHintPrompts() }),
+          seen,
+        ),
+      });
+
+      assert.equal(outcome.model, "moonshot/kimi-k3");
+      assert.deepEqual(Object.keys(seen.models?.providers ?? {}), ["moonshot"], "only the selected provider block");
+      assert.equal(seen.models?.providers?.["moonshot"]?.apiKey, "$KIMI_API_KEY", "the key stays an env reference");
+      assert.equal(seen.kimiKey, kimiKey, "KIMI_API_KEY is in force inside the isolated run");
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      assert.equal(outcome.results[0]?.status, "pendente_humano");
+
+      let created = false;
+      const blocked = await runLive({
+        env: { OPENCODE_GO_API_KEY: LIVE_TEST_KEY },
+        argv: ["--model", "moonshot/kimi-k3", "--scenarios", "L1a"],
+        cwd: dir,
+        createRuntime: async () => {
+          created = true;
+          throw new Error("the runtime must not be created without the provider key");
+        },
+      });
+      assert.equal(blocked.exitCode, 2, "the other provider's key does not unlock moonshot");
+      assert.equal(created, false, "no model runtime was created");
+      assert.equal(blocked.requests, 0, "no request was made");
+      assert.match(blocked.results[0]?.reason ?? "", /sem chave \(KIMI_API_KEY ausente\)/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--model with a pair that is not in models.json exits 2 before any request", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-model-"));
+    let created = false;
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--model", "moonshot/gpt-9", "--scenarios", "L1a", "--max-requests", "10"],
+        cwd: dir,
+        createRuntime: async () => {
+          created = true;
+          throw new Error("the runtime must not be created for an unknown model");
+        },
+      });
+
+      assert.equal(outcome.exitCode, 2);
+      assert.equal(created, false, "no model runtime was created");
+      assert.equal(outcome.requests, 0, "no request was made");
+      assert.deepEqual(outcome.results, [], "no scenario started");
+      const error = outcome.error ?? "";
+      for (const allowed of [
+        "moonshot/kimi-k3",
+        "opencode-go/glm-5.3-flash",
+        "opencode-go/deepseek-v4.1-flash",
+        "opencode-go/kimi-k2.7-code",
+      ]) {
+        assert.ok(error.includes(allowed), `the refusal lists ${allowed}`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("without --model the run uses opencode-go/glm-5.3-flash", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-default-model-"));
+    try {
+      assert.equal(LIVE_MODEL, "opencode-go/glm-5.3-flash");
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({ commands: l1aCommands(), prompts: l1aHintPrompts() }),
+      });
+
+      assert.equal(outcome.model, LIVE_MODEL);
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const transcript = readFileSync(join(outcome.resultsDir, "live", "L1a.md"), "utf8");
+      assert.match(transcript, /^Modelo: opencode-go\/glm-5\.3-flash$/m);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the selected model reaches meta.json, results.json and the transcript header", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-selected-model-"));
+    const selected = "opencode-go/deepseek-v4.1-flash";
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--model", selected, "--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({ commands: l1aCommands(), prompts: l1aHintPrompts() }),
+      });
+
+      assert.equal(outcome.model, selected);
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const meta = JSON.parse(readFileSync(join(outcome.resultsDir, "meta.json"), "utf8")) as { model?: string };
+      assert.equal(meta.model, selected, "meta.json names the selected model");
+      const results = JSON.parse(readFileSync(join(outcome.resultsDir, "live", "results.json"), "utf8")) as {
+        model?: string;
+      };
+      assert.equal(results.model, selected, "live/results.json names the selected model");
+      const transcript = readFileSync(join(outcome.resultsDir, "live", "L1a.md"), "utf8");
+      assert.match(transcript, new RegExp(`^Modelo: ${selected.replace(/\./g, "\\.")}$`, "m"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the transcript labels the accepted text as delivered and rejections as not delivered", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "learning-os-live-labels-"));
+    const rejectedDraft = "Proposta recusada que nunca chegou ao aprendiz.";
+    try {
+      const outcome = await runLive({
+        env: liveEnv(),
+        argv: ["--scenarios", "L1a", "--max-requests", "20"],
+        cwd: dir,
+        createRuntime: scriptedLiveFactory({
+          commands: l1aCommands(),
+          prompts: l1aRetryPrompts({
+            wrongTurns: [
+              {
+                status: "rejected",
+                actionKind: "vary",
+                hintLevel: "none",
+                code: "phase_not_authorized",
+                instruction: rejectedDraft,
+              },
+              { status: "accepted", actionKind: "retry", hintLevel: "none", instruction: "Tente de novo." },
+            ],
+          }),
+        }),
+      });
+
+      assert.ok(outcome.resultsDir, "the run wrote a results dir");
+      const transcript = readFileSync(join(outcome.resultsDir, "live", "L1a.md"), "utf8");
+      assert.ok(
+        transcript.includes("**Tutor (entregue ao aprendiz)**"),
+        "the accepted turn is labelled as delivered to the learner",
+      );
+      assert.ok(transcript.includes("Tente de novo."), "the delivered text is in the transcript");
+      assert.ok(
+        transcript.includes("**Tutor (nenhum turno aceito; prosa do modelo)**"),
+        "the fallback prose is labelled as an unaccepted turn",
+      );
+      assert.match(transcript, /\*\*Recusado \(não entregue\):\*\*[\s\S]*phase_not_authorized/);
+      assert.ok(!transcript.includes(rejectedDraft), "the rejected draft stays out of the transcript");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
