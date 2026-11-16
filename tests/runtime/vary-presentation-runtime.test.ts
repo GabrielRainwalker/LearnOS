@@ -421,7 +421,7 @@ describe("S-47 runtime — a filled new_item_execution removes the invitation to
     const { session, errors } = await openLearningOsSession(pi, stub, { dataDir });
     try {
       assert.deepEqual(errors, []);
-      await runAndSettle(session, () => session.prompt(`/study-resume ${SEED_SESSION}`));
+      await session.prompt(`/study-resume ${SEED_SESSION}`);
 
       const requestsBefore = stub.requests.length;
       // Diagnose still authorizes vary; any learner message starts a model run.

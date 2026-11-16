@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { makeIsolatedDirs } from "./isolation.ts";
 import { redact } from "./redact.ts";
-import { generateReport, reportExitCode, type UatReport } from "./report.ts";
+import { generateReport, parseTap, reportExitCode, type UatReport } from "./report.ts";
 
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 
@@ -170,7 +170,7 @@ function blockedRun(reason: string): number {
   writeFileSync(join(resultsDir, "tap.txt"), "", "utf8");
   writeFileSync(join(resultsDir, "run.log"), `${redact(reason, process.env)}\n`, "utf8");
   const report = generateReport({ dir: resultsDir });
-  printSummary(report);
+  printSummary(report, null, join(resultsDir, "tap.txt"));
   return 2;
 }
 
@@ -184,16 +184,32 @@ export function resolveExitCode(childStatus: number | null, report: UatReport): 
   return reportExitCode(report);
 }
 
-function printSummary(report: UatReport, childStatus: number | null = 0): void {
+/**
+ * The one-line verdict. It never says "sem falhas" when the test subprocess
+ * failed: a failed or cancelled test outside every UAT scenario (an acceptance
+ * test of a later spec) still makes the run fail, and is named here.
+ */
+export function summaryLine(report: UatReport, childStatus: number | null, tap: ReadonlyMap<string, string>): string {
   const failed = report.scenarios.filter((scenario) => scenario.status === "falhou" || scenario.status === "bloqueado");
+  const notPassed = [...tap].filter(([, status]) => status !== "passed");
+  const broken = notPassed.map(([name, status]) => `${name} (${status})`);
+  const verdict =
+    failed.length > 0
+      ? `${failed.length} cenário(s) falhou/bloqueou`
+      : childStatus === 0
+        ? "UAT automática sem falhas"
+        : "UAT automática NÃO aprovada";
   const childNote =
     childStatus === 0
       ? ""
       : `; subprocesso de testes terminou com ${childStatus === null ? "sinal/erro" : `código ${childStatus}`}`;
-  process.stdout.write(
-    `${failed.length === 0 ? "UAT automática sem falhas" : `${failed.length} cenário(s) falhou/bloqueou`}${childNote}; ` +
-      `UAT humana: ${report.humanOverall}.\n`,
-  );
+  const brokenNote = broken.length > 0 ? `; testes não aprovados: ${broken.slice(0, 10).join("; ")}` : "";
+  return `${verdict}${childNote}${brokenNote}; UAT humana: ${report.humanOverall}.`;
+}
+
+function printSummary(report: UatReport, childStatus: number | null, tapPath: string): void {
+  const tap = existsSync(tapPath) ? parseTap(readFileSync(tapPath, "utf8")) : new Map<string, string>();
+  process.stdout.write(`${summaryLine(report, childStatus, tap)}\n`);
 }
 
 export async function main(): Promise<number> {
@@ -255,7 +271,7 @@ export async function main(): Promise<number> {
   rmSync(dirs.root, { recursive: true, force: true });
 
   const report = generateReport({ dir: resultsDir });
-  printSummary(report, child.status);
+  printSummary(report, child.status, join(resultsDir, "tap.txt"));
   return resolveExitCode(child.status, report);
 }
 
