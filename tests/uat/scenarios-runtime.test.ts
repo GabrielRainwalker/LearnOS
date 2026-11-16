@@ -693,7 +693,8 @@ describe("S-36 UAT scenarios — the gaps of the checklist", () => {
       assert.ok(readState(dataDir).state.schedule);
 
       seedDueAt(dataDir, new Date(Date.now() - 60_000));
-      await runAndSettle(session, () => session.prompt("/retrieve"));
+      // S-51: `/retrieve` starts no model run, so no `agent_settled` comes.
+      await session.prompt("/retrieve");
       await runAndSettle(session, () => session.prompt(WRONG_CRYSTAL));
 
       const beforeReveal = readState(dataDir).state;
