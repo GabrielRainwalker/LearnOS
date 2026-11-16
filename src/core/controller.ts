@@ -686,6 +686,20 @@ export class Harness {
       }
     }
 
+    // A retry or hint keeps the current item, so its instruction may not describe
+    // another one: the learner would solve an item nobody verifies (S-50). The
+    // same check reaches here for every action that binds or keeps an item.
+    if (turn.actionKind === "retry" || turn.actionKind === "hint") {
+      const contradiction =
+        this.pack.contradictsItem?.(turn.instruction, this.state.currentItem.publicParameters) ?? null;
+      if (contradiction) {
+        errors.push(
+          `the instruction states parameters that are not the current item's: ${contradiction}; to give a new item use vary (next_item_if_vary)`,
+        );
+        return this.reject("invalid_turn_object", errors);
+      }
+    }
+
     // Accept: the harness, not the model, decides phase and visibility.
     const nextPhase = phaseAfterAction(turn.actionKind);
     this.state.phase = nextPhase;
