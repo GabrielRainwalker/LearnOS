@@ -1,14 +1,17 @@
 /**
- * S-37 — `npm run uat:live`.
+ * S-37 — `npm run uat:live`, now with `--model` (S-49).
  *
- * Runs a short subset of the UAT in the real Pi with the real tutor
- * `opencode-go/glm-5.3-flash` and a scripted learner. Every model request goes
- * through `withBudget`; the status of each live scenario is decided only from
- * SQLite and is never `aprovado`. The key is read from `OPENCODE_GO_API_KEY`
- * and nothing else: no `.env`, no key file, no key written to disk.
+ * Runs a short subset of the UAT in the real Pi with the real tutor. The tutor
+ * defaults to `opencode-go/glm-5.3-flash`; `--model` selects any pair offered by
+ * `examples/learner-workspace/models.json`, and the key comes from the env var
+ * that provider's `apiKey` names (`$KIMI_API_KEY` for moonshot,
+ * `$OPENCODE_GO_API_KEY` for opencode-go). No `.env`, no key file, no key written
+ * to disk. Every model request goes through `withBudget`; the status of each live
+ * scenario is decided only from SQLite and is never `aprovado`.
  *
  * This script never runs in CI. `tests/uat/live.test.ts` covers the pure parts
- * (budget, missing key, status rule, redaction) without touching the network.
+ * (budget, model selection, missing key, status rule, redaction) without touching
+ * the network.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -53,10 +56,10 @@ import { redact } from "./redact.ts";
 import { generateReport } from "./report.ts";
 
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
-const PROVIDER_ID = "opencode-go";
-const MODEL_ID = "glm-5.3-flash";
-export const LIVE_MODEL = `${PROVIDER_ID}/${MODEL_ID}`;
-const KEY_NAME = "OPENCODE_GO_API_KEY";
+const DEFAULT_PROVIDER_ID = "opencode-go";
+const DEFAULT_MODEL_ID = "glm-5.3-flash";
+/** The cheap regression model the live UAT uses unless `--model` says otherwise. */
+export const LIVE_MODEL = `${DEFAULT_PROVIDER_ID}/${DEFAULT_MODEL_ID}`;
 const STUB_PROVIDER = "learning-os-live-stub";
 const STUB_MODEL = "live-stub";
 const DEFAULT_MAX_REQUESTS = 30;
@@ -67,6 +70,8 @@ const DEFAULT_MAX_TOKENS = 200_000;
 export interface LiveOptions {
   scenarios: LiveScenarioId[];
   budget: Budget;
+  /** `provider/id`, defaulting to `LIVE_MODEL`; validated against the example models.json. */
+  model: string;
 }
 
 function positiveInt(value: string | undefined, flag: string): number {
@@ -101,13 +106,14 @@ function parseScenarioList(value: string): LiveScenarioId[] {
 
 /**
  * `--scenarios` defaults to L1a,L1b,L2,L3; L1 expands to the two separate
- * assistance/fluency runs. The cost limit is optional and only comes from the
- * `LEARNOS_UAT_*` environment variables.
+ * assistance/fluency runs. `--model` defaults to `LIVE_MODEL`. The cost limit is
+ * optional and only comes from the `LEARNOS_UAT_*` environment variables.
  */
 export function parseLiveArgs(argv: readonly string[], env: NodeJS.ProcessEnv): LiveOptions {
   let scenarios: LiveScenarioId[] = [];
   let maxRequests = DEFAULT_MAX_REQUESTS;
   let maxTokens = DEFAULT_MAX_TOKENS;
+  let model = LIVE_MODEL;
 
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
@@ -115,6 +121,10 @@ export function parseLiveArgs(argv: readonly string[], env: NodeJS.ProcessEnv): 
       const value = argv[++index];
       if (!value) throw new Error("--scenarios needs a value (e.g. L1,L2)");
       scenarios = parseScenarioList(value);
+    } else if (arg === "--model") {
+      const value = argv[++index];
+      if (!value) throw new Error("--model needs a value (e.g. opencode-go/glm-5.3-flash)");
+      model = value;
     } else if (arg === "--max-requests") {
       maxRequests = positiveInt(argv[++index], "--max-requests");
     } else if (arg === "--max-tokens") {
@@ -135,12 +145,86 @@ export function parseLiveArgs(argv: readonly string[], env: NodeJS.ProcessEnv): 
   return {
     scenarios: scenarios.length > 0 ? [...new Set(scenarios)] : [...LIVE_SCENARIO_IDS],
     budget,
+    model,
   };
 }
 
-/** The only accepted source of the provider key: the process environment. */
-export function readKey(env: NodeJS.ProcessEnv): string | undefined {
-  const value = env[KEY_NAME]?.trim();
+// ---- model selection --------------------------------------------------------
+
+interface ModelsProvider {
+  apiKey?: unknown;
+  models?: Array<{ id?: unknown }>;
+}
+
+interface ModelsFile {
+  providers?: Record<string, ModelsProvider>;
+}
+
+/** The selected tutor: the pair as models.json spells it and the key's env var name. */
+export interface TutorSelection {
+  /** `provider/id`, normalized from the `--model` value. */
+  model: string;
+  providerId: string;
+  modelId: string;
+  /** The env var named by the provider's `apiKey` (`$KIMI_API_KEY` → `KIMI_API_KEY`). */
+  keyName: string;
+}
+
+type TutorResolution = { ok: true; tutor: TutorSelection } | { ok: false; allowed: string[] };
+
+/** The example workspace's models.json; falls back to the checkout when the run starts elsewhere. */
+function modelsConfigPath(cwd: string): string {
+  const local = join(cwd, "examples", "learner-workspace", "models.json");
+  if (existsSync(local)) return local;
+  return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "examples", "learner-workspace", "models.json");
+}
+
+function readModelsFile(path: string): ModelsFile {
+  return JSON.parse(readFileSync(path, "utf8")) as ModelsFile;
+}
+
+/** Every `provider/id` pair models.json offers, in file order. */
+function allowedModels(models: ModelsFile): string[] {
+  const pairs: string[] = [];
+  for (const [providerId, provider] of Object.entries(models.providers ?? {})) {
+    for (const model of provider.models ?? []) {
+      if (typeof model.id === "string") pairs.push(`${providerId}/${model.id}`);
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Accepts `--model` only when the pair is in models.json and its provider names
+ * the key's env var. The key itself is never read here.
+ */
+function resolveTutor(model: string, models: ModelsFile): TutorResolution {
+  const allowed = allowedModels(models);
+  const slash = model.indexOf("/");
+  const providerId = slash > 0 ? model.slice(0, slash) : "";
+  const modelId = slash > 0 ? model.slice(slash + 1) : "";
+  const provider = models.providers?.[providerId];
+  const known = provider?.models?.some((candidate) => candidate.id === modelId) === true;
+  if (!provider || !known) return { ok: false, allowed };
+  if (typeof provider.apiKey !== "string" || !provider.apiKey.startsWith("$")) {
+    throw new Error(
+      `provider '${providerId}' in models.json must name its key as an env var (e.g. $OPENCODE_GO_API_KEY)`,
+    );
+  }
+  return {
+    ok: true,
+    tutor: {
+      model: `${providerId}/${modelId}`,
+      providerId,
+      modelId,
+      keyName: provider.apiKey.slice(1),
+    },
+  };
+}
+
+/** The only accepted source of a provider key: the process environment. */
+export function readKey(env: NodeJS.ProcessEnv, keyName: string): string | undefined {
+  const value = env[keyName]?.trim();
   return value ? value : undefined;
 }
 
@@ -167,6 +251,8 @@ export interface LiveRunOutcome {
   requests: number;
   usage: BudgetUsage;
   resultsDir?: string;
+  /** Set when the run refused the arguments (e.g. an unknown `--model`); no request was made. */
+  error?: string;
   /** Set when `UAT_RESULTADOS.{md,json}` could not be written; the exit code is then non-zero. */
   reportError?: string;
 }
@@ -177,6 +263,10 @@ export interface LiveRuntimeContext {
   dataDir: string;
   agentDir: string;
   budget: Budget;
+  /** The selected tutor, `provider/id`. */
+  model: string;
+  providerId: string;
+  modelId: string;
 }
 
 export interface LiveRuntimeBundle {
@@ -268,19 +358,17 @@ function readPiVersion(entry: string): string | undefined {
 }
 
 /**
- * Writes only the `opencode-go` provider from the example workspace into the
- * isolated agent dir. The `apiKey` field is `$OPENCODE_GO_API_KEY` (Pi 1.5 interpolation;
- * a bare name is a literal string and would be sent as the credential); the key itself
- * is never copied.
+ * Writes only the selected provider from the example workspace into the
+ * isolated agent dir. The `apiKey` field is `$KIMI_API_KEY` / `$OPENCODE_GO_API_KEY`
+ * (Pi 1.5 interpolation; a bare name is a literal string and would be sent as the
+ * credential); the key itself is never copied.
  */
-function writeModelsConfig(agentDir: string, cwd: string): void {
-  const source = join(cwd, "examples", "learner-workspace", "models.json");
-  const parsed = JSON.parse(readFileSync(source, "utf8")) as { providers?: Record<string, unknown> };
-  const provider = parsed.providers?.[PROVIDER_ID];
-  if (!provider) throw new Error(`${source} has no '${PROVIDER_ID}' provider`);
+function writeModelsConfig(agentDir: string, models: ModelsFile, providerId: string): void {
+  const provider = models.providers?.[providerId];
+  if (!provider) throw new Error(`models.json has no '${providerId}' provider`);
   writeFileSync(
     join(agentDir, "models.json"),
-    `${JSON.stringify({ providers: { [PROVIDER_ID]: provider } }, null, 2)}\n`,
+    `${JSON.stringify({ providers: { [providerId]: provider } }, null, 2)}\n`,
     "utf8",
   );
 }
@@ -649,6 +737,8 @@ function appendEvidence(file: string, record: unknown, env: NodeJS.ProcessEnv): 
 export interface LiveTranscriptTurn {
   learner: string;
   tutor?: string;
+  /** `accepted` is the accepted turn's text delivered to the learner; `prose` is the model's fallback prose. */
+  tutorKind?: "accepted" | "prose";
   rejections?: readonly string[];
   /** Provider errors of this turn (`stopReason: errorMessage`), redacted with the rest of the transcript. */
   errors?: readonly string[];
@@ -675,8 +765,14 @@ export function renderLiveTranscript(transcript: LiveTranscript, env: NodeJS.Pro
 
   transcript.turns.forEach((turn, index) => {
     lines.push(`## Turno ${index + 1}`, "", "**Aprendiz**", "", turn.learner, "");
-    if (turn.tutor) lines.push("**Tutor**", "", turn.tutor, "");
-    for (const rejection of turn.rejections ?? []) lines.push(`**Recusado:** ${rejection}`, "");
+    if (turn.tutor) {
+      const heading =
+        turn.tutorKind === "prose"
+          ? "**Tutor (nenhum turno aceito; prosa do modelo)**"
+          : "**Tutor (entregue ao aprendiz)**";
+      lines.push(heading, "", turn.tutor, "");
+    }
+    for (const rejection of turn.rejections ?? []) lines.push(`**Recusado (não entregue):** ${rejection}`, "");
     for (const error of turn.errors ?? []) lines.push(`**Erro do provedor:** ${error}`, "");
   });
   for (const note of transcript.notes ?? []) lines.push(`**Nota:** ${note}`, "");
@@ -823,6 +919,9 @@ async function runScenario(
     /** `evidence/<id>.jsonl`: one redacted SQLite snapshot is appended after each step. */
     evidenceFile: string;
     factory: LiveRuntimeFactory;
+    /** The selected tutor; only its provider block reaches the isolated agent dir. */
+    tutor: TutorSelection;
+    models: ModelsFile;
   },
 ): Promise<ScenarioRun> {
   const definition = liveScenario(id);
@@ -830,12 +929,12 @@ async function runScenario(
   const previous = {
     data: process.env["LEARNING_OS_DATA_DIR"],
     agent: process.env["PI_CODING_AGENT_DIR"],
-    key: process.env[KEY_NAME],
+    key: process.env[options.tutor.keyName],
   };
-  const key = readKey(options.env);
+  const key = readKey(options.env, options.tutor.keyName);
   process.env["LEARNING_OS_DATA_DIR"] = dirs.dataDir;
   process.env["PI_CODING_AGENT_DIR"] = dirs.agentDir;
-  if (key) process.env[KEY_NAME] = key;
+  if (key) process.env[options.tutor.keyName] = key;
 
   const startedAt = new Date().toISOString();
   const transcriptTurns: LiveTranscriptTurn[] = [];
@@ -855,12 +954,16 @@ async function runScenario(
   let session: LiveSession | null = null;
 
   try {
+    writeModelsConfig(dirs.agentDir, options.models, options.tutor.providerId);
     bundle = await options.factory({
       cwd: options.cwd,
       env: options.env,
       dataDir: dirs.dataDir,
       agentDir: dirs.agentDir,
       budget: options.budget,
+      model: options.tutor.model,
+      providerId: options.tutor.providerId,
+      modelId: options.tutor.modelId,
     });
     piVersion = bundle.version;
     const budgeted = withBudget(bundle.runtime, options.ledger);
@@ -967,9 +1070,9 @@ async function runScenario(
       transcriptTurns.push({
         learner: input,
         ...(lastAccepted
-          ? { tutor: instructionFrom(textOf(lastAccepted)) ?? textOf(lastAccepted) }
+          ? { tutor: instructionFrom(textOf(lastAccepted)) ?? textOf(lastAccepted), tutorKind: "accepted" as const }
           : prose
-            ? { tutor: prose }
+            ? { tutor: prose, tutorKind: "prose" as const }
             : {}),
         ...(rejections.length > 0 ? { rejections } : {}),
         ...(diagnostics.errors.length > 0 ? { errors: diagnostics.errors } : {}),
@@ -1168,8 +1271,8 @@ async function runScenario(
     bundle?.dispose?.();
     process.env["LEARNING_OS_DATA_DIR"] = previous.data;
     process.env["PI_CODING_AGENT_DIR"] = previous.agent;
-    if (previous.key === undefined) delete process.env[KEY_NAME];
-    else process.env[KEY_NAME] = previous.key;
+    if (previous.key === undefined) delete process.env[options.tutor.keyName];
+    else process.env[options.tutor.keyName] = previous.key;
     rmSync(dirs.root, { recursive: true, force: true });
   }
 
@@ -1184,7 +1287,7 @@ async function runScenario(
   const transcript: LiveTranscript = {
     scenario: id,
     title: definition.title,
-    model: LIVE_MODEL,
+    model: options.tutor.model,
     status: evaluation.status,
     startedAt,
     endedAt: new Date().toISOString(),
@@ -1202,19 +1305,18 @@ async function runScenario(
   };
 }
 
-/** The default factory: real Pi, the opencode-go runtime and the real model. */
+/** The default factory: real Pi, the selected provider runtime and the real model. */
 const defaultRuntimeFactory: LiveRuntimeFactory = async (context) => {
   const entry = resolvePiEntry();
   const pi = (await import(pathToFileURL(entry).href)) as unknown as LivePi;
   const ai = await loadPiAi(entry);
-  writeModelsConfig(context.agentDir, context.cwd);
   const runtime = await pi.ModelRuntime.create({
     authPath: join(context.agentDir, "auth.json"),
     modelsPath: join(context.agentDir, "models.json"),
     refreshOnCreate: false,
   });
-  const model = runtime.getModel(PROVIDER_ID, MODEL_ID);
-  if (!model) throw new Error(`model ${LIVE_MODEL} is missing from examples/learner-workspace/models.json`);
+  const model = runtime.getModel(context.providerId, context.modelId);
+  if (!model) throw new Error(`model ${context.model} is missing from examples/learner-workspace/models.json`);
   const version = readPiVersion(entry);
   return {
     pi,
@@ -1253,10 +1355,10 @@ function timestamp(date: Date): string {
   return date.toISOString().replace(/[:.]/g, "-");
 }
 
-function blockedWithoutKey(options: LiveOptions): LiveRunOutcome {
+function blockedWithoutKey(options: LiveOptions, tutor: TutorSelection): LiveRunOutcome {
   return {
     exitCode: 2,
-    model: LIVE_MODEL,
+    model: tutor.model,
     budget: options.budget,
     requests: 0,
     usage: { requests: 0, inputTokens: 0, outputTokens: 0 },
@@ -1264,22 +1366,35 @@ function blockedWithoutKey(options: LiveOptions): LiveRunOutcome {
       id,
       title: liveScenario(id).title,
       status: "bloqueado" as const,
-      reason: `sem chave (${KEY_NAME} ausente)`,
+      reason: `sem chave (${tutor.keyName} ausente)`,
       failures: [],
       notes: [],
     })),
   };
 }
 
+/** `--model` named a pair that models.json does not offer: exit 2, no request, the allowed list. */
+function unknownModel(options: LiveOptions, allowed: readonly string[]): LiveRunOutcome {
+  return {
+    exitCode: 2,
+    model: options.model,
+    budget: options.budget,
+    requests: 0,
+    usage: { requests: 0, inputTokens: 0, outputTokens: 0 },
+    results: [],
+    error: `unknown model '${options.model}'; allowed models: ${allowed.join(", ")}`,
+  };
+}
+
 /** A scenario that never started: `bloqueado`, no request, no transcript turns. */
-function notRun(id: LiveScenarioId, reason: string): ScenarioRun {
+function notRun(id: LiveScenarioId, reason: string, model: string): ScenarioRun {
   const title = liveScenario(id).title;
   return {
     id,
     title,
     evaluation: { id, status: "bloqueado", failures: [], notes: [reason] },
     quality: summarizeQuality([]),
-    transcript: { scenario: id, title, model: LIVE_MODEL, status: "bloqueado", turns: [], notes: [reason] },
+    transcript: { scenario: id, title, model, status: "bloqueado", turns: [], notes: [reason] },
     usage: { requests: 0, inputTokens: 0, outputTokens: 0 },
   };
 }
@@ -1292,14 +1407,18 @@ export const LIVE_RESULTS_FILE = "results.json";
  * and no runtime (hence no request) is ever created. With a key, each scenario
  * runs in its own isolated dirs but draws from one budget ledger for the whole
  * run; the transcripts, evidence, live results, meta and report go to
- * `uat-results/<ts>/`.
+ * `uat-results/<ts>/`. `--model` picks the tutor and its provider's key.
  */
 export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
   const env = deps.env ?? process.env;
   const options = parseLiveArgs(deps.argv ?? process.argv.slice(2), env);
-  if (!readKey(env)) return blockedWithoutKey(options);
-
   const cwd = resolve(deps.cwd ?? process.cwd());
+  const models = readModelsFile(modelsConfigPath(cwd));
+  const resolution = resolveTutor(options.model, models);
+  if (!resolution.ok) return unknownModel(options, resolution.allowed);
+  const tutor = resolution.tutor;
+  if (!readKey(env, tutor.keyName)) return blockedWithoutKey(options, tutor);
+
   const startedAt = new Date();
   const resultsDir = join(cwd, "uat-results", timestamp(startedAt));
   const liveDir = join(resultsDir, "live");
@@ -1319,12 +1438,25 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
     const evidenceFile = join(evidenceDir, `${id}.jsonl`);
     const spent = ledger.exhausted();
     if (spent !== null) {
-      run = notRun(id, `orçamento global esgotado (${spent}) antes deste cenário; nenhuma requisição enviada`);
+      run = notRun(
+        id,
+        `orçamento global esgotado (${spent}) antes deste cenário; nenhuma requisição enviada`,
+        tutor.model,
+      );
     } else {
       try {
-        run = await runScenario(id, { cwd, env, budget: options.budget, ledger, evidenceFile, factory });
+        run = await runScenario(id, {
+          cwd,
+          env,
+          budget: options.budget,
+          ledger,
+          evidenceFile,
+          factory,
+          tutor,
+          models,
+        });
       } catch (error) {
-        run = notRun(id, error instanceof Error ? error.message : String(error));
+        run = notRun(id, error instanceof Error ? error.message : String(error), tutor.model);
       }
     }
     if (run.piVersion) piVersion = run.piVersion;
@@ -1368,7 +1500,7 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
     piVersion: piVersion ?? null,
     node: process.version,
     os: `${platform()} ${release()} ${arch()}`,
-    model: LIVE_MODEL,
+    model: tutor.model,
     startedAt: startedAt.toISOString(),
     endedAt: new Date().toISOString(),
     exitCode,
@@ -1389,13 +1521,13 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
   writeFileSync(join(resultsDir, "meta.json"), `${redact(`${JSON.stringify(meta, null, 2)}\n`, env)}`, "utf8");
   writeFileSync(
     join(liveDir, LIVE_RESULTS_FILE),
-    `${redact(`${JSON.stringify({ model: LIVE_MODEL, scenarios: results }, null, 2)}\n`, env)}`,
+    `${redact(`${JSON.stringify({ model: tutor.model, scenarios: results }, null, 2)}\n`, env)}`,
     "utf8",
   );
 
   const log = [
     "# uat:live",
-    `model: ${LIVE_MODEL}`,
+    `model: ${tutor.model}`,
     `budget (whole run): ${options.budget.maxRequests} requests / ${options.budget.maxTokens} tokens`,
     `usage: ${requests} requests, ${inputTokens} input tokens, ${outputTokens} output tokens`,
     ...results.map(
@@ -1416,7 +1548,7 @@ export async function runLive(deps: LiveRunDeps = {}): Promise<LiveRunOutcome> {
 
   return {
     exitCode,
-    model: LIVE_MODEL,
+    model: tutor.model,
     budget: options.budget,
     results,
     requests,
@@ -1440,6 +1572,7 @@ const ENTRY = resolve(process.argv[1] ?? "");
 if (ENTRY === fileURLToPath(import.meta.url)) {
   runLive()
     .then((outcome) => {
+      if (outcome.error) process.stderr.write(`${outcome.error}\n`);
       printSummary(outcome);
       process.exitCode = outcome.exitCode;
     })
