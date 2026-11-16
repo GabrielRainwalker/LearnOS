@@ -52,8 +52,11 @@ jobs:
       # With Pi resolvable, `npm run check` also type-checks extensions/ through tsconfig.ext.json.
       - name: type-check core and extensions (tsconfig.ext.json)
         run: npm run check
-      - name: runtime tests (must not skip)
-        run: LEARNING_OS_RUNTIME_TESTS=1 npm run test:runtime 2>&1 | tee runtime.log
+      # tests/uat holds the UAT scenarios that drive Pi (S-36): they run here too, under the same gate.
+      - name: runtime tests and UAT scenarios (must not skip)
+        run: >-
+          LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec
+          "tests/runtime/**/*.test.ts" "tests/uat/**/*.test.ts" 2>&1 | tee runtime.log
       - name: assert every runtime test ran and passed
         if: always()
         run: |
