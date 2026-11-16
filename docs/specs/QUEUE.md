@@ -39,7 +39,7 @@
 | S-43 | A spent item cannot be retried; `retry` carries no hint level; tutor skill closes the loop (live L1a run 3) | done | S-42 | true |
 | S-44 | The tutor sees the next item before it varies, and a `vary` instruction cannot state another item (live L1a run 4) | done | S-43 | true |
 | S-45 | `uat:live` path note wording and the bound item's parameters in the evidence | done | S-44 | false |
-| S-46 | One item, one piece of evidence; the tutor closes the cycle when nothing more can be credited (live L1a run 5) | pending | S-45 | true |
+| S-46 | One item, one piece of evidence; the tutor closes the cycle when nothing more can be credited (live L1a run 5) | running | S-45 | true |
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
 
