@@ -70,12 +70,17 @@ jobs:
             echo "::error::runtime tests failed (expected 'ℹ fail 0')"
             exit 1
           fi
+          if ! grep -q 'ℹ cancelled 0' runtime.log; then
+            echo "::error::runtime tests were cancelled (expected 'ℹ cancelled 0'): a test never reached its assertions"
+            grep -E 'ℹ (tests|pass|fail|cancelled|skipped) ' runtime.log || true
+            exit 1
+          fi
           pass=$(grep -oE 'ℹ pass [0-9]+' runtime.log | tail -1 | grep -oE '[0-9]+')
           if [ -z "$pass" ] || [ "$pass" -lt 4 ]; then
             echo "::error::expected at least 4 passing runtime tests, got '${pass:-none}'"
             exit 1
           fi
-          echo "runtime tests: ${pass} passed, 0 failed, 0 skipped"
+          echo "runtime tests: ${pass} passed, 0 failed, 0 cancelled, 0 skipped"
 
   gitleaks:
     name: secrets scan

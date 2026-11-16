@@ -24,7 +24,7 @@ import {
   statusForScenario,
   type TestStatus,
 } from "../../scripts/uat/report.ts";
-import { buildChildEnv, resolveExitCode } from "../../scripts/uat/run-auto.ts";
+import { buildChildEnv, resolveExitCode, summaryLine } from "../../scripts/uat/run-auto.ts";
 import { HUMAN_ITEMS, SCENARIOS, type UatScenario } from "../../scripts/uat/scenarios.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
 
@@ -282,6 +282,21 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
 
     const failed = buildReport({ tap: new Map() });
     assert.equal(resolveExitCode(0, failed), 1, "exit 0 with a failing report still fails");
+  });
+
+  it("the summary never says sem falhas when a test outside the scenarios failed or was cancelled", () => {
+    const tap = new Map<string, TestStatus>(
+      SCENARIOS.flatMap((scenario) => scenario.tests).map((name) => [name, "passed"]),
+    );
+    const clean = buildReport({ tap, meta: { exitCode: 1 } });
+    const unmapped = "after new_item_execution is filled the model request carries no next_item_if_vary";
+    const withCancelled = new Map<string, TestStatus>([...tap, [unmapped, "failed"]]);
+
+    const line = summaryLine(clean, 1, withCancelled);
+    assert.ok(!line.includes("sem falhas"), "a failing subprocess is never reported as sem falhas");
+    assert.match(line, /NÃO aprovada/);
+    assert.ok(line.includes(unmapped), "the failing test outside the scenarios is named");
+    assert.match(summaryLine(clean, 0, tap), /^UAT automática sem falhas/);
   });
 
   it("redact removes env secrets and bearer tokens from logs and evidence", () => {
