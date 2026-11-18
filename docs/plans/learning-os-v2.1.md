@@ -132,22 +132,18 @@ Estes itens não passam pelo coder e podem andar enquanto a fila roda.
 | L1a no `develop` atual (a última run é anterior às S-49…S-52) | Gabriel | junto com a run do Kimi |
 | Limpar as branches remotas `tmp/bis*` | Gabriel (minha sessão recebe 403) | qualquer momento |
 
-## 6. Decisões antes de escrever as specs
+## 6. Decisões (respondidas pelo Gabriel em 2026-11-18)
 
-- **D1 — Extrator de PDF** (pergunta 5 do plano pós-V2).
-  - **(a) Recomendado:** exigir o Poppler (`pdftotext`, `pdfimages`, `pdftoppm`) no host e na imagem do sandbox. Não acrescenta dependência npm, o texto sai por página e as figuras saem pelo mesmo pacote. O custo é uma mudança em `docker/` (infra, merge humano) e uma instalação no Windows.
-  - **(b)** `pdfjs-dist` como devDependency usada só em `scripts/ingest/`. Não exige instalação no sistema, mas renderizar figuras pede canvas, o que é mais frágil.
-- **D2 — Dados da V2.0.**
-  - **Recomendado:** migrar automaticamente para `profiles/default/` depois de um backup verificado.
-  - Alternativa: um comando manual `/profile adopt-legacy`.
-- **D3 — Workers.** 3 (recomendado) ou 4 na onda 1.
+- **D1 — Extrator de PDF: Poppler.** `pdftotext`, `pdfimages` e `pdftoppm` passam a ser exigidos no host (Windows) e na imagem do sandbox. Não entra dependência npm. A mudança em `docker/` é infra, com merge humano. A alternativa `pdfjs-dist` foi descartada.
+- **D2 — Dados da V2.0: migração automática.** `learner.sqlite` e `evidence.sqlite` da raiz vão para `profiles/default/`, só depois de um backup verificado por checksum (S-57).
+- **D3 — Workers: 4 na onda 1.** As ondas 0, 2 e 3 rodam com 3 workers; a onda 1 roda com `--workers 4`.
 
 ## 7. Sequência de execução
 
-1. O Gabriel responde D1–D3.
+1. ~~O Gabriel responde D1–D3.~~ Feito (§6).
 2. Claude escreve S-53…S-65 completas, as coloca no `QUEUE.md` e faz o bump de versão.
-   - Se a D1 for (a), a mudança em `docker/` entra na S-59 como `auto-merge: false`, ou num PR de infra próprio.
+   - A instalação do Poppler na imagem do sandbox (`docker/`) vai num PR de infra próprio, antes da S-59.
 3. `npm run queue -- run --workers 3` → onda 0. O Gabriel revisa e mergeia a S-53.
-4. `npm run queue -- plan` confere as ondas; `npm run queue -- run` → ondas 1–3.
+4. `npm run queue -- plan` confere as ondas; `npm run queue -- run --workers 4` → onda 1; depois `--workers 3` → ondas 2–3.
 5. Revisão e merge da S-65; `npm run uat:auto` no `develop`.
 6. UAT humana: um dia de estudo com PDF próprio → release `learning-os-v2.1.0` (mesmo rito da v2.0.0: PR `develop → main`, tag criada pelo Gabriel).
