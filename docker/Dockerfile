@@ -10,7 +10,7 @@ ARG OPENCODE_VERSION=
 ARG PI_VERSION=latest
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git curl ca-certificates jq ripgrep gh \
+ && apt-get install -y --no-install-recommends git curl ca-certificates jq ripgrep gh poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 
 # Pi (to smoke-test the extension inside the sandbox; S-01/S-09).
