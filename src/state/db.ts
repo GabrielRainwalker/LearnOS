@@ -1,122 +1,128 @@
 /**
- * SQLite bootstrap for the learner state: numbered migrations and a single
- * transaction helper. No business logic here.
+ * SQLite bootstrap for the learner and evidence databases: numbered migration
+ * files, one runner, and a single transaction helper. No business logic here.
+ *
+ * Each schema change is one file, `src/state/migrations/<kind>/NNNN-<name>.sql`.
+ * The directory listing is the migration list: adding a change never edits a
+ * shared array. Files are read from the package tree with `readdirSync` on a
+ * URL, the same way `src/packs/catalog.ts` reads its JSON, because Pi loads the
+ * package from the repository tree.
  *
  * `node:sqlite` is experimental in Node 22 (emits an ExperimentalWarning).
  * That is acceptable per docs/specs/S-03.md; there are no native dependencies.
  */
-import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+
+export type DatabaseKind = "learner" | "evidence";
 
 export interface Migration {
   readonly version: number;
+  readonly name: string;
   readonly sql: string;
 }
 
-/**
- * Append-only list. Each entry runs exactly once per database, inside its own
- * transaction, and is recorded in `migrations(version)`.
- */
-export const MIGRATIONS: readonly Migration[] = [
-  {
-    version: 1,
-    sql: `
-      CREATE TABLE IF NOT EXISTS exercises (
-        session_id       TEXT PRIMARY KEY,
-        target_json      TEXT NOT NULL,
-        phase            TEXT NOT NULL,
-        source_visibility TEXT NOT NULL,
-        hint_level       TEXT NOT NULL,
-        last_diagnosis   TEXT,
-        rejection_streak INTEGER NOT NULL,
-        updated_at       TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS attempts (
-        attempt_id        TEXT PRIMARY KEY,
-        session_id        TEXT NOT NULL,
-        production        TEXT NOT NULL,
-        values_json       TEXT NOT NULL,
-        source_visibility TEXT NOT NULL,
-        hint_level        TEXT NOT NULL,
-        verification_json TEXT,
-        diagnosis         TEXT,
-        created_at        TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS attempts_by_session ON attempts (session_id);
-
-      CREATE TABLE IF NOT EXISTS slots (
-        session_id TEXT NOT NULL,
-        slot       TEXT NOT NULL,
-        attempt_id TEXT NOT NULL,
-        filled_at  TEXT NOT NULL,
-        PRIMARY KEY (session_id, slot)
-      );
-
-      CREATE TABLE IF NOT EXISTS violations (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        session_id TEXT NOT NULL,
-        code       TEXT NOT NULL,
-        detail     TEXT NOT NULL,
-        at         TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS violations_by_session ON violations (session_id);
-
-      CREATE TABLE IF NOT EXISTS schedule (
-        target_id  TEXT PRIMARY KEY,
-        question   TEXT NOT NULL,
-        due_at     TEXT NOT NULL,
-        retrievals INTEGER NOT NULL,
-        archived   INTEGER NOT NULL
-      );
-    `,
-  },
-  {
-    // S-11: the live item (`currentItem`) must survive a restart. Existing rows
-    // keep working: the column is nullable and `load` falls back to the target.
-    version: 2,
-    sql: `
-      ALTER TABLE exercises ADD COLUMN current_item_json TEXT;
-    `,
-  },
-  {
-    // S-14: the "item corrected under a hint" taint and an open retrieval
-    // sitting must survive a restart; each attempt records the phase and the
-    // item it was produced on. Rows written before this migration fall back to
-    // false / null / `ClosedAttempt` / the exercise's target item in `load`.
-    version: 3,
-    sql: `
-      ALTER TABLE exercises ADD COLUMN item_tainted INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE exercises ADD COLUMN retrieval_session_id TEXT;
-      ALTER TABLE attempts ADD COLUMN phase TEXT;
-      ALTER TABLE attempts ADD COLUMN item_id TEXT;
-    `,
-  },
-  {
-    // S-33: each attempt records the exposure it met at production and the
-    // retrieval sitting it answers. Both are nullable: rows written before this
-    // migration keep the legacy inference from earlier attempts' hints. Rows
-    // read NULL load with the field absent.
-    version: 4,
-    sql: `
-      ALTER TABLE attempts ADD COLUMN item_tainted_at_production INTEGER;
-      ALTER TABLE attempts ADD COLUMN retrieval_session_id TEXT;
-    `,
-  },
-];
+/** `0001-initial.sql`, `0002-current-item.sql`, … */
+const MIGRATION_FILE = /^\d{4}-[a-z0-9-]+\.sql$/;
 
 /**
- * Opens (or creates) the database at `path` and brings the schema up to date.
- * `":memory:"` is allowed and used by tests. The parent directory of a file
- * database is created on demand.
+ * Bookkeeping table of each database. The evidence database keeps its versions
+ * in `evidence_migrations`: an old evidence file still holds learner rows 1–4
+ * in `migrations`, written by the learner runner, and they must not be read as
+ * evidence versions.
  */
-export function openDatabase(path: string): DatabaseSync {
+const BOOKKEEPING_TABLE: Record<DatabaseKind, string> = {
+  learner: "migrations",
+  evidence: "evidence_migrations",
+};
+
+interface MigrationFile extends Migration {
+  readonly file: string;
+}
+
+/**
+ * Reads and validates every `NNNN-<name>.sql` file in `dir`, sorted by number.
+ * Refuses a duplicate number, a gap in the numbering and a file that does not
+ * match the pattern; every failure names the offending file.
+ *
+ * Exported for the loader's tests; production code calls `loadMigrations`.
+ */
+export function loadMigrationsFrom(dir: string | URL): readonly Migration[] {
+  const directory = typeof dir === "string" ? dir : fileURLToPath(dir);
+  const files: MigrationFile[] = [];
+  const byVersion = new Map<number, string>();
+
+  for (const file of readdirSync(directory).sort()) {
+    if (!MIGRATION_FILE.test(file)) {
+      throw new Error(`migration file '${file}' in '${directory}' does not match NNNN-<name>.sql`);
+    }
+    const version = Number(file.slice(0, 4));
+    const previous = byVersion.get(version);
+    if (previous !== undefined) {
+      throw new Error(`duplicate migration number ${version} in '${directory}': '${previous}' and '${file}'`);
+    }
+    byVersion.set(version, file);
+    files.push({
+      version,
+      name: file.slice(5, -4),
+      sql: readFileSync(join(directory, file), "utf8"),
+      file,
+    });
+  }
+
+  const migrations = [...files].sort((left, right) => left.version - right.version);
+  migrations.forEach((migration, index) => {
+    const expected = String(index + 1).padStart(4, "0");
+    if (migration.version !== index + 1) {
+      throw new Error(
+        `migration numbering gap in '${directory}': expected ${expected}-<name>.sql, found '${migration.file}'`,
+      );
+    }
+  });
+
+  return migrations.map(({ version, name, sql }) => ({ version, name, sql }));
+}
+
+/** Lists `src/state/migrations/<kind>/`, keeps `NNNN-<name>.sql`, sorted by number. */
+export function loadMigrations(kind: DatabaseKind): readonly Migration[] {
+  return loadMigrationsFrom(new URL(`./migrations/${kind}/`, import.meta.url));
+}
+
+/** Learner migrations 1–4. Stores and tests import it; the source is the files. */
+export const MIGRATIONS: readonly Migration[] = loadMigrations("learner");
+
+/**
+ * Versions of `kind` not yet applied to `db`. Reads only that database's own
+ * bookkeeping table and creates nothing, so S-56 can back up the file before
+ * anything is applied.
+ */
+export function pendingMigrations(db: DatabaseSync, kind: DatabaseKind): readonly Migration[] {
+  const table = BOOKKEEPING_TABLE[kind];
+  const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  if (!exists) return loadMigrations(kind);
+
+  const applied = new Set(
+    db
+      .prepare(`SELECT version FROM ${table}`)
+      .all()
+      .map((row) => Number(row["version"])),
+  );
+  return loadMigrations(kind).filter((migration) => !applied.has(migration.version));
+}
+
+/**
+ * Opens (or creates) the database of `kind` at `path` and brings its schema up
+ * to date. `":memory:"` is allowed and used by tests. The parent directory of a
+ * file database is created on demand.
+ */
+export function openDatabase(path: string, kind: DatabaseKind = "learner"): DatabaseSync {
   if (path !== ":memory:") {
     mkdirSync(dirname(resolve(path)), { recursive: true });
   }
   const db = new DatabaseSync(path);
-  migrate(db);
+  migrate(db, kind);
   return db;
 }
 
@@ -137,19 +143,13 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-function migrate(db: DatabaseSync): void {
-  db.exec("CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY)");
-  const applied = new Set(
-    db
-      .prepare("SELECT version FROM migrations")
-      .all()
-      .map((row) => Number(row["version"])),
-  );
-  for (const migration of MIGRATIONS) {
-    if (applied.has(migration.version)) continue;
+function migrate(db: DatabaseSync, kind: DatabaseKind): void {
+  const table = BOOKKEEPING_TABLE[kind];
+  db.exec(`CREATE TABLE IF NOT EXISTS ${table} (version INTEGER PRIMARY KEY)`);
+  for (const migration of pendingMigrations(db, kind)) {
     withTransaction(db, () => {
       db.exec(migration.sql);
-      db.prepare("INSERT INTO migrations (version) VALUES (?)").run(migration.version);
+      db.prepare(`INSERT INTO ${table} (version) VALUES (?)`).run(migration.version);
     });
   }
 }
