@@ -48,7 +48,7 @@
 | S-52 | Hidden-cue matching ignores spacing and notation; the source formulas cannot ride along a `vary` (live L2 run 2) | done | S-51 | true |
 | S-53 | Conflict-aware dispatch and `queue plan` | running | — | false |
 | S-54 | Split the extension bridge into modules (behaviour-preserving) | running | — | true |
-| S-55 | Migrations as files; one runner for the learner and the evidence databases | running | — | true |
+| S-55 | Migrations as files; one runner for the learner and the evidence databases | done | — | true |
 | S-56 | Backup, verified restore, and an automatic backup before any migration | pending | S-54, S-55 | true |
 | S-57 | Profiles: one data directory per learner; `/profile` switches without restart | pending | S-56 | false |
 | S-58 | Notebook: `/note` writes Markdown under the profile | pending | S-57 | true |
