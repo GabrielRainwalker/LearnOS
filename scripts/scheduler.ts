@@ -4,6 +4,7 @@
  *
  *   npm run queue -- run [S-xx ...] [--workers N] [--no-merge] [--dry-run]
  *   npm run queue -- status
+ *   npm run queue -- plan [--workers N]  # print the waves the queue would run (read-only)
  *   npm run queue -- clean [S-xx]      # remove worker clones/state (all, or one spec) and stale containers
  *
  * Policy (2026-11-10/11): full autonomy into `develop`; `main` is never touched. Merge only after every
@@ -43,9 +44,13 @@ import {
   isRateLimited,
   isTransient,
   lostPaths,
+  type PlannedSpec,
   parseNameStatus,
   parseSpecContract,
+  planWaves,
   prePublish,
+  type SpecContract,
+  sharedPaths,
   skippedAcceptance,
   statusFor,
   type Verdict,
@@ -240,7 +245,12 @@ function readSpec(id: string, dir?: string): string {
 }
 
 function specFiles(id: string, dir?: string): string[] {
-  return parseSpecContract(readSpec(id, dir)).listedFiles;
+  return contractOf(id, dir).listedFiles;
+}
+
+/** The spec contract (Files touched, acceptance tests) as the dispatcher sees it. */
+function contractOf(id: string, dir?: string): SpecContract {
+  return parseSpecContract(readSpec(id, dir));
 }
 
 function touchesDeps(id: string, dir?: string): boolean {
@@ -1199,6 +1209,9 @@ async function cmdRun(argv: string[]): Promise<void> {
   mkdirSync(LOG_DIR, { recursive: true });
 
   const running = new Map<string, Promise<void>>();
+  const runningContracts = new Map<string, SpecContract>();
+  /** Last overlap logged per held spec, so a wait is logged once (and again when the overlap changes). */
+  const heldLogged = new Map<string, string>();
   const finished: Record<string, string> = {};
   const attempted = new Set<string>();
   try {
@@ -1206,8 +1219,31 @@ async function cmdRun(argv: string[]): Promise<void> {
     for (;;) {
       refreshStatusRepo();
       const ready = eligible(parseQueue(), only).filter((s) => !running.has(s.id) && !attempted.has(s.id));
+      for (const id of [...heldLogged.keys()]) if (!ready.some((s) => s.id === id)) heldLogged.delete(id);
       while (running.size < workers && ready.length) {
-        const spec = ready.shift()!;
+        // A ready spec never starts while it shares a listed path with a running spec (S-53). A held
+        // spec is not `attempted`: it is retried every time a running spec finishes.
+        let chosen: Spec | null = null;
+        for (const candidate of ready) {
+          const contract = contractOf(candidate.id);
+          const overlap = [...runningContracts]
+            .map(([id, other]) => ({ id, paths: sharedPaths(contract, other) }))
+            .find((o) => o.paths.length > 0);
+          if (!overlap) {
+            chosen = candidate;
+            heldLogged.delete(candidate.id);
+            runningContracts.set(candidate.id, contract);
+            break;
+          }
+          const why = `${overlap.id}: ${overlap.paths.join(", ")}`;
+          if (heldLogged.get(candidate.id) !== why) {
+            log(candidate.id, `waiting: overlaps ${overlap.id} on ${overlap.paths.join(", ")}`);
+            heldLogged.set(candidate.id, why);
+          }
+        }
+        if (!chosen) break;
+        ready.splice(ready.indexOf(chosen), 1);
+        const spec = chosen;
         attempted.add(spec.id);
         setStatus(spec.id, "running");
         await pushStatus();
@@ -1228,6 +1264,7 @@ async function cmdRun(argv: string[]): Promise<void> {
             await pushStatus();
             finished[spec.id] = `${o.status}${o.verdict ? ` (${o.verdict.category}/${o.verdict.code})` : ""}`;
             running.delete(spec.id);
+            runningContracts.delete(spec.id);
           });
         running.set(spec.id, p);
       }
@@ -1252,11 +1289,26 @@ function cmdStatus(): void {
       console.log("(could not refresh the status clone; showing the last known state)");
     }
   }
-  for (const s of parseQueue()) {
+  const specs = parseQueue();
+  const contracts = new Map(specs.map((s) => [s.id, contractOf(s.id)]));
+  /** While a run is active, a runnable spec that shares a path with an earlier running spec is held. */
+  const waiting = (s: Spec, index: number): string | null => {
+    if (s.status !== "pending" && s.status !== "paused" && s.status !== "running") return null;
+    const held: string[] = [];
+    for (let i = 0; i < index; i++) {
+      const other = specs[i]!;
+      if (other.status !== "running") continue;
+      const shared = sharedPaths(contracts.get(s.id)!, contracts.get(other.id)!);
+      if (shared.length) held.push(`${other.id}: ${shared.join(", ")}`);
+    }
+    return held.length ? held.join("; ") : null;
+  };
+  specs.forEach((s, index) => {
     const st = loadState(s.id);
     const extra = st ? `  [phase=${st.phase} coder=${st.coderRuns} assisted=${st.assisted} pr=${st.pr ?? "—"}]` : "";
+    const held = waiting(s, index);
     console.log(
-      `${s.id.padEnd(6)} ${s.status.padEnd(8)} deps=[${s.deps.join(",")}] auto-merge=${s.autoMerge}  ${s.title}${extra}`,
+      `${s.id.padEnd(6)} ${s.status.padEnd(8)} deps=[${s.deps.join(",")}] auto-merge=${s.autoMerge}  ${s.title}${extra}${held ? `  waiting (${held})` : ""}`,
     );
     const blocked = join(LOG_DIR, `${s.id}-blocked.txt`);
     if (["blocked", "paused", "review"].includes(s.status) && existsSync(blocked)) {
@@ -1268,9 +1320,31 @@ function cmdStatus(): void {
           .join("\n"),
       );
     }
-  }
+  });
   const ps = sh("docker", ["ps", "--filter", "name=learnos-", "--format", "{{.Names}}\t{{.Status}}"]);
   console.log(ps.code !== 0 ? "\ndocker: not reachable" : ps.out ? `\ncontainers:\n${ps.out}` : "\ncontainers: none");
+}
+
+/**
+ * `plan`: the waves the dispatcher would run, without running anything. Read-only: no lock, no
+ * container, no git (it only reads QUEUE.md and the spec files).
+ */
+function cmdPlan(argv: string[]): void {
+  const wIdx = argv.indexOf("--workers");
+  const workers =
+    Number(
+      argv.find((a) => a.startsWith("--workers="))?.split("=")[1] ?? (wIdx >= 0 ? argv[wIdx + 1] : undefined) ?? 3,
+    ) || 3;
+  const specs = parseQueue();
+  const doneIds = new Set(specs.filter((s) => s.status === "done").map((s) => s.id));
+  const planned: PlannedSpec[] = specs
+    .filter((s) => s.status === "pending" || s.status === "running" || s.status === "paused")
+    .map((s) => ({ id: s.id, deps: s.deps, contract: contractOf(s.id) }));
+  const { waves, unschedulable } = planWaves(planned, doneIds, workers);
+  waves.forEach((wave, i) => {
+    console.log(`wave ${i + 1}: ${wave.join(", ")}`);
+  });
+  for (const u of unschedulable) console.log(`unschedulable: ${u.id} — ${u.reason}`);
 }
 
 function cmdClean(argv: string[]): void {
@@ -1341,8 +1415,9 @@ if (invokedDirectly) {
   else if (cmd === "status") cmdStatus();
   else if (cmd === "clean") cmdClean(rest);
   else if (cmd === "audit") cmdAudit(rest);
+  else if (cmd === "plan") cmdPlan(rest);
   else {
-    console.error("usage: scheduler.ts run|status|clean|audit");
+    console.error("usage: scheduler.ts run|status|plan|clean|audit");
     process.exit(2);
   }
 }

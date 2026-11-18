@@ -307,6 +307,82 @@ export function parseSpecContract(md: string): SpecContract {
   return { newFiles, listedFiles, acceptanceTests: [...new Set(acceptanceTests)] };
 }
 
+// ---------------------------------------------------------------------------
+// Conflict-aware dispatch (S-53)
+// ---------------------------------------------------------------------------
+
+/** Paths listed under 'Files touched' by both contracts (exact path match, after trimming). */
+export function sharedPaths(a: SpecContract, b: SpecContract): string[] {
+  const inB = new Set(b.listedFiles.map((p) => p.trim()));
+  const seen = new Set<string>();
+  const shared: string[] = [];
+  for (const raw of a.listedFiles) {
+    const path = raw.trim();
+    if (!path || !inB.has(path) || seen.has(path)) continue;
+    seen.add(path);
+    shared.push(path);
+  }
+  return shared;
+}
+
+export interface PlannedSpec {
+  id: string;
+  deps: readonly string[];
+  contract: SpecContract;
+}
+
+const listedPaths = (contract: SpecContract): string[] => [
+  ...new Set(contract.listedFiles.map((p) => p.trim()).filter(Boolean)),
+];
+
+/**
+ * Greedy simulation of the dispatcher. It keeps queue order, starts a spec only when every dep is done
+ * or was planned in an earlier wave, never starts two specs in one wave that share a path, and starts
+ * at most `workers` per wave. Each spec appears exactly once. A spec whose deps can never be met goes
+ * to `unschedulable` with the reason.
+ */
+export function planWaves(
+  specs: readonly PlannedSpec[],
+  doneIds: ReadonlySet<string>,
+  workers: number,
+): { waves: string[][]; unschedulable: { id: string; reason: string }[] } {
+  const done = new Set(doneIds);
+  const remaining = new Map(specs.filter((s) => !done.has(s.id)).map((s) => [s.id, s]));
+  const scheduled = new Set<string>();
+  const waves: string[][] = [];
+  const limit = Math.max(1, Math.floor(workers) || 1);
+
+  for (;;) {
+    const wave: string[] = [];
+    const wavePaths = new Set<string>();
+    for (const spec of remaining.values()) {
+      if (wave.length >= limit) break;
+      if (spec.deps.some((d) => !done.has(d) && !scheduled.has(d))) continue;
+      const paths = listedPaths(spec.contract);
+      if (paths.some((p) => wavePaths.has(p))) continue;
+      wave.push(spec.id);
+      for (const p of paths) wavePaths.add(p);
+    }
+    if (!wave.length) break;
+    for (const id of wave) {
+      remaining.delete(id);
+      scheduled.add(id);
+    }
+    waves.push(wave);
+  }
+
+  const known = new Set(specs.map((s) => s.id));
+  const unschedulable: { id: string; reason: string }[] = [];
+  for (const spec of remaining.values()) {
+    const unmet = spec.deps.filter((d) => !done.has(d) && !scheduled.has(d));
+    const dep = unmet[0];
+    const reason =
+      dep === undefined ? "no wave can start it" : known.has(dep) ? `dep ${dep} is blocked` : `dep ${dep} is missing`;
+    unschedulable.push({ id: spec.id, reason });
+  }
+  return { waves, unschedulable };
+}
+
 /**
  * What the worker must deliver for its spec, checked after the gate. Findings go back to the coder
  * (they are the coder's work), never to a human.

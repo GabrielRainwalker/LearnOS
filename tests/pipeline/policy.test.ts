@@ -12,12 +12,16 @@ import {
   isAgentKilled,
   isTransient,
   lostPaths,
+  type PlannedSpec,
   type PullSummary,
   parseNameStatus,
   parseRequiredChecks,
+  planWaves,
   prePublish,
   protectedPathsTouched,
+  type SpecContract,
   secretFindings,
+  sharedPaths,
   statusFor,
 } from "../../scripts/pipeline/policy.ts";
 
@@ -377,5 +381,62 @@ describe("B-04: a killed agent container is infrastructure, not the agent's fail
   it("a long run that fails, or any successful run, is the agent's own result", () => {
     assert.equal(isAgentKilled(1, "tests failed", 90_000), false);
     assert.equal(isAgentKilled(0, "", 100), false);
+  });
+});
+
+describe("S-53: conflict-aware dispatch", () => {
+  const contract = (listedFiles: string[]): SpecContract => ({ newFiles: [], listedFiles, acceptanceTests: [] });
+  const spec = (id: string, listedFiles: string[], deps: string[] = []): PlannedSpec => ({
+    id,
+    deps,
+    contract: contract(listedFiles),
+  });
+
+  it("sharedPaths returns the paths both specs list and nothing else", () => {
+    const a = contract(["src/a.ts", "src/b.ts", "tests/a.test.ts", "src/b.ts"]);
+    const b = contract([" src/b.ts ", "tests/a.test.ts", "src/b.ts.bak", "src/c.ts"]);
+    assert.deepEqual(sharedPaths(a, b), ["src/b.ts", "tests/a.test.ts"]);
+    assert.deepEqual(sharedPaths(a, contract(["src/c.ts"])), []);
+  });
+
+  it("planWaves never puts two specs that share a path in the same wave", () => {
+    const { waves, unschedulable } = planWaves(
+      [spec("S-01", ["src/a.ts"]), spec("S-02", ["src/a.ts"]), spec("S-03", ["src/b.ts"])],
+      new Set(),
+      3,
+    );
+    assert.deepEqual(waves, [["S-01", "S-03"], ["S-02"]]);
+    assert.deepEqual(unschedulable, []);
+  });
+
+  it("planWaves respects deps, queue order and the worker limit", () => {
+    const { waves, unschedulable } = planWaves(
+      [
+        spec("S-01", ["src/a.ts"]),
+        spec("S-02", ["src/b.ts"], ["S-01"]),
+        spec("S-03", ["src/c.ts"]),
+        spec("S-04", ["src/d.ts"]),
+      ],
+      new Set(),
+      2,
+    );
+    assert.deepEqual(waves, [
+      ["S-01", "S-03"],
+      ["S-02", "S-04"],
+    ]);
+    assert.deepEqual(unschedulable, []);
+  });
+
+  it("planWaves reports a spec whose dep is missing or blocked as unschedulable", () => {
+    const { waves, unschedulable } = planWaves(
+      [spec("S-01", ["src/a.ts"], ["S-99"]), spec("S-02", ["src/b.ts"], ["S-01"]), spec("S-03", ["src/c.ts"])],
+      new Set(),
+      3,
+    );
+    assert.deepEqual(waves, [["S-03"]]);
+    assert.deepEqual(unschedulable, [
+      { id: "S-01", reason: "dep S-99 is missing" },
+      { id: "S-02", reason: "dep S-01 is blocked" },
+    ]);
   });
 });
