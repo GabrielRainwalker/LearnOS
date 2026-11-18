@@ -46,17 +46,17 @@ A V2.1 ataca os dois:
 ```
 onda 0  S-53 scheduler ┃ S-54 extensão em módulos ┃ S-55 migrações em arquivos        (3 em paralelo; S-53 para em review)
 onda 1  S-56 backup    ┃ S-59 PDF → corpus        ┃ S-62 disciplinas/percurso ┃ S-64 critério de parada
-onda 2  S-57 perfis    ┃ S-60 figuras ADR-009     ┃ S-63 /next + /study
-onda 3  S-58 caderno   ┃ S-61 /figure + /library
+onda 2  S-57 perfis    ┃ S-60 figuras ADR-009
+onda 3  S-58 caderno   ┃ S-61 /figure + /library  ┃ S-63 /next + /study
 onda 4  S-65 cenários UAT da V2.1 (para em review)  →  UAT humana  →  release v2.1.0
 ```
 
-São 13 specs. Em série, a 15–40 min cada, seriam umas 6 a 8 h de fila. Em ondas com 3 workers, o caminho crítico tem 5 specs, algo como 2,5 a 4 h, mais a revisão humana de S-53 e S-65. O caminho crítico é qualquer uma destas duas cadeias:
+São 13 specs. Em série, a 15–40 min cada, seriam umas 6 a 8 h de fila. Em ondas (3 workers, 4 na onda 1), o caminho crítico tem 5 specs, algo como 2,5 a 4 h, mais a revisão humana de S-53 e S-65. O caminho crítico é qualquer uma destas duas cadeias:
 
 - S-55 → S-56 → S-57 → S-61 → S-65;
 - S-55 → S-59 → S-60 → S-61 → S-65.
 
-Rodar a onda 0 com o scheduler atual é seguro, porque as três specs não compartilham arquivo. O despacho ciente de conflito só vale depois do merge humano da S-53, que deve acontecer antes da onda 1. É na onda 1 que S-63 e S-64 podem se cruzar em `widget.ts` e no skill de protocolo.
+Rodar a onda 0 com o scheduler atual é seguro, porque as três specs não compartilham arquivo. O despacho ciente de conflito só vale depois do merge humano da S-53, que deve acontecer antes da onda 1. Nas specs como escritas, toda sobreposição restante fica entre specs já encadeadas por deps. A S-53 é a rede de segurança para specs futuras e para correções.
 
 ## 4. Specs
 
@@ -99,8 +99,8 @@ S-54 não muda comportamento: todos os testes de `tests/runtime` passam **sem ed
 
 | id | título | arquivos principais | mig. | deps |
 |---|---|---|---|---|
-| S-62 | Disciplines and courses in the catalog | `src/packs/catalog.ts`, `src/packs/*/catalog.json`, `src/state/learner-store.ts` (percurso escolhido) | learner 5 | S-55 |
-| S-63 | `/next` picks the next eligible target of the chosen course; `/study` lists by discipline | `commands/next.ts`, `commands/study.ts`, `src/core/course.ts` (new, puro) | — | S-62, S-54 |
+| S-62 | Disciplines, deps and courses in the catalog; per-profile catalog overlay (`<perfil>/catalog/`) | `src/packs/catalog.ts`, `src/packs/*/catalog.json`, `src/state/learner-store.ts` (percurso escolhido) | learner 5 | S-55 |
+| S-63 | `/next` picks the next eligible target of the chosen course; `/study` lists by discipline | `commands/course/next.ts`, `commands/study.ts`, `src/core/course.ts` (new, puro) | — | S-62, S-57, S-64 |
 
 Elegível significa uma de duas coisas:
 
@@ -113,7 +113,7 @@ A escolha é uma função pura em `src/core/course.ts`, então o teste dela é d
 
 | id | título | arquivos principais | mig. | deps |
 |---|---|---|---|---|
-| S-64 | Explicit stop criterion: `advance` only with `requiredSlots` filled or retention `consultar`; widget shows "objetivo cumprido" | `src/core/policy.ts`, `src/core/controller.ts`, `extensions/.../widget.ts`, `skills/learning-protocol/SKILL.md` | — | S-54 |
+| S-64 | Explicit stop criterion: `objectiveMet` (pure); widget and `study_status` show "objetivo cumprido"; the skill stops proposing `vary` | `src/core/policy.ts`, `extensions/.../widget.ts`, `tools/study-status.ts`, `skills/learning-protocol/SKILL.md` | — | S-54 |
 
 ### Fechamento
 
@@ -147,3 +147,9 @@ Estes itens não passam pelo coder e podem andar enquanto a fila roda.
 4. `npm run queue -- plan` confere as ondas; `npm run queue -- run --workers 4` → onda 1; depois `--workers 3` → ondas 2–3.
 5. Revisão e merge da S-65; `npm run uat:auto` no `develop`.
 6. UAT humana: um dia de estudo com PDF próprio → release `learning-os-v2.1.0` (mesmo rito da v2.0.0: PR `develop → main`, tag criada pelo Gabriel).
+
+## 8. Estado (2026-11-18)
+
+- As specs S-53…S-65 estão escritas e na fila (`docs/specs/QUEUE.md`), todas `pending`. As únicas sobreposições de arquivo entre elas ficam entre specs já encadeadas por `deps`.
+- O Poppler entra pelo PR de infra #70, que precisa de merge humano antes da onda 1 (S-59).
+- `package.json` está em `2.1.0-dev`.
