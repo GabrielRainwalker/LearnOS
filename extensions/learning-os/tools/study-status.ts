@@ -1,0 +1,53 @@
+/** `study_status`: read-only view of the structured state. */
+import { Type } from "typebox";
+
+import { publicVerification } from "../../../src/core/leaks.ts";
+import { allowedActions } from "../../../src/core/policy.ts";
+import type { CurrentItem } from "../../../src/core/types.ts";
+import type { LearningOsRuntime } from "../runtime.ts";
+
+/** The learner-facing item view: only what the pack already made public (invariant 4). */
+function currentItemView(item: CurrentItem): {
+  itemId: string;
+  kind: string;
+  publicParameters: Record<string, unknown>;
+} {
+  return { itemId: item.itemId, kind: item.kind, publicParameters: { ...item.publicParameters } };
+}
+
+export function register(rt: LearningOsRuntime): void {
+  rt.pi.registerTool({
+    name: "study_status",
+    label: "Study status",
+    description: "Read the structured learner state (phase, visibility, hint, slots, last verification). Read-only.",
+    parameters: Type.Object({}),
+    async execute() {
+      if (!rt.session) return { content: [{ type: "text", text: "no active target" }], details: {} };
+      const s = rt.session.harness.snapshot();
+      const last = s.attempts.at(-1);
+      const view = {
+        target: s.target.statement,
+        currentItem: currentItemView(s.currentItem),
+        retention: s.target.retention,
+        phase: s.phase,
+        sourceVisibility: s.sourceVisibility,
+        hintLevel: s.hintLevel,
+        allowedActions: allowedActions(s.phase),
+        slotsFilled: s.slots.map((x) => x.slot),
+        slotsRequired: s.target.requiredSlots,
+        lastAttempt: last
+          ? {
+              verification: last.verification ? publicVerification(last.verification) : undefined,
+              hintLevel: last.hintLevel,
+              diagnosis: last.diagnosis ?? null,
+            }
+          : null,
+        lastDiagnosis: s.lastDiagnosis,
+        // Pending and decided contests: the tutor may read the justification and
+        // propose a rationale, but the decision is recorded by the host.
+        contests: rt.store.listContests(s.sessionId),
+      };
+      return { content: [{ type: "text", text: JSON.stringify(view, null, 2) }], details: view };
+    },
+  });
+}
