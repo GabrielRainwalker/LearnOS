@@ -1,0 +1,29 @@
+{
+  "piVersion": "1.5.2",
+  "commands": [
+    "settings",
+    "model",
+    "tree",
+    "thinking",
+    "scoped-models",
+    "export",
+    "import",
+    "share",
+    "bug",
+    "copy",
+    "name",
+    "session",
+    "changelog",
+    "hotkeys",
+    "fork",
+    "clone",
+    "trust",
+    "login",
+    "logout",
+    "new",
+    "compact",
+    "resume",
+    "reload",
+    "quit"
+  ]
+}

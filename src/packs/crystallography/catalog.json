@@ -1,0 +1,51 @@
+{
+  "packId": "crystallography.cubic-bragg",
+  "version": "1.0.0",
+  "targets": [
+    {
+      "targetId": "ponder-bragg-2theta",
+      "statement": "Calcular d_hkl cúbico, θ e 2θ pela Lei de Bragg para Cu (111), λ = 0,1542 nm",
+      "retention": "fluente",
+      "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
+      "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
+      "publicParameters": {
+        "material": "Cu",
+        "structure": "CFC",
+        "a_nm": 0.3615,
+        "hkl": [1, 1, 1],
+        "wavelength_nm": 0.1542,
+        "order": 1
+      }
+    },
+    {
+      "targetId": "aluminium-bragg-200",
+      "statement": "Calcular d_hkl cúbico, θ e 2θ pela Lei de Bragg para Al (200), λ = 0,1542 nm",
+      "retention": "consultar",
+      "requiredSlots": ["closed_production"],
+      "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
+      "publicParameters": {
+        "material": "Al",
+        "structure": "CFC",
+        "a_nm": 0.4049,
+        "hkl": [2, 0, 0],
+        "wavelength_nm": 0.1542,
+        "order": 1
+      }
+    },
+    {
+      "targetId": "nickel-bragg-220",
+      "statement": "Calcular d_hkl cúbico, θ e 2θ pela Lei de Bragg para Ni (220), λ = 0,1542 nm",
+      "retention": "fluente",
+      "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
+      "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
+      "publicParameters": {
+        "material": "Ni",
+        "structure": "CFC",
+        "a_nm": 0.3524,
+        "hkl": [2, 2, 0],
+        "wavelength_nm": 0.1542,
+        "order": 1
+      }
+    }
+  ]
+}

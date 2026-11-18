@@ -1,0 +1,59 @@
+{
+  "name": "learning-os",
+  "version": "2.0.0-alpha.0",
+  "description": "Learning_OS \u2014 deterministic pedagogical harness for the Pi coding agent. The tutor proposes; the harness transitions, hides, records and refuses.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/learning-os/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ],
+    "prompts": [
+      "./prompts"
+    ]
+  },
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json && node --input-type=module -e \"try{import.meta.resolve('@earendil-works/pi-coding-agent')}catch{process.exit(0)}import{spawnSync}from'node:child_process';const p=spawnSync('node_modules/.bin/tsc',['--noEmit','-p','tsconfig.ext.json'],{stdio:'inherit'});process.exit(p.status??1)\"",
+    "test": "node --import tsx --test --test-reporter=spec \"tests/**/*.test.ts\"",
+    "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
+    "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
+    "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
+    "format": "biome format --write .",
+    "lint": "biome ci .",
+    "queue": "node --import tsx scripts/scheduler.ts",
+    "uat:auto": "node --import tsx scripts/uat/run-auto.ts",
+    "uat:live": "node --import tsx scripts/uat/run-live.ts",
+    "uat:report": "node --import tsx scripts/uat/report.ts",
+    "pipeline:sim": "node --experimental-strip-types --no-warnings scripts/pipeline-sim/run.ts",
+    "pipeline:sandbox": "node --experimental-strip-types --no-warnings scripts/pipeline-sim/sandbox.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=0.80.0",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "typebox": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.7",
+    "@types/node": "^22.0.0",
+    "fast-check": "^4.10.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

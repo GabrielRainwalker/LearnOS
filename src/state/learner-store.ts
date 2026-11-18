@@ -1,0 +1,462 @@
+/**
+ * SQLite implementation of `LearnerStore` (docs/architecture/learner-state.md).
+ *
+ * The hot fields live in relational columns; the target and the verifier
+ * payload are JSON because they are read as a whole and never queried.
+ * `save` is a single transaction: a failed write leaves the previous state.
+ */
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+
+import type { LearnerStore } from "../core/controller.ts";
+import type { Contest, ContestStore } from "../core/reviews.ts";
+import type {
+  Attempt,
+  CurrentItem,
+  Diagnosis,
+  ExerciseState,
+  HintLevel,
+  Phase,
+  ScheduleEntry,
+  SlotKind,
+  SlotRecord,
+  SourceVisibility,
+  Target,
+  VerifyResult,
+  Violation,
+  ViolationCode,
+} from "../core/types.ts";
+import { openDatabase, withTransaction } from "./db.ts";
+
+type Row = Record<string, SQLOutputValue>;
+
+interface SessionSummary {
+  sessionId: string;
+  targetId: string;
+  phase: Phase;
+  updatedAt: string;
+}
+
+/** A persisted exercise, as `/resume` needs it to reattach after a restart. */
+export interface ExerciseSummary {
+  sessionId: string;
+  targetId: string;
+  domainId: string;
+  phase: Phase;
+  updatedAt: string;
+}
+
+/** A schedule entry that is due, with the exercise it belongs to. */
+export interface DueRetrieval {
+  /** Store session that holds the target's slots and attempts. */
+  sessionId: string;
+  target: Target;
+  entry: ScheduleEntry;
+}
+
+const ATTEMPT_COLUMNS =
+  "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
+
+export class SqliteLearnerStore implements LearnerStore, ContestStore {
+  private readonly db: DatabaseSync;
+
+  /** `":memory:"` is allowed for tests. */
+  constructor(path: string) {
+    this.db = openDatabase(path);
+    // The contest log is a review concern owned by this store, not part of the
+    // exercise snapshot: it is append-only and survives independently of a
+    // target's save/load cycle. Created idempotently so older databases open.
+    withTransaction(this.db, () => {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS contests (
+          contest_id    TEXT PRIMARY KEY,
+          session_id    TEXT NOT NULL,
+          attempt_id    TEXT NOT NULL,
+          kind          TEXT NOT NULL,
+          justification TEXT NOT NULL,
+          outcome       TEXT NOT NULL,
+          rationale     TEXT,
+          opened_at     TEXT NOT NULL,
+          decided_at    TEXT
+        );
+        CREATE INDEX IF NOT EXISTS contests_by_session ON contests (session_id);
+      `);
+    });
+  }
+
+  load(sessionId: string): ExerciseState | null {
+    const exercise = this.db
+      .prepare(
+        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id FROM exercises WHERE session_id = ?",
+      )
+      .get(sessionId);
+    if (!exercise) return null;
+
+    const target = JSON.parse(String(exercise["target_json"])) as Target;
+    const attempts = (
+      this.db
+        .prepare(`SELECT ${ATTEMPT_COLUMNS} FROM attempts WHERE session_id = ? ORDER BY rowid`)
+        .all(sessionId) as Row[]
+    ).map((row) => hydrateAttempt(row, sessionId, target.targetId));
+
+    const slots = (
+      this.db
+        .prepare("SELECT slot, attempt_id, filled_at FROM slots WHERE session_id = ? ORDER BY rowid")
+        .all(sessionId) as Row[]
+    ).map(
+      (row): SlotRecord => ({
+        targetId: target.targetId,
+        slot: String(row["slot"]) as SlotKind,
+        attemptId: String(row["attempt_id"]),
+        filledAt: String(row["filled_at"]),
+      }),
+    );
+
+    const violations = (
+      this.db
+        .prepare("SELECT code, detail, at FROM violations WHERE session_id = ? ORDER BY id")
+        .all(sessionId) as Row[]
+    ).map(
+      (row): Violation => ({
+        code: String(row["code"]) as ViolationCode,
+        detail: String(row["detail"]),
+        at: String(row["at"]),
+      }),
+    );
+
+    const lastDiagnosis =
+      exercise["last_diagnosis"] === null ? null : (String(exercise["last_diagnosis"]) as Diagnosis);
+
+    return {
+      sessionId,
+      target,
+      phase: String(exercise["phase"]) as Phase,
+      sourceVisibility: String(exercise["source_visibility"]) as SourceVisibility,
+      hintLevel: String(exercise["hint_level"]) as HintLevel,
+      // Rows written before S-11 (NULL column) predate `currentItem`: the learner
+      // is still on the target's original item.
+      currentItem:
+        exercise["current_item_json"] === null
+          ? {
+              itemId: target.targetId,
+              publicParameters: target.publicParameters,
+              kind: "original",
+            }
+          : (JSON.parse(String(exercise["current_item_json"])) as CurrentItem),
+      attempts,
+      slots,
+      violations,
+      lastDiagnosis,
+      schedule: this.loadSchedule(target.targetId),
+      // Rows written before S-14 carry the migration default: no taint, no open
+      // retrieval sitting.
+      itemTainted: Number(exercise["item_tainted"]) !== 0,
+      retrievalSessionId: exercise["retrieval_session_id"] === null ? null : String(exercise["retrieval_session_id"]),
+      rejectionStreak: Number(exercise["rejection_streak"]),
+    };
+  }
+
+  save(state: ExerciseState): void {
+    withTransaction(this.db, () => {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO exercises
+             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_id) DO UPDATE SET
+             target_json = excluded.target_json,
+             phase = excluded.phase,
+             source_visibility = excluded.source_visibility,
+             hint_level = excluded.hint_level,
+             last_diagnosis = excluded.last_diagnosis,
+             rejection_streak = excluded.rejection_streak,
+             current_item_json = excluded.current_item_json,
+             item_tainted = excluded.item_tainted,
+             retrieval_session_id = excluded.retrieval_session_id,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          state.sessionId,
+          JSON.stringify(state.target),
+          state.phase,
+          state.sourceVisibility,
+          state.hintLevel,
+          state.lastDiagnosis,
+          state.rejectionStreak,
+          JSON.stringify(state.currentItem),
+          state.itemTainted ? 1 : 0,
+          state.retrievalSessionId,
+          now,
+        );
+
+      // Children of this session are rewritten wholesale; the transaction makes
+      // the delete + insert pair invisible to a concurrent reader on failure.
+      this.db.prepare("DELETE FROM attempts WHERE session_id = ?").run(state.sessionId);
+      this.db.prepare("DELETE FROM slots WHERE session_id = ?").run(state.sessionId);
+      this.db.prepare("DELETE FROM violations WHERE session_id = ?").run(state.sessionId);
+
+      const insertAttempt = this.db.prepare(
+        `INSERT INTO attempts (attempt_id, session_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const attempt of state.attempts) {
+        insertAttempt.run(
+          attempt.attemptId,
+          state.sessionId,
+          attempt.phase,
+          attempt.itemId,
+          attempt.production,
+          JSON.stringify(attempt.values),
+          attempt.sourceVisibility,
+          attempt.hintLevel,
+          attempt.verification ? JSON.stringify(attempt.verification) : null,
+          attempt.diagnosis ?? null,
+          attempt.itemTaintedAtProduction === undefined ? null : attempt.itemTaintedAtProduction ? 1 : 0,
+          attempt.retrievalSessionId ?? null,
+          attempt.createdAt,
+        );
+      }
+
+      const insertSlot = this.db.prepare(
+        "INSERT INTO slots (session_id, slot, attempt_id, filled_at) VALUES (?, ?, ?, ?)",
+      );
+      for (const slot of state.slots) {
+        insertSlot.run(state.sessionId, slot.slot, slot.attemptId, slot.filledAt);
+      }
+
+      const insertViolation = this.db.prepare(
+        "INSERT INTO violations (session_id, code, detail, at) VALUES (?, ?, ?, ?)",
+      );
+      for (const violation of state.violations) {
+        insertViolation.run(state.sessionId, violation.code, violation.detail, violation.at);
+      }
+
+      this.db.prepare("DELETE FROM schedule WHERE target_id = ?").run(state.target.targetId);
+      if (state.schedule) {
+        this.db
+          .prepare("INSERT INTO schedule (target_id, question, due_at, retrievals, archived) VALUES (?, ?, ?, ?, ?)")
+          .run(
+            state.schedule.targetId,
+            state.schedule.question,
+            state.schedule.dueAt,
+            state.schedule.retrievals,
+            state.schedule.archived ? 1 : 0,
+          );
+      }
+    });
+  }
+
+  listSessions(): SessionSummary[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT session_id, target_json, phase, updated_at FROM exercises ORDER BY updated_at DESC, session_id",
+        )
+        .all() as Row[]
+    ).map((row) => {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      return {
+        sessionId: String(row["session_id"]),
+        targetId: target.targetId,
+        phase: String(row["phase"]) as Phase,
+        updatedAt: String(row["updated_at"]),
+      };
+    });
+  }
+
+  /** Most recently updated exercises first; `/resume` asks for just the latest. */
+  listExercises(limit: number): ExerciseSummary[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT session_id, target_json, phase, updated_at FROM exercises ORDER BY updated_at DESC, session_id LIMIT ?",
+        )
+        .all(limit) as Row[]
+    ).map((row) => {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      return {
+        sessionId: String(row["session_id"]),
+        targetId: target.targetId,
+        domainId: target.domainId,
+        phase: String(row["phase"]) as Phase,
+        updatedAt: String(row["updated_at"]),
+      };
+    });
+  }
+
+  /**
+   * Schedule entries whose next retrieval is due (`dueAt <= now`) and that are
+   * not archived, each joined to the exercise that holds its slots. ISO strings
+   * in UTC compare correctly as text.
+   */
+  due(now: Date): DueRetrieval[] {
+    const rows = this.db
+      .prepare(
+        "SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE archived = 0 AND due_at <= ? ORDER BY due_at, target_id",
+      )
+      .all(now.toISOString()) as Row[];
+    if (rows.length === 0) return [];
+
+    const byTarget = new Map<string, { sessionId: string; target: Target }>();
+    for (const row of this.db
+      .prepare("SELECT session_id, target_json FROM exercises ORDER BY updated_at DESC, session_id")
+      .all() as Row[]) {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      if (!byTarget.has(target.targetId)) {
+        byTarget.set(target.targetId, { sessionId: String(row["session_id"]), target });
+      }
+    }
+
+    const due: DueRetrieval[] = [];
+    for (const row of rows) {
+      const targetId = String(row["target_id"]);
+      const bound = byTarget.get(targetId);
+      if (!bound) continue;
+      due.push({
+        sessionId: bound.sessionId,
+        target: bound.target,
+        entry: {
+          targetId,
+          question: String(row["question"]),
+          dueAt: String(row["due_at"]),
+          retrievals: Number(row["retrievals"]),
+          archived: Number(row["archived"]) !== 0,
+        },
+      });
+    }
+    return due;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  // ---- contest history (S-08) ---------------------------------------------
+
+  saveContest(contest: Contest): void {
+    this.db
+      .prepare(
+        `INSERT INTO contests
+           (contest_id, session_id, attempt_id, kind, justification, outcome, rationale, opened_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(contest_id) DO UPDATE SET
+           kind = excluded.kind,
+           justification = excluded.justification,
+           outcome = excluded.outcome,
+           rationale = excluded.rationale,
+           decided_at = excluded.decided_at`,
+      )
+      .run(
+        contest.contestId,
+        contest.sessionId,
+        contest.attemptId,
+        contest.kind,
+        contest.justification,
+        contest.outcome,
+        contest.rationale,
+        contest.openedAt,
+        contest.decidedAt,
+      );
+  }
+
+  getContest(contestId: string): Contest | null {
+    const row = this.db
+      .prepare(
+        "SELECT contest_id, session_id, attempt_id, kind, justification, outcome, rationale, opened_at, decided_at FROM contests WHERE contest_id = ?",
+      )
+      .get(contestId);
+    return row ? hydrateContest(row) : null;
+  }
+
+  /** Insertion order: a review history reads in the order it was written. */
+  listContests(sessionId: string): Contest[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT contest_id, session_id, attempt_id, kind, justification, outcome, rationale, opened_at, decided_at FROM contests WHERE session_id = ? ORDER BY rowid",
+        )
+        .all(sessionId) as Row[]
+    ).map(hydrateContest);
+  }
+
+  private loadSchedule(targetId: string): ScheduleEntry | null {
+    const row = this.db
+      .prepare("SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE target_id = ?")
+      .get(targetId);
+    if (!row) return null;
+    return {
+      targetId: String(row["target_id"]),
+      question: String(row["question"]),
+      dueAt: String(row["due_at"]),
+      retrievals: Number(row["retrievals"]),
+      archived: Number(row["archived"]) !== 0,
+    };
+  }
+}
+
+function hydrateContest(row: Row): Contest {
+  return {
+    contestId: String(row["contest_id"]),
+    sessionId: String(row["session_id"]),
+    attemptId: String(row["attempt_id"]),
+    kind: String(row["kind"]) as Contest["kind"],
+    justification: String(row["justification"]),
+    outcome: String(row["outcome"]) as Contest["outcome"],
+    rationale: row["rationale"] === null ? null : String(row["rationale"]),
+    openedAt: String(row["opened_at"]),
+    decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt {
+  const verification =
+    row["verification_json"] === null ? undefined : hydrateVerification(String(row["verification_json"]));
+  const diagnosis = row["diagnosis"] === null ? undefined : (String(row["diagnosis"]) as Diagnosis);
+  // Rows written before S-33 have NULL in both columns: the field stays absent
+  // and `policy.taintedAtProduction` falls back to the legacy inference.
+  const taintedAtProduction = row["item_tainted_at_production"];
+  const retrievalSessionId = row["retrieval_session_id"];
+  return {
+    attemptId: String(row["attempt_id"]),
+    targetId,
+    sessionId,
+    // Rows written before S-14 have no recorded phase or item: the attempt was a
+    // closed production on the exercise's original item.
+    phase: row["phase"] === null ? "ClosedAttempt" : (String(row["phase"]) as Phase),
+    itemId: row["item_id"] === null ? targetId : String(row["item_id"]),
+    production: String(row["production"]),
+    values: JSON.parse(String(row["values_json"])) as Readonly<Record<string, unknown>>,
+    sourceVisibility: String(row["source_visibility"]) as SourceVisibility,
+    hintLevel: String(row["hint_level"]) as HintLevel,
+    ...(verification ? { verification } : {}),
+    ...(diagnosis ? { diagnosis } : {}),
+    ...(taintedAtProduction === null || taintedAtProduction === undefined
+      ? {}
+      : { itemTaintedAtProduction: Number(taintedAtProduction) !== 0 }),
+    ...(retrievalSessionId === null || retrievalSessionId === undefined
+      ? {}
+      : { retrievalSessionId: String(retrievalSessionId) }),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+/**
+ * JSON cannot express `undefined`: a missing observation is absent from the
+ * stored object (or null, if it ever was). Rebuild the key as `undefined` so a
+ * loaded state is deep-equal to the saved one (`observed: undefined` means "not
+ * produced"; the harness and the fixture rely on that distinction).
+ */
+function hydrateVerification(json: string): VerifyResult {
+  const parsed = JSON.parse(json) as VerifyResult;
+  return {
+    ok: parsed.ok,
+    fields: parsed.fields.map((field) => ({
+      field: field.field,
+      expected: field.expected,
+      observed: field.observed ?? undefined,
+      tolerance: field.tolerance,
+      ok: field.ok,
+    })),
+    failedFields: parsed.failedFields,
+  };
+}

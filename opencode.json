@@ -1,0 +1,214 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "default_agent": "coder",
+  "instructions": ["AGENTS.md", "docs/specs/README.md"],
+  "permissions": [
+    {
+      "action": "*",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "read",
+      "resource": "*.env",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env.*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.env.example",
+      "effect": "allow"
+    },
+    {
+      "action": "read",
+      "resource": "**/*.pem",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "**/*.key",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "gh *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git reset --hard*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "rm -rf /*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git stash*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git clean*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git checkout -- .*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git branch -D*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git update-ref*",
+      "effect": "deny"
+    }
+  ],
+  "agents": {
+    "coder": {
+      "description": "Implements exactly one spec from docs/specs, runs tests, fixes until green. Never publishes.",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "explore",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tester",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "reviewer",
+          "effect": "allow"
+        }
+      ]
+    },
+    "coder-pro": {
+      "description": "Escalation coder: same job as coder, stronger model, used by the scheduler only after the flash model failed all retries. Small monthly quota.",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4-pro",
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "explore",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tester",
+          "effect": "allow"
+        }
+      ]
+    },
+    "tester": {
+      "description": "Runs the test suite, reproduces failures, proposes the minimal fix.",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "steps": 25,
+      "system": "You run `npm run check` and `npm test` in /work, read failures, and make the smallest change that makes them pass without weakening a test. Never delete or skip a test to make it pass. Report: command, failure, fix, result."
+    },
+    "reviewer": {
+      "description": "Reviews the current diff against AGENTS.md invariants. Read-only.",
+      "mode": "subagent",
+      "model": "opencode-go/glm-5.3-flash",
+      "steps": 15,
+      "system": "Review `git diff develop...HEAD` (or the working tree) against /work/AGENTS.md, especially the NEVER list and the dependency rule (src/core imports nothing from Pi). First line of your answer must be exactly `VERDICT: PASS` or `VERDICT: FAIL`. Then findings in severity order with file:line. Do not edit files.",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git diff*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git status*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git log*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm test",
+          "effect": "allow"
+        }
+      ]
+    },
+    "integrator": {
+      "description": "Rebases the feature branch on develop, resolves conflicts, keeps tests green. No credentials.",
+      "mode": "all",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "steps": 30,
+      "system": "Integrate the committed work in /work as the scheduler's prompt asks (rebase onto a ref, or fix tests that broke after a rebase). Resolve conflicts preserving the intent of BOTH sides; never discard or weaken tests. Record resolutions with git add + git rebase --continue, or git add + git commit. Forbidden: git stash, git reset --hard, git checkout -- ., git clean, git push, deleting files the branch added. Run npm run check && npm test until green. Report what conflicted and how you resolved it.",
+      "permissions": [
+        {
+          "action": "shell",
+          "resource": "git stash*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git push*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "_comment": "Copy to ~/.pi/agent/models.json. Keys come from env vars; switch tutor model any time with /model.",
+  "providers": {
+    "moonshot": {
+      "baseUrl": "https://api.moonshot.ai/v1",
+      "api": "openai-completions",
+      "apiKey": "$KIMI_API_KEY",
+      "models": [
+        {
+          "id": "kimi-k3",
+          "name": "Kimi K3 (Moonshot)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 131072
+        }
+      ]
+    },
+    "opencode-go": {
+      "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+      "api": "openai-completions",
+      "apiKey": "$OPENCODE_GO_API_KEY",
+      "headers": { "x-opencode-session": "learning-os-tutor" },
+      "models": [
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash (Go)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 384000
+        },
+        { "id": "glm-5.3-flash", "name": "GLM-5.3 Flash (Go)", "reasoning": true, "input": ["text"] },
+        { "id": "kimi-k2.7-code", "name": "Kimi K2.7 Code (Go)", "reasoning": true, "input": ["text"] }
+      ]
+    }
+  }
+}

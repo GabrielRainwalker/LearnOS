@@ -1,0 +1,38 @@
+{
+  "packId": "arithmetic.integer-addition",
+  "version": "1.0.0",
+  "targets": [
+    {
+      "targetId": "adicao-tres-grupos",
+      "statement": "Determine o total de fósforos. Registre a soma dos três grupos e o resultado, no formato de uma igualdade.",
+      "retention": "consultar",
+      "requiredSlots": ["closed_production"],
+      "hiddenCues": [],
+      "publicParameters": {
+        "addends": [5, 7, 2]
+      }
+    },
+    {
+      "targetId": "adicao-tres-grupos-02",
+      "statement": "Some os grupos 4, 9 e 3. Registre a soma no formato de uma igualdade.",
+      "retention": "consultar",
+      "requiredSlots": ["closed_production"],
+      "hiddenCues": [],
+      "publicParameters": {
+        "addends": [4, 9, 3]
+      },
+      "lineage": { "from": "adicao-tres-grupos" }
+    },
+    {
+      "targetId": "adicao-tres-grupos-03",
+      "statement": "Some os grupos 8, 6 e 5. Registre a soma no formato de uma igualdade.",
+      "retention": "fluente",
+      "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
+      "hiddenCues": [],
+      "publicParameters": {
+        "addends": [8, 6, 5]
+      },
+      "lineage": { "from": "adicao-tres-grupos" }
+    }
+  ]
+}

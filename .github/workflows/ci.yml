@@ -1,0 +1,106 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+    paths-ignore: ["docs/specs/**"] # queue status commits from the scheduler
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: check + test (node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # Reproducible install: fails if package-lock.json is incomplete or out of sync with package.json.
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx biome ci .
+      - run: npm run check
+      - run: npm test
+      - name: dependency rule — src/ must not import Pi or extensions/
+        run: |
+          if grep -rEn "from ['\"](@earendil-works|\.\./\.\./extensions|\.\./extensions)" src/ ; then
+            echo "::error::src/ imports the runtime; see AGENTS.md dependency rule"; exit 1; fi
+
+  runtime:
+    name: runtime (pi)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      # Pi is an optional peer: install it for this job only, never into package.json / package-lock.json.
+      - run: npm install --no-save --ignore-scripts @earendil-works/pi-coding-agent@1.5.2 typebox
+      # With Pi resolvable, `npm run check` also type-checks extensions/ through tsconfig.ext.json.
+      - name: type-check core and extensions (tsconfig.ext.json)
+        run: npm run check
+      # tests/uat holds the UAT scenarios that drive Pi (S-36): they run here too, under the same gate.
+      - name: runtime tests and UAT scenarios (must not skip)
+        run: >-
+          LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec
+          "tests/runtime/**/*.test.ts" "tests/uat/**/*.test.ts" 2>&1 | tee runtime.log
+      - name: assert every runtime test ran and passed
+        if: always()
+        run: |
+          if [ ! -f runtime.log ]; then
+            echo "::error::runtime.log is missing: the runtime test step did not run"
+            exit 1
+          fi
+          if ! grep -q 'ℹ skipped 0' runtime.log; then
+            echo "::error::some runtime tests were skipped (expected 'ℹ skipped 0')"
+            grep -E 'ℹ (tests|pass|fail|skipped) ' runtime.log || true
+            exit 1
+          fi
+          if ! grep -q 'ℹ fail 0' runtime.log; then
+            echo "::error::runtime tests failed (expected 'ℹ fail 0')"
+            exit 1
+          fi
+          if ! grep -q 'ℹ cancelled 0' runtime.log; then
+            echo "::error::runtime tests were cancelled (expected 'ℹ cancelled 0'): a test never reached its assertions"
+            grep -E 'ℹ (tests|pass|fail|cancelled|skipped) ' runtime.log || true
+            exit 1
+          fi
+          pass=$(grep -oE 'ℹ pass [0-9]+' runtime.log | tail -1 | grep -oE '[0-9]+')
+          if [ -z "$pass" ] || [ "$pass" -lt 4 ]; then
+            echo "::error::expected at least 4 passing runtime tests, got '${pass:-none}'"
+            exit 1
+          fi
+          echo "runtime tests: ${pass} passed, 0 failed, 0 cancelled, 0 skipped"
+
+  gitleaks:
+    name: secrets scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  actionlint:
+    name: workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color

@@ -1,0 +1,241 @@
+/**
+ * Deterministic policy: what the harness refuses, which phase each action
+ * belongs to, which hint levels still count as unaided, and the slot rules.
+ *
+ * Pure functions over ExerciseState. No I/O.
+ */
+import type { ActionKind, Attempt, HintLevel, Phase, SlotKind, SourceVisibility, Target } from "./types.ts";
+
+/** Phases in which the source view is visible to the learner (and to the model). */
+export function visibilityForPhase(phase: Phase): SourceVisibility {
+  switch (phase) {
+    case "Target":
+    case "Input":
+    case "Prerequisite":
+    case "Advance":
+      return "visible";
+    default:
+      return "hidden";
+  }
+}
+
+/** Phases in which a learner message is a production and may become an attempt. */
+export const PRODUCTION_PHASES: readonly Phase[] = ["ClosedAttempt", "Intervene", "Vary", "ModelSelect"];
+
+export function isProductionPhase(phase: Phase): boolean {
+  return PRODUCTION_PHASES.includes(phase);
+}
+
+/** Phase the harness enters when it accepts a turn with this action. */
+export function phaseAfterAction(action: ActionKind): Phase {
+  switch (action) {
+    case "orient":
+      return "Target";
+    case "read":
+      return "Input";
+    case "attempt":
+    case "retry":
+      return "ClosedAttempt";
+    case "hint":
+      return "Intervene";
+    case "vary":
+      return "Vary";
+    case "select_model":
+      return "ModelSelect";
+    case "stop":
+      return "Gate";
+    case "advance":
+      return "Advance";
+  }
+}
+
+/** Which actions the harness authorizes from a given phase. */
+export function allowedActions(phase: Phase): readonly ActionKind[] {
+  switch (phase) {
+    case "Target":
+      return ["orient", "read", "attempt", "stop"];
+    case "Input":
+      return ["read", "attempt", "stop"];
+    case "ClosedAttempt":
+      // Waiting for the learner. The tutor may only stop; the next turn comes after an attempt.
+      return ["stop"];
+    case "Diagnose":
+      return ["hint", "retry", "vary", "select_model", "stop", "read"];
+    case "Intervene":
+      return ["retry", "hint", "stop", "read"];
+    case "Vary":
+    case "ModelSelect":
+      return ["stop"];
+    case "Gate":
+      return ["advance", "vary", "select_model", "read", "stop"];
+    case "Prerequisite":
+      return ["read", "attempt", "stop"];
+    case "Schedule":
+    case "Advance":
+      return ["orient", "advance", "stop"];
+  }
+}
+
+/** Only `none` and `H0` keep an attempt unaided. */
+export function isUnaided(hint: HintLevel): boolean {
+  return hint === "none" || hint === "H0";
+}
+
+export function hintRank(hint: HintLevel): number {
+  return ["none", "H0", "H1", "H2", "H3", "H4", "reveal"].indexOf(hint);
+}
+
+/**
+ * True when an attempt BEFORE `index` in `attempts` was produced on the same
+ * itemId under a hint above H0: the item had already been corrected when the
+ * attempt at `index` was produced.
+ */
+export function wasItemTaintedBefore(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  return attempts
+    .slice(0, index)
+    .some((earlier) => earlier.itemId === attempt.itemId && hintRank(earlier.hintLevel) > hintRank("H0"));
+}
+
+/**
+ * True when an attempt before `index` on the same `itemId` failed verification
+ * (`verification.ok === false`). Such an item has just been corrected: a later
+ * attempt on it fills no slot, whatever its hint level. `vary`/`select_model`
+ * bind a new item and so end it. A contest that upholds the earlier failure
+ * (its stored verification becomes ok) lifts it, because the earlier attempt
+ * no longer failed.
+ */
+export function correctedBefore(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  return attempts
+    .slice(0, index)
+    .some((earlier) => earlier.itemId === attempt.itemId && earlier.verification?.ok === false);
+}
+
+/**
+ * True when an attempt before `index` on the same `itemId` passed verification.
+ *
+ * An item is evidence at most once: repeating an item the learner already
+ * answered correctly credits nothing. `later_retrieval` is unaffected — it is
+ * by design a later re-answer of the original item through its own path.
+ */
+export function solvedBefore(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  return attempts
+    .slice(0, index)
+    .some((earlier) => earlier.itemId === attempt.itemId && earlier.verification?.ok === true);
+}
+
+/**
+ * The taint the attempt at `index` met: `attempt.itemTaintedAtProduction` when
+ * recorded, otherwise the legacy inference `wasItemTaintedBefore(attempts, index)`.
+ * The recorded value is the only one that sees an exposure no attempt was
+ * produced under (audit C-01): an accepted H3 followed by H0 and a retry.
+ */
+export function taintedAtProduction(attempts: readonly Attempt[], index: number): boolean {
+  const attempt = attempts[index];
+  if (!attempt) return false;
+  if (attempt.itemTaintedAtProduction !== undefined) return attempt.itemTaintedAtProduction;
+  return wasItemTaintedBefore(attempts, index);
+}
+
+/**
+ * The current item is spent when its last attempt passed verification but could
+ * fill no slot: the item had been corrected (`correctedBefore`) or tainted
+ * (`taintedAtProduction`). Repeating it can never produce evidence, so only a
+ * new item (vary/select_model), stop or read make sense.
+ */
+export function itemSpent(attempts: readonly Attempt[], currentItemId: string): boolean {
+  for (let index = attempts.length - 1; index >= 0; index--) {
+    const attempt = attempts[index];
+    if (!attempt || attempt.itemId !== currentItemId) continue;
+    if (attempt.verification?.ok !== true) return false;
+    return correctedBefore(attempts, index) || taintedAtProduction(attempts, index);
+  }
+  return false;
+}
+
+/**
+ * Attempts that count toward "the learner insisted" for `itemId`: walk
+ * `attempts` from the latest backwards, keep those with `itemId`, and stop
+ * right AFTER the first one carrying a `retrievalSessionId` (that attempt
+ * opens its sitting and is counted; anything older is not). Outside a retrieval
+ * sitting this is every attempt on `itemId`.
+ */
+export function attemptsInCurrentSitting(attempts: readonly Attempt[], itemId: string): number {
+  let count = 0;
+  for (let index = attempts.length - 1; index >= 0; index--) {
+    const attempt = attempts[index];
+    if (!attempt || attempt.itemId !== itemId) continue;
+    count += 1;
+    if (attempt.retrievalSessionId !== undefined) break;
+  }
+  return count;
+}
+
+/**
+ * Which slot an accepted, verified, unaided attempt fills, given the phase it was
+ * produced in. Returns null when nothing is filled (hint > H0, wrong phase, etc.).
+ */
+export function slotForAttempt(
+  target: Target,
+  phase: Phase,
+  hint: HintLevel,
+  verifiedOk: boolean,
+  repeatsCorrectedItem: boolean,
+): SlotKind | null {
+  if (!verifiedOk || !isUnaided(hint) || repeatsCorrectedItem) return null;
+  let candidate: SlotKind | null = null;
+  switch (phase) {
+    case "ClosedAttempt":
+      candidate = "closed_production";
+      break;
+    case "Vary":
+      candidate = "new_item_execution";
+      break;
+    case "ModelSelect":
+      candidate = "unlabelled_selection";
+      break;
+    default:
+      candidate = null;
+  }
+  if (candidate && target.requiredSlots.includes(candidate)) return candidate;
+  return null;
+}
+
+export function slotsRemaining(target: Target, filled: readonly { slot: SlotKind }[]): SlotKind[] {
+  const done = new Set(filled.map((s) => s.slot));
+  return target.requiredSlots.filter((s) => !done.has(s));
+}
+
+/**
+ * `vary` can credit only while `new_item_execution` is not filled;
+ * `select_model` only while `unlabelled_selection` is not filled. A target that
+ * does not require the slot keeps today's behaviour (vary stays allowed), so
+ * packs and tests that use vary for practice are unaffected.
+ */
+export function variationCanCredit(action: "vary" | "select_model", slots: readonly { slot: SlotKind }[]): boolean {
+  const filledByAction: SlotKind = action === "vary" ? "new_item_execution" : "unlabelled_selection";
+  return !slots.some((filled) => filled.slot === filledByAction);
+}
+
+/**
+ * `advance` is allowed only from Gate, and for a `fluente` target only when every
+ * required slot except `later_retrieval` is filled. `descartar`/`consultar` targets
+ * may advance from Gate.
+ */
+export function advanceAllowed(target: Target, phase: Phase, slots: readonly { slot: SlotKind }[]): boolean {
+  if (phase !== "Gate") return false;
+  if (target.retention !== "fluente") return true;
+  return slotsRemaining(target, slots).every((slot) => slot === "later_retrieval");
+}
+
+/** Schedule exists only for fluent targets whose non-retrieval slots are all filled. */
+export function mayCreateSchedule(target: Target, filled: readonly { slot: SlotKind }[]): boolean {
+  if (target.retention !== "fluente") return false;
+  const remaining = slotsRemaining(target, filled).filter((s) => s !== "later_retrieval");
+  return remaining.length === 0;
+}
