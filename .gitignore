@@ -8,7 +8,9 @@
 auth.json
 
 # Learner data (profiles, SQLite, sources, scans) live in LEARNING_OS_DATA_DIR, outside the repo
-data/
+# Anchored to the repo root so it never ignores source folders named `data`
+# (e.g. extensions/learning-os/commands/data, S-54).
+/data/
 *.sqlite
 *.sqlite-*
 *.db
