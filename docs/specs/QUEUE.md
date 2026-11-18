@@ -55,7 +55,7 @@
 | S-59 | PDF import: verbatim blocks with page locators, hash and edition | pending | S-54, S-55 | true |
 | S-60 | Figure assets with exactly one ADR-009 class | pending | S-59 | true |
 | S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | pending | S-60, S-57 | true |
-| S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | pending | S-55 | true |
+| S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | running | S-55 | true |
 | S-63 | `/next` follows the chosen course; `/study` lists targets by discipline | pending | S-62, S-57, S-64 | true |
 | S-64 | Explicit stop criterion: the objective is met, the widget says so | pending | S-54 | true |
 | S-65 | V2.1 in `uat:auto`: scenario manifest, an end-to-end study day, human item H5 | pending | S-58, S-61, S-63, S-64 | false |
