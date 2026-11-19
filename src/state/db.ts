@@ -11,10 +11,12 @@
  * `node:sqlite` is experimental in Node 22 (emits an ExperimentalWarning).
  * That is acceptable per docs/specs/S-03.md; there are no native dependencies.
  */
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import type { BackupRecord } from "./backup.ts";
+import { backupDatabase, verifyBackup } from "./backup.ts";
 
 export type DatabaseKind = "learner" | "evidence";
 
@@ -98,10 +100,14 @@ export const MIGRATIONS: readonly Migration[] = loadMigrations("learner");
  * bookkeeping table and creates nothing, so S-56 can back up the file before
  * anything is applied.
  */
-export function pendingMigrations(db: DatabaseSync, kind: DatabaseKind): readonly Migration[] {
+export function pendingMigrations(
+  db: DatabaseSync,
+  kind: DatabaseKind,
+  migrations: readonly Migration[] = loadMigrations(kind),
+): readonly Migration[] {
   const table = BOOKKEEPING_TABLE[kind];
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
-  if (!exists) return loadMigrations(kind);
+  if (!exists) return migrations;
 
   const applied = new Set(
     db
@@ -109,21 +115,82 @@ export function pendingMigrations(db: DatabaseSync, kind: DatabaseKind): readonl
       .all()
       .map((row) => Number(row["version"])),
   );
-  return loadMigrations(kind).filter((migration) => !applied.has(migration.version));
+  return migrations.filter((migration) => !applied.has(migration.version));
+}
+
+/** The step of the migration pre-check that failed (S-56). */
+export type MigrationPrecheckStep = "integrity_check" | "backup" | "verify";
+
+/** An existing database was not migrated because the pre-check failed. */
+export class MigrationPrecheckError extends Error {
+  constructor(
+    readonly step: MigrationPrecheckStep,
+    message: string,
+  ) {
+    super(message);
+    this.name = "MigrationPrecheckError";
+  }
 }
 
 /**
  * Opens (or creates) the database of `kind` at `path` and brings its schema up
  * to date. `":memory:"` is allowed and used by tests. The parent directory of a
  * file database is created on demand.
+ *
+ * An existing file with pending migrations is integrity-checked, backed up and
+ * verified before the first migration runs (S-56). `migrations` exists so the
+ * pre-check can be tested with a synthetic list; the default is unchanged.
  */
-export function openDatabase(path: string, kind: DatabaseKind = "learner"): DatabaseSync {
+export function openDatabase(
+  path: string,
+  kind: DatabaseKind = "learner",
+  migrations: readonly Migration[] = loadMigrations(kind),
+): DatabaseSync {
+  const existedBefore = path !== ":memory:" && existsSync(path);
   if (path !== ":memory:") {
     mkdirSync(dirname(resolve(path)), { recursive: true });
   }
-  const db = new DatabaseSync(path);
-  migrate(db, kind);
-  return db;
+
+  let db: DatabaseSync;
+  try {
+    db = new DatabaseSync(path);
+  } catch (error) {
+    if (existedBefore) {
+      throw new MigrationPrecheckError(
+        "integrity_check",
+        `integrity_check could not read '${path}': ${messageOf(error)}`,
+      );
+    }
+    throw error;
+  }
+
+  try {
+    let pending: readonly Migration[];
+    try {
+      pending = pendingMigrations(db, kind, migrations);
+    } catch (error) {
+      if (existedBefore) {
+        throw new MigrationPrecheckError(
+          "integrity_check",
+          `integrity_check could not read '${path}': ${messageOf(error)}`,
+        );
+      }
+      throw error;
+    }
+
+    if (existedBefore && pending.length > 0) {
+      precheckMigration(db, path, kind);
+    }
+    migrate(db, kind, migrations);
+    return db;
+  } catch (error) {
+    try {
+      db.close();
+    } catch {
+      // The original failure is what matters.
+    }
+    throw error;
+  }
 }
 
 /** Runs `fn` inside BEGIN/COMMIT; any throw rolls back and rethrows. */
@@ -143,13 +210,62 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
-function migrate(db: DatabaseSync, kind: DatabaseKind): void {
+function migrate(db: DatabaseSync, kind: DatabaseKind, migrations: readonly Migration[]): void {
   const table = BOOKKEEPING_TABLE[kind];
   db.exec(`CREATE TABLE IF NOT EXISTS ${table} (version INTEGER PRIMARY KEY)`);
-  for (const migration of pendingMigrations(db, kind)) {
+  for (const migration of pendingMigrations(db, kind, migrations)) {
     withTransaction(db, () => {
       db.exec(migration.sql);
       db.prepare(`INSERT INTO ${table} (version) VALUES (?)`).run(migration.version);
     });
   }
+}
+
+/**
+ * The three steps of S-56 that run before the first pending migration: the
+ * integrity check, the `pre-migration` backup, and the backup's verification.
+ * Any failure throws before `migrate` writes anything.
+ */
+function precheckMigration(db: DatabaseSync, path: string, kind: DatabaseKind): void {
+  const integrity = integrityProblems(db);
+  if (integrity.length > 0) {
+    throw new MigrationPrecheckError(
+      "integrity_check",
+      `integrity_check failed for '${path}': ${integrity.join("; ")}`,
+    );
+  }
+
+  const backupsDir = join(dirname(resolve(path)), "backups");
+  let backup: BackupRecord;
+  try {
+    backup = backupDatabase(db, kind, backupsDir, "pre-migration");
+  } catch (error) {
+    throw new MigrationPrecheckError("backup", `pre-migration backup failed for '${path}': ${messageOf(error)}`);
+  }
+
+  const problems = verifyBackup(backup);
+  if (problems.length > 0) {
+    throw new MigrationPrecheckError(
+      "verify",
+      `pre-migration backup '${backup.backupId}' failed verification: ${problems.join("; ")}`,
+    );
+  }
+}
+
+/** `PRAGMA integrity_check` must be exactly `ok`; a throw is a failed check. */
+function integrityProblems(db: DatabaseSync): string[] {
+  try {
+    const results = db
+      .prepare("PRAGMA integrity_check")
+      .all()
+      .map((row) => String(row["integrity_check"] ?? ""))
+      .filter((value) => value.length > 0);
+    return results.length === 1 && results[0] === "ok" ? [] : [`integrity_check: ${results.join("; ") || "no result"}`];
+  } catch (error) {
+    return [`integrity_check: ${messageOf(error)}`];
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

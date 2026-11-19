@@ -38,8 +38,20 @@ function loadNames(): Promise<NamesModule> {
   return namesModule;
 }
 
-/** The pre-split registration order, written out literally. */
-const EXPECTED_COMMANDS = ["study", "study-resume", "close", "status", "contest", "contest-decide", "retrieve"];
+/**
+ * The pre-split registration order, written out literally, plus the commands
+ * later specs add (`backup` from S-56) in their registration order.
+ */
+const EXPECTED_COMMANDS = [
+  "study",
+  "study-resume",
+  "close",
+  "status",
+  "contest",
+  "contest-decide",
+  "retrieve",
+  "backup",
+];
 const EXPECTED_TOOLS = ["tutor_turn", "study_status", "source_read"];
 
 interface RegisteredCommandLike {
