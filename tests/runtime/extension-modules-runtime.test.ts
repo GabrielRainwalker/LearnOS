@@ -40,8 +40,8 @@ function loadNames(): Promise<NamesModule> {
 
 /**
  * The pre-split registration order, written out literally, plus the commands
- * later specs add (`backup` from S-56, `profile` from S-57) in their
- * registration order.
+ * later specs add (`backup` from S-56, `profile` from S-57, `next` from S-63)
+ * in their registration order.
  */
 const EXPECTED_COMMANDS = [
   "study",
@@ -53,6 +53,7 @@ const EXPECTED_COMMANDS = [
   "retrieve",
   "backup",
   "profile",
+  "next",
 ];
 const EXPECTED_TOOLS = ["tutor_turn", "study_status", "source_read"];
 

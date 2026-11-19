@@ -5,7 +5,10 @@
  * file here and one line below. No other lane and no root file changes.
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
+import { NEXT_COMMAND, register as registerNextCommand } from "./next.ts";
 
-export const COURSE_COMMANDS: readonly string[] = [];
+export const COURSE_COMMANDS: readonly string[] = [NEXT_COMMAND];
 
-export function registerCourseCommands(_rt: LearningOsRuntime): void {}
+export function registerCourseCommands(rt: LearningOsRuntime): void {
+  registerNextCommand(rt);
+}
