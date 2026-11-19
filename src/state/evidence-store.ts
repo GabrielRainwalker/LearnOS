@@ -62,6 +62,13 @@ export interface SourceInput {
   lineage: SourceLineage;
   /** Required when `lineage` is `presumed_independent`. */
   lineageReason?: string;
+  /** Optional bibliographic metadata; PDF import (S-59) fills it. */
+  title?: string;
+  edition?: string;
+  /** Page count of the source. */
+  pages?: number;
+  /** Original file name when the source came from a file. */
+  origin?: string;
 }
 
 export interface EvidenceBlock {
@@ -150,17 +157,33 @@ export class SqliteEvidenceStore {
     if (source.lineage === "presumed_independent" && !source.lineageReason?.trim()) {
       throw new EvidenceError("invalid_source", "lineage 'presumed_independent' requires a recorded lineageReason");
     }
+    if (source.title !== undefined && source.title.trim() === "") {
+      throw new EvidenceError("invalid_source", "title must be a non-empty string when present");
+    }
+    if (source.edition !== undefined && source.edition.trim() === "") {
+      throw new EvidenceError("invalid_source", "edition must be a non-empty string when present");
+    }
+    if (source.origin !== undefined && source.origin.trim() === "") {
+      throw new EvidenceError("invalid_source", "origin must be a non-empty string when present");
+    }
+    if (source.pages !== undefined && (!Number.isInteger(source.pages) || source.pages < 0)) {
+      throw new EvidenceError("invalid_source", "pages must be a non-negative integer when present");
+    }
 
     this.db
       .prepare(
-        `INSERT INTO sources (source_id, hash, role, authority, lineage, lineage_reason)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO sources (source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(source_id) DO UPDATE SET
            hash = excluded.hash,
            role = excluded.role,
            authority = excluded.authority,
            lineage = excluded.lineage,
-           lineage_reason = excluded.lineage_reason`,
+           lineage_reason = excluded.lineage_reason,
+           title = excluded.title,
+           edition = excluded.edition,
+           pages = excluded.pages,
+           origin = excluded.origin`,
       )
       .run(
         source.sourceId,
@@ -169,6 +192,10 @@ export class SqliteEvidenceStore {
         source.authority,
         source.lineage,
         source.lineageReason?.trim() || null,
+        source.title?.trim() || null,
+        source.edition?.trim() || null,
+        source.pages ?? null,
+        source.origin?.trim() || null,
       );
   }
 
@@ -369,20 +396,27 @@ export class SqliteEvidenceStore {
     }
   }
 
-  private getSource(sourceId: string): SourceInput | null {
+  /** Metadata of one source, or null. */
+  getSource(sourceId: string): SourceInput | null {
     const row = this.db
-      .prepare("SELECT source_id, hash, role, authority, lineage, lineage_reason FROM sources WHERE source_id = ?")
+      .prepare(
+        `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin
+         FROM sources WHERE source_id = ?`,
+      )
       .get(sourceId);
-    if (!row) return null;
-    const lineageReason = row["lineage_reason"];
-    return {
-      sourceId: String(row["source_id"]),
-      hash: String(row["hash"]),
-      role: String(row["role"]) as SourceRole,
-      authority: Number(row["authority"]),
-      lineage: String(row["lineage"]) as SourceLineage,
-      ...(lineageReason === null ? {} : { lineageReason: String(lineageReason) }),
-    };
+    return row ? hydrateSource(row) : null;
+  }
+
+  /** Every source, ordered by id. */
+  listSources(): SourceInput[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin
+           FROM sources ORDER BY source_id`,
+        )
+        .all() as Row[]
+    ).map(hydrateSource);
   }
 
   private requireSource(sourceId: string): void {
@@ -399,6 +433,26 @@ function hydrateBlock(row: Row): EvidenceBlock {
     locator: String(row["locator"]),
     verbatim: String(row["verbatim"]),
     extractionConfidence: String(row["extraction_confidence"]) as ExtractionConfidence,
+  };
+}
+
+function hydrateSource(row: Row): SourceInput {
+  const lineageReason = row["lineage_reason"];
+  const title = row["title"];
+  const edition = row["edition"];
+  const pages = row["pages"];
+  const origin = row["origin"];
+  return {
+    sourceId: String(row["source_id"]),
+    hash: String(row["hash"]),
+    role: String(row["role"]) as SourceRole,
+    authority: Number(row["authority"]),
+    lineage: String(row["lineage"]) as SourceLineage,
+    ...(lineageReason === null || lineageReason === undefined ? {} : { lineageReason: String(lineageReason) }),
+    ...(title === null || title === undefined ? {} : { title: String(title) }),
+    ...(edition === null || edition === undefined ? {} : { edition: String(edition) }),
+    ...(pages === null || pages === undefined ? {} : { pages: Number(pages) }),
+    ...(origin === null || origin === undefined ? {} : { origin: String(origin) }),
   };
 }
 

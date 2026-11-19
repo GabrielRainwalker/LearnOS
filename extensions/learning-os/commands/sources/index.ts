@@ -5,7 +5,10 @@
  * here and one line below. No other lane and no root file changes.
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
+import { LIBRARY_COMMAND, register as registerLibraryCommand } from "./library.ts";
 
-export const SOURCES_COMMANDS: readonly string[] = [];
+export const SOURCES_COMMANDS: readonly string[] = [LIBRARY_COMMAND];
 
-export function registerSourcesCommands(_rt: LearningOsRuntime): void {}
+export function registerSourcesCommands(rt: LearningOsRuntime): void {
+  registerLibraryCommand(rt);
+}
