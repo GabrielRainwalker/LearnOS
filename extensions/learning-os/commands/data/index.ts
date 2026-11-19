@@ -6,9 +6,11 @@
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { register as registerBackupCommand } from "./backup.ts";
+import { register as registerProfileCommand } from "./profile.ts";
 
-export const DATA_COMMANDS: readonly string[] = ["backup"];
+export const DATA_COMMANDS: readonly string[] = ["backup", "profile"];
 
 export function registerDataCommands(rt: LearningOsRuntime): void {
   registerBackupCommand(rt);
+  registerProfileCommand(rt);
 }
