@@ -37,6 +37,18 @@ const FEATURE_OK: Record<string, string> = {
 };
 const CODER_OK: Step = { files: FEATURE_OK };
 
+interface SimSpec {
+  id: string;
+  title: string;
+  /** Paths listed under "Files touched"; the dispatcher computes overlap on exactly these. */
+  files: string[];
+}
+const DEFAULT_SPEC: SimSpec = {
+  id: SPEC,
+  title: "Simulated feature",
+  files: ["src/feature.ts", "tests/feature.test.ts"],
+};
+
 // ---------------------------------------------------------------------------
 // World
 // ---------------------------------------------------------------------------
@@ -63,9 +75,9 @@ function write(dir: string, files: Record<string, string>): void {
   }
 }
 
-function specMd(): string {
+function specMd(spec: SimSpec): string {
   return [
-    `# ${SPEC} — Simulated feature`,
+    `# ${spec.id} — ${spec.title}`,
     "status: pending",
     "deps: []",
     "auto-merge: true",
@@ -74,8 +86,7 @@ function specMd(): string {
     "A feature that returns 42.",
     "",
     "## Files touched",
-    "- src/feature.ts (new)",
-    "- tests/feature.test.ts (new)",
+    ...spec.files.map((f) => `- ${f} (new)`),
     "",
     "## Acceptance tests",
     "- tests/feature.test.ts",
@@ -87,18 +98,19 @@ function specMd(): string {
   ].join("\n");
 }
 
-function queueMd(status = "pending"): string {
+function queueMd(specs: SimSpec[], status = "pending"): string {
   return [
     "# Spec queue",
     "",
     "| id | title | status | deps | auto-merge |",
     "|---|---|---|---|---|",
-    `| ${SPEC} | Simulated feature | ${status} | — | true |`,
+    ...specs.map((s) => `| ${s.id} | ${s.title} | ${status} | — | true |`),
     "",
   ].join("\n");
 }
 
-async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World> {
+async function makeWorld(opts: { withDependency?: boolean; specs?: SimSpec[] } = {}): Promise<World> {
+  const specs = opts.specs ?? [DEFAULT_SPEC];
   const tmp = mkdtempSync(join(tmpdir(), "learnos-sim-"));
   const home = join(tmp, "home");
   mkdirSync(home, { recursive: true });
@@ -162,17 +174,23 @@ async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World
       license: "WTFPL",
     };
   }
-  write(seed, {
+  const seedFiles: Record<string, string> = {
     "package.json": JSON.stringify(pkg, null, 2) + "\n",
     "package-lock.json": JSON.stringify(lock, null, 2) + "\n",
     "tests/base.test.ts":
       'import { it } from "node:test";\nimport assert from "node:assert/strict";\nit("base holds", () => assert.equal(1, 1));\n',
     ".gitignore": "node_modules/\n.workers/\n.opencode/state/\n",
     ".github/required-checks.txt": `# simulator\n${REQUIRED.join("\n")}\n`,
-    "docs/specs/QUEUE.md": queueMd(),
-    [`docs/specs/${SPEC}.md`]: specMd(),
+    "docs/specs/QUEUE.md": queueMd(specs),
     "README.md": "fixture\n",
-  });
+  };
+  for (const spec of specs) seedFiles[`docs/specs/${spec.id}.md`] = specMd(spec);
+  // Multi-spec worlds share one acceptance test already present on develop, so each coder only writes
+  // the files its own spec lists (no artificial add/add conflict between the two branches).
+  if (opts.specs)
+    seedFiles["tests/feature.test.ts"] =
+      'import { it } from "node:test";\nimport assert from "node:assert/strict";\nit("feature works", () => assert.equal(1 + 1, 2));\n';
+  write(seed, seedFiles);
   git(["add", "-A"], seed, env);
   git(["commit", "-q", "-m", "fixture"], seed, env);
   git(["push", "-q", bare, "HEAD:refs/heads/main", "HEAD:refs/heads/develop"], seed, env);
@@ -203,12 +221,13 @@ async function makeWorld(opts: { withDependency?: boolean } = {}): Promise<World
 // Observations
 // ---------------------------------------------------------------------------
 
-const developStatus = (w: World): string =>
+const developStatusOf = (w: World, id: string): string =>
   (spawnSync("git", ["show", "develop:docs/specs/QUEUE.md"], {
     cwd: w.bare,
     encoding: "utf8",
     env: w.env,
-  }).stdout.match(new RegExp(`\\| ${SPEC} \\|[^|]*\\|\\s*(\\w+)`)) ?? [])[1] ?? "?";
+  }).stdout.match(new RegExp(`\\| ${id} \\|[^|]*\\|\\s*(\\w+)`)) ?? [])[1] ?? "?";
+const developStatus = (w: World): string => developStatusOf(w, SPEC);
 const blockedCode = (w: World): string => {
   const f = join(w.root, ".opencode", "state", "logs", `${SPEC}-blocked.txt`);
   return existsSync(f) ? (readFileSync(f, "utf8").match(/^CODE: (.*)$/m)?.[1] ?? "?") : "";
@@ -317,7 +336,7 @@ function humanSetsStatus(w: World, status: string, files: Record<string, string>
 interface Scenario {
   id: string;
   title: string;
-  world?: { withDependency?: boolean };
+  world?: { withDependency?: boolean; specs?: SimSpec[] };
   ci?: CiMode;
   ciPolls?: number;
   checksForbidden?: boolean;
@@ -334,6 +353,18 @@ function common(w: World, fails: string[]): void {
   const leaked = agentCalls(w).filter((c) => c.sawGhToken);
   expect(fails, leaked.length === 0, `GH_TOKEN reached ${leaked.length} agent call(s)`);
 }
+
+/**
+ * Coder step for the two-spec scenarios: it records which S-90x merges are already on origin/develop
+ * at the moment the spec starts. The content reaches develop through the squash merge, so it shows
+ * exactly what the dispatcher had (and had not) merged when this coder ran.
+ */
+const mergeMarker = (target: string): string =>
+  `id=$(basename "$PWD"); mkdir -p src; git fetch -q origin develop 2>/dev/null || true; ${target}; printf "%s seen=%s\\n" "$id" "$(git log origin/develop --format=%s --grep=S-90 | tr "\\n" ";")" > "$out"`;
+const OVERLAP_CODER: Step = { sh: [mergeMarker("out=src/shared.ts")] };
+const DISJOINT_CODER: Step = {
+  sh: [mergeMarker('case "$id" in s-901) out=src/one.ts;; s-902) out=src/two.ts;; esac')],
+};
 
 const scenarios: Scenario[] = [
   {
@@ -960,6 +991,76 @@ const scenarios: Scenario[] = [
         agentCalls(w).length === 0 && w.gh.calls.length === 0 && !existsSync(join(w.root, ".workers", "s-901")),
         "nothing ran",
       );
+      return f;
+    },
+  },
+  {
+    id: "L25",
+    title: "overlapping specs run one after the other",
+    world: {
+      specs: [
+        { id: "S-901", title: "Shared file A", files: ["src/shared.ts"] },
+        { id: "S-902", title: "Shared file B", files: ["src/shared.ts"] },
+      ],
+    },
+    plan: { coder: [OVERLAP_CODER] },
+    run: async (w) => {
+      const r = await runScheduler(w, { args: ["run", "--workers", "2"] });
+      const f: string[] = [];
+      expect(
+        f,
+        /S-902 waiting: overlaps S-901 on src\/shared\.ts/.test(r.out),
+        "S-902 was not logged waiting on S-901",
+      );
+      const coders = agentCalls(w, "coder").map((c) => String(c.cwd));
+      expect(f, coders.length === 2, `coder calls = ${coders.length} (want 2)`);
+      expect(
+        f,
+        /s-901$/.test(coders[0] ?? "") && /s-902$/.test(coders[1] ?? ""),
+        `coder order = ${coders.join(" → ")} (want s-901 then s-902)`,
+      );
+      expect(
+        f,
+        (inDevelop(w, "src/shared.ts") ?? "").includes("seen=S-901:"),
+        `the S-902 coder did not see the S-901 merge: ${JSON.stringify(inDevelop(w, "src/shared.ts"))}`,
+      );
+      expect(
+        f,
+        developStatusOf(w, "S-901") === "done" && developStatusOf(w, "S-902") === "done",
+        `statuses ${developStatusOf(w, "S-901")} / ${developStatusOf(w, "S-902")} (want done / done)`,
+      );
+      expect(f, w.gh.prs.length === 2 && w.gh.prs.every((p) => Boolean(p.merged_at)), "both PRs merged");
+      expect(f, r.code === 0, `scheduler exit ${r.code}`);
+      common(w, f);
+      return f;
+    },
+  },
+  {
+    id: "L26",
+    title: "disjoint specs run together",
+    world: {
+      specs: [
+        { id: "S-901", title: "Own file A", files: ["src/one.ts"] },
+        { id: "S-902", title: "Own file B", files: ["src/two.ts"] },
+      ],
+    },
+    plan: { coder: [DISJOINT_CODER] },
+    run: async (w) => {
+      const r = await runScheduler(w, { args: ["run", "--workers", "2"] });
+      const f: string[] = [];
+      const one = (inDevelop(w, "src/one.ts") ?? "").trim();
+      const two = (inDevelop(w, "src/two.ts") ?? "").trim();
+      expect(f, agentCalls(w, "coder").length === 2, `coder calls = ${agentCalls(w, "coder").length} (want 2)`);
+      expect(f, one === "s-901 seen=", `the S-901 coder had already seen a merge: ${JSON.stringify(one)}`);
+      expect(f, two === "s-902 seen=", `the S-902 coder had already seen a merge: ${JSON.stringify(two)}`);
+      expect(
+        f,
+        developStatusOf(w, "S-901") === "done" && developStatusOf(w, "S-902") === "done",
+        `statuses ${developStatusOf(w, "S-901")} / ${developStatusOf(w, "S-902")} (want done / done)`,
+      );
+      expect(f, w.gh.prs.length === 2 && w.gh.prs.every((p) => Boolean(p.merged_at)), "both PRs merged");
+      expect(f, r.code === 0, `scheduler exit ${r.code}`);
+      common(w, f);
       return f;
     },
   },
