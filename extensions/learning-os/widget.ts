@@ -6,7 +6,7 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { allowedActions } from "../../src/core/policy.ts";
+import { allowedActions, objectiveMet } from "../../src/core/policy.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
@@ -70,10 +70,16 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
       ? `slots: ${remaining.join(", ")}`
       : "—";
   // Minimal panel from the manual: NOW / GAP / NEXT / LATER.
-  ctx.ui.setWidget("learning-os", [
+  const lines = [
     nowLine(s),
     `GAP   ${s.lastDiagnosis ?? "—"}`,
     `NEXT  ${allowedActions(s.phase).join(" | ")}`,
     `LATER ${later}`,
-  ]);
+  ];
+  if (objectiveMet(s.target, s.slots)) {
+    const scheduled =
+      s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";
+    lines.push(`✓ objetivo cumprido — /next para seguir${scheduled}`);
+  }
+  ctx.ui.setWidget("learning-os", lines);
 }

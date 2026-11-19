@@ -2,7 +2,7 @@
 import { Type } from "typebox";
 
 import { publicVerification } from "../../../src/core/leaks.ts";
-import { allowedActions } from "../../../src/core/policy.ts";
+import { allowedActions, objectiveMet } from "../../../src/core/policy.ts";
 import type { CurrentItem } from "../../../src/core/types.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
 
@@ -35,6 +35,7 @@ export function register(rt: LearningOsRuntime): void {
         allowedActions: allowedActions(s.phase),
         slotsFilled: s.slots.map((x) => x.slot),
         slotsRequired: s.target.requiredSlots,
+        objectiveMet: objectiveMet(s.target, s.slots),
         lastAttempt: last
           ? {
               verification: last.verification ? publicVerification(last.verification) : undefined,
