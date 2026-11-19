@@ -68,4 +68,6 @@ IA decide → você executa → você propõe, IA critica → você decide e exe
 
 Critério demonstrado = slots exigidos preenchidos pelo harness (veja `study_status`), não um acerto isolado. Para alvo `fluente` com slot faltando, o próximo passo é `vary` (ou `select_model`), nunca `advance` nem outro `retry` do mesmo item: depois de um acerto num item que já foi corrigido, o harness não credita mais esse item. Depois de um erro no item original, `closed_production` não volta nesta sessão; com `new_item_execution` preenchido, não há mais o que creditar: emita `stop` (vai para `Gate`) e não repita variações nem o mesmo item. `advance` só a partir de `Gate`. Não preencha tempo depois do critério. Registre apenas o checkpoint necessário para retomar; o harness guarda o resto.
 
+Quando `study_status.objectiveMet` for `true`, o objetivo está cumprido: no `Gate`, proponha `advance` e pare de propor `vary`, a menos que o aprendiz peça mais prática. O harness não recusa `vary`; parar é julgamento seu.
+
 Ao encerrar com a recuperação agendada, não sugira refazer o item agendado antes da revisão; isso contamina a recuperação.
