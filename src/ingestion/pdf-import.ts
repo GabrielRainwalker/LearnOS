@@ -18,6 +18,7 @@ import {
   type SourceRole,
   type SqliteEvidenceStore,
 } from "../state/evidence-store.ts";
+import { extractFigures } from "./pdf-figures.ts";
 import { pagesToBlocks, splitPages } from "./pdf-text.ts";
 import { pdfToText } from "./poppler.ts";
 import { ingestSourceCorpus, loadSourceCorpus, type SourceCorpus } from "./source-pages.ts";
@@ -34,21 +35,27 @@ export interface ImportReport {
   pages: number;
   blocks: number;
   pagesWithoutText: number[];
+  /** `original_source_figure` assets stored for this source. */
+  figures: number;
+  /** Embedded images too small to be figures (rules, bullets). */
+  skippedFigures: number;
   alreadyImported: boolean;
 }
 
 /**
  * `sha256` of the bytes; `sourceId` defaults to a slug of the file name.
  * Writes `original.pdf` and `blocks.json`, then ingests the corpus. Same id and
- * same hash is a no-op (`alreadyImported`); same id and a different hash is
- * `source_conflict` — a new edition needs a new id. A PDF with no extractable
- * text is refused before anything is written.
+ * same hash is a no-op for the text (`alreadyImported`); same id and a different
+ * hash is `source_conflict` — a new edition needs a new id. A PDF with no
+ * extractable text is refused before anything is written. `figuresDir`, when
+ * given, receives the embedded images as `original_source_figure` assets.
  */
 export function importPdf(
   pdfPath: string,
   sourcesDir: string,
   store: SqliteEvidenceStore,
   options: ImportOptions = {},
+  figuresDir?: string,
 ): ImportReport {
   const bytes = readFileSync(pdfPath);
   const hash = createHash("sha256").update(bytes).digest("hex");
@@ -63,14 +70,19 @@ export function importPdf(
       );
     }
     // Files stay untouched; ingesting is an upsert and keeps a fresh database
-    // able to serve the corpus that already exists on disk.
+    // able to serve the corpus that already exists on disk. Figure extraction
+    // is an upsert too, so a source imported before S-60 gains its assets.
     ingestSourceCorpus(store, sourceId, sourcesDir);
+    const extraction = figuresDir === undefined ? null : extractFigures(pdfPath, sourceId, figuresDir, store);
     const pages = existing.source.pages ?? pagesCoveredBy(existing.blocks);
+    const figures = store.listAssets(sourceId).length;
     return {
       sourceId,
       pages,
       blocks: existing.blocks.length,
       pagesWithoutText: pagesWithoutText(pages, existing.blocks),
+      figures,
+      skippedFigures: extraction?.skipped ?? 0,
       alreadyImported: true,
     };
   }
@@ -103,12 +115,16 @@ export function importPdf(
   writeFileSync(join(directory, "blocks.json"), `${JSON.stringify({ source, blocks }, null, 2)}\n`, "utf8");
 
   ingestSourceCorpus(store, sourceId, sourcesDir);
+  const extraction =
+    figuresDir === undefined ? { figures: 0, skipped: 0 } : extractFigures(pdfPath, sourceId, figuresDir, store);
 
   return {
     sourceId,
     pages: pages.length,
     blocks: blocks.length,
     pagesWithoutText: emptyPages,
+    figures: extraction.figures,
+    skippedFigures: extraction.skipped,
     alreadyImported: false,
   };
 }
