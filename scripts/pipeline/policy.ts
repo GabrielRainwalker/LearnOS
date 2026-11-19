@@ -146,7 +146,14 @@ export function protectedPathsTouched(changes: readonly FileChange[]): string[] 
 }
 
 const SENSITIVE_PATH_RE =
-  /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|(^|\/)data\/|auth\.json$/;
+  /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|auth\.json$/;
+/** A `data/` directory holds learner data, except under roots that only hold code (`extensions/**\/data/` is a command module). */
+const DATA_DIR_RE = /(^|\/)data\//;
+const CODE_ROOTS_RE = /^(extensions|src|tests|scripts|docs|skills)\//;
+
+function isSensitivePath(path: string): boolean {
+  return SENSITIVE_PATH_RE.test(path) || (DATA_DIR_RE.test(path) && !CODE_ROOTS_RE.test(path));
+}
 
 const SECRET_RES: ReadonlyArray<[string, RegExp]> = [
   ["github token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
@@ -161,7 +168,7 @@ const SECRET_RES: ReadonlyArray<[string, RegExp]> = [
 export function secretFindings(unifiedDiff: string, changes: readonly FileChange[] = []): string[] {
   const findings: string[] = [];
   for (const c of changes) {
-    if (c.status !== "D" && SENSITIVE_PATH_RE.test(c.path)) findings.push(`sensitive path added/modified: ${c.path}`);
+    if (c.status !== "D" && isSensitivePath(c.path)) findings.push(`sensitive path added/modified: ${c.path}`);
   }
   let file = "";
   for (const line of unifiedDiff.split(/\r?\n/)) {
