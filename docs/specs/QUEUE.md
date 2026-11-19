@@ -57,7 +57,7 @@
 | S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | pending | S-60, S-57 | true |
 | S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | done | S-55 | true |
 | S-63 | `/next` follows the chosen course; `/study` lists targets by discipline | pending | S-62, S-57, S-64 | true |
-| S-64 | Explicit stop criterion: the objective is met, the widget says so | pending | S-54 | true |
+| S-64 | Explicit stop criterion: the objective is met, the widget says so | running | S-54 | true |
 | S-65 | V2.1 in `uat:auto`: scenario manifest, an end-to-end study day, human item H5 | pending | S-58, S-61, S-63, S-64 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
