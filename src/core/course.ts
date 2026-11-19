@@ -18,7 +18,9 @@ export type NextDecision =
 /**
  * First target in course order whose objective is not met and whose deps'
  * objectives all are. When no such target exists, `course_done` if every target
- * is met, otherwise `blocked` naming each waiting target and its missing deps.
+ * is present and met, otherwise `blocked` naming each waiting target and its
+ * missing deps. An empty `missingDeps` means the course entry names no catalog
+ * target (round-trip corruption): it can never be met, so it is never done.
  */
 export function nextTarget(
   course: Course,
@@ -29,7 +31,10 @@ export function nextTarget(
 
   for (const targetId of course.targets) {
     const target = targets.get(targetId);
-    if (!target) continue;
+    if (target === undefined) {
+      waitingOn.push({ targetId, missingDeps: [] });
+      continue;
+    }
     if (isMet(target, filled)) continue;
 
     const missingDeps = (target.deps ?? []).filter((dep) => {

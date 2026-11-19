@@ -121,5 +121,13 @@ describe("S-63 — course order and eligibility", () => {
       },
       "every missing dependency is named",
     );
+
+    // A course entry that names no catalog target can never be met, so the
+    // course is not done: the empty `missingDeps` marks the absent target.
+    assert.deepEqual(
+      nextTarget(course("first", "ghost"), targetMap(first), filledSlots({ first: CLOSED })),
+      { kind: "blocked", waitingOn: [{ targetId: "ghost", missingDeps: [] }] },
+      "course_done requires every target to be present and met",
+    );
   });
 });
