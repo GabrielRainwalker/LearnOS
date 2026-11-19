@@ -52,7 +52,7 @@
 | S-56 | Backup, verified restore, and an automatic backup before any migration | running | S-54, S-55 | true |
 | S-57 | Profiles: one data directory per learner; `/profile` switches without restart | pending | S-56 | false |
 | S-58 | Notebook: `/note` writes Markdown under the profile | pending | S-57 | true |
-| S-59 | PDF import: verbatim blocks with page locators, hash and edition | pending | S-54, S-55 | true |
+| S-59 | PDF import: verbatim blocks with page locators, hash and edition | running | S-54, S-55 | true |
 | S-60 | Figure assets with exactly one ADR-009 class | pending | S-59 | true |
 | S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | pending | S-60, S-57 | true |
 | S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | done | S-55 | true |
