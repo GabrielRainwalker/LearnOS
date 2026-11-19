@@ -239,6 +239,9 @@ export async function openLearningOsSession(
   options: { dataDir: string; tools?: string[] },
 ): Promise<LearningOsSession> {
   process.env["LEARNING_OS_DATA_DIR"] = options.dataDir;
+  // S-57 escape hatch: the test data dir is the profile directory itself, so
+  // the existing tests keep reading `<dataDir>/learner.sqlite`.
+  process.env["LEARNING_OS_PROFILE_DIR"] = options.dataDir;
   const settingsManager = pi.SettingsManager.inMemory({
     compaction: { enabled: true, keepRecentTokens: 1 },
   });

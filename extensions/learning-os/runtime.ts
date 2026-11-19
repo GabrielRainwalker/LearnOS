@@ -12,13 +12,16 @@ import type { Harness } from "../../src/core/controller.ts";
 import type { Target } from "../../src/core/types.ts";
 import type { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import type { SqliteLearnerStore } from "../../src/state/learner-store.ts";
+import type { ProfilePaths } from "../../src/state/profiles.ts";
 
-/** The files the extension opens. Mutable on purpose: profiles (S-57) swap it. */
-export interface DataPaths {
+/**
+ * The files the extension opens. Mutable on purpose: profiles (S-57) swap it.
+ * `profileLocked` is true when `LEARNING_OS_PROFILE_DIR` pins the directory (or
+ * legacy adoption failed): `/profile` may list but not switch.
+ */
+export interface DataPaths extends ProfilePaths {
   dataDir: string;
-  learnerDb: string;
-  evidenceDb: string;
-  sourcesDir: string;
+  profileLocked: boolean;
 }
 
 /** The exercise open in this extension instance. */
