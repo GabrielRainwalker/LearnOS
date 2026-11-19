@@ -144,6 +144,16 @@ describe("pre-publish safety", () => {
     assert.deepEqual(secretFindings("", [{ status: "A", path: ".env.example" }]), []);
     assert.equal(secretFindings("", [{ status: "A", path: "config/.env" }]).length, 1);
   });
+  it("a data/ directory is sensitive, except as a code module under a code root", () => {
+    assert.equal(secretFindings("", [{ status: "A", path: "data/learner.json" }]).length, 1);
+    assert.equal(secretFindings("", [{ status: "M", path: "examples/learner-workspace/data/profile.json" }]).length, 1);
+    assert.deepEqual(secretFindings("", [{ status: "A", path: "extensions/learning-os/commands/data/index.ts" }]), []);
+    assert.deepEqual(secretFindings("", [{ status: "A", path: "src/state/data/x.ts" }]), []);
+    assert.equal(
+      secretFindings("", [{ status: "A", path: "extensions/learning-os/commands/data/learner.sqlite" }]).length,
+      1,
+    );
+  });
   it("deleted tests or fewer test cases halt as destructive", () => {
     assert.ok(destructiveFindings([{ status: "D", path: "tests/core/ponder.test.ts" }], 10, 10).length > 0);
     assert.ok(destructiveFindings([], 10, 9).length > 0);

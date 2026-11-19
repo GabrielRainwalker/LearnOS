@@ -8,6 +8,7 @@
       "retention": "fluente",
       "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
       "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
+      "discipline": "Cristalografia",
       "publicParameters": {
         "material": "Cu",
         "structure": "CFC",
@@ -23,6 +24,7 @@
       "retention": "consultar",
       "requiredSlots": ["closed_production"],
       "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
+      "discipline": "Cristalografia",
       "publicParameters": {
         "material": "Al",
         "structure": "CFC",
@@ -38,6 +40,8 @@
       "retention": "fluente",
       "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
       "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
+      "discipline": "Cristalografia",
+      "deps": ["ponder-bragg-2theta"],
       "publicParameters": {
         "material": "Ni",
         "structure": "CFC",
@@ -46,6 +50,14 @@
         "wavelength_nm": 0.1542,
         "order": 1
       }
+    }
+  ],
+  "courses": [
+    {
+      "courseId": "crystallography-cubic-bragg",
+      "title": "Lei de Bragg em redes cúbicas",
+      "discipline": "Cristalografia",
+      "targets": ["ponder-bragg-2theta", "aluminium-bragg-200", "nickel-bragg-220"]
     }
   ]
 }

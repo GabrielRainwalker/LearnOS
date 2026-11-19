@@ -8,6 +8,7 @@
       "retention": "consultar",
       "requiredSlots": ["closed_production"],
       "hiddenCues": [],
+      "discipline": "Aritmética",
       "publicParameters": {
         "addends": [5, 7, 2]
       }
@@ -18,6 +19,7 @@
       "retention": "consultar",
       "requiredSlots": ["closed_production"],
       "hiddenCues": [],
+      "discipline": "Aritmética",
       "publicParameters": {
         "addends": [4, 9, 3]
       },
@@ -29,10 +31,19 @@
       "retention": "fluente",
       "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
       "hiddenCues": [],
+      "discipline": "Aritmética",
       "publicParameters": {
         "addends": [8, 6, 5]
       },
       "lineage": { "from": "adicao-tres-grupos" }
+    }
+  ],
+  "courses": [
+    {
+      "courseId": "arithmetic-three-groups",
+      "title": "Adição de três grupos",
+      "discipline": "Aritmética",
+      "targets": ["adicao-tres-grupos", "adicao-tres-grupos-02", "adicao-tres-grupos-03"]
     }
   ]
 }

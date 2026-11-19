@@ -56,6 +56,9 @@ export interface DueRetrieval {
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
 
+/** Settings key of the course chosen by the learner (S-62). */
+const CHOSEN_COURSE_KEY = "chosen_course";
+
 export class SqliteLearnerStore implements LearnerStore, ContestStore {
   private readonly db: DatabaseSync;
 
@@ -329,6 +332,48 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
 
   close(): void {
     this.db.close();
+  }
+
+  // ---- settings (S-62) -----------------------------------------------------
+
+  /** Course chosen in `/course`; null when the learner follows no course yet. */
+  getChosenCourse(): string | null {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(CHOSEN_COURSE_KEY);
+    return row === undefined ? null : String(row["value"]);
+  }
+
+  setChosenCourse(courseId: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(CHOSEN_COURSE_KEY, courseId);
+  }
+
+  /**
+   * The union of filled slots across every stored session of each target. Read
+   * from the exercises and their slots; never from a transcript (invariant 6).
+   */
+  filledSlotsByTarget(): Map<string, SlotKind[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT exercises.target_json AS target_json, slots.slot AS slot
+           FROM exercises
+           JOIN slots ON slots.session_id = exercises.session_id
+          ORDER BY exercises.rowid, slots.rowid`,
+      )
+      .all() as Row[];
+
+    const byTarget = new Map<string, SlotKind[]>();
+    for (const row of rows) {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      const slots = byTarget.get(target.targetId) ?? [];
+      const slot = String(row["slot"]) as SlotKind;
+      if (!slots.includes(slot)) slots.push(slot);
+      byTarget.set(target.targetId, slots);
+    }
+    return byTarget;
   }
 
   // ---- contest history (S-08) ---------------------------------------------

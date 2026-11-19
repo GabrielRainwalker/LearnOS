@@ -46,8 +46,8 @@
 | S-50 | A `retry` or `hint` instruction cannot state another item than the one the learner will answer (live L1b run 1) | done | S-49 | true |
 | S-51 | `/retrieve` shows the question without starting a model run (live L2 run 1) | done | S-50 | false |
 | S-52 | Hidden-cue matching ignores spacing and notation; the source formulas cannot ride along a `vary` (live L2 run 2) | done | S-51 | true |
-| S-53 | Conflict-aware dispatch and `queue plan` | running | — | false |
-| S-54 | Split the extension bridge into modules (behaviour-preserving) | running | — | true |
+| S-53 | Conflict-aware dispatch and `queue plan` | review | — | false |
+| S-54 | Split the extension bridge into modules (behaviour-preserving) | blocked | — | true |
 | S-55 | Migrations as files; one runner for the learner and the evidence databases | done | — | true |
 | S-56 | Backup, verified restore, and an automatic backup before any migration | pending | S-54, S-55 | true |
 | S-57 | Profiles: one data directory per learner; `/profile` switches without restart | pending | S-56 | false |
@@ -55,7 +55,7 @@
 | S-59 | PDF import: verbatim blocks with page locators, hash and edition | pending | S-54, S-55 | true |
 | S-60 | Figure assets with exactly one ADR-009 class | pending | S-59 | true |
 | S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | pending | S-60, S-57 | true |
-| S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | running | S-55 | true |
+| S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | done | S-55 | true |
 | S-63 | `/next` follows the chosen course; `/study` lists targets by discipline | pending | S-62, S-57, S-64 | true |
 | S-64 | Explicit stop criterion: the objective is met, the widget says so | pending | S-54 | true |
 | S-65 | V2.1 in `uat:auto`: scenario manifest, an end-to-end study day, human item H5 | pending | S-58, S-61, S-63, S-64 | false |
