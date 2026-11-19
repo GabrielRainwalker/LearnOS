@@ -1,0 +1,139 @@
+/**
+ * `/library` (S-59): import a PDF as a source corpus, or list the sources.
+ *
+ * Import never reveals text: it notifies page and block counts only. The
+ * corpus itself is hidden and served by `source_read` according to the phase
+ * the harness already owns. Import and listing are allowed in any phase.
+ */
+import { resolve } from "node:path";
+
+import { type ImportReport, importPdf } from "../../../../src/ingestion/pdf-import.ts";
+import type { SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
+import type { LearningOsRuntime } from "../../runtime.ts";
+
+export const LIBRARY_COMMAND = "library";
+
+export interface SourceSummary {
+  sourceId: string;
+  title?: string;
+  edition?: string;
+  pages?: number;
+  blocks: number;
+}
+
+/** The data `/library` shows: metadata and counts, never source text. */
+export function summarizeSources(store: SqliteEvidenceStore): SourceSummary[] {
+  return store.listSources().map((source) => ({
+    sourceId: source.sourceId,
+    ...(source.title === undefined ? {} : { title: source.title }),
+    ...(source.edition === undefined ? {} : { edition: source.edition }),
+    ...(source.pages === undefined ? {} : { pages: source.pages }),
+    blocks: store.listBlocks(source.sourceId).length,
+  }));
+}
+
+export function formatSourceLines(summaries: readonly SourceSummary[]): string[] {
+  return summaries.map(
+    (source) =>
+      `${source.sourceId} · título: ${source.title ?? "—"} · edição: ${source.edition ?? "—"} · ` +
+      `${source.pages ?? "?"} páginas · ${source.blocks} blocos`,
+  );
+}
+
+export function register(rt: LearningOsRuntime): void {
+  rt.pi.registerCommand("library", {
+    description:
+      "Importa um PDF como fonte (blocos verbatim, páginas e hash) ou lista as fontes: " +
+      '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]]',
+    handler: async (args, ctx) => {
+      const tokens = tokenize(args ?? "");
+      if (tokens.length === 0) {
+        const lines = formatSourceLines(summarizeSources(rt.evidence));
+        ctx.ui.notify(lines.length > 0 ? lines.join("\n") : "Nenhuma fonte importada.", "info");
+        return;
+      }
+
+      const [subcommand, ...rest] = tokens;
+      if (subcommand !== "import") {
+        ctx.ui.notify(USAGE, "error");
+        return;
+      }
+
+      const parsed = parseImportArgs(rest);
+      if (parsed.path === null) {
+        ctx.ui.notify(USAGE, "error");
+        return;
+      }
+      if (parsed.invalid !== undefined) {
+        ctx.ui.notify(`Opção inválida: ${parsed.invalid}\n${USAGE}`, "error");
+        return;
+      }
+
+      try {
+        const report = importPdf(resolve(parsed.path), rt.paths.sourcesDir, rt.evidence, {
+          ...(parsed.sourceId === undefined ? {} : { sourceId: parsed.sourceId }),
+          ...(parsed.title === undefined ? {} : { title: parsed.title }),
+          ...(parsed.edition === undefined ? {} : { edition: parsed.edition }),
+        });
+        ctx.ui.notify(reportMessage(report), "info");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+      }
+    },
+  });
+}
+
+const USAGE =
+  'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] — ou /library para listar.';
+
+interface ImportArgs {
+  path: string | null;
+  sourceId?: string;
+  title?: string;
+  edition?: string;
+  invalid?: string;
+}
+
+/** Accepts quotes so a path with spaces stays one argument. */
+export function tokenize(args: string): string[] {
+  const tokens: string[] = [];
+  for (const match of args.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    tokens.push(match[1] ?? match[2] ?? match[3] ?? "");
+  }
+  return tokens;
+}
+
+function parseImportArgs(tokens: readonly string[]): ImportArgs {
+  let path: string | null = null;
+  const options: Omit<ImportArgs, "path"> = {};
+
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === undefined) continue;
+
+    if (token === "--id" || token === "--title" || token === "--edition") {
+      const value = tokens[index + 1];
+      if (value === undefined) return { path, invalid: token };
+      index += 1;
+      if (token === "--id") options.sourceId = value;
+      else if (token === "--title") options.title = value;
+      else options.edition = value;
+      continue;
+    }
+    if (token.startsWith("--")) return { path, invalid: token };
+    if (path !== null) return { path, invalid: token };
+    path = token;
+  }
+
+  return { path, ...options };
+}
+
+function reportMessage(report: ImportReport): string {
+  if (report.alreadyImported) {
+    return `Fonte '${report.sourceId}' já estava importada (mesmo hash); nada foi reescrito.`;
+  }
+  const missing =
+    report.pagesWithoutText.length > 0 ? ` Páginas sem texto: ${report.pagesWithoutText.join(", ")}.` : "";
+  return `Fonte '${report.sourceId}' importada: ${report.pages} páginas, ${report.blocks} blocos.${missing}`;
+}

@@ -8,7 +8,8 @@
  *
  * Schema of blocks.json:
  * {
- *   "source": { "sourceId", "hash", "role", "authority", "lineage", "lineageReason"? },
+ *   "source": { "sourceId", "hash", "role", "authority", "lineage", "lineageReason"?,
+ *               "title"?, "edition"?, "pages"?, "origin"? },
  *   "blocks": [{ "blockId", "locator", "verbatim", "extractionConfidence" }]
  * }
  */
@@ -107,6 +108,10 @@ function parseSource(value: unknown, where: string): SourceInput {
       `${where}: source.lineage 'presumed_independent' requires source.lineageReason`,
     );
   }
+  const title = optionalString(value["title"], `${where}: source.title`);
+  const edition = optionalString(value["edition"], `${where}: source.edition`);
+  const origin = optionalString(value["origin"], `${where}: source.origin`);
+  const pages = optionalPages(value["pages"], `${where}: source.pages`);
   return {
     sourceId,
     hash,
@@ -114,6 +119,10 @@ function parseSource(value: unknown, where: string): SourceInput {
     authority,
     lineage,
     ...(lineageReason ? { lineageReason } : {}),
+    ...(title === undefined ? {} : { title }),
+    ...(edition === undefined ? {} : { edition }),
+    ...(origin === undefined ? {} : { origin }),
+    ...(pages === undefined ? {} : { pages }),
   };
 }
 
@@ -130,6 +139,22 @@ function parseBlock(value: unknown, where: string): EvidenceBlockInput {
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new EvidenceError("invalid_corpus", `${field} must be a non-empty string`);
+  }
+  return value;
+}
+
+function optionalString(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new EvidenceError("invalid_corpus", `${field} must be a non-empty string when present`);
+  }
+  return value;
+}
+
+function optionalPages(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new EvidenceError("invalid_corpus", `${field} must be a non-negative integer when present`);
   }
   return value;
 }
