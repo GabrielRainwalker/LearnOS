@@ -20,17 +20,18 @@ export function register(rt: LearningOsRuntime): void {
         return;
       }
 
+      if (requested.error !== null) {
+        ctx.ui.notify(`Learning_OS: ${requested.error}`, "error");
+        return;
+      }
+
       try {
         const catalog = loadCatalogSet(rt.paths.catalogDir);
 
-        let courseId = requested;
+        const courseId = requested.courseId ?? rt.store.getChosenCourse();
         if (courseId === null) {
-          const chosen = rt.store.getChosenCourse();
-          if (chosen === null) {
-            ctx.ui.notify(noCourseMessage(catalog.courses), "info");
-            return;
-          }
-          courseId = chosen;
+          ctx.ui.notify(noCourseMessage(catalog.courses), "info");
+          return;
         }
 
         const course = catalog.courses.find((candidate) => candidate.courseId === courseId);
@@ -42,7 +43,7 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
 
-        if (requested !== null) rt.store.setChosenCourse(course.courseId);
+        if (requested.courseId !== null) rt.store.setChosenCourse(course.courseId);
 
         const targets = new Map(catalog.targets.map((target) => [target.targetId, target]));
         const decision = nextTarget(course, targets, rt.store.filledSlotsByTarget());
@@ -66,7 +67,11 @@ export function register(rt: LearningOsRuntime): void {
         }
 
         const waiting = decision.waitingOn
-          .map((entry) => `  ${entry.targetId}: faltam ${entry.missingDeps.join(", ")}`)
+          .map((entry) =>
+            entry.missingDeps.length === 0
+              ? `  ${entry.targetId}: alvo ausente do catálogo`
+              : `  ${entry.targetId}: faltam ${entry.missingDeps.join(", ")}`,
+          )
           .join("\n");
         ctx.ui.notify(`Learning_OS: percurso bloqueado — nenhum alvo elegível agora:\n${waiting}`, "info");
       } catch (error) {
@@ -77,12 +82,24 @@ export function register(rt: LearningOsRuntime): void {
   });
 }
 
-function parseCourseArg(args: string): string | null {
-  const tokens = args.trim().split(/\s+/);
+interface CourseArg {
+  /** The id given after `--course`, or null when the flag was not used. */
+  courseId: string | null;
+  /** Why the flag could not be read; `/next` refuses instead of guessing. */
+  error: string | null;
+}
+
+function parseCourseArg(args: string): CourseArg {
+  const tokens = args.trim().split(/\s+/).filter(Boolean);
   for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === "--course" && tokens[i + 1]) return tokens[i + 1] ?? null;
+    if (tokens[i] !== "--course") continue;
+    const value = tokens[i + 1];
+    if (value === undefined || value.startsWith("--")) {
+      return { courseId: null, error: "informe o percurso: /next --course <id>." };
+    }
+    return { courseId: value, error: null };
   }
-  return null;
+  return { courseId: null, error: null };
 }
 
 function noCourseMessage(courses: readonly Course[]): string {

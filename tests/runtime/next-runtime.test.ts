@@ -8,7 +8,7 @@
  * uses, so `filledSlotsByTarget` reads what a finished study would have written.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -75,11 +75,27 @@ interface CapturedUi {
 const COURSE_ID = "crystallography-cubic-bragg";
 const FIRST_TARGET = "ponder-bragg-2theta";
 const SECOND_TARGET = "aluminium-bragg-200";
+const THIRD_TARGET = "nickel-bragg-220";
 
 function catalogTarget(targetId: string): Target {
   const target = loadCatalogSet().targets.find((candidate) => candidate.targetId === targetId);
   assert.ok(target, `${targetId} is in the repository catalogs`);
   return target;
+}
+
+/** A profile overlay that adds one course, so `/next` can be driven into `blocked`. */
+function writeCourseOverlay(dir: string, courseId: string, targets: readonly string[]): void {
+  mkdirSync(join(dir, "catalog"), { recursive: true });
+  writeFileSync(
+    join(dir, "catalog", "test-course.json"),
+    JSON.stringify({
+      packId: "crystallography.cubic-bragg",
+      version: "1.0.0",
+      targets: [],
+      courses: [{ courseId, title: "Percurso de teste", discipline: "Cristalografia", targets }],
+    }),
+    "utf8",
+  );
 }
 
 /** A stored exercise with the given slots, as `filledSlotsByTarget` reads them. */
@@ -220,6 +236,65 @@ describe("S-63 runtime — /next and /study", () => {
 
       assert.equal(rt.store.getChosenCourse(), COURSE_ID);
       assert.equal(rt.session?.target.targetId, SECOND_TARGET, "the met first target is skipped and the second starts");
+    });
+  });
+
+  it("/next without a chosen course lists the courses and asks for --course", async () => {
+    await withRuntime(async ({ rt, commands }) => {
+      const ui = captureUi();
+
+      await command(commands, "next").handler("", ui.ctx);
+
+      const message = ui.notifications.at(-1) ?? "";
+      assert.match(message, /\/next --course <id>/, "it asks for the course id");
+      assert.ok(message.includes(COURSE_ID), "it lists the available courses");
+      assert.equal(rt.session, null, "no target starts before a course is chosen");
+      assert.equal(rt.store.getChosenCourse(), null, "no course is guessed");
+    });
+  });
+
+  it("/next --course without an id asks for the course id instead of guessing", async () => {
+    await withRuntime(async ({ rt, commands }) => {
+      const ui = captureUi();
+
+      await command(commands, "next").handler("--course", ui.ctx);
+
+      assert.equal(rt.session, null, "no target starts");
+      assert.equal(rt.store.getChosenCourse(), null, "no course is guessed");
+      assert.match(ui.notifications.at(-1) ?? "", /informe o percurso/, "the missing id is named");
+    });
+  });
+
+  it("/next blocked names the missing dependency", async () => {
+    await withRuntime(async ({ dir, rt, commands }) => {
+      writeCourseOverlay(dir, "solo-nickel", [THIRD_TARGET]);
+      const ui = captureUi();
+
+      await command(commands, "next").handler("--course solo-nickel", ui.ctx);
+
+      const message = ui.notifications.at(-1) ?? "";
+      assert.match(message, /percurso bloqueado/);
+      assert.ok(message.includes(THIRD_TARGET), "the waiting target is named");
+      assert.ok(message.includes(FIRST_TARGET), "the missing dependency is named");
+      assert.equal(rt.session, null, "no ineligible target starts");
+      assert.equal(rt.store.getChosenCourse(), "solo-nickel", "the chosen course is still remembered");
+    });
+  });
+
+  it("/next reports the course done when every target objective is met", async () => {
+    await withRuntime(async ({ rt, commands }) => {
+      const ui = captureUi();
+      const met: readonly (readonly [string, SlotKind[]])[] = [
+        [FIRST_TARGET, ["closed_production", "new_item_execution"]],
+        [SECOND_TARGET, ["closed_production"]],
+        [THIRD_TARGET, ["closed_production", "new_item_execution"]],
+      ];
+      for (const [targetId, slots] of met) rt.store.save(seeded(`s-met-${targetId}`, catalogTarget(targetId), slots));
+
+      await command(commands, "next").handler(`--course ${COURSE_ID}`, ui.ctx);
+
+      assert.match(ui.notifications.at(-1) ?? "", /percurso concluído/);
+      assert.equal(rt.session, null, "nothing starts when every target is met");
     });
   });
 
