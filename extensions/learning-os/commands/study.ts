@@ -2,10 +2,12 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { Harness } from "../../../src/core/controller.ts";
+import { blockingGaps } from "../../../src/core/gaps.ts";
 import { objectiveMet } from "../../../src/core/policy.ts";
 import type { Target } from "../../../src/core/types.ts";
 import { loadCatalogSet } from "../../../src/packs/catalog.ts";
 import { getPack } from "../../../src/packs/registry.ts";
+import { blockedReason, syncGaps } from "../gaps-sync.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
 import { COMMANDS } from "./names.ts";
 
@@ -29,6 +31,16 @@ export function register(rt: LearningOsRuntime): void {
         );
         if (!chosen) {
           ctx.ui.notify(`Learning_OS: alvo '${targetId}' não existe no catálogo de ${pack.id}.`, "error");
+          return;
+        }
+
+        // S-72: a confirmed gap in the deps closure refuses the target before
+        // anything is created. The target where the gap was found stays free.
+        const gaps = syncGaps(rt);
+        const blocking = blockingGaps(chosen, catalog, gaps);
+        const gap = blocking[0];
+        if (gap) {
+          ctx.ui.notify(`Learning_OS: alvo bloqueado: ${blockedReason(gap, catalog)}.`, "error");
           return;
         }
 
