@@ -223,6 +223,20 @@ export function variationCanCredit(action: "vary" | "select_model", slots: reado
 }
 
 /**
+ * True when every required slot of the target is filled, ignoring `later_retrieval`,
+ * which is the schedule's job (invariant 5). A target with no required slot other
+ * than `later_retrieval` is met only after one closed production
+ * (`closed_production` filled): without that, an empty `requiredSlots` would be
+ * met before any evidence exists.
+ */
+export function objectiveMet(target: Target, filled: readonly { slot: SlotKind }[]): boolean {
+  const done = new Set(filled.map((entry) => entry.slot));
+  const required = target.requiredSlots.filter((slot) => slot !== "later_retrieval");
+  if (required.length === 0) return done.has("closed_production");
+  return required.every((slot) => done.has(slot));
+}
+
+/**
  * `advance` is allowed only from Gate, and for a `fluente` target only when every
  * required slot except `later_retrieval` is filled. `descartar`/`consultar` targets
  * may advance from Gate.

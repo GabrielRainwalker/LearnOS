@@ -1,6 +1,6 @@
 {
   "name": "learning-os",
-  "version": "2.0.0-alpha.0",
+  "version": "2.1.0-dev",
   "description": "Learning_OS \u2014 deterministic pedagogical harness for the Pi coding agent. The tutor proposes; the harness transitions, hides, records and refuses.",
   "type": "module",
   "license": "UNLICENSED",

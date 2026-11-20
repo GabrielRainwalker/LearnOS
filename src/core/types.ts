@@ -80,6 +80,21 @@ export interface Target {
   publicParameters: Readonly<Record<string, unknown>>;
   /** Catalog target this item was derived from, when it is a derived practice. */
   lineage?: { readonly from: string };
+  /** Area the target belongs to, shown by the catalog (S-62). */
+  discipline?: string;
+  /** Targets that should be studied first (S-62). */
+  deps?: readonly string[];
+  /** Sources a derived target was authored from; stored only for now (S-62). */
+  sourceIds?: readonly string[];
+}
+
+/** An ordered course of catalog targets (S-62). */
+export interface Course {
+  courseId: string;
+  title: string;
+  discipline: string;
+  /** Target ids, in study order. */
+  targets: readonly string[];
 }
 
 export interface Attempt {

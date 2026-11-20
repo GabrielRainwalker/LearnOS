@@ -146,7 +146,14 @@ export function protectedPathsTouched(changes: readonly FileChange[]): string[] 
 }
 
 const SENSITIVE_PATH_RE =
-  /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|(^|\/)data\/|auth\.json$/;
+  /(^|\/)\.env($|\.(?!example$))|\.sqlite3?$|\.db$|\.pem$|\.key$|(^|\/)id_(rsa|ed25519)|auth\.json$/;
+/** A `data/` directory holds learner data, except under roots that only hold code (`extensions/**\/data/` is a command module). */
+const DATA_DIR_RE = /(^|\/)data\//;
+const CODE_ROOTS_RE = /^(extensions|src|tests|scripts|docs|skills)\//;
+
+function isSensitivePath(path: string): boolean {
+  return SENSITIVE_PATH_RE.test(path) || (DATA_DIR_RE.test(path) && !CODE_ROOTS_RE.test(path));
+}
 
 const SECRET_RES: ReadonlyArray<[string, RegExp]> = [
   ["github token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
@@ -161,7 +168,7 @@ const SECRET_RES: ReadonlyArray<[string, RegExp]> = [
 export function secretFindings(unifiedDiff: string, changes: readonly FileChange[] = []): string[] {
   const findings: string[] = [];
   for (const c of changes) {
-    if (c.status !== "D" && SENSITIVE_PATH_RE.test(c.path)) findings.push(`sensitive path added/modified: ${c.path}`);
+    if (c.status !== "D" && isSensitivePath(c.path)) findings.push(`sensitive path added/modified: ${c.path}`);
   }
   let file = "";
   for (const line of unifiedDiff.split(/\r?\n/)) {
@@ -305,6 +312,82 @@ export function parseSpecContract(md: string): SpecContract {
     m[1]!.replace(/\\"/g, '"'),
   );
   return { newFiles, listedFiles, acceptanceTests: [...new Set(acceptanceTests)] };
+}
+
+// ---------------------------------------------------------------------------
+// Conflict-aware dispatch (S-53)
+// ---------------------------------------------------------------------------
+
+/** Paths listed under 'Files touched' by both contracts (exact path match, after trimming). */
+export function sharedPaths(a: SpecContract, b: SpecContract): string[] {
+  const inB = new Set(b.listedFiles.map((p) => p.trim()));
+  const seen = new Set<string>();
+  const shared: string[] = [];
+  for (const raw of a.listedFiles) {
+    const path = raw.trim();
+    if (!path || !inB.has(path) || seen.has(path)) continue;
+    seen.add(path);
+    shared.push(path);
+  }
+  return shared;
+}
+
+export interface PlannedSpec {
+  id: string;
+  deps: readonly string[];
+  contract: SpecContract;
+}
+
+const listedPaths = (contract: SpecContract): string[] => [
+  ...new Set(contract.listedFiles.map((p) => p.trim()).filter(Boolean)),
+];
+
+/**
+ * Greedy simulation of the dispatcher. It keeps queue order, starts a spec only when every dep is done
+ * or was planned in an earlier wave, never starts two specs in one wave that share a path, and starts
+ * at most `workers` per wave. Each spec appears exactly once. A spec whose deps can never be met goes
+ * to `unschedulable` with the reason.
+ */
+export function planWaves(
+  specs: readonly PlannedSpec[],
+  doneIds: ReadonlySet<string>,
+  workers: number,
+): { waves: string[][]; unschedulable: { id: string; reason: string }[] } {
+  const done = new Set(doneIds);
+  const remaining = new Map(specs.filter((s) => !done.has(s.id)).map((s) => [s.id, s]));
+  const scheduled = new Set<string>();
+  const waves: string[][] = [];
+  const limit = Math.max(1, Math.floor(workers) || 1);
+
+  for (;;) {
+    const wave: string[] = [];
+    const wavePaths = new Set<string>();
+    for (const spec of remaining.values()) {
+      if (wave.length >= limit) break;
+      if (spec.deps.some((d) => !done.has(d) && !scheduled.has(d))) continue;
+      const paths = listedPaths(spec.contract);
+      if (paths.some((p) => wavePaths.has(p))) continue;
+      wave.push(spec.id);
+      for (const p of paths) wavePaths.add(p);
+    }
+    if (!wave.length) break;
+    for (const id of wave) {
+      remaining.delete(id);
+      scheduled.add(id);
+    }
+    waves.push(wave);
+  }
+
+  const known = new Set(specs.map((s) => s.id));
+  const unschedulable: { id: string; reason: string }[] = [];
+  for (const spec of remaining.values()) {
+    const unmet = spec.deps.filter((d) => !done.has(d) && !scheduled.has(d));
+    const dep = unmet[0];
+    const reason =
+      dep === undefined ? "no wave can start it" : known.has(dep) ? `dep ${dep} is blocked` : `dep ${dep} is missing`;
+    unschedulable.push({ id: spec.id, reason });
+  }
+  return { waves, unschedulable };
 }
 
 /**
@@ -488,6 +571,10 @@ export interface PullSummary {
   state: "open" | "closed";
   merged: boolean;
   headSha: string;
+  /** Branch the PR was opened from (`feature/s-xx`); survives the branch's deletion after a merge. */
+  headRef: string;
+  /** The squash commit GitHub put on the base branch, or null while the PR is not merged. */
+  mergeSha: string | null;
   labels: readonly string[];
   updatedAt: string;
 }
@@ -527,6 +614,24 @@ export function decidePr(pulls: readonly PullSummary[], headSha: string): PrDeci
     action: "create",
     reason: latestClosed ? `previous PR #${latestClosed.number} is closed` : "no PR for this branch",
   };
+}
+
+/**
+ * The merged PR whose head branch is `branch` and whose merge commit is reachable from develop, if any.
+ * A lost status push leaves a spec `running` with no state: before starting it again, the scheduler asks
+ * the publisher whether its branch was already merged (S-66). A squash merge's `merge_commit_sha` is the
+ * commit on develop, so `onDevelop` is what rules out a merge that never landed there.
+ */
+export function mergedPrFor(
+  pulls: readonly PullSummary[],
+  branch: string,
+  onDevelop: (sha: string) => boolean,
+): { number: number; mergeSha: string } | null {
+  for (const p of pulls) {
+    if (!p.merged || p.headRef !== branch || !p.mergeSha) continue;
+    if (onDevelop(p.mergeSha)) return { number: p.number, mergeSha: p.mergeSha };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

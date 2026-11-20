@@ -1,0 +1,171 @@
+/**
+ * The harness-side hooks: veto, state injection, context stripping, attempts
+ * and restart notice.
+ *
+ * Every hook reads `rt.session` at call time; the session is replaced by
+ * `/study`, `/study-resume` and `/retrieve`.
+ */
+
+import { stripSourceMessages } from "../../src/core/context.ts";
+import { type Harness, HarnessError } from "../../src/core/controller.ts";
+import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
+import type { ExerciseState } from "../../src/core/types.ts";
+import { getPack } from "../../src/packs/registry.ts";
+import { cleanupExports } from "./figure-exports.ts";
+import type { LearningOsRuntime } from "./runtime.ts";
+import { refreshUi } from "./widget.ts";
+
+const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
+
+/** The figures dir each runtime was last seen with, to clean a profile on switch. */
+const lastFiguresDir = new WeakMap<LearningOsRuntime, string>();
+
+/**
+ * S-61: while the harness reports the source hidden, learners cannot keep a
+ * temporary figure copy. The originals under `figures/<sourceId>/` stay.
+ */
+export function cleanupHiddenExports(rt: LearningOsRuntime): void {
+  if (!rt.session) return;
+  if (rt.session.harness.snapshot().sourceVisibility !== "hidden") return;
+  cleanupExports(rt.paths.figuresDir);
+}
+
+/**
+ * `/close` and `/profile` both call `rt.refreshUi`; `/figure`'s copies therefore
+ * disappear at the moment the source closes or the profile's figures dir
+ * changes.
+ */
+function cleanupBeforeRefresh(rt: LearningOsRuntime): void {
+  const previous = lastFiguresDir.get(rt);
+  if (previous !== undefined && previous !== rt.paths.figuresDir) cleanupExports(previous);
+  lastFiguresDir.set(rt, rt.paths.figuresDir);
+  cleanupHiddenExports(rt);
+}
+
+/**
+ * S-44: while `vary`/`select_model` is authorized, the tutor sees the item the
+ * harness will bind before it writes its instruction. Public parameters only,
+ * never expected values or `hiddenCues`.
+ */
+function nextItemLines(state: ExerciseState, harness: Harness): string[] {
+  const authorized = allowedActions(state.phase);
+  try {
+    const lines: string[] = [];
+    if (authorized.includes("vary") && variationCanCredit("vary", state.slots)) {
+      lines.push(`next_item_if_vary: ${JSON.stringify(harness.previewVariation("vary").publicParameters)}`);
+    }
+    if (
+      authorized.includes("select_model") &&
+      variationCanCredit("select_model", state.slots) &&
+      getPack(state.target.domainId).selectionSet
+    ) {
+      lines.push(
+        `next_item_if_select_model: ${JSON.stringify(harness.previewVariation("select_model").publicParameters)}`,
+      );
+    }
+    return lines;
+  } catch {
+    // A pack that cannot draw the next item now will refuse the vary anyway.
+    return [];
+  }
+}
+
+export function register(rt: LearningOsRuntime): void {
+  // S-61: every UI refresh first drops temporary exports if the source is
+  // hidden (after /close) or the profile changed (/profile).
+  lastFiguresDir.set(rt, rt.paths.figuresDir);
+  const refresh = rt.refreshUi;
+  rt.refreshUi = (ctx) => {
+    cleanupBeforeRefresh(rt);
+    refresh(ctx);
+  };
+
+  // Veto: nothing that could show the source runs while the source is hidden.
+  rt.pi.on("tool_call", async (event) => {
+    if (!rt.session) return undefined;
+    const s = rt.session.harness.snapshot();
+    if (s.sourceVisibility === "hidden" && !TOOLS_ALLOWED_WHILE_HIDDEN.has(event.toolName)) {
+      return {
+        block: true,
+        reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.`,
+      };
+    }
+    return undefined;
+  });
+
+  // S-61: an accepted tutor_turn may close the source; the copy goes with it.
+  rt.pi.on("tool_result", async () => {
+    cleanupHiddenExports(rt);
+    return undefined;
+  });
+
+  // Re-inject the structured state every turn. The transcript is not the state.
+  rt.pi.on("before_agent_start", async () => {
+    if (!rt.session) return undefined;
+    const s = rt.session.harness.snapshot();
+    const last = s.attempts.at(-1);
+    const lines = [
+      "<learning_os_state>",
+      `target: ${s.target.statement}`,
+      `current_item: ${s.currentItem.kind} ${JSON.stringify(s.currentItem.publicParameters)}`,
+      ...nextItemLines(s, rt.session.harness),
+      `retention: ${s.target.retention}`,
+      `phase: ${s.phase}`,
+      `source_visibility: ${s.sourceVisibility}`,
+      `hint_in_force: ${s.hintLevel}`,
+      `allowed_actions: ${allowedActions(s.phase).join(", ")}`,
+      `slots_required: ${s.target.requiredSlots.join(", ")}`,
+      `slots_filled: ${s.slots.map((x) => x.slot).join(", ") || "none"}`,
+      last?.verification
+        ? `last_attempt_verification: ${last.verification.ok ? "ok" : "failed fields " + last.verification.failedFields.join(", ")} (under hint ${last.hintLevel})`
+        : "last_attempt_verification: none",
+      `last_diagnosis: ${s.lastDiagnosis ?? "none"}`,
+      "rules: emit exactly one tutor_turn; one order; never state mastery; the harness writes slots.",
+      "</learning_os_state>",
+    ];
+    return { message: { customType: "learning-os-state", content: lines.join("\n"), display: false } };
+  });
+
+  // Close the source in the model's context too: drop source blocks while hidden.
+  rt.pi.on("context", async (event) => {
+    if (!rt.session) return undefined;
+    const s = rt.session.harness.snapshot();
+    // AgentMessage is a union without a common `details`; the filter only reads that field.
+    const candidate = event.messages as Array<(typeof event.messages)[number] & { details?: unknown }>;
+    const messages = stripSourceMessages(candidate, s.sourceVisibility === "hidden");
+    return messages.length === event.messages.length ? undefined : { messages };
+  });
+
+  // While the source is closed and an attempt is awaited, the learner's message IS the attempt.
+  rt.pi.on("input", async (event, ctx) => {
+    if (!rt.session) return undefined;
+    const text = typeof event.text === "string" ? event.text : "";
+    if (!text || text.startsWith("/")) return undefined;
+    if (!rt.session.harness.awaitingAttempt()) return undefined;
+    try {
+      const outcome = rt.session.harness.submitAttempt(text);
+      const scheduled = rt.session.harness.scheduleIfFluent();
+      refreshUi(rt, ctx);
+      const v = outcome.verification;
+      const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
+      const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
+      return { action: "transform", text: `${text}\n\n${summary}${scheduleNote}` };
+    } catch (err) {
+      if (err instanceof HarnessError && err.code === "format_error") {
+        return { action: "transform", text: `${text}\n\n[not recorded as an attempt: ${err.message}]` };
+      }
+      if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
+      return undefined;
+    }
+  });
+
+  rt.pi.on("session_start", async (_event, ctx) => {
+    // A restart must not leave yesterday's temporary copies behind.
+    cleanupExports(rt.paths.figuresDir);
+    refreshUi(rt, ctx);
+    if (rt.session) return;
+    const latest = rt.store.listExercises(1)[0];
+    if (!latest || latest.phase === "Advance") return;
+    ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /study-resume.`, "info");
+  });
+}

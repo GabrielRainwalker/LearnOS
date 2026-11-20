@@ -12,12 +12,17 @@ import {
   isAgentKilled,
   isTransient,
   lostPaths,
+  mergedPrFor,
+  type PlannedSpec,
   type PullSummary,
   parseNameStatus,
   parseRequiredChecks,
+  planWaves,
   prePublish,
   protectedPathsTouched,
+  type SpecContract,
   secretFindings,
+  sharedPaths,
   statusFor,
 } from "../../scripts/pipeline/policy.ts";
 
@@ -96,6 +101,8 @@ describe("closed PRs are recovered automatically", () => {
     state: "closed",
     merged: false,
     headSha: "aaa",
+    headRef: "feature/s-01",
+    mergeSha: null,
     labels: [],
     updatedAt: "2026-11-11T00:00:00Z",
     ...p,
@@ -120,6 +127,56 @@ describe("closed PRs are recovered automatically", () => {
   });
 });
 
+describe("S-66: a merged spec is never run again", () => {
+  const pr = (p: Partial<PullSummary>): PullSummary => ({
+    number: 1,
+    state: "closed",
+    merged: true,
+    headSha: "aaa",
+    headRef: "feature/s-01",
+    mergeSha: "m1",
+    labels: [],
+    updatedAt: "2026-11-19T18:17:36Z",
+    ...p,
+  });
+  const onDevelop = (reachable: readonly string[]) => (sha: string) => reachable.includes(sha);
+
+  it("mergedPrFor finds the merged PR of the branch whose merge commit is on develop", () => {
+    const pulls = [
+      pr({ number: 7, headRef: "feature/s-63", mergeSha: "squash63" }),
+      pr({ number: 8, headRef: "feature/s-64", mergeSha: "squash64" }),
+    ];
+    assert.deepEqual(mergedPrFor(pulls, "feature/s-64", onDevelop(["squash63", "squash64"])), {
+      number: 8,
+      mergeSha: "squash64",
+    });
+    // The branch has a merged PR, but its squash commit never reached develop: not a merge we can trust.
+    assert.equal(mergedPrFor(pulls, "feature/s-64", onDevelop(["squash63"])), null);
+  });
+  it("mergedPrFor ignores open PRs, PRs of other branches and merges not reachable from develop", () => {
+    const open = pr({ number: 1, state: "open", merged: false, headRef: "feature/s-65", mergeSha: null });
+    const otherBranch = pr({ number: 2, headRef: "feature/s-64", mergeSha: "squash64" });
+    const unreachable = pr({ number: 3, headRef: "feature/s-65", mergeSha: "elsewhere" });
+    assert.equal(
+      mergedPrFor([open, otherBranch], "feature/s-65", () => true),
+      null,
+    );
+    assert.equal(mergedPrFor([open, otherBranch, unreachable], "feature/s-65", onDevelop(["squash64"])), null);
+    assert.equal(
+      mergedPrFor([], "feature/s-65", () => true),
+      null,
+    );
+    const merged = pr({ number: 4, headRef: "feature/s-65", mergeSha: "squash65" });
+    assert.deepEqual(
+      mergedPrFor([open, otherBranch, unreachable, merged], "feature/s-65", onDevelop(["squash64", "squash65"])),
+      {
+        number: 4,
+        mergeSha: "squash65",
+      },
+    );
+  });
+});
+
 describe("pre-publish safety", () => {
   const base = { unifiedDiff: "", testCasesBase: 10, testCasesHead: 10, specFiles: [] as string[], stashEntries: 0 };
   it("parses name-status including renames", () => {
@@ -139,6 +196,16 @@ describe("pre-publish safety", () => {
   it(".env.example is allowed, .env is not", () => {
     assert.deepEqual(secretFindings("", [{ status: "A", path: ".env.example" }]), []);
     assert.equal(secretFindings("", [{ status: "A", path: "config/.env" }]).length, 1);
+  });
+  it("a data/ directory is sensitive, except as a code module under a code root", () => {
+    assert.equal(secretFindings("", [{ status: "A", path: "data/learner.json" }]).length, 1);
+    assert.equal(secretFindings("", [{ status: "M", path: "examples/learner-workspace/data/profile.json" }]).length, 1);
+    assert.deepEqual(secretFindings("", [{ status: "A", path: "extensions/learning-os/commands/data/index.ts" }]), []);
+    assert.deepEqual(secretFindings("", [{ status: "A", path: "src/state/data/x.ts" }]), []);
+    assert.equal(
+      secretFindings("", [{ status: "A", path: "extensions/learning-os/commands/data/learner.sqlite" }]).length,
+      1,
+    );
   });
   it("deleted tests or fewer test cases halt as destructive", () => {
     assert.ok(destructiveFindings([{ status: "D", path: "tests/core/ponder.test.ts" }], 10, 10).length > 0);
@@ -377,5 +444,62 @@ describe("B-04: a killed agent container is infrastructure, not the agent's fail
   it("a long run that fails, or any successful run, is the agent's own result", () => {
     assert.equal(isAgentKilled(1, "tests failed", 90_000), false);
     assert.equal(isAgentKilled(0, "", 100), false);
+  });
+});
+
+describe("S-53: conflict-aware dispatch", () => {
+  const contract = (listedFiles: string[]): SpecContract => ({ newFiles: [], listedFiles, acceptanceTests: [] });
+  const spec = (id: string, listedFiles: string[], deps: string[] = []): PlannedSpec => ({
+    id,
+    deps,
+    contract: contract(listedFiles),
+  });
+
+  it("sharedPaths returns the paths both specs list and nothing else", () => {
+    const a = contract(["src/a.ts", "src/b.ts", "tests/a.test.ts", "src/b.ts"]);
+    const b = contract([" src/b.ts ", "tests/a.test.ts", "src/b.ts.bak", "src/c.ts"]);
+    assert.deepEqual(sharedPaths(a, b), ["src/b.ts", "tests/a.test.ts"]);
+    assert.deepEqual(sharedPaths(a, contract(["src/c.ts"])), []);
+  });
+
+  it("planWaves never puts two specs that share a path in the same wave", () => {
+    const { waves, unschedulable } = planWaves(
+      [spec("S-01", ["src/a.ts"]), spec("S-02", ["src/a.ts"]), spec("S-03", ["src/b.ts"])],
+      new Set(),
+      3,
+    );
+    assert.deepEqual(waves, [["S-01", "S-03"], ["S-02"]]);
+    assert.deepEqual(unschedulable, []);
+  });
+
+  it("planWaves respects deps, queue order and the worker limit", () => {
+    const { waves, unschedulable } = planWaves(
+      [
+        spec("S-01", ["src/a.ts"]),
+        spec("S-02", ["src/b.ts"], ["S-01"]),
+        spec("S-03", ["src/c.ts"]),
+        spec("S-04", ["src/d.ts"]),
+      ],
+      new Set(),
+      2,
+    );
+    assert.deepEqual(waves, [
+      ["S-01", "S-03"],
+      ["S-02", "S-04"],
+    ]);
+    assert.deepEqual(unschedulable, []);
+  });
+
+  it("planWaves reports a spec whose dep is missing or blocked as unschedulable", () => {
+    const { waves, unschedulable } = planWaves(
+      [spec("S-01", ["src/a.ts"], ["S-99"]), spec("S-02", ["src/b.ts"], ["S-01"]), spec("S-03", ["src/c.ts"])],
+      new Set(),
+      3,
+    );
+    assert.deepEqual(waves, [["S-03"]]);
+    assert.deepEqual(unschedulable, [
+      { id: "S-01", reason: "dep S-99 is missing" },
+      { id: "S-02", reason: "dep S-01 is blocked" },
+    ]);
   });
 });

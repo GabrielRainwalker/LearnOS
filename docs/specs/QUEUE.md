@@ -46,6 +46,22 @@
 | S-50 | A `retry` or `hint` instruction cannot state another item than the one the learner will answer (live L1b run 1) | done | S-49 | true |
 | S-51 | `/retrieve` shows the question without starting a model run (live L2 run 1) | done | S-50 | false |
 | S-52 | Hidden-cue matching ignores spacing and notation; the source formulas cannot ride along a `vary` (live L2 run 2) | done | S-51 | true |
+| S-53 | Conflict-aware dispatch and `queue plan` | done | — | false |
+| S-54 | Split the extension bridge into modules (behaviour-preserving) | done | — | true |
+| S-55 | Migrations as files; one runner for the learner and the evidence databases | done | — | true |
+| S-56 | Backup, verified restore, and an automatic backup before any migration | done | S-54, S-55 | true |
+| S-57 | Profiles: one data directory per learner; `/profile` switches without restart | done | S-56 | false |
+| S-58 | Notebook: `/note` writes Markdown under the profile | done | S-57 | true |
+| S-59 | PDF import: verbatim blocks with page locators, hash and edition | done | S-54, S-55 | true |
+| S-60 | Figure assets with exactly one ADR-009 class | done | S-59 | true |
+| S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | done | S-60, S-57 | true |
+| S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | done | S-55 | true |
+| S-63 | `/next` follows the chosen course; `/study` lists targets by discipline | done | S-62, S-57, S-64 | true |
+| S-64 | Explicit stop criterion: the objective is met, the widget says so | done | S-54 | true |
+| S-65 | V2.1 in `uat:auto`: scenario manifest, an end-to-end study day, human item H5 | done | S-58, S-61, S-63, S-64 | false |
+| S-66 | A merged spec is never run again: done is recorded before the state is dropped | done | — | false |
+
+V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
 Post-regularization audit 2026-11-14 (B-01…B-10): S-21 → S-22 → S-23, serial because all three edit `src/core/controller.ts`. They close the Alto findings B-01 and B-02 and the Médio B-03. B-04 (agent killed by OOM billed as a coder round) and B-05 (squash title) are fixed in the scheduler/shipper (infra PR, human merge). B-07 (tool allow-list) and the runtime test of invariant 4 are product code: S-32, after S-23. The V2.1 backlog starts at S-24 and is written to depend on S-32 as well.
 

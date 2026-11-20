@@ -937,11 +937,15 @@ async function runScenario(
   const dirs = makeIsolatedDirs(options.env);
   const previous = {
     data: process.env["LEARNING_OS_DATA_DIR"],
+    profile: process.env["LEARNING_OS_PROFILE_DIR"],
     agent: process.env["PI_CODING_AGENT_DIR"],
     key: process.env[options.tutor.keyName],
   };
   const key = readKey(options.env, options.tutor.keyName);
   process.env["LEARNING_OS_DATA_DIR"] = dirs.dataDir;
+  // S-57: the isolated data dir is the profile directory itself, so
+  // `readSnapshot` keeps reading `<dataDir>/learner.sqlite`.
+  process.env["LEARNING_OS_PROFILE_DIR"] = dirs.dataDir;
   process.env["PI_CODING_AGENT_DIR"] = dirs.agentDir;
   if (key) process.env[options.tutor.keyName] = key;
 
@@ -1279,6 +1283,7 @@ async function runScenario(
     session?.dispose();
     bundle?.dispose?.();
     process.env["LEARNING_OS_DATA_DIR"] = previous.data;
+    process.env["LEARNING_OS_PROFILE_DIR"] = previous.profile;
     process.env["PI_CODING_AGENT_DIR"] = previous.agent;
     if (previous.key === undefined) delete process.env[options.tutor.keyName];
     else process.env[options.tutor.keyName] = previous.key;
