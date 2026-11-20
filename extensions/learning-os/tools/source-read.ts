@@ -8,6 +8,7 @@ import type { LearningOsRuntime } from "../runtime.ts";
 /** Tool-result marker the `context` hook uses to strip source blocks while hidden. */
 export interface SourceReadDetails {
   learningOsSource: true;
+  learningOsHidden: { kind: "source" };
   sourceId?: string;
   blockId?: string;
   locator?: string;
@@ -28,7 +29,7 @@ export function register(rt: LearningOsRuntime): void {
       if (!rt.session) {
         return {
           content: [{ type: "text", text: "REJECTED: no active target." }],
-          details: { learningOsSource: true },
+          details: { learningOsSource: true, learningOsHidden: { kind: "source" } },
         };
       }
       const s = rt.session.harness.snapshot();
@@ -36,7 +37,7 @@ export function register(rt: LearningOsRuntime): void {
         // The tool_call hook already vetoes the call; this is the second gate.
         return {
           content: [{ type: "text", text: `BLOCKED: source is closed (phase ${s.phase}).` }],
-          details: { learningOsSource: true },
+          details: { learningOsSource: true, learningOsHidden: { kind: "source" } },
         };
       }
 
@@ -48,7 +49,12 @@ export function register(rt: LearningOsRuntime): void {
           const reason = error instanceof Error ? error.message : String(error);
           return {
             content: [{ type: "text", text: `No block '${params.sourceId}/${params.blockId}': ${reason}` }],
-            details: { learningOsSource: true, sourceId: params.sourceId, blockId: params.blockId },
+            details: {
+              learningOsSource: true,
+              learningOsHidden: { kind: "source" },
+              sourceId: params.sourceId,
+              blockId: params.blockId,
+            },
           };
         }
         block = rt.evidence.getBlock(params.sourceId, params.blockId);
@@ -56,7 +62,12 @@ export function register(rt: LearningOsRuntime): void {
       if (!block) {
         return {
           content: [{ type: "text", text: `No block '${params.sourceId}/${params.blockId}' in the evidence store.` }],
-          details: { learningOsSource: true, sourceId: params.sourceId, blockId: params.blockId },
+          details: {
+            learningOsSource: true,
+            learningOsHidden: { kind: "source" },
+            sourceId: params.sourceId,
+            blockId: params.blockId,
+          },
         };
       }
 
@@ -69,6 +80,7 @@ export function register(rt: LearningOsRuntime): void {
         ],
         details: {
           learningOsSource: true,
+          learningOsHidden: { kind: "source" },
           sourceId: block.sourceId,
           blockId: block.blockId,
           locator: block.locator,

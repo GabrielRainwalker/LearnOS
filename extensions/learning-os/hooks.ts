@@ -6,7 +6,7 @@
  * `/study`, `/study-resume` and `/retrieve`.
  */
 
-import { stripSourceMessages } from "../../src/core/context.ts";
+import { hiddenKinds, shouldDrop } from "../../src/core/context.ts";
 import { type Harness, HarnessError } from "../../src/core/controller.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
@@ -126,13 +126,14 @@ export function register(rt: LearningOsRuntime): void {
     return { message: { customType: "learning-os-state", content: lines.join("\n"), display: false } };
   });
 
-  // Close the source in the model's context too: drop source blocks while hidden.
+  // Close the source in the model's context too: drop blocks whose kind is hidden now.
   rt.pi.on("context", async (event) => {
     if (!rt.session) return undefined;
     const s = rt.session.harness.snapshot();
+    const kinds = hiddenKinds(s);
     // AgentMessage is a union without a common `details`; the filter only reads that field.
     const candidate = event.messages as Array<(typeof event.messages)[number] & { details?: unknown }>;
-    const messages = stripSourceMessages(candidate, s.sourceVisibility === "hidden");
+    const messages = candidate.filter((message) => !shouldDrop(message.details, kinds));
     return messages.length === event.messages.length ? undefined : { messages };
   });
 
