@@ -9,9 +9,9 @@
  * The model never gets this as a tool: `/figure` is the learner's command, so
  * the `tool_call` veto does not apply and this phase check is the gate.
  */
-import type { FigureAsset } from "../../../src/state/evidence-store.ts";
+import type { FigureAsset } from "../../../../src/state/evidence-store.ts";
 import { openExport } from "../../figure-exports.ts";
-import type { LearningOsRuntime } from "../runtime.ts";
+import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const FIGURE_COMMAND = "figure";
 
