@@ -10,11 +10,25 @@
  * Append is idempotent: once the last event of a skill+diagnosis is `opened`,
  * a recomputation adds nothing.
  */
-import { type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
+import { type Gap, type GapEvent, gapsClosedByContest, openGaps } from "../../src/core/gaps.ts";
 import { recurring } from "../../src/core/recurrence.ts";
 import { retestPassed } from "../../src/core/remediation.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+
+/** A gap the upheld contest re-evaluated, with the qualifying attempts left. */
+export interface ContestGapReview {
+  gap: Gap;
+  remaining: number;
+}
+
+/** The effect of an upheld contest on the open gaps (S-74). */
+export interface ContestGapEffect {
+  /** Gaps the contest closed: the count fell below D1. */
+  closed: ContestGapReview[];
+  /** Gaps that keep the upheld attempt's skill open: the count still meets D1. */
+  stillOpen: ContestGapReview[];
+}
 
 /** A remediation retest that just closed its gap. */
 export interface ClosedRetest {
@@ -51,6 +65,65 @@ export function syncGaps(rt: LearningOsRuntime, now: Date = new Date()): Gap[] {
   }
 
   return gaps;
+}
+
+/**
+ * Re-evaluates the gaps after an upheld contest (S-74). `before` is the open
+ * set taken just before the decision. The contested attempt already left the
+ * count — `recurring` excludes a contest-upheld attempt, and a diagnosis
+ * contest cleared its diagnosis — so the `openGaps` recomputed here is the
+ * "after" set. Every gap that lost a supporting attempt and fell below D1 gets
+ * one `closed`/`contest_upheld` event; nothing is removed or rewritten.
+ */
+export function syncGapsAfterContest(
+  rt: LearningOsRuntime,
+  before: readonly Gap[],
+  upheldAttemptId: string,
+  now: Date = new Date(),
+): ContestGapEffect {
+  const recurrences = recurring(rt.store.closedAttemptsForRecurrence());
+  const events = rt.store.listGapEvents();
+  const after = openGaps(recurrences, events);
+  const closed = gapsClosedByContest(before, after, upheldAttemptId);
+  const afterByKey = new Map(after.map((gap) => [gapKey(gap), gap]));
+  const remainingByKey = new Map(
+    recurrences.map((recurrence) => [keyOf(recurrence.skill, recurrence.diagnosis), recurrence.attempts.length]),
+  );
+
+  const at = now.toISOString();
+  for (const gap of closed) {
+    rt.store.appendGapEvent({
+      at,
+      kind: "closed",
+      skill: gap.skill,
+      diagnosis: gap.diagnosis,
+      reason: "contest_upheld",
+      attemptIds: [upheldAttemptId],
+    });
+  }
+
+  const closedKeys = new Set(closed.map(gapKey));
+  const effect: ContestGapEffect = { closed: [], stillOpen: [] };
+  for (const gap of before) {
+    if (!gap.attempts.includes(upheldAttemptId)) continue;
+    const key = gapKey(gap);
+    if (closedKeys.has(key)) {
+      effect.closed.push({ gap, remaining: remainingByKey.get(key) ?? 0 });
+      continue;
+    }
+    const stillOpen = afterByKey.get(key);
+    if (stillOpen) effect.stillOpen.push({ gap, remaining: stillOpen.attempts.length });
+  }
+  return effect;
+}
+
+/** Gap identity: one open gap per skill and diagnosis. */
+function gapKey(gap: Gap): string {
+  return keyOf(gap.skill, gap.diagnosis);
+}
+
+function keyOf(skill: string, diagnosis: Gap["diagnosis"]): string {
+  return `${skill}\u0000${diagnosis}`;
 }
 
 /**
