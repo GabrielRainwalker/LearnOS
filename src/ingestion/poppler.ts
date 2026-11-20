@@ -7,8 +7,8 @@
  * changes); otherwise the tool is looked up on PATH.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo";
 
@@ -66,4 +66,95 @@ export function pdfToText(pdfPath: string): string {
     throw new Error(`pdftotext falhou ao ler '${pdfPath}'${stderr ? `: ${stderr}` : ""}`);
   }
   return result.stdout;
+}
+
+/** One raster image listed by `pdfimages -list`. */
+export interface PdfImageInfo {
+  /** 1-based page that holds the image. */
+  page: number;
+  /** 0-based image number as `pdfimages` names it. */
+  index: number;
+  width: number;
+  height: number;
+}
+
+/** One PNG written by `pdfimages -png -p`. */
+export interface PdfImageFile {
+  page: number;
+  index: number;
+  path: string;
+}
+
+/**
+ * `pdfimages -list <pdf>`: page, image number and pixel size of every raster
+ * image. Inline masks (`smask`) are provenance of an image, not a figure of
+ * their own, so only rows of type `image` are returned.
+ */
+export function pdfImagesList(pdfPath: string): PdfImageInfo[] {
+  const tool = popplerTool("pdfimages");
+  const result = spawnSync(tool, ["-list", pdfPath], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+  throwOnFailure(result, "pdfimages", pdfPath);
+  return parsePdfImagesList(result.stdout);
+}
+
+/**
+ * `pdfimages -png -p <pdf> <outputPrefix>` writes `<prefix>-ppp-nnn.png`, where
+ * `ppp` is the page and `nnn` the image number. Returns the files it wrote; the
+ * caller owns the directory and decides which sizes are figures.
+ */
+export function pdfImagesExtract(pdfPath: string, outputPrefix: string): PdfImageFile[] {
+  const tool = popplerTool("pdfimages");
+  const result = spawnSync(tool, ["-png", "-p", pdfPath, outputPrefix], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+  throwOnFailure(result, "pdfimages", pdfPath);
+
+  const directory = dirname(outputPrefix);
+  const prefix = basename(outputPrefix);
+  const pattern = new RegExp(`^${escapeRegExp(prefix)}-(\\d+)-(\\d+)\\.png$`, "i");
+  return readdirSync(directory)
+    .map((name) => ({ name, match: pattern.exec(name) }))
+    .filter((entry): entry is { name: string; match: RegExpExecArray } => entry.match !== null)
+    .map(({ name, match }) => ({
+      page: Number(match[1]),
+      index: Number(match[2]),
+      path: join(directory, name),
+    }));
+}
+
+function parsePdfImagesList(output: string): PdfImageInfo[] {
+  const images: PdfImageInfo[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 5 || fields[2] !== "image") continue;
+    const page = Number(fields[0]);
+    const index = Number(fields[1]);
+    const width = Number(fields[3]);
+    const height = Number(fields[4]);
+    if (![page, index, width, height].every((value) => Number.isInteger(value))) continue;
+    images.push({ page, index, width, height });
+  }
+  return images;
+}
+
+function throwOnFailure(result: ReturnType<typeof spawnSync>, tool: PopplerTool, pdfPath: string): void {
+  if (result.error) {
+    const code = (result.error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EACCES") {
+      throw new PopplerMissingError(tool, result.error.message);
+    }
+    throw new Error(`Falha ao executar ${tool}: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const stderr = String(result.stderr ?? "").trim();
+    throw new Error(`${tool} falhou ao ler '${pdfPath}'${stderr ? `: ${stderr}` : ""}`);
+  }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

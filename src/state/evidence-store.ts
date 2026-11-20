@@ -114,6 +114,45 @@ export interface ClaimEvidenceRecord extends ClaimEvidenceInput {
   id: number;
 }
 
+/** The three classes of ADR-009; Learning_OS records the class, never the runtime. */
+export type FigureClass = "original_source_figure" | "reconstructed_figure" | "ai_generated_figure";
+
+export const FIGURE_CLASSES: readonly FigureClass[] = [
+  "original_source_figure",
+  "reconstructed_figure",
+  "ai_generated_figure",
+];
+
+export interface FigureAssetInput {
+  assetId: string;
+  figureClass: FigureClass;
+  /** Path relative to the profile's figures directory. */
+  file: string;
+  sha256: string;
+  /** `original_source_figure`: required sourceId + locator. */
+  sourceId?: string;
+  locator?: string;
+  /** `reconstructed_figure`: required derivedFrom (an original asset) + changes. */
+  derivedFrom?: string;
+  changes?: string;
+  /** `ai_generated_figure`: required brief + at least one claimId. */
+  brief?: string;
+  claimIds?: readonly string[];
+}
+
+export interface FigureAsset {
+  assetId: string;
+  figureClass: FigureClass;
+  file: string;
+  sha256: string;
+  sourceId?: string;
+  locator?: string;
+  derivedFrom?: string;
+  changes?: string;
+  brief?: string;
+  claimIds?: readonly string[];
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -346,8 +385,124 @@ export class SqliteEvidenceStore {
     return { ...claim, supportStatus: status };
   }
 
+  /**
+   * Stores one figure asset. ADR-009 allows exactly one class, and each class
+   * carries its own provenance: an original points at a source and a locator, a
+   * reconstruction at an existing original and what changed, and a generated
+   * figure at its brief and its claims. Any other combination is refused with
+   * `invalid_asset`.
+   */
+  addAsset(input: FigureAssetInput): FigureAsset {
+    this.validateAsset(input);
+
+    this.db
+      .prepare(
+        `INSERT INTO assets
+           (asset_id, figure_class, file, sha256, source_id, locator, derived_from, changes, brief, claim_ids)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(asset_id) DO UPDATE SET
+           figure_class = excluded.figure_class,
+           file = excluded.file,
+           sha256 = excluded.sha256,
+           source_id = excluded.source_id,
+           locator = excluded.locator,
+           derived_from = excluded.derived_from,
+           changes = excluded.changes,
+           brief = excluded.brief,
+           claim_ids = excluded.claim_ids`,
+      )
+      .run(
+        input.assetId,
+        input.figureClass,
+        input.file,
+        input.sha256,
+        input.sourceId ?? null,
+        input.locator ?? null,
+        input.derivedFrom ?? null,
+        input.changes ?? null,
+        input.brief ?? null,
+        input.claimIds === undefined ? null : JSON.stringify(input.claimIds),
+      );
+
+    const stored = this.getAsset(input.assetId);
+    if (!stored) throw new EvidenceError("invalid_asset", `asset '${input.assetId}' was not stored`);
+    return stored;
+  }
+
+  getAsset(assetId: string): FigureAsset | null {
+    const row = this.db
+      .prepare(
+        `SELECT asset_id, figure_class, file, sha256, source_id, locator, derived_from, changes, brief, claim_ids
+         FROM assets WHERE asset_id = ?`,
+      )
+      .get(assetId);
+    return row ? hydrateAsset(row) : null;
+  }
+
+  /** Every asset, or only those extracted from `sourceId`, ordered by asset id. */
+  listAssets(sourceId?: string): FigureAsset[] {
+    const rows = (
+      sourceId === undefined
+        ? this.db
+            .prepare(
+              `SELECT asset_id, figure_class, file, sha256, source_id, locator, derived_from, changes, brief, claim_ids
+               FROM assets ORDER BY asset_id`,
+            )
+            .all()
+        : this.db
+            .prepare(
+              `SELECT asset_id, figure_class, file, sha256, source_id, locator, derived_from, changes, brief, claim_ids
+               FROM assets WHERE source_id = ? ORDER BY asset_id`,
+            )
+            .all(sourceId)
+    ) as Row[];
+    return rows.map(hydrateAsset);
+  }
+
   close(): void {
     this.db.close();
+  }
+
+  private validateAsset(input: FigureAssetInput): void {
+    requireAssetString(input.assetId, "assetId");
+    requireAssetString(input.file, "file");
+    requireAssetString(input.sha256, "sha256");
+    if (!FIGURE_CLASSES.includes(input.figureClass)) {
+      throw invalidAsset(`figureClass must be one of: ${FIGURE_CLASSES.join(", ")}`);
+    }
+
+    if (input.figureClass === "original_source_figure") {
+      forbidFields(input, ["derivedFrom", "changes", "brief", "claimIds"]);
+      requireAssetString(input.sourceId, "sourceId");
+      requireAssetString(input.locator, "locator");
+      if (!this.getSource(input.sourceId)) {
+        throw invalidAsset(`original_source_figure '${input.assetId}' points at unknown source '${input.sourceId}'`);
+      }
+      return;
+    }
+
+    if (input.figureClass === "reconstructed_figure") {
+      forbidFields(input, ["sourceId", "locator", "brief", "claimIds"]);
+      requireAssetString(input.derivedFrom, "derivedFrom");
+      requireAssetString(input.changes, "changes");
+      const original = this.getAsset(input.derivedFrom);
+      if (!original || original.figureClass !== "original_source_figure") {
+        throw invalidAsset(
+          `reconstructed_figure '${input.assetId}' must derive from an existing original_source_figure; ` +
+            `'${input.derivedFrom}' is not one`,
+        );
+      }
+      return;
+    }
+
+    forbidFields(input, ["sourceId", "locator", "derivedFrom", "changes"]);
+    requireAssetString(input.brief, "brief");
+    if (!Array.isArray(input.claimIds) || input.claimIds.length === 0) {
+      throw invalidAsset(`ai_generated_figure '${input.assetId}' requires at least one claimId`);
+    }
+    for (const claimId of input.claimIds) {
+      requireAssetString(claimId, "claimId");
+    }
   }
 
   private assertCommonCriteria(claimId: string): void {
@@ -456,6 +611,29 @@ function hydrateSource(row: Row): SourceInput {
   };
 }
 
+function hydrateAsset(row: Row): FigureAsset {
+  const sourceId = row["source_id"];
+  const locator = row["locator"];
+  const derivedFrom = row["derived_from"];
+  const changes = row["changes"];
+  const brief = row["brief"];
+  const claimIds = row["claim_ids"];
+  return {
+    assetId: String(row["asset_id"]),
+    figureClass: String(row["figure_class"]) as FigureClass,
+    file: String(row["file"]),
+    sha256: String(row["sha256"]),
+    ...(sourceId === null || sourceId === undefined ? {} : { sourceId: String(sourceId) }),
+    ...(locator === null || locator === undefined ? {} : { locator: String(locator) }),
+    ...(derivedFrom === null || derivedFrom === undefined ? {} : { derivedFrom: String(derivedFrom) }),
+    ...(changes === null || changes === undefined ? {} : { changes: String(changes) }),
+    ...(brief === null || brief === undefined ? {} : { brief: String(brief) }),
+    ...(claimIds === null || claimIds === undefined
+      ? {}
+      : { claimIds: JSON.parse(String(claimIds)) as readonly string[] }),
+  };
+}
+
 function requireNonEmpty(value: string, field: string): void {
   if (typeof value !== "string" || value.trim() === "") {
     throw new EvidenceError("invalid_input", `${field} must be a non-empty string`);
@@ -465,5 +643,23 @@ function requireNonEmpty(value: string, field: string): void {
 function assertOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {
   if (!allowed.includes(value)) {
     throw new EvidenceError("invalid_input", `${field} must be one of: ${allowed.join(", ")}`);
+  }
+}
+
+function invalidAsset(message: string): EvidenceError {
+  return new EvidenceError("invalid_asset", message);
+}
+
+function requireAssetString(value: string | undefined, field: string): asserts value is string {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw invalidAsset(`${field} must be a non-empty string`);
+  }
+}
+
+/** Presence matters: an empty optional field is still a rule violation. */
+function forbidFields(input: FigureAssetInput, fields: readonly (keyof FigureAssetInput)[]): void {
+  const present = fields.filter((field) => input[field] !== undefined);
+  if (present.length > 0) {
+    throw invalidAsset(`${input.figureClass} cannot carry ${present.join(", ")}`);
   }
 }

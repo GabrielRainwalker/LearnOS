@@ -70,11 +70,17 @@ export function register(rt: LearningOsRuntime): void {
       }
 
       try {
-        const report = importPdf(resolve(parsed.path), rt.paths.sourcesDir, rt.evidence, {
-          ...(parsed.sourceId === undefined ? {} : { sourceId: parsed.sourceId }),
-          ...(parsed.title === undefined ? {} : { title: parsed.title }),
-          ...(parsed.edition === undefined ? {} : { edition: parsed.edition }),
-        });
+        const report = importPdf(
+          resolve(parsed.path),
+          rt.paths.sourcesDir,
+          rt.evidence,
+          {
+            ...(parsed.sourceId === undefined ? {} : { sourceId: parsed.sourceId }),
+            ...(parsed.title === undefined ? {} : { title: parsed.title }),
+            ...(parsed.edition === undefined ? {} : { edition: parsed.edition }),
+          },
+          rt.paths.figuresDir,
+        );
         ctx.ui.notify(reportMessage(report), "info");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -130,10 +136,18 @@ function parseImportArgs(tokens: readonly string[]): ImportArgs {
 }
 
 function reportMessage(report: ImportReport): string {
+  const figures = `${report.figures} ${report.figures === 1 ? "figura" : "figuras"}`;
+  const skipped = report.skippedFigures > 0 ? ` Imagens pequenas ignoradas: ${report.skippedFigures}.` : "";
   if (report.alreadyImported) {
-    return `Fonte '${report.sourceId}' já estava importada (mesmo hash); nada foi reescrito.`;
+    return (
+      `Fonte '${report.sourceId}' já estava importada (mesmo hash); ` +
+      `nada do texto foi reescrito. ${figures}.${skipped}`
+    );
   }
   const missing =
     report.pagesWithoutText.length > 0 ? ` Páginas sem texto: ${report.pagesWithoutText.join(", ")}.` : "";
-  return `Fonte '${report.sourceId}' importada: ${report.pages} páginas, ${report.blocks} blocos.${missing}`;
+  return (
+    `Fonte '${report.sourceId}' importada: ${report.pages} páginas, ${report.blocks} blocos, ` +
+    `${figures}.${missing}${skipped}`
+  );
 }
