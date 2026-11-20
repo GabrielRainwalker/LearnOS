@@ -64,7 +64,7 @@
 | S-68 | The `context` hook hides by kind: `details.learningOsHidden` | done | — | true |
 | S-69 | Transversal skills and typed relations in the catalog | done | — | true |
 | S-70 | Recurring errors per skill, as a revisable hypothesis; `/progress` | blocked | S-69, S-67 | true |
-| S-71 | `/map`: the prerequisite tree of a course or discipline, in text | running | S-69 | true |
+| S-71 | `/map`: the prerequisite tree of a course or discipline, in text | done | S-69 | true |
 | S-72 | Confirmed gap and pedagogical block, with free exploration everywhere else | pending | S-70, S-71 | true |
 | S-73 | Remediation: a derived microlesson and a closed retest that closes the gap | pending | S-72 | true |
 | S-74 | An upheld contest re-evaluates the gap and the block, without erasing history | pending | S-72 | true |
