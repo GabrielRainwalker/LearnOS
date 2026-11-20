@@ -12,7 +12,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Course, Retention, SlotKind, Target } from "../core/types.ts";
+import type { Course, RelationKind, Retention, SlotKind, Target, TargetRelation } from "../core/types.ts";
 import type { DomainPack } from "./pack.ts";
 import { getPack, registeredPacks } from "./registry.ts";
 
@@ -26,10 +26,20 @@ const SLOT_KINDS: readonly SlotKind[] = [
   "later_retrieval",
 ];
 
+const RELATION_KINDS: readonly RelationKind[] = ["deepening", "application"];
+
+/** Skill ids are lowercase, dash-separated and at most 48 characters (S-69). */
+const SKILL_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
+
 /** Everything the catalog knows: repository packs plus one profile overlay. */
 export interface CatalogSet {
   targets: Target[];
   courses: Course[];
+}
+
+/** Every target that names `skill`, in catalog order (S-69). */
+export function targetsWithSkill(set: CatalogSet, skill: string): Target[] {
+  return set.targets.filter((target) => target.skills?.includes(skill) ?? false);
 }
 
 /**
@@ -286,6 +296,8 @@ function parseTarget(
 
   const discipline = entry["discipline"] === undefined ? undefined : requireString(entry, "discipline", where);
   const deps = parseDeps(entry, targetId, knownIds, where);
+  const skills = parseSkills(entry, where);
+  const relations = parseRelations(entry, targetId, knownIds, where);
   const sourceIds = optionalStringArray(entry, "sourceIds", where);
 
   return {
@@ -301,6 +313,8 @@ function parseTarget(
     ...(discipline === undefined ? {} : { discipline }),
     ...(deps === undefined ? {} : { deps }),
     ...(sourceIds === undefined ? {} : { sourceIds }),
+    ...(skills === undefined ? {} : { skills }),
+    ...(relations === undefined ? {} : { relations }),
   };
 }
 
@@ -323,6 +337,64 @@ function parseDeps(
     }
   }
   return deps;
+}
+
+/** Optional transversal skills: valid ids, no duplicate inside the target. */
+function parseSkills(entry: Record<string, unknown>, where: string): string[] | undefined {
+  const skills = optionalStringArray(entry, "skills", where);
+  if (skills === undefined) return undefined;
+
+  const seen = new Set<string>();
+  skills.forEach((skill, index) => {
+    if (!SKILL_ID.test(skill)) {
+      throw new Error(`${where}: skills[${index}] '${skill}' is not a valid skill id`);
+    }
+    if (seen.has(skill)) {
+      throw new Error(`${where}: duplicate skill '${skill}'`);
+    }
+    seen.add(skill);
+  });
+  return skills;
+}
+
+/**
+ * Optional typed relations. `prerequisite` is never spelled here: `deps` is
+ * its single source. A relation names another known target, never itself.
+ */
+function parseRelations(
+  entry: Record<string, unknown>,
+  targetId: string,
+  knownIds: ReadonlySet<string>,
+  where: string,
+): TargetRelation[] | undefined {
+  const rawRelations = entry["relations"];
+  if (rawRelations === undefined) return undefined;
+  if (!Array.isArray(rawRelations)) throw new Error(`${where}: 'relations' must be an array`);
+
+  const seen = new Set<string>();
+  return rawRelations.map((value, index) => {
+    const relation = asRecord(value, `${where}.relations[${index}]`);
+    const kind = relation["kind"];
+    if (kind === "prerequisite") {
+      throw new Error(`${where}: relations[${index}].kind 'prerequisite' is not allowed; use deps`);
+    }
+    if (typeof kind !== "string" || !(RELATION_KINDS as readonly string[]).includes(kind)) {
+      throw new Error(`${where}: relations[${index}].kind must be one of ${RELATION_KINDS.join(", ")}`);
+    }
+    const target = requireString(relation, "target", `${where}.relations[${index}]`);
+    if (target === targetId) {
+      throw new Error(`${where}: relations[${index}] must not point to the target itself ('${targetId}')`);
+    }
+    if (!knownIds.has(target)) {
+      throw new Error(`${where}: relations[${index}].target '${target}' is not a known targetId`);
+    }
+    const key = `${kind}:${target}`;
+    if (seen.has(key)) {
+      throw new Error(`${where}: duplicate relation '${kind}' to '${target}'`);
+    }
+    seen.add(key);
+    return { kind: kind as RelationKind, target };
+  });
 }
 
 function parseCourse(entry: Record<string, unknown>, where: string): Course {

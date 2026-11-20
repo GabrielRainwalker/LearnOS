@@ -66,6 +66,14 @@ export type SlotKind =
   | "unlabelled_selection" // picks the method without a label
   | "later_retrieval"; // retrieval in a later session, no source, no hint
 
+/** A non-prerequisite relation to another catalog target (S-69). */
+export type RelationKind = "deepening" | "application";
+
+export interface TargetRelation {
+  readonly kind: RelationKind;
+  readonly target: string;
+}
+
 export interface Target {
   targetId: string;
   /** One sentence with an action verb. */
@@ -86,6 +94,10 @@ export interface Target {
   deps?: readonly string[];
   /** Sources a derived target was authored from; stored only for now (S-62). */
   sourceIds?: readonly string[];
+  /** Transversal skills the target exercises (S-69). */
+  skills?: readonly string[];
+  /** Non-prerequisite relations to other targets (S-69). Prerequisites stay in `deps`. */
+  relations?: readonly TargetRelation[];
 }
 
 /** An ordered course of catalog targets (S-62). */
