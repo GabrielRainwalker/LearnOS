@@ -11,6 +11,8 @@
  *       push an empty commit to re-trigger CI when no run was ever created         → RESULT {outcome, sha}
  *   node scripts/ship.ts push-status
  *       commit docs/specs/** status changes to develop and push                   → RESULT {outcome}
+ *   node scripts/ship.ts merged-pr <branch>
+ *       read-only: did a PR for this branch merge into develop?                   → RESULT {outcome, pr?, sha?}
  *
  * Outcomes are data for the scheduler; this script never decides to rewrite code.
  * It never pushes to, merges into, or reads protections of `main`.
@@ -23,6 +25,7 @@ import {
   decidePr,
   evaluateChecks,
   isTransient,
+  mergedPrFor,
   type PullSummary,
   parseRequiredChecks,
 } from "./pipeline/policy.ts";
@@ -145,6 +148,8 @@ function pullSummary(p: any): PullSummary {
     state: p.state,
     merged: Boolean(p.merged_at),
     headSha: p.head?.sha ?? "",
+    headRef: p.head?.ref ?? "",
+    mergeSha: p.merge_commit_sha ?? null,
     labels: (p.labels ?? []).map((l: any) => l.name),
     updatedAt: p.updated_at ?? "",
   };
@@ -240,6 +245,35 @@ function prBody(spec: string): string {
     "Gates passed in the worker: deterministic `npm run check && npm test`, reviewer `VERDICT: PASS`, pre-publish safety scan.",
     "Merged only after every required check in `.github/required-checks.txt` succeeds on this exact commit.",
   ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// merged-pr (read-only)
+// ---------------------------------------------------------------------------
+
+/**
+ * Answers the scheduler's pre-start question: is there a merged PR for `branch` whose merge commit is
+ * reachable from develop? Read-only — no push, no comment, no label; it only fetches develop.
+ * A fresh spec has no merged PR for its branch, so this can never claim one.
+ */
+async function mergedPr(branch: string): Promise<void> {
+  if (!BRANCH_RE.test(branch)) {
+    console.error(`refusing to look up '${branch}' (only feature/s-NN[-rN])`);
+    result({ outcome: "none" });
+  }
+  const slug = repoSlug();
+  const [owner] = slug.split("/");
+  const ref = `refs/remotes/origin/${BASE}`;
+  const fetched = await gitRetry(["fetch", "-q", "origin", `+refs/heads/${BASE}:${ref}`]);
+  if (fetched.code !== 0) console.error(`could not fetch ${BASE}, using the local ${ref}: ${fetched.out.slice(-300)}`);
+  const list = await api(
+    "GET",
+    `/repos/${slug}/pulls?head=${encodeURIComponent(`${owner}:${branch}`)}&base=${BASE}&state=closed&per_page=50`,
+  );
+  const pulls = (list.data ?? []).map(pullSummary);
+  const found = mergedPrFor(pulls, branch, (sha) => git(["merge-base", "--is-ancestor", sha, ref], true).code === 0);
+  if (found) result({ outcome: "merged", pr: found.number, sha: found.mergeSha });
+  result({ outcome: "none" });
 }
 
 // ---------------------------------------------------------------------------
@@ -481,8 +515,9 @@ try {
   else if (cmd === "merge") await merge(args[0] ?? "", args[1] ?? "");
   else if (cmd === "retrigger") await retrigger(args[0] ?? "");
   else if (cmd === "push-status") await pushStatus();
+  else if (cmd === "merged-pr") await mergedPr(args[0] ?? "");
   else {
-    console.error("usage: ship.ts publish|merge|retrigger|push-status");
+    console.error("usage: ship.ts publish|merge|retrigger|push-status|merged-pr");
     process.exit(2);
   }
 } catch (e) {

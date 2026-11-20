@@ -296,6 +296,16 @@ function newState(spec: Spec): SpecState {
   };
 }
 
+/**
+ * Drops everything a finished spec owned. Called only once `done` is on develop: deleting the state any
+ * earlier is what let a merged spec look new after an interruption (S-66).
+ */
+function finalizeDone(id: string): void {
+  rmSync(join(WORKERS_DIR, id.toLowerCase()), { recursive: true, force: true });
+  rmSync(statePath(id), { force: true });
+  rmSync(join(LOG_DIR, `${id}-blocked.txt`), { force: true });
+}
+
 // ---------------------------------------------------------------------------
 // Processes
 // ---------------------------------------------------------------------------
@@ -415,6 +425,11 @@ function fetchDevelop(dir: string, into: string): RunResult {
     spawnSync(process.execPath, ["-e", `setTimeout(()=>{}, ${backoffMs(i)})`]);
   }
   return r;
+}
+
+/** True when `sha` is on origin/develop (root checkout; call after `fetchDevelop(ROOT, …)`). */
+function onDevelop(sha: string): boolean {
+  return sh("git", ["merge-base", "--is-ancestor", sha, "origin/develop"], ROOT).code === 0;
 }
 
 /** Trusted snapshot of origin/develop used to run the shipper (refreshed at every run and after each merge). */
@@ -595,6 +610,36 @@ async function ship(spec: Spec, dir: string, args: string, logFile: string): Pro
     .find((l) => l.startsWith("RESULT "));
   if (!line) return { outcome: isTransient(r.out) ? "transient" : "error", detail: r.out.slice(-800) };
   return JSON.parse(line.slice(7)) as ShipResult;
+}
+
+/**
+ * A spec with no state might still have been merged (a lost status push, a manual edit of QUEUE.md):
+ * ask the publisher whether its branch already has a merged PR whose squash commit is on develop.
+ * Best effort — this must never block a fresh spec, and a fresh spec has no merged PR for its branch.
+ */
+async function mergedAlready(spec: Spec, logFile: string): Promise<{ pr: number; sha: string } | null> {
+  if (!publishing()) return null; // no publisher container, no GitHub: nothing to ask
+  try {
+    fetchDevelop(ROOT, "refs/remotes/origin/develop");
+    const r = await ship(spec, ROOT, `merged-pr feature/${spec.id.toLowerCase()}`, logFile);
+    if (r.outcome !== "merged") {
+      if (r.outcome !== "none")
+        log(spec.id, `merged-pr check: ${r.outcome} ${String(r["detail"] ?? "")}; starting fresh`);
+      return null;
+    }
+    const sha = String(r["sha"] ?? "");
+    if (!sha || !onDevelop(sha)) {
+      log(
+        spec.id,
+        `merged-pr returned PR #${String(r["pr"])} but ${sha.slice(0, 7)} is not on develop; starting fresh`,
+      );
+      return null;
+    }
+    return { pr: Number(r["pr"]), sha };
+  } catch (e) {
+    log(spec.id, `merged-pr check failed (ignored): ${(e as Error).message.split("\n")[0]}`);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -857,10 +902,9 @@ async function pipeline(spec: Spec, merge: boolean, logFile: string): Promise<Ou
       // ---------------------------------------------------------------- merged
       case "merged": {
         fetchDevelop(ROOT, "refs/remotes/origin/develop");
+        // The state is kept until `done` is on develop: a kill or a lost status push here must resume
+        // at 'merged', retry the push, and finalize — never fall back to the coder (S-66).
         saveState(st, "done");
-        rmSync(join(WORKERS_DIR, st.id.toLowerCase()), { recursive: true, force: true });
-        rmSync(statePath(st.id), { force: true });
-        rmSync(join(LOG_DIR, `${st.id}-blocked.txt`), { force: true });
         return { status: "done" };
       }
     }
@@ -1118,8 +1162,10 @@ function stop(st: SpecState, v: Verdict): Outcome {
 // Commands
 // ---------------------------------------------------------------------------
 
-async function pushStatus(): Promise<void> {
-  if (!publishing() || !existsSync(join(STATUS_DIR, ".git"))) return;
+/** Pushes the queue status to develop. True when develop already has it (`pushed` or `unchanged`). */
+async function pushStatus(): Promise<boolean> {
+  // Without a publisher there is no develop to wait for: the local QUEUE.md is the only status.
+  if (!publishing() || !existsSync(join(STATUS_DIR, ".git"))) return true;
   const r = await container(
     "learnos-status",
     STATUS_DIR,
@@ -1127,8 +1173,9 @@ async function pushStatus(): Promise<void> {
     join(LOG_DIR, "status.log"),
     { creds: true, volumes: false, timeoutS: 300 },
   );
-  if (!/RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out))
-    console.warn("warn: could not push queue status:\n" + r.out.slice(-600));
+  const pushed = /RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out);
+  if (!pushed) console.warn("warn: could not push queue status:\n" + r.out.slice(-600));
+  return pushed;
 }
 
 export function repoSlugOf(url: string): string | null {
@@ -1245,9 +1292,20 @@ async function cmdRun(argv: string[]): Promise<void> {
         ready.splice(ready.indexOf(chosen), 1);
         const spec = chosen;
         attempted.add(spec.id);
+        const logFile = join(LOG_DIR, `${spec.id}-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
+        if (!loadState(spec.id)) {
+          // No state does not mean new: the branch may already be merged (lost status push, manual edit).
+          const merged = await mergedAlready(spec, logFile);
+          if (merged) {
+            log(spec.id, `already merged as PR #${merged.pr} (${merged.sha.slice(0, 7)}); marking done`);
+            setStatus(spec.id, "done", "recovered/already_merged");
+            if (await pushStatus()) finalizeDone(spec.id);
+            finished[spec.id] = "done (recovered/already_merged)";
+            continue;
+          }
+        }
         setStatus(spec.id, "running");
         await pushStatus();
-        const logFile = join(LOG_DIR, `${spec.id}-${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
         log(spec.id, `start → ${logFile}`);
         const p = pipeline(spec, merge, logFile)
           .catch((e: Error): Outcome => {
@@ -1261,7 +1319,10 @@ async function cmdRun(argv: string[]): Promise<void> {
           .then(async (o) => {
             setStatus(spec.id, o.status, o.verdict ? `${o.verdict.category}/${o.verdict.code}` : undefined);
             if (o.status === "done") refreshTrusted();
-            await pushStatus();
+            // `done` is only final once develop has it: otherwise the state stays at phase 'merged'
+            // and the next run retries the push instead of starting the spec over (S-66).
+            const pushed = await pushStatus();
+            if (o.status === "done" && pushed) finalizeDone(spec.id);
             finished[spec.id] = `${o.status}${o.verdict ? ` (${o.verdict.category}/${o.verdict.code})` : ""}`;
             running.delete(spec.id);
             runningContracts.delete(spec.id);

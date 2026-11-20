@@ -571,6 +571,10 @@ export interface PullSummary {
   state: "open" | "closed";
   merged: boolean;
   headSha: string;
+  /** Branch the PR was opened from (`feature/s-xx`); survives the branch's deletion after a merge. */
+  headRef: string;
+  /** The squash commit GitHub put on the base branch, or null while the PR is not merged. */
+  mergeSha: string | null;
   labels: readonly string[];
   updatedAt: string;
 }
@@ -610,6 +614,24 @@ export function decidePr(pulls: readonly PullSummary[], headSha: string): PrDeci
     action: "create",
     reason: latestClosed ? `previous PR #${latestClosed.number} is closed` : "no PR for this branch",
   };
+}
+
+/**
+ * The merged PR whose head branch is `branch` and whose merge commit is reachable from develop, if any.
+ * A lost status push leaves a spec `running` with no state: before starting it again, the scheduler asks
+ * the publisher whether its branch was already merged (S-66). A squash merge's `merge_commit_sha` is the
+ * commit on develop, so `onDevelop` is what rules out a merge that never landed there.
+ */
+export function mergedPrFor(
+  pulls: readonly PullSummary[],
+  branch: string,
+  onDevelop: (sha: string) => boolean,
+): { number: number; mergeSha: string } | null {
+  for (const p of pulls) {
+    if (!p.merged || p.headRef !== branch || !p.mergeSha) continue;
+    if (onDevelop(p.mergeSha)) return { number: p.number, mergeSha: p.mergeSha };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

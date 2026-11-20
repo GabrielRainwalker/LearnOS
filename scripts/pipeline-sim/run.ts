@@ -1064,6 +1064,58 @@ const scenarios: Scenario[] = [
       return f;
     },
   },
+  {
+    id: "L27",
+    title: "killed between merge and status push",
+    plan: { coder: [CODER_OK] },
+    run: async (w) => {
+      const f: string[] = [];
+      // The state is saved as done before the status push; kill exactly in that window.
+      const a = await runScheduler(w, {
+        killWhen: (st) =>
+          st?.phase === "merged" &&
+          (st.history ?? []).some((h: any) => h.event === "done") &&
+          developStatus(w) !== "done",
+      });
+      expect(f, a.killed, `run 1 was not killed (exit ${a.code}); tail: ${a.out.slice(-500)}`);
+      expect(f, state(w)?.phase === "merged", `state after the kill: phase ${state(w)?.phase ?? "(none)"}`);
+      expect(f, developStatus(w) !== "done", `QUEUE on develop already says ${developStatus(w)}`);
+      const b = await runScheduler(w);
+      expect(f, /resuming at phase 'merged'/.test(b.out), `run 2 did not resume at merged:\n${b.out.slice(-600)}`);
+      expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
+      expect(f, w.gh.prs.length === 1 && Boolean(w.gh.prs[0]?.merged_at), "the same PR, merged once");
+      expect(f, state(w) === null, "the state is finalized only once done is on develop");
+      common(w, f);
+      return f;
+    },
+  },
+  {
+    id: "L28",
+    title: "status says running, no state, PR already merged",
+    plan: { coder: [CODER_OK] },
+    run: async (w) => {
+      const f: string[] = [];
+      await runScheduler(w);
+      expect(f, developStatus(w) === "done", `run 1: ${developStatus(w)} / ${blockedCode(w)}`);
+      // The S-63 shape: the merge landed, the status push was lost, the state is gone.
+      rmSync(join(w.root, ".opencode", "state", "specs", `${SPEC}.json`), { force: true });
+      humanSetsStatus(w, "running");
+      expect(f, developStatus(w) === "running", `human reset: ${developStatus(w)}`);
+      const b = await runScheduler(w);
+      expect(
+        f,
+        /already merged as PR #1/.test(b.out),
+        `run 2 did not report the existing merge:\n${b.out.slice(-600)}`,
+      );
+      expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
+      expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
+      expect(f, w.gh.prs.length === 1, `PRs = ${w.gh.prs.length} (want 1: nothing new opened)`);
+      expect(f, state(w) === null, "no worker state is left behind");
+      common(w, f);
+      return f;
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
