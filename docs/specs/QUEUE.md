@@ -61,7 +61,7 @@
 | S-65 | V2.1 in `uat:auto`: scenario manifest, an end-to-end study day, human item H5 | done | S-58, S-61, S-63, S-64 | false |
 | S-66 | A merged spec is never run again: done is recorded before the state is dropped | done | — | false |
 | S-67 | The tutor knows the target's sources: `study_status.sources` and a `source_outline` tool | done | — | true |
-| S-68 | The `context` hook hides by kind: `details.learningOsHidden` | running | — | true |
+| S-68 | The `context` hook hides by kind: `details.learningOsHidden` | paused | — | true |
 | S-69 | Transversal skills and typed relations in the catalog | done | — | true |
 | S-70 | Recurring errors per skill, as a revisable hypothesis; `/progress` | running | S-69, S-67 | true |
 | S-71 | `/map`: the prerequisite tree of a course or discipline, in text | pending | S-69 | true |
