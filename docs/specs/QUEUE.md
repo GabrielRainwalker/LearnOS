@@ -67,7 +67,7 @@
 | S-71 | `/map`: the prerequisite tree of a course or discipline, in text | done | S-69 | true |
 | S-72 | Confirmed gap and pedagogical block, with free exploration everywhere else | done | S-70, S-71 | true |
 | S-73 | Remediation: a derived microlesson and a closed retest that closes the gap | done | S-72 | true |
-| S-74 | An upheld contest re-evaluates the gap and the block, without erasing history | running | S-72 | true |
+| S-74 | An upheld contest re-evaluates the gap and the block, without erasing history | done | S-72 | true |
 | S-75 | V2.2 in `uat:auto`: scenarios 10.x–12.x and human item H6 | pending | S-68, S-71, S-73, S-74 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
