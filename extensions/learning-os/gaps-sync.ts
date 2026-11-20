@@ -12,8 +12,17 @@
  */
 import { type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
 import { recurring } from "../../src/core/recurrence.ts";
+import { retestPassed } from "../../src/core/remediation.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+
+/** A remediation retest that just closed its gap. */
+export interface ClosedRetest {
+  remediationId: string;
+  skill: string;
+  /** The unaided attempt behind the derived target's `closed_production` slot. */
+  attemptId: string;
+}
 
 /**
  * Recomputes the open gaps, logs the ones opened since the last event, and
@@ -21,6 +30,10 @@ import type { LearningOsRuntime } from "./runtime.ts";
  * not duplicate events.
  */
 export function syncGaps(rt: LearningOsRuntime, now: Date = new Date()): Gap[] {
+  // A passed retest closes its gap before the open set is recomputed, so the
+  // same refresh already lifts the block (S-73).
+  closePassedRemediations(rt, now);
+
   const events = rt.store.listGapEvents();
   const gaps = openGaps(recurring(rt.store.closedAttemptsForRecurrence()), events);
   const at = now.toISOString();
@@ -41,9 +54,60 @@ export function syncGaps(rt: LearningOsRuntime, now: Date = new Date()): Gap[] {
 }
 
 /**
+ * Closes every open remediation whose derived session filled
+ * `closed_production` (S-73): the remediation becomes `passed`, a
+ * `closed`/`retest_passed` event records the retest attempt, and the learner
+ * sees one line. Attempts and earlier gap events are never removed. Idempotent:
+ * a remediation is closed once, and repeated syncs append nothing.
+ */
+export function closePassedRemediations(rt: LearningOsRuntime, now: Date = new Date()): ClosedRetest[] {
+  const closed: ClosedRetest[] = [];
+  const at = now.toISOString();
+
+  for (const remediation of rt.store.listRemediations()) {
+    if (remediation.status !== "open") continue;
+    const state = rt.store.load(remediation.sessionId);
+    if (!state) continue;
+    const filled = state.slots.map((slot) => slot.slot);
+    if (!retestPassed(filled)) continue;
+    const retest = state.slots.find((slot) => slot.slot === "closed_production");
+    if (!retest) continue;
+
+    rt.store.markRemediationPassed(remediation.remediationId, at);
+    rt.store.appendGapEvent({
+      at,
+      kind: "closed",
+      skill: remediation.skill,
+      diagnosis: remediation.diagnosis,
+      reason: "retest_passed",
+      attemptIds: [retest.attemptId],
+    });
+    closed.push({
+      remediationId: remediation.remediationId,
+      skill: remediation.skill,
+      attemptId: retest.attemptId,
+    });
+  }
+
+  for (const entry of closed) {
+    // The widget's persistent line comes from the open-gap list; this message
+    // makes the closing visible in the same refresh.
+    rt.pi.sendMessage(
+      {
+        customType: "learning-os-remediation",
+        content: `lacuna em ${entry.skill} fechada pelo reteste`,
+        display: true,
+      },
+      { triggerTurn: false },
+    );
+  }
+
+  return closed;
+}
+
+/**
  * pt-BR reason shared by `/study` and `/next`. It names the skill, the
- * diagnosis, the evidence and the targets that carry the skill; S-73 appends
- * the `/remediate` clause.
+ * diagnosis, the evidence and the targets that carry the skill.
  */
 export function blockedReason(gap: Gap, catalog: CatalogSet): string {
   const carriers = catalog.targets
