@@ -3,6 +3,7 @@ import { Type } from "typebox";
 
 import { publicVerification } from "../../../src/core/leaks.ts";
 import { allowedActions, objectiveMet } from "../../../src/core/policy.ts";
+import { recurring } from "../../../src/core/recurrence.ts";
 import type { CurrentItem } from "../../../src/core/types.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
 
@@ -46,6 +47,12 @@ export function register(rt: LearningOsRuntime): void {
       if (!rt.session) return { content: [{ type: "text", text: "no active target" }], details: {} };
       const s = rt.session.harness.snapshot();
       const last = s.attempts.at(-1);
+      // Hypotheses, not labels (S-70): only the top three that touch the
+      // current target's skills. Nothing is blocked from here.
+      const skills = new Set(s.target.skills ?? []);
+      const recurringView = recurring(rt.store.closedAttemptsForRecurrence())
+        .filter((entry) => skills.has(entry.skill))
+        .slice(0, 3);
       const view = {
         target: s.target.statement,
         sources: sourcesView(rt, s.target.sourceIds),
@@ -66,6 +73,9 @@ export function register(rt: LearningOsRuntime): void {
             }
           : null,
         lastDiagnosis: s.lastDiagnosis,
+        // Recurring diagnoses on the current target's skills, as hypotheses
+        // with their supporting attempts (S-70).
+        recurring: recurringView,
         // Pending and decided contests: the tutor may read the justification and
         // propose a rationale, but the decision is recorded by the host.
         contests: rt.store.listContests(s.sessionId),

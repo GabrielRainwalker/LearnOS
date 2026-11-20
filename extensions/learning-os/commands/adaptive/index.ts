@@ -7,9 +7,11 @@
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { MAP_COMMAND, register as registerMapCommand } from "./map.ts";
+import { PROGRESS_COMMAND, register as registerProgressCommand } from "./progress.ts";
 
-export const ADAPTIVE_COMMANDS: readonly string[] = [MAP_COMMAND];
+export const ADAPTIVE_COMMANDS: readonly string[] = [MAP_COMMAND, PROGRESS_COMMAND];
 
 export function registerAdaptiveCommands(rt: LearningOsRuntime): void {
   registerMapCommand(rt);
+  registerProgressCommand(rt);
 }

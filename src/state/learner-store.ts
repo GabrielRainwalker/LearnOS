@@ -8,6 +8,8 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { LearnerStore } from "../core/controller.ts";
+import { isUnaided, taintedAtProduction } from "../core/policy.ts";
+import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
 import type {
   Attempt,
@@ -374,6 +376,62 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       byTarget.set(target.targetId, slots);
     }
     return byTarget;
+  }
+
+  // ---- recurrence (S-70) ---------------------------------------------------
+
+  /**
+   * Every attempt produced in a closed phase (`ClosedAttempt` or `Vary`), with
+   * the skills its target carried at that time. `unaided` follows the same rule
+   * as slot crediting — hint `none`/`H0` and an item not tainted at production —
+   * and `contestedUpheld` comes from the append-only contest log (S-08).
+   */
+  closedAttemptsForRecurrence(): RecurrenceAttempt[] {
+    const rows = this.db
+      .prepare(
+        `SELECT attempts.attempt_id, attempts.session_id, attempts.phase, attempts.item_id,
+                attempts.production, attempts.values_json, attempts.source_visibility,
+                attempts.hint_level, attempts.verification_json, attempts.diagnosis,
+                attempts.item_tainted_at_production, attempts.retrieval_session_id,
+                attempts.created_at, exercises.target_json
+           FROM attempts
+           JOIN exercises ON exercises.session_id = attempts.session_id
+          ORDER BY attempts.session_id, attempts.rowid`,
+      )
+      .all() as Row[];
+
+    const bySession = new Map<string, { target: Target; attempts: Attempt[] }>();
+    for (const row of rows) {
+      const sessionId = String(row["session_id"]);
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      const bucket = bySession.get(sessionId) ?? { target, attempts: [] };
+      bucket.attempts.push(hydrateAttempt(row, sessionId, target.targetId));
+      bySession.set(sessionId, bucket);
+    }
+
+    const upheld = new Set(
+      (this.db.prepare("SELECT attempt_id FROM contests WHERE outcome = 'upheld'").all() as Row[]).map((row) =>
+        String(row["attempt_id"]),
+      ),
+    );
+
+    const closed: RecurrenceAttempt[] = [];
+    for (const [sessionId, bucket] of bySession) {
+      bucket.attempts.forEach((attempt, index) => {
+        if (attempt.phase !== "ClosedAttempt" && attempt.phase !== "Vary") return;
+        closed.push({
+          attemptId: attempt.attemptId,
+          sessionId,
+          targetId: bucket.target.targetId,
+          skills: bucket.target.skills ?? [],
+          diagnosis: attempt.diagnosis ?? null,
+          unaided: isUnaided(attempt.hintLevel) && !taintedAtProduction(bucket.attempts, index),
+          contestedUpheld: upheld.has(attempt.attemptId),
+          at: attempt.createdAt,
+        });
+      });
+    }
+    return closed;
   }
 
   // ---- contest history (S-08) ---------------------------------------------
