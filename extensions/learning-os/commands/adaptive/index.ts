@@ -1,13 +1,15 @@
 /**
  * Adaptive lane registry (V2.2 §1).
  *
- * A command that adapts the exercise to the learner (`/plan`, `/review`) adds
- * its file here and one line below. No other lane and no root file changes.
+ * A command that adapts the exercise to the learner (`/map`, `/progress`)
+ * adds its file here and one line below. No other lane and no root file
+ * changes.
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
+import { MAP_COMMAND, register as registerMapCommand } from "./map.ts";
 
-export const ADAPTIVE_COMMANDS: readonly string[] = [];
+export const ADAPTIVE_COMMANDS: readonly string[] = [MAP_COMMAND];
 
-export function registerAdaptiveCommands(_rt: LearningOsRuntime): void {
-  // Empty until the first adaptive command lands.
+export function registerAdaptiveCommands(rt: LearningOsRuntime): void {
+  registerMapCommand(rt);
 }
