@@ -40,7 +40,7 @@ export function register(rt: LearningOsRuntime): void {
         const blocking = blockingGaps(chosen, catalog, gaps);
         const gap = blocking[0];
         if (gap) {
-          ctx.ui.notify(`Learning_OS: alvo bloqueado: ${blockedReason(gap, catalog)}.`, "error");
+          ctx.ui.notify(`Learning_OS: alvo bloqueado: ${blockedReason(gap, catalog)} ou use /remediate.`, "error");
           return;
         }
 

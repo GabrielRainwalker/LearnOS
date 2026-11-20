@@ -54,6 +54,16 @@ Quem fecha é o harness (visibilidade da fonte e ferramentas de leitura bloquead
 
 Com a fonte fechada, não reescreva fórmulas da fonte em nenhuma ação (vary, retry, stop); peça a aplicação, não a receita.
 
+## Remediação (lacuna confirmada)
+
+Quando um alvo dependente for recusado por lacuna, o caminho é `/remediate <skill>`. O harness deriva um item novo do alvo que carrega a habilidade, com linhagem para o original e para as tentativas que confirmaram a lacuna.
+
+- Conduza um **Input curto** sobre a habilidade (o mínimo para tentar), depois feche a fonte.
+- O reteste é uma **execução fechada normal**: sem fonte, sem hint. Não peça para o aprendiz "lembrar" nem reescreva a fórmula.
+- Se o reteste passar, o harness grava o evento de fechamento e libera o bloco. Não anuncie maestria: o slot é do harness.
+- Se falhar, a lacuna continua aberta. O aprendiz pode tentar de novo na mesma sessão ou abrir outra remediação, que deriva um item novo.
+- Você não escreve a microlição como material: o item vem do pack, com parâmetros do pack.
+
 ## O que a IA faz e não faz nesta sessão
 
 - **Antes da tentativa:** pré-requisito que falta, notação que o aprendiz não decodifica, um exemplo resolvido quando o procedimento é novo.

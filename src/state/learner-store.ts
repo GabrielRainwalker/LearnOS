@@ -11,6 +11,7 @@ import type { LearnerStore } from "../core/controller.ts";
 import type { GapEvent } from "../core/gaps.ts";
 import { isUnaided, taintedAtProduction } from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
+import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
 import type {
   Attempt,
@@ -467,6 +468,107 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       .run(event.at, event.kind, event.skill, event.diagnosis, event.reason, JSON.stringify(event.attemptIds));
   }
 
+  // ---- remediations (S-73) -------------------------------------------------
+
+  /** Every remediation ever opened, in insertion order. */
+  listRemediations(): RemediationRecord[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT remediation_id, skill, diagnosis, from_target_id, derived_json, gap_attempt_ids_json,
+                  session_id, status, opened_at, closed_at
+             FROM remediations
+            ORDER BY rowid`,
+        )
+        .all() as Row[]
+    ).map(hydrateRemediation);
+  }
+
+  /** One remediation by id, or null when it was never opened. */
+  getRemediation(remediationId: string): RemediationRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT remediation_id, skill, diagnosis, from_target_id, derived_json, gap_attempt_ids_json,
+                session_id, status, opened_at, closed_at
+           FROM remediations
+          WHERE remediation_id = ?`,
+      )
+      .get(remediationId);
+    return row ? hydrateRemediation(row) : null;
+  }
+
+  /** Inserts a remediation or replaces the open one with the same id. */
+  saveRemediation(remediation: RemediationRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO remediations
+           (remediation_id, skill, diagnosis, from_target_id, derived_json, gap_attempt_ids_json,
+            session_id, status, opened_at, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(remediation_id) DO UPDATE SET
+           skill = excluded.skill,
+           diagnosis = excluded.diagnosis,
+           from_target_id = excluded.from_target_id,
+           derived_json = excluded.derived_json,
+           gap_attempt_ids_json = excluded.gap_attempt_ids_json,
+           session_id = excluded.session_id,
+           status = excluded.status,
+           opened_at = excluded.opened_at,
+           closed_at = excluded.closed_at`,
+      )
+      .run(
+        remediation.remediationId,
+        remediation.skill,
+        remediation.diagnosis,
+        remediation.fromTargetId,
+        JSON.stringify(remediation.derived),
+        JSON.stringify(remediation.gapAttemptIds),
+        remediation.sessionId,
+        remediation.status,
+        remediation.openedAt,
+        remediation.closedAt,
+      );
+  }
+
+  /**
+   * Marks a remediation passed. The derived target and the supporting gap
+   * attempts are evidence and stay exactly as stored; only the lifecycle
+   * columns change, and only from `open`.
+   */
+  markRemediationPassed(remediationId: string, closedAt: string): void {
+    this.db
+      .prepare(
+        `UPDATE remediations
+            SET status = 'passed', closed_at = ?
+          WHERE remediation_id = ? AND status = 'open'`,
+      )
+      .run(closedAt, remediationId);
+  }
+
+  /**
+   * Every item id the learner attempted on `targetId`, across all sessions,
+   * including items derived from it (a remediation microlesson).
+   */
+  attemptedItemIds(targetId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT exercises.target_json AS target_json, attempts.item_id AS item_id
+           FROM attempts
+           JOIN exercises ON exercises.session_id = attempts.session_id
+          ORDER BY attempts.rowid`,
+      )
+      .all() as Row[];
+
+    const ids = new Set<string>();
+    for (const row of rows) {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      if (target.targetId === targetId || target.lineage?.from === targetId) {
+        ids.add(String(row["item_id"]));
+      }
+    }
+    return [...ids];
+  }
+
   // ---- contest history (S-08) ---------------------------------------------
 
   saveContest(contest: Contest): void {
@@ -528,6 +630,21 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       archived: Number(row["archived"]) !== 0,
     };
   }
+}
+
+function hydrateRemediation(row: Row): RemediationRecord {
+  return {
+    remediationId: String(row["remediation_id"]),
+    skill: String(row["skill"]),
+    diagnosis: String(row["diagnosis"]) as RemediationRecord["diagnosis"],
+    fromTargetId: String(row["from_target_id"]),
+    derived: JSON.parse(String(row["derived_json"])) as RemediationRecord["derived"],
+    gapAttemptIds: JSON.parse(String(row["gap_attempt_ids_json"])) as string[],
+    sessionId: String(row["session_id"]),
+    status: String(row["status"]) as RemediationStatus,
+    openedAt: String(row["opened_at"]),
+    closedAt: row["closed_at"] === null ? null : String(row["closed_at"]),
+  };
 }
 
 function hydrateContest(row: Row): Contest {
