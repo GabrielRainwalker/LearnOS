@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H4) keeps the
+ * invents a second assertion language. A `human` item (H1–H5) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H4. */
+  /** H1–H5. */
   id: string;
   title: string;
-  /** H1–H3 read the transcripts of `uat:live` (S-37); H4 is the real TUI. */
+  /** H1–H3 read the transcripts of `uat:live` (S-37); H4/H5 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The four human items of the UAT report, scored 1–5. */
+/** The five human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -49,6 +49,11 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H4",
     title: "No TUI real, /study-resume e o widget aparecem como o esperado",
+    requiresLive: false,
+  },
+  {
+    id: "H5",
+    title: "Um dia de estudo real com um PDF próprio no TUI",
     requiresLive: false,
   },
 ];
@@ -191,6 +196,95 @@ export const SCENARIOS: readonly UatScenario[] = [
     id: "6",
     title: "6 Troca de modelo no meio do exercício preserva o estado",
     tests: ["6.1 switching model mid-exercise keeps phase, hint, slots and the closed source"],
+  },
+  // S-65 — V2.1 checklist, sections 7–9. `uat:auto` runs tests/runtime and
+  // tests/uat only, so a step whose deeper proof lives in tests/state,
+  // tests/core or tests/ingestion is mapped to the runtime test that exercises
+  // the same path.
+  {
+    id: "7.1",
+    title: "7.1 Backup verificado e restauração reproduz o banco",
+    // The state-level round-trip (same exercises and attempts) is
+    // `tests/state/backup.test.ts`; this runtime step proves /backup and its
+    // verification on both databases.
+    tests: ["/backup then /backup verify reports both databases as verified"],
+  },
+  {
+    id: "7.2",
+    title: "7.2 Migração só depois de backup e pré-checagem",
+    // The migration pre-check itself is `tests/state/backup.test.ts`; the
+    // runtime step is the verified backup the migration path depends on.
+    tests: ["/backup then /backup verify reports both databases as verified"],
+  },
+  {
+    id: "7.3",
+    title: "7.3 Dados da V2.0 vão para o perfil default só após backup verificado",
+    tests: ["the extension loads on a V2.0 data dir and the learner's exercise is in the default profile"],
+  },
+  {
+    id: "7.4",
+    title: "7.4 Perfis não se misturam; troca sem reiniciar",
+    tests: [
+      "/profile switches without restart and the other profile's exercise is not visible",
+      "switching away during a closed attempt and back restores it with /study-resume",
+    ],
+  },
+  {
+    id: "7.5",
+    title: "7.5 Caderno grava no perfil, sem tentativa e sem chamada ao modelo",
+    tests: [
+      "/note during a closed attempt writes the file, records no attempt and makes no model request",
+      "/note writes into the active profile's notes folder",
+    ],
+  },
+  {
+    id: "8.1",
+    title: "8.1 Importar PDF: blocos verbatim com página e hash",
+    tests: [
+      "/library import then /library lists the source with its page and block counts",
+      "after import, source_read is blocked while the source is closed",
+    ],
+  },
+  {
+    id: "8.2",
+    title: "8.2 Figura original com classe ADR-009",
+    tests: [
+      "/figure opens a copy of the original while the source is visible",
+      "/library figures lists each asset with its ADR-009 class label",
+    ],
+  },
+  {
+    id: "8.3",
+    title: "8.3 /figure recusa com a fonte fechada e limpa a exportação",
+    tests: [
+      "/figure is refused while the source is closed and nothing is copied or opened",
+      "closing the source deletes every exported copy and keeps the original",
+    ],
+  },
+  {
+    id: "9.1",
+    title: "9.1 /next respeita o percurso e as dependências",
+    tests: [
+      "/next --course starts the first target of the course and remembers the course",
+      "/next after the objective of the first target is met starts the second",
+      "/next blocked names the missing dependency",
+    ],
+  },
+  {
+    id: "9.2",
+    title: '9.2 "Objetivo cumprido" aparece quando a evidência exigida está completa',
+    tests: [
+      "the widget shows objetivo cumprido once the last non-retrieval slot is filled",
+      "study_status reports objectiveMet",
+    ],
+  },
+  {
+    id: "9.3",
+    title: "9.3 Um dia de estudo de ponta a ponta",
+    tests: [
+      "a study day: profile, PDF import, figure while visible, closed attempt, figure refused and cleaned, note, objective met, next target, backup verified",
+    ],
+    human: "H5",
   },
   {
     id: "X.cmd",

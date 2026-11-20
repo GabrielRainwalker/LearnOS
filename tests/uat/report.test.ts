@@ -150,7 +150,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
     const allButLast = answers({ H1: 4, H2: 5, H3: 4 });
     assert.equal(overallHumanStatus(allButLast, true), "pendente");
 
-    const all = answers({ H1: 4, H2: 5, H3: 4, H4: 5 });
+    const all = answers({ H1: 4, H2: 5, H3: 4, H4: 5, H5: 3 });
     assert.equal(humanEvaluationStatus(all, true), "concluida");
     assert.equal(overallHumanStatus(all, true), "pendente", "scores alone never approve");
     assert.equal(overallHumanStatus(all, true, { resultado: "aprovado" }), "aprovado");
@@ -164,9 +164,46 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
 
     assert.deepEqual(
       HUMAN_ITEMS.map((item) => item.id),
-      ["H1", "H2", "H3", "H4"],
-      "the human block holds the four items",
+      ["H1", "H2", "H3", "H4", "H5"],
+      "the human block holds the five items",
     );
+  });
+
+  it("the report lists H5 and stays pendente_humano until H5 is answered", () => {
+    const h5 = HUMAN_ITEMS.find((item) => item.id === "H5");
+    assert.ok(h5, "the human block lists H5");
+    assert.equal(h5.title, "Um dia de estudo real com um PDF próprio no TUI");
+    assert.equal(h5.requiresLive, false, "a real study day is read in the TUI, not in a uat:live transcript");
+
+    const scenario = SCENARIOS.find((candidate) => candidate.id === "9.3");
+    assert.ok(scenario, "the V2.1 checklist has its end-to-end study-day scenario");
+    assert.equal(scenario.human, "H5", "a real day with the learner's own PDF closes the V2.1 report");
+
+    // Every other human item is scored, H5 is not: the evaluation is still open.
+    const withoutH5 = buildReport({
+      tap: allPassed(scenario),
+      answers: answers({ H1: 4, H2: 4, H3: 4, H4: 4 }),
+      liveAvailable: true,
+    });
+    const item = withoutH5.human.find((candidate) => candidate.id === "H5");
+    assert.ok(item);
+    assert.equal(item.status, "pendente_humano");
+    assert.equal(item.note, "preencha `uat-results/human.json`");
+    assert.equal(withoutH5.humanEvaluation, "pendente");
+    assert.equal(withoutH5.humanOverall, "pendente");
+    assert.equal(
+      statusForScenario(scenario, allPassed(scenario), scenarioHumanAnswered(scenario, answers({ H1: 4 }), true)),
+      "pendente_humano",
+    );
+    assert.match(renderMarkdown(withoutH5), /\(H5\) Um dia de estudo real com um PDF próprio no TUI/);
+
+    // Answering H5 completes the evaluation; approval still needs the decision.
+    const withH5 = answers({ H1: 4, H2: 4, H3: 4, H4: 4, H5: 4 });
+    assert.equal(scenarioHumanAnswered(scenario, withH5, true), true);
+    assert.equal(statusForScenario(scenario, allPassed(scenario), true), "aprovado");
+    const complete = buildReport({ tap: allPassed(scenario), answers: withH5, liveAvailable: true });
+    assert.equal(complete.humanEvaluation, "concluida");
+    assert.equal(complete.humanOverall, "pendente", "scores alone never approve");
   });
 
   it("a complete evaluation is not an approval: only an explicit human decision approves, whatever the scores", () => {
@@ -179,7 +216,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       report.scenarios.find((scenario) => scenario.id === humanScenario.id)?.status;
 
     // Every item scored 1/5: the evaluation is complete, the human UAT is still pendente.
-    const worst = answers({ H1: 1, H2: 1, H3: 1, H4: 1 });
+    const worst = answers({ H1: 1, H2: 1, H3: 1, H4: 1, H5: 1 });
     assert.equal(humanEvaluationStatus(worst, true), "concluida");
     assert.equal(overallHumanStatus(worst, true), "pendente");
     const undecided = buildReport({ tap, answers: worst, liveAvailable: true });
@@ -187,12 +224,18 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
     assert.equal(undecided.humanDecision, null);
     assert.equal(undecided.humanOverall, "pendente");
     assert.equal(statusOfHumanScenario(undecided), "pendente_humano", "a 1/5 never approves the scenario");
-    assert.deepEqual(undecided.humanWarnings, ["H1: nota 1/5", "H2: nota 1/5", "H3: nota 1/5", "H4: nota 1/5"]);
+    assert.deepEqual(undecided.humanWarnings, [
+      "H1: nota 1/5",
+      "H2: nota 1/5",
+      "H3: nota 1/5",
+      "H4: nota 1/5",
+      "H5: nota 1/5",
+    ]);
     assert.match(renderMarkdown(undecided), /UAT humana: pendente/);
     assert.match(renderMarkdown(undecided), /notas não aprovam/);
 
     // 5/5 everywhere is not an approval either.
-    const best = answers({ H1: 5, H2: 5, H3: 5, H4: 5 });
+    const best = answers({ H1: 5, H2: 5, H3: 5, H4: 5, H5: 5 });
     assert.equal(buildReport({ tap, answers: best, liveAvailable: true }).humanOverall, "pendente");
 
     // A recorded decision is what counts; it is shown next to the warnings, never derived from them.
@@ -236,7 +279,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       writeFileSync(join(resultsDir, "live", "transcript.md"), "# live\n", "utf8");
       writeFileSync(join(resultsDir, "meta.json"), JSON.stringify({ exitCode: 0 }), "utf8");
       writeFileSync(join(resultsDir, "tap.txt"), "", "utf8");
-      const notes = { H1: { nota: 2 }, H2: { nota: 2 }, H3: { nota: 2 }, H4: { nota: 2 } };
+      const notes = { H1: { nota: 2 }, H2: { nota: 2 }, H3: { nota: 2 }, H4: { nota: 2 }, H5: { nota: 2 } };
 
       writeFileSync(join(dir, "uat-results", "human.json"), JSON.stringify(notes), "utf8");
       const scored = generateReport({ dir: resultsDir, cwd: dir, env: {} });
