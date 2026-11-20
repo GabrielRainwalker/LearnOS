@@ -54,7 +54,7 @@
 | S-58 | Notebook: `/note` writes Markdown under the profile | done | S-57 | true |
 | S-59 | PDF import: verbatim blocks with page locators, hash and edition | done | S-54, S-55 | true |
 | S-60 | Figure assets with exactly one ADR-009 class | done | S-59 | true |
-| S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | running | S-60, S-57 | true |
+| S-61 | `/figure` opens the original only while the source is visible; `/library` lists figures | blocked | S-60, S-57 | true |
 | S-62 | Disciplines, target dependencies and courses in the catalog; a per-profile catalog overlay | done | S-55 | true |
 | S-63 | `/next` follows the chosen course; `/study` lists targets by discipline | done | S-62, S-57, S-64 | true |
 | S-64 | Explicit stop criterion: the objective is met, the widget says so | done | S-54 | true |
