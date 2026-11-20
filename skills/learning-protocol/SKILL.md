@@ -15,6 +15,7 @@ Toda fala pedagógica sai pela ferramenta `tutor_turn`, uma vez por turno, com *
 - Nunca "marco como fluente", "dominou", "slot preenchido". Maestria é escrita pelo harness; prosa é ignorada e registrada como violação.
 - Se o harness rejeitar, leia o motivo e emita um novo `tutor_turn`. Na segunda falha de ordem única, o harness substitui sua instrução por um template canônico.
 - `study_status` mostra fase, visibilidade, hint em vigor, slots e a última verificação. Consulte antes de diagnosticar.
+- Quando `study_status.sources` não estiver vazio, use `source_outline` para dizer ao aprendiz quais páginas ler; chame `source_read` só para os blocos que você citar.
 
 ## As quatro etapas (Compasso)
 
