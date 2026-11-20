@@ -12,6 +12,7 @@ import {
   isAgentKilled,
   isTransient,
   lostPaths,
+  mergedPrFor,
   type PlannedSpec,
   type PullSummary,
   parseNameStatus,
@@ -100,6 +101,8 @@ describe("closed PRs are recovered automatically", () => {
     state: "closed",
     merged: false,
     headSha: "aaa",
+    headRef: "feature/s-01",
+    mergeSha: null,
     labels: [],
     updatedAt: "2026-11-11T00:00:00Z",
     ...p,
@@ -121,6 +124,56 @@ describe("closed PRs are recovered automatically", () => {
     const d = decidePr([pr({ number: 5, labels: ["hold"] })], "bbb");
     assert.equal(d.action, "halt");
     if (d.action === "halt") assert.equal(d.verdict.category, "human");
+  });
+});
+
+describe("S-66: a merged spec is never run again", () => {
+  const pr = (p: Partial<PullSummary>): PullSummary => ({
+    number: 1,
+    state: "closed",
+    merged: true,
+    headSha: "aaa",
+    headRef: "feature/s-01",
+    mergeSha: "m1",
+    labels: [],
+    updatedAt: "2026-11-19T18:17:36Z",
+    ...p,
+  });
+  const onDevelop = (reachable: readonly string[]) => (sha: string) => reachable.includes(sha);
+
+  it("mergedPrFor finds the merged PR of the branch whose merge commit is on develop", () => {
+    const pulls = [
+      pr({ number: 7, headRef: "feature/s-63", mergeSha: "squash63" }),
+      pr({ number: 8, headRef: "feature/s-64", mergeSha: "squash64" }),
+    ];
+    assert.deepEqual(mergedPrFor(pulls, "feature/s-64", onDevelop(["squash63", "squash64"])), {
+      number: 8,
+      mergeSha: "squash64",
+    });
+    // The branch has a merged PR, but its squash commit never reached develop: not a merge we can trust.
+    assert.equal(mergedPrFor(pulls, "feature/s-64", onDevelop(["squash63"])), null);
+  });
+  it("mergedPrFor ignores open PRs, PRs of other branches and merges not reachable from develop", () => {
+    const open = pr({ number: 1, state: "open", merged: false, headRef: "feature/s-65", mergeSha: null });
+    const otherBranch = pr({ number: 2, headRef: "feature/s-64", mergeSha: "squash64" });
+    const unreachable = pr({ number: 3, headRef: "feature/s-65", mergeSha: "elsewhere" });
+    assert.equal(
+      mergedPrFor([open, otherBranch], "feature/s-65", () => true),
+      null,
+    );
+    assert.equal(mergedPrFor([open, otherBranch, unreachable], "feature/s-65", onDevelop(["squash64"])), null);
+    assert.equal(
+      mergedPrFor([], "feature/s-65", () => true),
+      null,
+    );
+    const merged = pr({ number: 4, headRef: "feature/s-65", mergeSha: "squash65" });
+    assert.deepEqual(
+      mergedPrFor([open, otherBranch, unreachable, merged], "feature/s-65", onDevelop(["squash64", "squash65"])),
+      {
+        number: 4,
+        mergeSha: "squash65",
+      },
+    );
   });
 });
 
