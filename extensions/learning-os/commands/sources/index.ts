@@ -5,10 +5,12 @@
  * here and one line below. No other lane and no root file changes.
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
+import { FIGURE_COMMAND, register as registerFigureCommand } from "./figure.ts";
 import { LIBRARY_COMMAND, register as registerLibraryCommand } from "./library.ts";
 
-export const SOURCES_COMMANDS: readonly string[] = [LIBRARY_COMMAND];
+export const SOURCES_COMMANDS: readonly string[] = [FIGURE_COMMAND, LIBRARY_COMMAND];
 
 export function registerSourcesCommands(rt: LearningOsRuntime): void {
+  registerFigureCommand(rt);
   registerLibraryCommand(rt);
 }

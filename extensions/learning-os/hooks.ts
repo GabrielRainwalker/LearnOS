@@ -11,10 +11,36 @@ import { type Harness, HarnessError } from "../../src/core/controller.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
+import { cleanupExports } from "./figure-exports.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { refreshUi } from "./widget.ts";
 
 const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
+
+/** The figures dir each runtime was last seen with, to clean a profile on switch. */
+const lastFiguresDir = new WeakMap<LearningOsRuntime, string>();
+
+/**
+ * S-61: while the harness reports the source hidden, learners cannot keep a
+ * temporary figure copy. The originals under `figures/<sourceId>/` stay.
+ */
+export function cleanupHiddenExports(rt: LearningOsRuntime): void {
+  if (!rt.session) return;
+  if (rt.session.harness.snapshot().sourceVisibility !== "hidden") return;
+  cleanupExports(rt.paths.figuresDir);
+}
+
+/**
+ * `/close` and `/profile` both call `rt.refreshUi`; `/figure`'s copies therefore
+ * disappear at the moment the source closes or the profile's figures dir
+ * changes.
+ */
+function cleanupBeforeRefresh(rt: LearningOsRuntime): void {
+  const previous = lastFiguresDir.get(rt);
+  if (previous !== undefined && previous !== rt.paths.figuresDir) cleanupExports(previous);
+  lastFiguresDir.set(rt, rt.paths.figuresDir);
+  cleanupHiddenExports(rt);
+}
 
 /**
  * S-44: while `vary`/`select_model` is authorized, the tutor sees the item the
@@ -45,6 +71,15 @@ function nextItemLines(state: ExerciseState, harness: Harness): string[] {
 }
 
 export function register(rt: LearningOsRuntime): void {
+  // S-61: every UI refresh first drops temporary exports if the source is
+  // hidden (after /close) or the profile changed (/profile).
+  lastFiguresDir.set(rt, rt.paths.figuresDir);
+  const refresh = rt.refreshUi;
+  rt.refreshUi = (ctx) => {
+    cleanupBeforeRefresh(rt);
+    refresh(ctx);
+  };
+
   // Veto: nothing that could show the source runs while the source is hidden.
   rt.pi.on("tool_call", async (event) => {
     if (!rt.session) return undefined;
@@ -55,6 +90,12 @@ export function register(rt: LearningOsRuntime): void {
         reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.`,
       };
     }
+    return undefined;
+  });
+
+  // S-61: an accepted tutor_turn may close the source; the copy goes with it.
+  rt.pi.on("tool_result", async () => {
+    cleanupHiddenExports(rt);
     return undefined;
   });
 
@@ -119,6 +160,8 @@ export function register(rt: LearningOsRuntime): void {
   });
 
   rt.pi.on("session_start", async (_event, ctx) => {
+    // A restart must not leave yesterday's temporary copies behind.
+    cleanupExports(rt.paths.figuresDir);
     refreshUi(rt, ctx);
     if (rt.session) return;
     const latest = rt.store.listExercises(1)[0];
