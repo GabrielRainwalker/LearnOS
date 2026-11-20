@@ -59,7 +59,7 @@ const EXPECTED_COMMANDS = [
   "library",
   "next",
 ];
-const EXPECTED_TOOLS = ["tutor_turn", "study_status", "source_read"];
+const EXPECTED_TOOLS = ["tutor_turn", "study_status", "source_read", "source_outline"];
 
 interface RegisteredCommandLike {
   invocationName: string;

@@ -15,6 +15,27 @@ function currentItemView(item: CurrentItem): {
   return { itemId: item.itemId, kind: item.kind, publicParameters: { ...item.publicParameters } };
 }
 
+/** One source named by the target; an unknown id stays listed as missing (S-67). */
+interface SourceView {
+  sourceId: string;
+  title?: string;
+  edition?: string;
+  missing?: true;
+}
+
+function sourcesView(rt: LearningOsRuntime, sourceIds: readonly string[] | undefined): SourceView[] {
+  if (sourceIds === undefined) return [];
+  return sourceIds.map((sourceId) => {
+    const source = rt.evidence.getSource(sourceId);
+    if (!source) return { sourceId, missing: true };
+    return {
+      sourceId,
+      ...(source.title === undefined ? {} : { title: source.title }),
+      ...(source.edition === undefined ? {} : { edition: source.edition }),
+    };
+  });
+}
+
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerTool({
     name: "study_status",
@@ -27,6 +48,7 @@ export function register(rt: LearningOsRuntime): void {
       const last = s.attempts.at(-1);
       const view = {
         target: s.target.statement,
+        sources: sourcesView(rt, s.target.sourceIds),
         currentItem: currentItemView(s.currentItem),
         retention: s.target.retention,
         phase: s.phase,
