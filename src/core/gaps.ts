@@ -82,6 +82,22 @@ export function openGaps(recurrences: readonly Recurrence[], events: readonly Ga
 }
 
 /**
+ * Open gaps (before) that are no longer open when recomputed (after) because a
+ * supporting attempt is now contest-upheld (S-74, decision D1). A gap of the
+ * same skill and diagnosis that is still open is never reported; neither is a
+ * gap the upheld attempt did not support.
+ */
+export function gapsClosedByContest(before: readonly Gap[], after: readonly Gap[], upheldAttemptId: string): Gap[] {
+  const openAfter = new Set(after.map(gapKey));
+  return before.filter((gap) => gap.attempts.includes(upheldAttemptId) && !openAfter.has(gapKey(gap)));
+}
+
+/** Gap identity: one open gap per skill and diagnosis. */
+function gapKey(gap: Gap): string {
+  return `${gap.skill}\u0000${gap.diagnosis}`;
+}
+
+/**
  * A target is blocked when a target in its `deps` closure (not the target
  * itself) has a skill with an open gap. Returns the gaps that block it, in
  * `gaps` order and without repeats; an empty array means it is free.
