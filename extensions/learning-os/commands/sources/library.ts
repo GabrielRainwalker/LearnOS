@@ -4,12 +4,16 @@
  * Import never reveals text: it notifies page and block counts only. The
  * corpus itself is hidden and served by `source_read` according to the phase
  * the harness already owns. Import and listing are allowed in any phase.
+ *
+ * S-61 adds `/library figures <sourceId>`: ids, ADR-009 class labels and
+ * locators only — never the image, in any phase.
  */
 import { resolve } from "node:path";
 
 import { type ImportReport, importPdf } from "../../../../src/ingestion/pdf-import.ts";
-import type { SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
+import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
+import { formatFigureLines } from "./figure.ts";
 
 export const LIBRARY_COMMAND = "library";
 
@@ -40,11 +44,21 @@ export function formatSourceLines(summaries: readonly SourceSummary[]): string[]
   );
 }
 
+/** The figures of one source, as `/library figures` shows them. */
+export function listSourceFigures(store: SqliteEvidenceStore, sourceId: string): FigureAsset[] {
+  return store.listAssets(sourceId);
+}
+
+export function formatFigureList(assets: readonly FigureAsset[]): string {
+  return assets.length > 0 ? formatFigureLines(assets).join("\n") : "Nenhuma figura nesta fonte.";
+}
+
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("library", {
     description:
-      "Importa um PDF como fonte (blocos verbatim, páginas e hash) ou lista as fontes: " +
-      '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]]',
+      "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes " +
+      "ou lista as figuras de uma fonte: " +
+      '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | /library figures <fonte>',
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -54,6 +68,15 @@ export function register(rt: LearningOsRuntime): void {
       }
 
       const [subcommand, ...rest] = tokens;
+      if (subcommand === "figures") {
+        const sourceId = rest[0];
+        if (!sourceId) {
+          ctx.ui.notify(USAGE, "error");
+          return;
+        }
+        ctx.ui.notify(formatFigureList(listSourceFigures(rt.evidence, sourceId)), "info");
+        return;
+      }
       if (subcommand !== "import") {
         ctx.ui.notify(USAGE, "error");
         return;
@@ -91,7 +114,8 @@ export function register(rt: LearningOsRuntime): void {
 }
 
 const USAGE =
-  'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] — ou /library para listar.';
+  'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
+  "/library figures <fonte> — ou /library para listar as fontes.";
 
 interface ImportArgs {
   path: string | null;
