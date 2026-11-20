@@ -9,6 +9,7 @@
       "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
       "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
       "discipline": "Cristalografia",
+      "skills": ["dhkl-cubic", "bragg-law", "two-theta"],
       "publicParameters": {
         "material": "Cu",
         "structure": "CFC",
@@ -25,6 +26,7 @@
       "requiredSlots": ["closed_production"],
       "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
       "discipline": "Cristalografia",
+      "skills": ["dhkl-cubic", "bragg-law", "two-theta"],
       "publicParameters": {
         "material": "Al",
         "structure": "CFC",
@@ -42,6 +44,8 @@
       "hiddenCues": ["Bragg", "nλ = 2d", "2d sen", "h² + k² + l²", "λ/(2d)", "λ/2d"],
       "discipline": "Cristalografia",
       "deps": ["ponder-bragg-2theta"],
+      "skills": ["dhkl-cubic", "bragg-law", "two-theta"],
+      "relations": [{ "kind": "application", "target": "ponder-bragg-2theta" }],
       "publicParameters": {
         "material": "Ni",
         "structure": "CFC",

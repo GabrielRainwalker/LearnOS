@@ -9,6 +9,7 @@
       "requiredSlots": ["closed_production"],
       "hiddenCues": [],
       "discipline": "Aritmética",
+      "skills": ["adicao-com-reagrupamento"],
       "publicParameters": {
         "addends": [5, 7, 2]
       }
@@ -20,10 +21,12 @@
       "requiredSlots": ["closed_production"],
       "hiddenCues": [],
       "discipline": "Aritmética",
+      "skills": ["adicao-com-reagrupamento"],
       "publicParameters": {
         "addends": [4, 9, 3]
       },
-      "lineage": { "from": "adicao-tres-grupos" }
+      "lineage": { "from": "adicao-tres-grupos" },
+      "relations": [{ "kind": "deepening", "target": "adicao-tres-grupos" }]
     },
     {
       "targetId": "adicao-tres-grupos-03",
@@ -32,10 +35,12 @@
       "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
       "hiddenCues": [],
       "discipline": "Aritmética",
+      "skills": ["adicao-com-reagrupamento"],
       "publicParameters": {
         "addends": [8, 6, 5]
       },
-      "lineage": { "from": "adicao-tres-grupos" }
+      "lineage": { "from": "adicao-tres-grupos" },
+      "relations": [{ "kind": "deepening", "target": "adicao-tres-grupos" }]
     }
   ],
   "courses": [
