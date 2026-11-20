@@ -161,15 +161,15 @@ describe("S-55 — migrations as files", () => {
 
     assert.deepEqual(
       learner.map((migration) => migration.version),
-      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4, 5, 6],
     );
     assert.deepEqual(
       learner.map((migration) => migration.name),
-      ["initial", "current-item", "persist-phase-and-taint", "attempt-exposure-and-sitting", "settings"],
+      ["initial", "current-item", "persist-phase-and-taint", "attempt-exposure-and-sitting", "settings", "gap-events"],
     );
-    assert.equal(learner.length, V200_SQL.length + 1);
+    assert.equal(learner.length, V200_SQL.length + 2);
 
-    // S-62 appended migration 5; the four v2.0.0 files must stay verbatim.
+    // S-62 appended migration 5 and S-72 migration 6; the four v2.0.0 files must stay verbatim.
     learner.slice(0, V200_SQL.length).forEach((migration, index) => {
       assert.deepEqual(
         statementLines(migration.sql),
@@ -325,7 +325,7 @@ describe("S-55 — migrations as files", () => {
     try {
       assert.deepEqual(
         pendingMigrations(db, "learner").map((migration) => migration.version),
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 6],
       );
 
       db.exec("CREATE TABLE migrations (version INTEGER PRIMARY KEY)");
@@ -334,7 +334,7 @@ describe("S-55 — migrations as files", () => {
       }
       assert.deepEqual(
         pendingMigrations(db, "learner").map((migration) => migration.version),
-        [3, 4, 5],
+        [3, 4, 5, 6],
       );
 
       // The learner bookkeeping is not evidence bookkeeping.

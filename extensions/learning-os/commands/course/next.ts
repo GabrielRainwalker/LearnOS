@@ -1,7 +1,9 @@
 /** `/next`: start the next eligible target of the chosen course (S-63). */
 import { nextTarget } from "../../../../src/core/course.ts";
+import { blockingGaps, type Gap } from "../../../../src/core/gaps.ts";
 import type { Course } from "../../../../src/core/types.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
+import { blockedReason, syncGaps } from "../../gaps-sync.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { startTarget } from "../study.ts";
 
@@ -46,7 +48,28 @@ export function register(rt: LearningOsRuntime): void {
         if (requested.courseId !== null) rt.store.setChosenCourse(course.courseId);
 
         const targets = new Map(catalog.targets.map((target) => [target.targetId, target]));
-        const decision = nextTarget(course, targets, rt.store.filledSlotsByTarget());
+        // S-72: a target whose deps closure carries an open gap is not eligible;
+        // every other target keeps following the course order.
+        const gaps = syncGaps(rt);
+        const blocking = new Map<string, Gap>();
+        for (const target of catalog.targets) {
+          const found = blockingGaps(target, catalog, gaps);
+          const gap = found[0];
+          if (gap) blocking.set(target.targetId, gap);
+        }
+
+        const blockedInCourse = course.targets
+          .filter((targetId) => blocking.has(targetId))
+          .map((targetId): { targetId: string; gap: Gap } => {
+            const gap = blocking.get(targetId);
+            if (!gap) throw new Error(`unreachable: '${targetId}' is not blocked`);
+            return { targetId, gap };
+          });
+        const eligibleCourse: Course = {
+          ...course,
+          targets: course.targets.filter((targetId) => !blocking.has(targetId)),
+        };
+        const decision = nextTarget(eligibleCourse, targets, rt.store.filledSlotsByTarget());
 
         if (decision.kind === "start") {
           const target = targets.get(decision.targetId);
@@ -58,7 +81,7 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
 
-        if (decision.kind === "course_done") {
+        if (decision.kind === "course_done" && blockedInCourse.length === 0) {
           ctx.ui.notify(
             `Learning_OS: percurso concluído — todos os alvos de '${course.courseId}' foram cumpridos.`,
             "info",
@@ -66,14 +89,21 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
 
-        const waiting = decision.waitingOn
-          .map((entry) =>
-            entry.missingDeps.length === 0
-              ? `  ${entry.targetId}: alvo ausente do catálogo`
-              : `  ${entry.targetId}: faltam ${entry.missingDeps.join(", ")}`,
-          )
-          .join("\n");
-        ctx.ui.notify(`Learning_OS: percurso bloqueado — nenhum alvo elegível agora:\n${waiting}`, "info");
+        const waiting =
+          decision.kind === "blocked"
+            ? decision.waitingOn.map((entry) =>
+                entry.missingDeps.length === 0
+                  ? `  ${entry.targetId}: alvo ausente do catálogo`
+                  : `  ${entry.targetId}: faltam ${entry.missingDeps.join(", ")}`,
+              )
+            : [];
+        const blocked = blockedInCourse.map(
+          (entry) => `  ${entry.targetId}: alvo bloqueado — ${blockedReason(entry.gap, catalog)}.`,
+        );
+        ctx.ui.notify(
+          `Learning_OS: percurso bloqueado — nenhum alvo elegível agora:\n${[...waiting, ...blocked].join("\n")}`,
+          "info",
+        );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         ctx.ui.notify(`Learning_OS: ${message}`, "error");

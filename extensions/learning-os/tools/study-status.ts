@@ -5,6 +5,7 @@ import { publicVerification } from "../../../src/core/leaks.ts";
 import { allowedActions, objectiveMet } from "../../../src/core/policy.ts";
 import { recurring } from "../../../src/core/recurrence.ts";
 import type { CurrentItem } from "../../../src/core/types.ts";
+import { syncGaps } from "../gaps-sync.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
 
 /** The learner-facing item view: only what the pack already made public (invariant 4). */
@@ -53,6 +54,9 @@ export function register(rt: LearningOsRuntime): void {
       const recurringView = recurring(rt.store.closedAttemptsForRecurrence())
         .filter((entry) => skills.has(entry.skill))
         .slice(0, 3);
+      // Open gaps on the current target's own skills (S-72). A gap in another
+      // target only enters the view through `/map` or the refusal of /study.
+      const gaps = syncGaps(rt).filter((gap) => skills.has(gap.skill));
       const view = {
         target: s.target.statement,
         sources: sourcesView(rt, s.target.sourceIds),
@@ -76,6 +80,9 @@ export function register(rt: LearningOsRuntime): void {
         // Recurring diagnoses on the current target's skills, as hypotheses
         // with their supporting attempts (S-70).
         recurring: recurringView,
+        // Confirmed gaps on the current target's own skills (S-72), with the
+        // attempts that support each one.
+        gaps,
         // Pending and decided contests: the tutor may read the justification and
         // propose a rationale, but the decision is recorded by the host.
         contests: rt.store.listContests(s.sessionId),

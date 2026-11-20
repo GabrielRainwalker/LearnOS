@@ -6,15 +6,16 @@
  * through the source visibility gate.
  *
  * Marks are `met` when `objectiveMet` (S-64) holds over
- * `filledSlotsByTarget()` (S-62); every other target is `open`. S-72 will pass
- * `gap` through the same pure `buildMap`.
+ * `filledSlotsByTarget()` (S-62); `gap` when the target or its `deps` closure
+ * touches an open gap (S-72); every other target is `open`.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-
+import { blockingGaps, type Gap } from "../../../../src/core/gaps.ts";
 import { buildMap, type MapMark, renderMap } from "../../../../src/core/map.ts";
 import { objectiveMet } from "../../../../src/core/policy.ts";
 import type { Course, SlotKind, Target } from "../../../../src/core/types.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
+import { syncGaps } from "../../gaps-sync.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const MAP_COMMAND = "map";
@@ -34,7 +35,7 @@ export function register(rt: LearningOsRuntime): void {
 
       try {
         const catalog = loadCatalogSet(rt.paths.catalogDir);
-        const marks = marksByTarget(catalog.targets, rt.store.filledSlotsByTarget());
+        const marks = marksByTarget(catalog.targets, rt.store.filledSlotsByTarget(), syncGaps(rt));
 
         if (requested.discipline !== null) {
           const selection = catalog.targets.filter((target) => target.discipline === requested.discipline);
@@ -76,13 +77,20 @@ export function register(rt: LearningOsRuntime): void {
   });
 }
 
-/** One mark per catalog target: met or open. `gap` is S-72's input. */
+/** One mark per catalog target: gap, met or open. */
 function marksByTarget(
   targets: readonly Target[],
   filled: ReadonlyMap<string, readonly SlotKind[]>,
+  gaps: readonly Gap[],
 ): Map<string, MapMark> {
   const marks = new Map<string, MapMark>();
   for (const target of targets) {
+    const own = gaps.some((gap) => target.skills?.includes(gap.skill) ?? false);
+    const dependant = blockingGaps(target, { targets }, gaps).length > 0;
+    if (own || dependant) {
+      marks.set(target.targetId, "gap");
+      continue;
+    }
     const slots = filled.get(target.targetId) ?? [];
     const met = objectiveMet(
       target,

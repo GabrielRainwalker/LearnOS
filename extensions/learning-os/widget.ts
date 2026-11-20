@@ -9,6 +9,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { allowedActions, objectiveMet } from "../../src/core/policy.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
+import { syncGaps } from "./gaps-sync.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 const KIND_PT_BR: Readonly<Record<string, string>> = {
@@ -54,6 +55,9 @@ export function stateLine(rt: LearningOsRuntime): string {
 
 /** Push the status line and the panel; a no-op without UI. */
 export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  // S-72: every refresh follows an attempt, a command or the session start, so
+  // this is where the gap log is brought up to date. It appends only openings.
+  const gaps = syncGaps(rt);
   if (!ctx.hasUI) return;
   ctx.ui.setStatus("learning-os", stateLine(rt));
   if (!rt.session) {
@@ -76,6 +80,13 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
     `NEXT  ${allowedActions(s.phase).join(" | ")}`,
     `LATER ${later}`,
   ];
+  // S-72: one warning line per open gap the current target itself touches.
+  const touched = new Set<string>();
+  for (const gap of gaps) {
+    if (!(s.target.skills ?? []).includes(gap.skill) || touched.has(gap.skill)) continue;
+    touched.add(gap.skill);
+    lines.push(`⚠ lacuna em ${gap.skill}`);
+  }
   if (objectiveMet(s.target, s.slots)) {
     const scheduled =
       s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";

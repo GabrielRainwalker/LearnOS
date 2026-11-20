@@ -8,6 +8,7 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { LearnerStore } from "../core/controller.ts";
+import type { GapEvent } from "../core/gaps.ts";
 import { isUnaided, taintedAtProduction } from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
@@ -432,6 +433,38 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       });
     }
     return closed;
+  }
+
+  // ---- gap events (S-72) ---------------------------------------------------
+
+  /**
+   * The append-only gap log, in the order it was written. Events are never
+   * updated or deleted (learner migration 0006 enforces it at the table too).
+   */
+  listGapEvents(): GapEvent[] {
+    return (
+      this.db
+        .prepare("SELECT at, kind, skill, diagnosis, reason, attempt_ids_json FROM gap_events ORDER BY id")
+        .all() as Row[]
+    ).map(
+      (row): GapEvent => ({
+        at: String(row["at"]),
+        kind: String(row["kind"]) as GapEvent["kind"],
+        skill: String(row["skill"]),
+        diagnosis: String(row["diagnosis"]) as GapEvent["diagnosis"],
+        reason: String(row["reason"]) as GapEvent["reason"],
+        attemptIds: JSON.parse(String(row["attempt_ids_json"])) as string[],
+      }),
+    );
+  }
+
+  /** Appends one event. There is deliberately no update or delete counterpart. */
+  appendGapEvent(event: GapEvent): void {
+    this.db
+      .prepare(
+        "INSERT INTO gap_events (at, kind, skill, diagnosis, reason, attempt_ids_json) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(event.at, event.kind, event.skill, event.diagnosis, event.reason, JSON.stringify(event.attemptIds));
   }
 
   // ---- contest history (S-08) ---------------------------------------------
