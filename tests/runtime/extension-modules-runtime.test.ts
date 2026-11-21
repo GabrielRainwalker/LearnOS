@@ -43,7 +43,7 @@ function loadNames(): Promise<NamesModule> {
  * later specs add (`backup` from S-56, `profile` from S-57, `note` from S-58,
  * `library` from S-59, `figure` from S-61, `next` from S-63, `map` from S-71,
  * `progress` from S-70, `remediate` from S-73, `usage` from S-78, `budget`
- * from S-80) in their registration order.
+ * from S-80, `explore` from S-82) in their registration order.
  */
 const EXPECTED_COMMANDS = [
   "study",
@@ -64,6 +64,7 @@ const EXPECTED_COMMANDS = [
   "remediate",
   "usage",
   "budget",
+  "explore",
 ];
 const EXPECTED_TOOLS = ["tutor_turn", "study_status", "source_read", "source_outline"];
 

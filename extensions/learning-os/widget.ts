@@ -11,6 +11,7 @@ import { allowedActions, objectiveMet } from "../../src/core/policy.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { budgetStatus } from "./budget-gate.ts";
+import { isExploring } from "./commands/adaptive/explore.ts";
 import { syncGaps } from "./gaps-sync.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -19,6 +20,9 @@ const KIND_PT_BR: Readonly<Record<string, string>> = {
   isomorph: "isomorfo",
   selection: "seleção",
 };
+
+/** S-82: the learner-facing line while free exploration is on. */
+export const EXPLORATION_LINE = "modo exploração — /explore stop para voltar";
 
 /** Compact `k=v` list for the widget; arrays keep their order (`hkl=1,1,1`). */
 function compactParameters(parameters: Readonly<Record<string, unknown>>): string {
@@ -50,6 +54,7 @@ function nowLine(state: ExerciseState): string {
 
 /** One line for the status bar: phase, visibility, hint and slot count. */
 export function stateLine(rt: LearningOsRuntime): string {
+  if (isExploring(rt)) return EXPLORATION_LINE;
   if (!rt.session) return "Learning_OS: sem alvo ativo. Use /study.";
   const s = rt.session.harness.snapshot();
   return `fase=${s.phase} · fonte=${s.sourceVisibility} · hint=${s.hintLevel} · slots=${s.slots.length}/${s.target.requiredSlots.length}`;
@@ -74,6 +79,13 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   // this is where the gap log is brought up to date. It appends only openings.
   const gaps = syncGaps(rt);
   if (!ctx.hasUI) return;
+  // S-82: free conversation has no exercise panel, only the mode line and the
+  // budget (S-80 applies there as usual).
+  if (isExploring(rt)) {
+    ctx.ui.setStatus("learning-os", EXPLORATION_LINE);
+    ctx.ui.setWidget("learning-os", [EXPLORATION_LINE, budgetLine(rt)]);
+    return;
+  }
   ctx.ui.setStatus("learning-os", stateLine(rt));
   if (!rt.session) {
     ctx.ui.setWidget("learning-os", [budgetLine(rt)]);

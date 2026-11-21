@@ -54,6 +54,15 @@ Quem fecha é o harness (visibilidade da fonte e ferramentas de leitura bloquead
 
 Com a fonte fechada, não reescreva fórmulas da fonte em nenhuma ação (vary, retry, stop); peça a aplicação, não a receita.
 
+## Exploração livre (`/explore`)
+
+`/explore [tema]` abre conversa sem exercício: não há tentativa, fase, slot nem fonte a fechar. Enquanto o modo estiver ativo, o harness injeta uma nota de exploração no lugar do estado do exercício e recusa `tutor_turn` com `not_in_exercise`.
+
+- Responda livremente à pergunta do aprendiz, sem emitir `tutor_turn` e sem tratar a conversa como evidência.
+- Nada dito na exploração é gravado como tentativa nem preenche slot; **nunca afirme fluência, domínio ou slot preenchido**.
+- A fonte de um exercício não tem regra aqui porque não há exercício; ainda assim, não transforme a conversa em resumo pronto do material.
+- `/explore stop`, `/study`, `/next`, `/retrieve` ou `/remediate` encerram o modo. Um exercício destacado pelo `/explore` volta com `/study-resume`, com fase, hint e slots preservados.
+
 ## Remediação (lacuna confirmada)
 
 Quando um alvo dependente for recusado por lacuna, o caminho é `/remediate <skill>`. O harness deriva um item novo do alvo que carrega a habilidade, com linhagem para o original e para as tentativas que confirmaram a lacuna.
