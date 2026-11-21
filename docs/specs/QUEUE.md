@@ -75,7 +75,7 @@
 | S-79 | Derivation pack: reconstructing a deduction step by step | blocked | — | true |
 | S-80 | Budget: per-session and per-month limits; a call that would exceed is refused before it starts | done | S-78 | true |
 | S-81 | `uat:bakeoff`: the same live scenarios across several models, one report, no winner chosen | review | — | false |
-| S-82 | `/explore`: free conversation, never inside a closed attempt | pending | — | true |
+| S-82 | `/explore`: free conversation, never inside a closed attempt | running | — | true |
 | S-83 | Per-phase routing chosen by the learner: phase → model and thinking | pending | S-80, S-81 | true |
 | S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | pending | S-80 | true |
 | S-85 | `/library review`: the learner approves, edits or rejects each proposal; approved ones become profile catalog | pending | S-84 | true |
