@@ -14,6 +14,7 @@ import { getPack } from "../../src/packs/registry.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
 import { cleanupExports } from "./figure-exports.ts";
+import { applyPhaseRoute } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { refreshUi } from "./widget.ts";
 
@@ -139,7 +140,10 @@ export function register(rt: LearningOsRuntime): void {
   });
 
   // Re-inject the structured state every turn. The transcript is not the state.
-  rt.pi.on("before_agent_start", async () => {
+  rt.pi.on("before_agent_start", async (_event, ctx) => {
+    // S-83: a routed phase picks its model before the request that starts it.
+    // With no session or in exploration there is no phase, so nothing switches.
+    if (!isExploring(rt)) await applyPhaseRoute(rt, ctx);
     // S-82: in exploration the exploration note replaces the exercise state.
     if (isExploring(rt)) {
       return {
