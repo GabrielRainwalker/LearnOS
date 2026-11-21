@@ -10,6 +10,7 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -153,6 +154,48 @@ export interface FigureAsset {
   claimIds?: readonly string[];
 }
 
+/** The extraction helper's confidence in a proposal, never a mastery judgement. */
+export type ProposalUncertainty = "low" | "medium" | "high";
+
+/** An import proposal is pending until the learner decides (S-85). */
+export type ProposalStatus = "pending" | "approved" | "rejected";
+
+export const PROPOSAL_UNCERTAINTIES: readonly ProposalUncertainty[] = ["low", "medium", "high"];
+export const PROPOSAL_STATUSES: readonly ProposalStatus[] = ["pending", "approved", "rejected"];
+
+/** One proposal to store. New proposals always start `pending`. */
+export interface ProposalInput {
+  proposalId: string;
+  sourceId: string;
+  /** Block ids the proposal rests on; at least one, all of `sourceId`. */
+  fromBlocks: readonly string[];
+  target: Target;
+  uncertainty: ProposalUncertainty;
+  /** Shown to the learner, never to the tutor. */
+  rationale: string;
+  /** The `provider/id` that produced the proposal. */
+  helperModel: string;
+}
+
+export interface ProposalRecord {
+  proposalId: string;
+  sourceId: string;
+  fromBlocks: string[];
+  target: Target;
+  uncertainty: ProposalUncertainty;
+  rationale: string;
+  status: ProposalStatus;
+  createdAt: string;
+  decidedAt: string | null;
+  helperModel: string;
+}
+
+/** Narrows `listProposals`; absent means every proposal. */
+export interface ProposalFilter {
+  sourceId?: string;
+  status?: ProposalStatus;
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -176,6 +219,10 @@ const CLAIM_RELATIONS: readonly ClaimRelation[] = [
 ];
 const CLAIM_AUTHORS: readonly ClaimAuthor[] = ["rule", "human", "model"];
 const SUPPORT_STRENGTHS: readonly SupportStrength[] = ["weak", "moderate", "strong"];
+
+const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
+         uncertainty, rationale, status, created_at, decided_at, helper_model
+  FROM proposals`;
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -459,6 +506,108 @@ export class SqliteEvidenceStore {
     return rows.map(hydrateAsset);
   }
 
+  /**
+   * Stores one import proposal as `pending`. A re-run of the same classification
+   * keeps the proposal's decision: an upsert refreshes the payload but never
+   * moves an approved or rejected proposal back to pending.
+   */
+  addProposal(input: ProposalInput): ProposalRecord {
+    requireNonEmpty(input.proposalId, "proposalId");
+    requireNonEmpty(input.sourceId, "sourceId");
+    requireNonEmpty(input.rationale, "rationale");
+    requireNonEmpty(input.helperModel, "helperModel");
+    assertOneOf(input.uncertainty, PROPOSAL_UNCERTAINTIES, "uncertainty");
+    this.requireSource(input.sourceId);
+
+    if (input.fromBlocks.length === 0) {
+      throw new EvidenceError("invalid_proposal", "a proposal must cite at least one block");
+    }
+    for (const blockId of input.fromBlocks) {
+      requireNonEmpty(blockId, "fromBlocks[]");
+      if (!this.getBlock(input.sourceId, blockId)) {
+        throw new EvidenceError(
+          "unknown_evidence",
+          `proposal '${input.proposalId}' cites '${input.sourceId}/${blockId}', which does not exist`,
+        );
+      }
+    }
+    if (typeof input.target !== "object" || input.target === null) {
+      throw new EvidenceError("invalid_proposal", "target must be an object");
+    }
+    requireNonEmpty(input.target.targetId, "target.targetId");
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO proposals
+           (proposal_id, source_id, kind, payload_json, from_blocks_json,
+            uncertainty, rationale, status, created_at, decided_at, helper_model)
+         VALUES (?, ?, 'target', ?, ?, ?, ?, 'pending', ?, NULL, ?)
+         ON CONFLICT(proposal_id) DO UPDATE SET
+           source_id = excluded.source_id,
+           payload_json = excluded.payload_json,
+           from_blocks_json = excluded.from_blocks_json,
+           uncertainty = excluded.uncertainty,
+           rationale = excluded.rationale,
+           helper_model = excluded.helper_model`,
+      )
+      .run(
+        input.proposalId,
+        input.sourceId,
+        JSON.stringify(input.target),
+        JSON.stringify(input.fromBlocks),
+        input.uncertainty,
+        input.rationale,
+        now,
+        input.helperModel,
+      );
+
+    const stored = this.getProposal(input.proposalId);
+    if (!stored) throw new EvidenceError("invalid_proposal", `proposal '${input.proposalId}' was not stored`);
+    return stored;
+  }
+
+  getProposal(proposalId: string): ProposalRecord | null {
+    const row = this.db.prepare(`${PROPOSAL_SELECT} WHERE proposal_id = ?`).get(proposalId);
+    return row ? hydrateProposal(row) : null;
+  }
+
+  /** Every proposal, or those of one source and/or one status, by creation order. */
+  listProposals(filter: ProposalFilter = {}): ProposalRecord[] {
+    const conditions: string[] = [];
+    const values: string[] = [];
+    if (filter.sourceId !== undefined) {
+      conditions.push("source_id = ?");
+      values.push(filter.sourceId);
+    }
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, PROPOSAL_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const where = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const rows = this.db.prepare(`${PROPOSAL_SELECT}${where} ORDER BY rowid`).all(...values) as Row[];
+    return rows.map(hydrateProposal);
+  }
+
+  /**
+   * Records the learner's decision (S-85). A proposal that is already decided
+   * may still be changed; setting it back to `pending` clears `decided_at`.
+   */
+  setProposalStatus(proposalId: string, status: ProposalStatus): ProposalRecord {
+    const proposal = this.getProposal(proposalId);
+    if (!proposal) {
+      throw new EvidenceError("unknown_proposal", `proposal '${proposalId}' does not exist`);
+    }
+    assertOneOf(status, PROPOSAL_STATUSES, "status");
+    const decidedAt = status === "pending" ? null : new Date().toISOString();
+
+    this.db
+      .prepare("UPDATE proposals SET status = ?, decided_at = ? WHERE proposal_id = ?")
+      .run(status, decidedAt, proposalId);
+    return { ...proposal, status, decidedAt };
+  }
+
   close(): void {
     this.db.close();
   }
@@ -631,6 +780,22 @@ function hydrateAsset(row: Row): FigureAsset {
     ...(claimIds === null || claimIds === undefined
       ? {}
       : { claimIds: JSON.parse(String(claimIds)) as readonly string[] }),
+  };
+}
+
+function hydrateProposal(row: Row): ProposalRecord {
+  const decidedAt = row["decided_at"];
+  return {
+    proposalId: String(row["proposal_id"]),
+    sourceId: String(row["source_id"]),
+    fromBlocks: JSON.parse(String(row["from_blocks_json"])) as string[],
+    target: JSON.parse(String(row["payload_json"])) as Target,
+    uncertainty: String(row["uncertainty"]) as ProposalUncertainty,
+    rationale: String(row["rationale"]),
+    status: String(row["status"]) as ProposalStatus,
+    createdAt: String(row["created_at"]),
+    decidedAt: decidedAt === null || decidedAt === undefined ? null : String(decidedAt),
+    helperModel: String(row["helper_model"]),
   };
 }
 
