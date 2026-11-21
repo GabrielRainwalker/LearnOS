@@ -91,7 +91,7 @@ export function refusalNotice(decision: BudgetDecision): string {
 }
 
 function warnOnce(rt: LearningOsRuntime, status: BudgetStatus, task: UsageRecord["task"]): void {
-  if (status.decision.warn === null) return;
+  if (!status.decision.allowed || status.decision.warn === null) return;
   const period: BudgetPeriod = status.decision.warn === "session_80" ? "session" : "month";
   const key = `${rt.session?.harness.snapshot().sessionId ?? "no-exercise"}:${period}`;
   const seen = warned.get(rt) ?? new Set<string>();
