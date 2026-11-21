@@ -34,6 +34,20 @@
         { "id": "glm-5.3-flash", "name": "GLM-5.3 Flash (Go)", "reasoning": true, "input": ["text"] },
         { "id": "kimi-k2.7-code", "name": "Kimi K2.7 Code (Go)", "reasoning": true, "input": ["text"] }
       ]
+    },
+    "openai": {
+      "baseUrl": "https://api.openai.com/v1",
+      "api": "openai-responses",
+      "apiKey": "$OPENAI_API_KEY",
+      "models": [
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1 Sol (OpenAI)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 0 }
+        }
+      ]
     }
   }
 }
