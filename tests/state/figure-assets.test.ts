@@ -305,7 +305,7 @@ describe("S-60 — figure assets", () => {
             .prepare("SELECT version FROM evidence_migrations ORDER BY version")
             .all()
             .map((row) => Number(row["version"])),
-          [1, 2, 3],
+          [1, 2, 3, 4],
         );
         const table = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'assets'").get();
         assert.ok(table, "the assets table exists");

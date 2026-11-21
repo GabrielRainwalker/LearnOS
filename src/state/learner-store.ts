@@ -7,7 +7,12 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
+import type { GapEvent } from "../core/gaps.ts";
+import { isUnaided, taintedAtProduction } from "../core/policy.ts";
+import type { RecurrenceAttempt } from "../core/recurrence.ts";
+import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
 import type {
   Attempt,
@@ -25,6 +30,8 @@ import type {
   Violation,
   ViolationCode,
 } from "../core/types.ts";
+import type { UsageRecord, UsageTotals, UsageTotalsQuery } from "../core/usage.ts";
+import { dayKey, monthKey } from "../core/usage.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -58,6 +65,10 @@ const ATTEMPT_COLUMNS =
 
 /** Settings key of the course chosen by the learner (S-62). */
 const CHOSEN_COURSE_KEY = "chosen_course";
+
+/** Budget settings (S-80); a missing key means the default of that period. */
+const BUDGET_SESSION_KEY = "budget.sessionUsd";
+const BUDGET_MONTH_KEY = "budget.monthUsd";
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore {
   private readonly db: DatabaseSync;
@@ -376,6 +387,316 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     return byTarget;
   }
 
+  // ---- budget settings and events (S-80) -----------------------------------
+
+  /** The limits stored in `settings`; a missing or invalid key means the default. */
+  getBudgetLimits(): BudgetLimits {
+    return {
+      sessionUsd: this.budgetSetting(BUDGET_SESSION_KEY, DEFAULT_LIMITS.sessionUsd),
+      monthUsd: this.budgetSetting(BUDGET_MONTH_KEY, DEFAULT_LIMITS.monthUsd),
+    };
+  }
+
+  /** Writes both keys together, so a half-applied change never reaches a check. */
+  setBudgetLimits(limits: BudgetLimits): void {
+    withTransaction(this.db, () => {
+      const write = this.db.prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      );
+      write.run(BUDGET_SESSION_KEY, String(limits.sessionUsd));
+      write.run(BUDGET_MONTH_KEY, String(limits.monthUsd));
+    });
+  }
+
+  /** Appends one audit event. There is deliberately no update or delete counterpart. */
+  appendBudgetEvent(event: BudgetEvent): void {
+    this.db
+      .prepare(
+        `INSERT INTO budget_events (at, kind, period, spent_usd, limit_usd, detail)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(event.at, event.kind, event.period, event.spentUsd, event.limitUsd, event.detail);
+  }
+
+  /** The append-only audit log, in the order it was written. */
+  listBudgetEvents(): BudgetEvent[] {
+    return (
+      this.db
+        .prepare("SELECT at, kind, period, spent_usd, limit_usd, detail FROM budget_events ORDER BY id")
+        .all() as Row[]
+    ).map(
+      (row): BudgetEvent => ({
+        at: String(row["at"]),
+        kind: String(row["kind"]) as BudgetEvent["kind"],
+        period: String(row["period"]) as BudgetEvent["period"],
+        spentUsd: row["spent_usd"] === null ? null : Number(row["spent_usd"]),
+        limitUsd: row["limit_usd"] === null ? null : Number(row["limit_usd"]),
+        detail: row["detail"] === null ? null : String(row["detail"]),
+      }),
+    );
+  }
+
+  private budgetSetting(key: string, fallback: number): number {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
+    if (row === undefined) return fallback;
+    const value = Number(row["value"]);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+  }
+
+  // ---- model usage ledger (S-78) -------------------------------------------
+
+  /** Appends one assistant message. There is deliberately no update or delete counterpart. */
+  recordModelUsage(record: UsageRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO model_usage
+           (at, session_id, task, provider, model, input_tokens, output_tokens,
+            cache_read_tokens, cache_write_tokens, cost_usd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.at,
+        record.sessionId,
+        record.task,
+        record.provider,
+        record.model,
+        record.inputTokens,
+        record.outputTokens,
+        record.cacheReadTokens,
+        record.cacheWriteTokens,
+        record.costUsd,
+      );
+  }
+
+  /**
+   * Totals over the ledger, narrowed by session, local day and local month.
+   * Day and month are compared in `timeZone`, so a request late at night in
+   * São Paulo belongs to the learner's day even though its `at` is the next
+   * UTC day.
+   */
+  usageTotals(query: UsageTotalsQuery, timeZone: string): UsageTotals {
+    const rows = this.db
+      .prepare("SELECT at, session_id, input_tokens, output_tokens, cost_usd FROM model_usage ORDER BY id")
+      .all() as Row[];
+
+    const totals: UsageTotals = {
+      requests: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      unpricedRequests: 0,
+    };
+    for (const row of rows) {
+      const at = String(row["at"]);
+      const rowSessionId = row["session_id"] === null ? null : String(row["session_id"]);
+      if (query.sessionId !== undefined && rowSessionId !== query.sessionId) continue;
+      if (query.day !== undefined && dayKey(at, timeZone) !== query.day) continue;
+      if (query.month !== undefined && monthKey(at, timeZone) !== query.month) continue;
+
+      totals.requests += 1;
+      totals.inputTokens += Number(row["input_tokens"]);
+      totals.outputTokens += Number(row["output_tokens"]);
+      if (row["cost_usd"] === null || row["cost_usd"] === undefined) {
+        totals.unpricedRequests += 1;
+      } else {
+        totals.costUsd += Number(row["cost_usd"]);
+      }
+    }
+    // Binary floating point would otherwise turn 0.01 + 0.005 into 0.015000…1.
+    totals.costUsd = Math.round(totals.costUsd * 1e12) / 1e12;
+    return totals;
+  }
+
+  // ---- recurrence (S-70) ---------------------------------------------------
+
+  /**
+   * Every attempt produced in a closed phase (`ClosedAttempt` or `Vary`), with
+   * the skills its target carried at that time. `unaided` follows the same rule
+   * as slot crediting — hint `none`/`H0` and an item not tainted at production —
+   * and `contestedUpheld` comes from the append-only contest log (S-08).
+   */
+  closedAttemptsForRecurrence(): RecurrenceAttempt[] {
+    const rows = this.db
+      .prepare(
+        `SELECT attempts.attempt_id, attempts.session_id, attempts.phase, attempts.item_id,
+                attempts.production, attempts.values_json, attempts.source_visibility,
+                attempts.hint_level, attempts.verification_json, attempts.diagnosis,
+                attempts.item_tainted_at_production, attempts.retrieval_session_id,
+                attempts.created_at, exercises.target_json
+           FROM attempts
+           JOIN exercises ON exercises.session_id = attempts.session_id
+          ORDER BY attempts.session_id, attempts.rowid`,
+      )
+      .all() as Row[];
+
+    const bySession = new Map<string, { target: Target; attempts: Attempt[] }>();
+    for (const row of rows) {
+      const sessionId = String(row["session_id"]);
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      const bucket = bySession.get(sessionId) ?? { target, attempts: [] };
+      bucket.attempts.push(hydrateAttempt(row, sessionId, target.targetId));
+      bySession.set(sessionId, bucket);
+    }
+
+    const upheld = new Set(
+      (this.db.prepare("SELECT attempt_id FROM contests WHERE outcome = 'upheld'").all() as Row[]).map((row) =>
+        String(row["attempt_id"]),
+      ),
+    );
+
+    const closed: RecurrenceAttempt[] = [];
+    for (const [sessionId, bucket] of bySession) {
+      bucket.attempts.forEach((attempt, index) => {
+        if (attempt.phase !== "ClosedAttempt" && attempt.phase !== "Vary") return;
+        closed.push({
+          attemptId: attempt.attemptId,
+          sessionId,
+          targetId: bucket.target.targetId,
+          skills: bucket.target.skills ?? [],
+          diagnosis: attempt.diagnosis ?? null,
+          unaided: isUnaided(attempt.hintLevel) && !taintedAtProduction(bucket.attempts, index),
+          contestedUpheld: upheld.has(attempt.attemptId),
+          at: attempt.createdAt,
+        });
+      });
+    }
+    return closed;
+  }
+
+  // ---- gap events (S-72) ---------------------------------------------------
+
+  /**
+   * The append-only gap log, in the order it was written. Events are never
+   * updated or deleted (learner migration 0006 enforces it at the table too).
+   */
+  listGapEvents(): GapEvent[] {
+    return (
+      this.db
+        .prepare("SELECT at, kind, skill, diagnosis, reason, attempt_ids_json FROM gap_events ORDER BY id")
+        .all() as Row[]
+    ).map(
+      (row): GapEvent => ({
+        at: String(row["at"]),
+        kind: String(row["kind"]) as GapEvent["kind"],
+        skill: String(row["skill"]),
+        diagnosis: String(row["diagnosis"]) as GapEvent["diagnosis"],
+        reason: String(row["reason"]) as GapEvent["reason"],
+        attemptIds: JSON.parse(String(row["attempt_ids_json"])) as string[],
+      }),
+    );
+  }
+
+  /** Appends one event. There is deliberately no update or delete counterpart. */
+  appendGapEvent(event: GapEvent): void {
+    this.db
+      .prepare(
+        "INSERT INTO gap_events (at, kind, skill, diagnosis, reason, attempt_ids_json) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(event.at, event.kind, event.skill, event.diagnosis, event.reason, JSON.stringify(event.attemptIds));
+  }
+
+  // ---- remediations (S-73) -------------------------------------------------
+
+  /** Every remediation ever opened, in insertion order. */
+  listRemediations(): RemediationRecord[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT remediation_id, skill, diagnosis, from_target_id, derived_json, gap_attempt_ids_json,
+                  session_id, status, opened_at, closed_at
+             FROM remediations
+            ORDER BY rowid`,
+        )
+        .all() as Row[]
+    ).map(hydrateRemediation);
+  }
+
+  /** One remediation by id, or null when it was never opened. */
+  getRemediation(remediationId: string): RemediationRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT remediation_id, skill, diagnosis, from_target_id, derived_json, gap_attempt_ids_json,
+                session_id, status, opened_at, closed_at
+           FROM remediations
+          WHERE remediation_id = ?`,
+      )
+      .get(remediationId);
+    return row ? hydrateRemediation(row) : null;
+  }
+
+  /** Inserts a remediation or replaces the open one with the same id. */
+  saveRemediation(remediation: RemediationRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO remediations
+           (remediation_id, skill, diagnosis, from_target_id, derived_json, gap_attempt_ids_json,
+            session_id, status, opened_at, closed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(remediation_id) DO UPDATE SET
+           skill = excluded.skill,
+           diagnosis = excluded.diagnosis,
+           from_target_id = excluded.from_target_id,
+           derived_json = excluded.derived_json,
+           gap_attempt_ids_json = excluded.gap_attempt_ids_json,
+           session_id = excluded.session_id,
+           status = excluded.status,
+           opened_at = excluded.opened_at,
+           closed_at = excluded.closed_at`,
+      )
+      .run(
+        remediation.remediationId,
+        remediation.skill,
+        remediation.diagnosis,
+        remediation.fromTargetId,
+        JSON.stringify(remediation.derived),
+        JSON.stringify(remediation.gapAttemptIds),
+        remediation.sessionId,
+        remediation.status,
+        remediation.openedAt,
+        remediation.closedAt,
+      );
+  }
+
+  /**
+   * Marks a remediation passed. The derived target and the supporting gap
+   * attempts are evidence and stay exactly as stored; only the lifecycle
+   * columns change, and only from `open`.
+   */
+  markRemediationPassed(remediationId: string, closedAt: string): void {
+    this.db
+      .prepare(
+        `UPDATE remediations
+            SET status = 'passed', closed_at = ?
+          WHERE remediation_id = ? AND status = 'open'`,
+      )
+      .run(closedAt, remediationId);
+  }
+
+  /**
+   * Every item id the learner attempted on `targetId`, across all sessions,
+   * including items derived from it (a remediation microlesson).
+   */
+  attemptedItemIds(targetId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT exercises.target_json AS target_json, attempts.item_id AS item_id
+           FROM attempts
+           JOIN exercises ON exercises.session_id = attempts.session_id
+          ORDER BY attempts.rowid`,
+      )
+      .all() as Row[];
+
+    const ids = new Set<string>();
+    for (const row of rows) {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      if (target.targetId === targetId || target.lineage?.from === targetId) {
+        ids.add(String(row["item_id"]));
+      }
+    }
+    return [...ids];
+  }
+
   // ---- contest history (S-08) ---------------------------------------------
 
   saveContest(contest: Contest): void {
@@ -437,6 +758,21 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       archived: Number(row["archived"]) !== 0,
     };
   }
+}
+
+function hydrateRemediation(row: Row): RemediationRecord {
+  return {
+    remediationId: String(row["remediation_id"]),
+    skill: String(row["skill"]),
+    diagnosis: String(row["diagnosis"]) as RemediationRecord["diagnosis"],
+    fromTargetId: String(row["from_target_id"]),
+    derived: JSON.parse(String(row["derived_json"])) as RemediationRecord["derived"],
+    gapAttemptIds: JSON.parse(String(row["gap_attempt_ids_json"])) as string[],
+    sessionId: String(row["session_id"]),
+    status: String(row["status"]) as RemediationStatus,
+    openedAt: String(row["opened_at"]),
+    closedAt: row["closed_at"] === null ? null : String(row["closed_at"]),
+  };
 }
 
 function hydrateContest(row: Row): Contest {

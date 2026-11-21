@@ -60,6 +60,26 @@
 | S-64 | Explicit stop criterion: the objective is met, the widget says so | done | S-54 | true |
 | S-65 | V2.1 in `uat:auto`: scenario manifest, an end-to-end study day, human item H5 | done | S-58, S-61, S-63, S-64 | false |
 | S-66 | A merged spec is never run again: done is recorded before the state is dropped | done | — | false |
+| S-67 | The tutor knows the target's sources: `study_status.sources` and a `source_outline` tool | done | — | true |
+| S-68 | The `context` hook hides by kind: `details.learningOsHidden` | done | — | true |
+| S-69 | Transversal skills and typed relations in the catalog | done | — | true |
+| S-70 | Recurring errors per skill, as a revisable hypothesis; `/progress` | done | S-69, S-67 | true |
+| S-71 | `/map`: the prerequisite tree of a course or discipline, in text | done | S-69 | true |
+| S-72 | Confirmed gap and pedagogical block, with free exploration everywhere else | done | S-70, S-71 | true |
+| S-73 | Remediation: a derived microlesson and a closed retest that closes the gap | done | S-72 | true |
+| S-74 | An upheld contest re-evaluates the gap and the block, without erasing history | done | S-72 | true |
+| S-75 | V2.2 in `uat:auto`: scenarios 10.x–12.x and human item H6 | done | S-68, S-71, S-73, S-74 | false |
+| S-76 | `src/core` imports nothing outside itself | done | — | true |
+| S-77 | A closed gap reopens only on fresh evidence | done | — | true |
+| S-78 | Cost ledger: every model call recorded per profile, session and day | done | — | true |
+| S-79 | Derivation pack: reconstructing a deduction step by step | done | — | true |
+| S-80 | Budget: per-session and per-month limits; a call that would exceed is refused before it starts | done | S-78 | true |
+| S-81 | `uat:bakeoff`: the same live scenarios across several models, one report, no winner chosen | done | — | false |
+| S-82 | `/explore`: free conversation, never inside a closed attempt | done | — | true |
+| S-83 | Per-phase routing chosen by the learner: phase → model and thinking | done | S-80, S-81 | true |
+| S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | done | S-80 | true |
+| S-85 | `/library review`: the learner approves, edits or rejects each proposal; approved ones become profile catalog | done | S-84 | true |
+| S-86 | V2.3 in `uat:auto`: scenarios 13.x–15.x and human item H7 | done | S-76, S-77, S-79, S-82, S-83, S-85 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -74,3 +94,7 @@ Done: M0 scaffold (core types, policy, controller, crystallography pack, ponder 
 Regularization order (audit 2026-11-11, `LEARN_OS/Learning_OS_v2_Auditoria_2026-11-11.md`, plan R0–R11): PR #13 (complete lockfile) and PR #14 (pipeline fixes) are merged by a human before any spec runs. S-12 (Biome reformat) runs first and is merged by a human before any other spec runs, so every later spec is written on formatted code (its first PR, #16, was built before #13/#14 and was closed; restart with `npm run queue -- clean S-12`). Then S-13 → S-14 → S-15 → S-16 → S-17 → S-18, with S-19 after S-15 and S-20 after S-17 in parallel. The chain is serial on purpose: S-14…S-18 all edit `src/core/controller.ts`. S-14 owns the only migration of the batch (version 3).
 
 S-10 is `superseded`: only its lockfile reached develop (integrator stash was never restored); S-12 re-lands it. S-01 and S-09 acceptance (the four skipped runtime tests) has no passing evidence on develop until S-13 is green.
+
+V2.2 (2026-11-19, `docs/plans/learning-os-v2.2.md`): S-67…S-75 in five waves. Wave 0 (S-67, S-68, S-69) shares no file. The new command lane is `commands/adaptive/` (S-67). Reserved migrations: learner 0006 = S-72, 0007 = S-73. S-73 and S-74 both edit `extensions/learning-os/gaps-sync.ts`; S-53 serializes them. Only S-75 is `auto-merge: false`. Decisions D1–D3 are in the plan §6.
+
+V2.3 (2026-11-20, `docs/plans/learning-os-v2.3.md`): S-76…S-86. Wave 0 holds S-76, S-77, S-78, S-79 and S-81. Reserved migrations: learner 0008 = S-78, 0009 = S-80; evidence 0004 = S-84. S-82 overlaps S-78, S-80 and S-83 in the extension; S-53 serializes them. S-81 and S-86 are `auto-merge: false`. Decisions E1–E4 are in the plan §5.

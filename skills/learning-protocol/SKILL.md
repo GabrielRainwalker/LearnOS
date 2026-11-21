@@ -15,6 +15,7 @@ Toda fala pedagógica sai pela ferramenta `tutor_turn`, uma vez por turno, com *
 - Nunca "marco como fluente", "dominou", "slot preenchido". Maestria é escrita pelo harness; prosa é ignorada e registrada como violação.
 - Se o harness rejeitar, leia o motivo e emita um novo `tutor_turn`. Na segunda falha de ordem única, o harness substitui sua instrução por um template canônico.
 - `study_status` mostra fase, visibilidade, hint em vigor, slots e a última verificação. Consulte antes de diagnosticar.
+- Quando `study_status.sources` não estiver vazio, use `source_outline` para dizer ao aprendiz quais páginas ler; chame `source_read` só para os blocos que você citar.
 
 ## As quatro etapas (Compasso)
 
@@ -52,6 +53,25 @@ Se não dá para classificar em dez segundos, a tentativa foi curta ou foi feita
 Quem fecha é o harness (visibilidade da fonte e ferramentas de leitura bloqueadas, inclusive no seu contexto). Você não pede "não olhe"; você emite `attempt`/`retry`/`vary` e o harness fecha. Ler ≠ saber. Acompanhar ≠ produzir.
 
 Com a fonte fechada, não reescreva fórmulas da fonte em nenhuma ação (vary, retry, stop); peça a aplicação, não a receita.
+
+## Exploração livre (`/explore`)
+
+`/explore [tema]` abre conversa sem exercício: não há tentativa, fase, slot nem fonte a fechar. Enquanto o modo estiver ativo, o harness injeta uma nota de exploração no lugar do estado do exercício e recusa `tutor_turn` com `not_in_exercise`.
+
+- Responda livremente à pergunta do aprendiz, sem emitir `tutor_turn` e sem tratar a conversa como evidência.
+- Nada dito na exploração é gravado como tentativa nem preenche slot; **nunca afirme fluência, domínio ou slot preenchido**.
+- A fonte de um exercício não tem regra aqui porque não há exercício; ainda assim, não transforme a conversa em resumo pronto do material.
+- `/explore stop`, `/study`, `/next`, `/retrieve` ou `/remediate` encerram o modo. Um exercício destacado pelo `/explore` volta com `/study-resume`, com fase, hint e slots preservados.
+
+## Remediação (lacuna confirmada)
+
+Quando um alvo dependente for recusado por lacuna, o caminho é `/remediate <skill>`. O harness deriva um item novo do alvo que carrega a habilidade, com linhagem para o original e para as tentativas que confirmaram a lacuna.
+
+- Conduza um **Input curto** sobre a habilidade (o mínimo para tentar), depois feche a fonte.
+- O reteste é uma **execução fechada normal**: sem fonte, sem hint. Não peça para o aprendiz "lembrar" nem reescreva a fórmula.
+- Se o reteste passar, o harness grava o evento de fechamento e libera o bloco. Não anuncie maestria: o slot é do harness.
+- Se falhar, a lacuna continua aberta. O aprendiz pode tentar de novo na mesma sessão ou abrir outra remediação, que deriva um item novo.
+- Você não escreve a microlição como material: o item vem do pack, com parâmetros do pack.
 
 ## O que a IA faz e não faz nesta sessão
 

@@ -6,9 +6,14 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { formatLimit, formatUsd } from "../../src/core/budget.ts";
 import { allowedActions, objectiveMet } from "../../src/core/policy.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
+import { budgetStatus } from "./budget-gate.ts";
+import { isExploring } from "./commands/adaptive/explore.ts";
+import { syncGaps } from "./gaps-sync.ts";
+import { routingLine } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 const KIND_PT_BR: Readonly<Record<string, string>> = {
@@ -16,6 +21,9 @@ const KIND_PT_BR: Readonly<Record<string, string>> = {
   isomorph: "isomorfo",
   selection: "seleção",
 };
+
+/** S-82: the learner-facing line while free exploration is on. */
+export const EXPLORATION_LINE = "modo exploração — /explore stop para voltar";
 
 /** Compact `k=v` list for the widget; arrays keep their order (`hkl=1,1,1`). */
 function compactParameters(parameters: Readonly<Record<string, unknown>>): string {
@@ -47,17 +55,41 @@ function nowLine(state: ExerciseState): string {
 
 /** One line for the status bar: phase, visibility, hint and slot count. */
 export function stateLine(rt: LearningOsRuntime): string {
+  if (isExploring(rt)) return EXPLORATION_LINE;
   if (!rt.session) return "Learning_OS: sem alvo ativo. Use /study.";
   const s = rt.session.harness.snapshot();
   return `fase=${s.phase} · fonte=${s.sourceVisibility} · hint=${s.hintLevel} · slots=${s.slots.length}/${s.target.requiredSlots.length}`;
 }
 
+/**
+ * S-80: spent and limit for the session and the month. `⚠` marks the 80 %
+ * warning and `⛔` a refusal; the amounts themselves stay two-place decimals.
+ */
+function budgetLine(rt: LearningOsRuntime): string {
+  const status = budgetStatus(rt);
+  const mark = status.decision.allowed ? (status.decision.warn === null ? "" : " ⚠") : " ⛔";
+  return (
+    `orçamento: US$ ${formatUsd(status.spent.sessionUsd)} / ${formatLimit(status.limits.sessionUsd)} sessão · ` +
+    `US$ ${formatUsd(status.spent.monthUsd)} / ${formatLimit(status.limits.monthUsd)} mês${mark}`
+  );
+}
+
 /** Push the status line and the panel; a no-op without UI. */
 export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  // S-72: every refresh follows an attempt, a command or the session start, so
+  // this is where the gap log is brought up to date. It appends only openings.
+  const gaps = syncGaps(rt);
   if (!ctx.hasUI) return;
+  // S-82: free conversation has no exercise panel, only the mode line and the
+  // budget (S-80 applies there as usual).
+  if (isExploring(rt)) {
+    ctx.ui.setStatus("learning-os", EXPLORATION_LINE);
+    ctx.ui.setWidget("learning-os", [EXPLORATION_LINE, budgetLine(rt)]);
+    return;
+  }
   ctx.ui.setStatus("learning-os", stateLine(rt));
   if (!rt.session) {
-    ctx.ui.setWidget("learning-os", []);
+    ctx.ui.setWidget("learning-os", [budgetLine(rt)]);
     return;
   }
   const s = rt.session.harness.snapshot();
@@ -76,10 +108,22 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
     `NEXT  ${allowedActions(s.phase).join(" | ")}`,
     `LATER ${later}`,
   ];
+  // S-72: one warning line per open gap the current target itself touches.
+  const touched = new Set<string>();
+  for (const gap of gaps) {
+    if (!(s.target.skills ?? []).includes(gap.skill) || touched.has(gap.skill)) continue;
+    touched.add(gap.skill);
+    lines.push(`⚠ lacuna em ${gap.skill}`);
+  }
   if (objectiveMet(s.target, s.slots)) {
     const scheduled =
       s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";
     lines.push(`✓ objetivo cumprido — /next para seguir${scheduled}`);
   }
+  // S-83: the routed model, marked `(manual)` while a /model change outlives
+  // the route in this phase.
+  const routed = routingLine(rt, ctx);
+  if (routed !== null) lines.push(routed);
+  lines.push(budgetLine(rt));
   ctx.ui.setWidget("learning-os", lines);
 }

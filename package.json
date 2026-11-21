@@ -33,6 +33,7 @@
     "queue": "node --import tsx scripts/scheduler.ts",
     "uat:auto": "node --import tsx scripts/uat/run-auto.ts",
     "uat:live": "node --import tsx scripts/uat/run-live.ts",
+    "uat:bakeoff": "node --import tsx scripts/uat/bakeoff.ts",
     "uat:report": "node --import tsx scripts/uat/report.ts",
     "pipeline:sim": "node --experimental-strip-types --no-warnings scripts/pipeline-sim/run.ts",
     "pipeline:sandbox": "node --experimental-strip-types --no-warnings scripts/pipeline-sim/sandbox.ts"

@@ -8,6 +8,7 @@
  * The three lane lists stay out of this file (V2.1 §3): a lane adds its command
  * to its own `index.ts` without editing a file the other lanes also edit.
  */
+import { ADAPTIVE_COMMANDS } from "./adaptive/index.ts";
 import { COURSE_COMMANDS } from "./course/index.ts";
 import { DATA_COMMANDS } from "./data/index.ts";
 import { SOURCES_COMMANDS } from "./sources/index.ts";
@@ -28,4 +29,5 @@ export const LEARNING_OS_COMMANDS: readonly string[] = [
   ...DATA_COMMANDS,
   ...SOURCES_COMMANDS,
   ...COURSE_COMMANDS,
+  ...ADAPTIVE_COMMANDS,
 ];

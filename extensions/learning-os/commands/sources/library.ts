@@ -7,13 +7,24 @@
  *
  * S-61 adds `/library figures <sourceId>`: ids, ADR-009 class labels and
  * locators only — never the image, in any phase.
+ *
+ * S-84 adds `/library classify <sourceId>`: the extraction helper proposes
+ * catalog targets, which stay pending in the evidence store. `--model <p/m>`
+ * stores the helper's model (setting `helper.classify`).
+ *
+ * S-85 adds `/library review <sourceId>`: the learner approves, edits or
+ * rejects each pending proposal, one at a time.
  */
 import { resolve } from "node:path";
 
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+
 import { type ImportReport, importPdf } from "../../../../src/ingestion/pdf-import.ts";
 import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
+import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatFigureLines } from "./figure.ts";
+import { handleReview, REVIEW_USAGE } from "./review.ts";
 
 export const LIBRARY_COMMAND = "library";
 
@@ -56,9 +67,12 @@ export function formatFigureList(assets: readonly FigureAsset[]): string {
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("library", {
     description:
-      "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes " +
-      "ou lista as figuras de uma fonte: " +
-      '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | /library figures <fonte>',
+      "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
+      "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes ou " +
+      "revê essas propostas uma a uma: " +
+      '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
+      "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
+      "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>]",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -68,6 +82,14 @@ export function register(rt: LearningOsRuntime): void {
       }
 
       const [subcommand, ...rest] = tokens;
+      if (subcommand === "classify") {
+        await handleClassify(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "review") {
+        handleReview(rt, ctx, rest);
+        return;
+      }
       if (subcommand === "figures") {
         const sourceId = rest[0];
         if (!sourceId) {
@@ -115,7 +137,67 @@ export function register(rt: LearningOsRuntime): void {
 
 const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
-  "/library figures <fonte> — ou /library para listar as fontes.";
+  "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] — " +
+  "ou /library para listar as fontes.\n" +
+  REVIEW_USAGE;
+
+/**
+ * `/library classify`: without `--model` it uses the stored setting; without a
+ * stored setting it explains how to set one and makes no call. The helper does
+ * the rest (closed-source refusal, budget, chunks, proposals).
+ */
+async function handleClassify(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  tokens: readonly string[],
+): Promise<void> {
+  let sourceId: string | undefined;
+  let model: string | undefined;
+
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === undefined) continue;
+    if (token === "--model") {
+      const value = tokens[index + 1];
+      if (value === undefined) {
+        ctx.ui.notify(USAGE, "error");
+        return;
+      }
+      index += 1;
+      model = value;
+      continue;
+    }
+    if (token.startsWith("--")) {
+      ctx.ui.notify(`Opção inválida: ${token}\n${USAGE}`, "error");
+      return;
+    }
+    if (sourceId !== undefined) {
+      ctx.ui.notify(USAGE, "error");
+      return;
+    }
+    sourceId = token;
+  }
+
+  if (model !== undefined) {
+    if (parseHelperModel(model) === null) {
+      ctx.ui.notify(`Modelo inválido: '${model}'. Use <provedor/modelo>.\n${USAGE}`, "error");
+      return;
+    }
+    writeHelperModel(rt.paths.learnerDb, model);
+    if (sourceId === undefined) {
+      ctx.ui.notify(`Modelo do helper de classificação definido: ${model}. Use /library classify <fonte>.`, "info");
+      return;
+    }
+  }
+
+  if (sourceId === undefined) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+
+  const result = await classifySource(rt, ctx, sourceId);
+  ctx.ui.notify(result.message, result.kind === "ok" ? "info" : "error");
+}
 
 interface ImportArgs {
   path: string | null;

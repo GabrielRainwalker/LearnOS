@@ -1,4 +1,6 @@
 /** `/contest` and `/contest-decide`: the learner contests, the host decides. */
+import { openGaps } from "../../../src/core/gaps.ts";
+import { recurring } from "../../../src/core/recurrence.ts";
 import {
   type ContestDecision,
   ContestError,
@@ -6,6 +8,7 @@ import {
   decide,
   openContest,
 } from "../../../src/core/reviews.ts";
+import { type ContestGapEffect, syncGapsAfterContest } from "../gaps-sync.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
 import { COMMANDS } from "./names.ts";
 
@@ -47,11 +50,19 @@ export function register(rt: LearningOsRuntime): void {
       }
       const session = rt.session;
       try {
+        // The contested attempt still counts before the decision: this is the
+        // only snapshot from which S-74 can see what the upheld contest changed.
+        const before = openGaps(recurring(rt.store.closedAttemptsForRecurrence()), rt.store.listGapEvents());
         const result = decide(parsed.contestId, parsed.outcome, parsed.rationale, session.harness.snapshot(), rt.store);
         session.harness.adoptReviewedState(result.state);
+        const effect =
+          result.contest.outcome === "upheld" ? syncGapsAfterContest(rt, before, result.contest.attemptId) : null;
         rt.refreshUi(ctx);
         ctx.ui.notify(
-          `Contestação ${result.contest.contestId} decidida: ${result.contest.outcome}. ${result.contest.rationale}`,
+          [
+            `Contestação ${result.contest.contestId} decidida: ${result.contest.outcome}. ${result.contest.rationale}`,
+            ...contestEffectLines(effect),
+          ].join("\n"),
           "info",
         );
       } catch (error) {
@@ -64,6 +75,19 @@ export function register(rt: LearningOsRuntime): void {
       }
     },
   });
+}
+
+/** pt-BR lines the notification adds for the gaps the contest re-evaluated. */
+function contestEffectLines(effect: ContestGapEffect | null): string[] {
+  if (!effect) return [];
+  const lines: string[] = [];
+  for (const { gap, remaining } of effect.closed) {
+    lines.push(`lacuna em ${gap.skill} reavaliada: ${remaining} tentativas restantes, abaixo do limiar — desbloqueado`);
+  }
+  for (const { gap, remaining } of effect.stillOpen) {
+    lines.push(`lacuna em ${gap.skill} continua aberta (${remaining} tentativas)`);
+  }
+  return lines;
 }
 
 function parseContestDecisionArgs(

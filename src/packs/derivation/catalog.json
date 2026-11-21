@@ -1,0 +1,21 @@
+{
+  "packId": "derivation.bragg",
+  "version": "1.0.0",
+  "targets": [
+    {
+      "targetId": "bragg-derivation",
+      "statement": "Reconstrua a dedução da Lei de Bragg em passos numerados, com a fonte fechada.",
+      "retention": "fluente",
+      "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
+      "hiddenCues": ["2dsenθ", "nλ", "nλ/2", "nλ/(2senθ)", "nλ/(2d)", "arcsen(nλ/(2d))"],
+      "discipline": "Cristalografia",
+      "skills": ["bragg-law", "derivation-reasoning"],
+      "deps": [],
+      "publicParameters": {
+        "derive": "bragg-condition",
+        "steps": 3
+      }
+    }
+  ],
+  "courses": []
+}
