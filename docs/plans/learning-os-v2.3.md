@@ -43,14 +43,14 @@
 ## 3. Ondas
 
 ```
-onda 0  S-76 regra de dependências ┃ S-77 reabertura de lacuna ┃ S-78 livro de custos ┃ S-79 pack de deduções
-onda 1  S-80 orçamento e recusa    ┃ S-81 bancada de modelos (uat:bakeoff, review) ┃ S-82 /explore
+onda 0  S-76 regra de dependências ┃ S-77 reabertura de lacuna ┃ S-78 livro de custos ┃ S-79 pack de deduções ┃ S-81 bancada (review)
+onda 1  S-80 orçamento e recusa    ┃ S-82 /explore   (S-82 edita os mesmos arquivos da extensão que S-78/S-80/S-83: o S-53 serializa)
 onda 2  S-83 roteamento por fase   ┃ S-84 classificação proposta (helper de extração)
 onda 3  S-85 /library review: aprovar proposta → catálogo do perfil
 onda 4  S-86 cenários UAT da V2.3 (review)  →  H7 (bancada real + um dia com orçamento)  →  release v2.3.0
 ```
 
-São 11 specs, com 4 de largura na onda 0. Caminho crítico: S-78 → S-80 → S-84 → S-85 → S-86.
+São 11 specs, com 5 de largura na onda 0. Caminho crítico: S-78 → S-80 → S-84 → S-85 → S-86.
 
 ## 4. Specs (corte)
 
@@ -61,7 +61,7 @@ São 11 specs, com 4 de largura na onda 0. Caminho crítico: S-78 → S-80 → S
 | S-78 | Cost ledger: every model call's usage and cost recorded per profile, session and day (from Pi's assistant usage) | estado + E | `src/state/migrations/learner/0008-model-usage.sql`, `learner-store.ts`, `extensions/.../usage.ts` | learner 0008 | — | auto |
 | S-79 | `derivation` verifier: ordered steps checked by the pack; `reveal` of the full derivation records exposure | P | `src/packs/derivation/*` (new pack family), catalog entries | — | — | auto |
 | S-80 | Budget: per-session and per-month limits from the profile; a call that would exceed is refused before it starts; widget and audit log | N + E | `src/core/budget.ts` (new), `extensions/.../budget-gate.ts`, `profile.json` | learner 0009 (`budget_events`) | S-78 | auto |
-| S-81 | `uat:bakeoff`: runs L1–L3 live for N models under one run-wide budget; report with ADR-008 criteria (leaks refused, `mastery_in_prose`, invalid turns, latency, cost) | UAT | `scripts/uat/bakeoff.ts`, `tests/uat/bakeoff.test.ts` | — | S-78 | **review** |
+| S-81 | `uat:bakeoff`: runs L1–L3 live for N models under one run-wide budget; report with ADR-008 criteria (leaks refused, `mastery_in_prose`, invalid turns, latency, cost) | UAT | `scripts/uat/bakeoff.ts`, `tests/uat/bakeoff.test.ts` | — | — | **review** |
 | S-82 | `/explore`: free conversation with no exercise; refused during a closed attempt; never writes slots or attempts | E + N | `commands/adaptive/explore.ts`, `hooks.ts` | — | — | auto |
 | S-83 | Per-phase routing: profile `routing.json` maps phase → `{ model, thinking }`; applied on phase change; `/model` still overrides; no default route | E | `extensions/.../routing.ts`, `src/core/routing.ts` (pure) | — | S-80, S-81 | auto |
 | S-84 | Import classification as proposals: an extraction helper reads an imported corpus and proposes targets, skills and deps with uncertainty; stored as `pending`; budget-gated | I + E | `src/ingestion/classify.ts`, evidence migration, `extensions/.../classify-helper.ts` | evidence 0004 (`proposals`) | S-80 | auto |
@@ -91,3 +91,8 @@ São 11 specs, com 4 de largura na onda 0. Caminho crítico: S-78 → S-80 → S
 | Release v2.2.0 (PR `develop → main`) | Claude, com o aceite do Gabriel |
 | Tag `learning-os-v2.2.0` | Gabriel |
 | Rodar `uat:bakeoff` com Kimi K3 + GLM + DeepSeek, depois da S-81 | Gabriel, com as chaves no terminal |
+
+## 7. Estado (2026-11-20)
+
+- As specs S-76…S-86 estão escritas e na fila. Fora das cadeias de deps, as sobreposições são todas da S-82 (`hooks.ts`, `widget.ts`, `commands/adaptive/index.ts` e o teste de ordem dos comandos), com S-78, S-80 e S-83. O S-53 serializa.
+- Três specs mandam o coder conferir no `.d.ts` do Pi 1.5.2 os pontos de API: o `turn_end` e o usage (S-78), o `input` que interrompe a chamada (S-80), e a troca de modelo e de thinking (S-83). Se a S-83 não achar API de extensão para trocar o modelo, ela para como bloqueada, em vez de improvisar.
