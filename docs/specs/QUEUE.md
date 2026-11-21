@@ -73,7 +73,7 @@
 | S-77 | A closed gap reopens only on fresh evidence | blocked | — | true |
 | S-78 | Cost ledger: every model call recorded per profile, session and day | done | — | true |
 | S-79 | Derivation pack: reconstructing a deduction step by step | running | — | true |
-| S-80 | Budget: per-session and per-month limits; a call that would exceed is refused before it starts | pending | S-78 | true |
+| S-80 | Budget: per-session and per-month limits; a call that would exceed is refused before it starts | running | S-78 | true |
 | S-81 | `uat:bakeoff`: the same live scenarios across several models, one report, no winner chosen | running | — | false |
 | S-82 | `/explore`: free conversation, never inside a closed attempt | pending | — | true |
 | S-83 | Per-phase routing chosen by the learner: phase → model and thinking | pending | S-80, S-81 | true |
