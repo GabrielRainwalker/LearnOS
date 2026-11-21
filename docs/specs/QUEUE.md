@@ -71,7 +71,7 @@
 | S-75 | V2.2 in `uat:auto`: scenarios 10.x–12.x and human item H6 | done | S-68, S-71, S-73, S-74 | false |
 | S-76 | `src/core` imports nothing outside itself | done | — | true |
 | S-77 | A closed gap reopens only on fresh evidence | blocked | — | true |
-| S-78 | Cost ledger: every model call recorded per profile, session and day | running | — | true |
+| S-78 | Cost ledger: every model call recorded per profile, session and day | done | — | true |
 | S-79 | Derivation pack: reconstructing a deduction step by step | running | — | true |
 | S-80 | Budget: per-session and per-month limits; a call that would exceed is refused before it starts | pending | S-78 | true |
 | S-81 | `uat:bakeoff`: the same live scenarios across several models, one report, no winner chosen | running | — | false |
