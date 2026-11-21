@@ -161,7 +161,7 @@ function refreshStatusRepo(): void {
   if (!existsSync(join(STATUS_DIR, ".git"))) {
     rmSync(STATUS_DIR, { recursive: true, force: true });
     mkdirSync(WORKERS_DIR, { recursive: true });
-    must(sh("git", ["clone", "-q", "--no-local", ROOT, STATUS_DIR]), "clone status repo");
+    must(sh("git", ["clone", "-q", ...LF_CLONE, "--no-local", ROOT, STATUS_DIR]), "clone status repo");
     must(sh("git", ["remote", "set-url", "origin", originUrl()], STATUS_DIR), "status set-url");
   }
   must(fetchDevelop(STATUS_DIR, "refs/remotes/origin/develop"), "status fetch");
@@ -437,7 +437,7 @@ function refreshTrusted(): void {
   if (!existsSync(join(TRUSTED_DIR, ".git"))) {
     rmSync(TRUSTED_DIR, { recursive: true, force: true });
     mkdirSync(WORKERS_DIR, { recursive: true });
-    must(sh("git", ["clone", "-q", "--no-local", ROOT, TRUSTED_DIR]), "clone trusted");
+    must(sh("git", ["clone", "-q", ...LF_CLONE, "--no-local", ROOT, TRUSTED_DIR]), "clone trusted");
     must(sh("git", ["remote", "set-url", "origin", originUrl()], TRUSTED_DIR), "trusted set-url");
   }
   must(fetchDevelop(TRUSTED_DIR, "refs/remotes/origin/develop"), "trusted fetch");
@@ -454,6 +454,19 @@ function refreshTrusted(): void {
   writeFileSync(join(TRUSTED_BIN, "package.json"), '{ "private": true, "type": "module" }\n');
 }
 
+/**
+ * Clones the scheduler makes must check files out with LF. On Windows `* text=auto` otherwise yields
+ * CRLF in every file a rebase rewrites, and `biome ci` in the gate then fails on formatting alone
+ * (S-77 and S-79, V2.3). Passed to `git clone`, so it applies before the first checkout.
+ */
+const LF_CLONE = ["-c", "core.autocrlf=false", "-c", "core.eol=lf"];
+
+/** Same setting for a clone that already exists (a resumed worker made before this was added). */
+function pinLineEndings(dir: string): void {
+  sh("git", ["config", "core.autocrlf", "false"], dir);
+  sh("git", ["config", "core.eol", "lf"], dir);
+}
+
 function isGitRepo(dir: string): boolean {
   return existsSync(join(dir, ".git")) && sh("git", ["rev-parse", "--git-dir"], dir).code === 0;
 }
@@ -467,11 +480,12 @@ function ensureWorker(st: SpecState): string {
   const dir = join(WORKERS_DIR, st.id.toLowerCase());
   if (isGitRepo(dir)) {
     if (rebaseInProgress(dir)) sh("git", ["rebase", "--abort"], dir);
+    pinLineEndings(dir);
     if (sh("git", ["branch", "--show-current"], dir).out === st.branch) return dir;
   }
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(WORKERS_DIR, { recursive: true });
-  must(sh("git", ["clone", "-q", "--no-local", ROOT, dir]), "clone worker");
+  must(sh("git", ["clone", "-q", ...LF_CLONE, "--no-local", ROOT, dir]), "clone worker");
   must(sh("git", ["remote", "set-url", "origin", originUrl()], dir), "set-url");
   must(fetchDevelop(dir, "refs/remotes/origin/develop"), "fetch develop");
   must(sh("git", ["checkout", "-q", "-B", BASE_BRANCH, "origin/develop"], dir), "checkout develop");
