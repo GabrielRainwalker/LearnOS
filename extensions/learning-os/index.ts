@@ -31,6 +31,7 @@ import { register as registerSourceOutlineTool } from "./tools/source-outline.ts
 import { register as registerSourceReadTool } from "./tools/source-read.ts";
 import { register as registerStudyStatusTool } from "./tools/study-status.ts";
 import { register as registerTutorTurnTool } from "./tools/tutor-turn.ts";
+import { register as registerUsageListener } from "./usage.ts";
 import { refreshUi } from "./widget.ts";
 
 export { LEARNING_OS_COMMANDS } from "./commands/names.ts";
@@ -55,6 +56,7 @@ export default function learningOs(pi: ExtensionAPI) {
   registerSourceOutlineTool(rt);
 
   registerHooks(rt);
+  registerUsageListener(rt);
 
   registerStudyCommand(rt);
   registerStudyResumeCommand(rt);

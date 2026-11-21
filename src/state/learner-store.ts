@@ -29,6 +29,8 @@ import type {
   Violation,
   ViolationCode,
 } from "../core/types.ts";
+import type { UsageRecord, UsageTotals, UsageTotalsQuery } from "../core/usage.ts";
+import { dayKey, monthKey } from "../core/usage.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -378,6 +380,70 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       byTarget.set(target.targetId, slots);
     }
     return byTarget;
+  }
+
+  // ---- model usage ledger (S-78) -------------------------------------------
+
+  /** Appends one assistant message. There is deliberately no update or delete counterpart. */
+  recordModelUsage(record: UsageRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO model_usage
+           (at, session_id, task, provider, model, input_tokens, output_tokens,
+            cache_read_tokens, cache_write_tokens, cost_usd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.at,
+        record.sessionId,
+        record.task,
+        record.provider,
+        record.model,
+        record.inputTokens,
+        record.outputTokens,
+        record.cacheReadTokens,
+        record.cacheWriteTokens,
+        record.costUsd,
+      );
+  }
+
+  /**
+   * Totals over the ledger, narrowed by session, local day and local month.
+   * Day and month are compared in `timeZone`, so a request late at night in
+   * São Paulo belongs to the learner's day even though its `at` is the next
+   * UTC day.
+   */
+  usageTotals(query: UsageTotalsQuery, timeZone: string): UsageTotals {
+    const rows = this.db
+      .prepare("SELECT at, session_id, input_tokens, output_tokens, cost_usd FROM model_usage ORDER BY id")
+      .all() as Row[];
+
+    const totals: UsageTotals = {
+      requests: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      unpricedRequests: 0,
+    };
+    for (const row of rows) {
+      const at = String(row["at"]);
+      const rowSessionId = row["session_id"] === null ? null : String(row["session_id"]);
+      if (query.sessionId !== undefined && rowSessionId !== query.sessionId) continue;
+      if (query.day !== undefined && dayKey(at, timeZone) !== query.day) continue;
+      if (query.month !== undefined && monthKey(at, timeZone) !== query.month) continue;
+
+      totals.requests += 1;
+      totals.inputTokens += Number(row["input_tokens"]);
+      totals.outputTokens += Number(row["output_tokens"]);
+      if (row["cost_usd"] === null || row["cost_usd"] === undefined) {
+        totals.unpricedRequests += 1;
+      } else {
+        totals.costUsd += Number(row["cost_usd"]);
+      }
+    }
+    // Binary floating point would otherwise turn 0.01 + 0.005 into 0.015000…1.
+    totals.costUsd = Math.round(totals.costUsd * 1e12) / 1e12;
+    return totals;
   }
 
   // ---- recurrence (S-70) ---------------------------------------------------
