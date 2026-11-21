@@ -408,7 +408,7 @@ describe("S-56 — backup and verified restore", () => {
 
       const db = openDatabase(path);
       try {
-        assert.deepEqual(versions(db, "migrations"), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert.deepEqual(versions(db, "migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
       } finally {
         db.close();
       }
