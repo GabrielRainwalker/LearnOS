@@ -125,7 +125,11 @@ describe("S-62 — catalog disciplines, deps and courses", () => {
         assert.equal(added.discipline, "Cristalografia");
         assert.deepEqual(added.deps, ["nickel-bragg-220"]);
         assert.deepEqual(added.sourceIds, ["source-local-1"]);
-        assert.equal(targets.length, 7, "three crystallography + three arithmetic + one overlay target");
+        assert.equal(
+          targets.length,
+          8,
+          "three crystallography + three arithmetic + one derivation + one overlay target",
+        );
 
         const course = courses.find((candidate) => candidate.courseId === "overlay-course");
         assert.ok(course, "the overlay course is loaded");
