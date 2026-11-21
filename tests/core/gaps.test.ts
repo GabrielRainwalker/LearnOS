@@ -9,21 +9,33 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { blockingGaps, GAP_DIAGNOSES, type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
-import type { Recurrence } from "../../src/core/recurrence.ts";
+import type { Recurrence, RecurrenceAttemptDetail } from "../../src/core/recurrence.ts";
 import type { Diagnosis, Target } from "../../src/core/types.ts";
+
+function detail(attemptId: string, sessionId: string, at: string): RecurrenceAttemptDetail {
+  return { attemptId, sessionId, at };
+}
 
 function recurrence(
   skill: string,
   diagnosis: Diagnosis,
-  options: { attempts?: string[]; sessions?: number; lastAt?: string } = {},
+  options: {
+    attempts?: string[];
+    sessions?: number;
+    lastAt?: string;
+    attemptDetails?: RecurrenceAttemptDetail[];
+  } = {},
 ): Recurrence {
   const attempts = options.attempts ?? ["a-1", "a-2"];
+  const lastAt = options.lastAt ?? "2026-11-19T12:00:00.000Z";
   return {
     skill,
     diagnosis,
     attempts,
     sessions: options.sessions ?? 2,
-    lastAt: options.lastAt ?? "2026-11-19T12:00:00.000Z",
+    lastAt,
+    attemptDetails:
+      options.attemptDetails ?? attempts.map((attemptId, index) => detail(attemptId, `s-${index + 1}`, lastAt)),
   };
 }
 
@@ -105,12 +117,16 @@ describe("S-72 — confirmed gaps", () => {
     assert.deepEqual(gaps, []);
   });
 
-  it("a closed event after the latest qualifying attempt keeps the gap closed until a new qualifying attempt", () => {
+  it("a closed event keeps the gap closed until fresh evidence meets D1 again", () => {
     const skill = "dhkl-cubic";
     const before = [
       recurrence(skill, "sem_modelo", {
         attempts: ["a-1", "a-2"],
-        lastAt: "2026-11-19T12:00:00.000Z",
+        lastAt: "2026-11-19T12:30:00.000Z",
+        attemptDetails: [
+          detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+          detail("a-2", "s-2", "2026-11-19T12:30:00.000Z"),
+        ],
       }),
     ];
     const closed = event("closed", skill, "sem_modelo", "2026-11-19T13:00:00.000Z", {
@@ -119,16 +135,36 @@ describe("S-72 — confirmed gaps", () => {
 
     assert.deepEqual(openGaps(before, [closed]), [], "the retest closed the confirmed gap");
 
-    const reopened = [
+    const oneSlip = [
       recurrence(skill, "sem_modelo", {
         attempts: ["a-1", "a-2", "a-3"],
         lastAt: "2026-11-19T14:00:00.000Z",
+        attemptDetails: [
+          detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+          detail("a-2", "s-2", "2026-11-19T12:30:00.000Z"),
+          detail("a-3", "s-3", "2026-11-19T14:00:00.000Z"),
+        ],
       }),
     ];
-    const gaps = openGaps(reopened, [closed]);
+    assert.deepEqual(openGaps(oneSlip, [closed]), [], "one slip after remediation does not reopen it");
+
+    const freshEvidence = [
+      recurrence(skill, "sem_modelo", {
+        attempts: ["a-1", "a-2", "a-3", "a-4"],
+        lastAt: "2026-11-19T14:30:00.000Z",
+        attemptDetails: [
+          detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+          detail("a-2", "s-2", "2026-11-19T12:30:00.000Z"),
+          detail("a-3", "s-3", "2026-11-19T14:00:00.000Z"),
+          detail("a-4", "s-4", "2026-11-19T14:30:00.000Z"),
+        ],
+      }),
+    ];
+    const gaps = openGaps(freshEvidence, [closed]);
     assert.equal(gaps.length, 1);
-    assert.equal(gaps[0]?.openedAt, "2026-11-19T14:00:00.000Z", "the new attempt reopened it");
-    assert.deepEqual(gaps[0]?.attempts, ["a-1", "a-2", "a-3"]);
+    assert.equal(gaps[0]?.openedAt, "2026-11-19T14:30:00.000Z", "two fresh sessions reopened it");
+    assert.deepEqual(gaps[0]?.attempts, ["a-3", "a-4"], "only the attempts after the closing count");
+    assert.equal(gaps[0]?.sessions, 2);
 
     // A closing for another diagnosis or skill does not close this gap.
     assert.equal(
@@ -137,6 +173,97 @@ describe("S-72 — confirmed gaps", () => {
         event("closed", "bragg-law", "sem_modelo", "2026-11-19T13:00:00.000Z"),
       ]).length,
       1,
+    );
+  });
+
+  it("one qualifying attempt after a closed event does not reopen the gap", () => {
+    const skill = "dhkl-cubic";
+    const closed = event("closed", skill, "sem_modelo", "2026-11-19T13:00:00.000Z");
+    const gaps = openGaps(
+      [
+        recurrence(skill, "sem_modelo", {
+          attempts: ["a-1", "a-2", "a-3"],
+          lastAt: "2026-11-19T14:00:00.000Z",
+          attemptDetails: [
+            detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+            detail("a-2", "s-2", "2026-11-19T12:30:00.000Z"),
+            detail("a-3", "s-3", "2026-11-19T14:00:00.000Z"),
+          ],
+        }),
+      ],
+      [closed],
+    );
+
+    assert.deepEqual(gaps, [], "the two attempts before the closing no longer count");
+  });
+
+  it("two qualifying attempts in two sessions after a closed event reopen it, counting only those attempts", () => {
+    const skill = "dhkl-cubic";
+    const closed = event("closed", skill, "sem_modelo", "2026-11-19T13:00:00.000Z");
+    const gaps = openGaps(
+      [
+        recurrence(skill, "sem_modelo", {
+          attempts: ["a-1", "a-2", "a-3", "a-4"],
+          lastAt: "2026-11-19T14:30:00.000Z",
+          attemptDetails: [
+            detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+            detail("a-2", "s-2", "2026-11-19T12:30:00.000Z"),
+            detail("a-3", "s-3", "2026-11-19T14:00:00.000Z"),
+            detail("a-4", "s-4", "2026-11-19T14:30:00.000Z"),
+          ],
+        }),
+      ],
+      [closed],
+    );
+
+    assert.deepEqual(
+      gaps.map((gap) => [gap.skill, gap.diagnosis, gap.attempts, gap.sessions, gap.openedAt]),
+      [[skill, "sem_modelo", ["a-3", "a-4"], 2, "2026-11-19T14:30:00.000Z"]],
+    );
+  });
+
+  it("two attempts after the closing but in the same session do not reopen it", () => {
+    const skill = "dhkl-cubic";
+    const closed = event("closed", skill, "sem_modelo", "2026-11-19T13:00:00.000Z");
+    const gaps = openGaps(
+      [
+        recurrence(skill, "sem_modelo", {
+          attempts: ["a-1", "a-2", "a-3", "a-4"],
+          lastAt: "2026-11-19T14:30:00.000Z",
+          attemptDetails: [
+            detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+            detail("a-2", "s-2", "2026-11-19T12:30:00.000Z"),
+            detail("a-3", "s-3", "2026-11-19T14:00:00.000Z"),
+            detail("a-4", "s-3", "2026-11-19T14:30:00.000Z"),
+          ],
+        }),
+      ],
+      [closed],
+    );
+
+    assert.deepEqual(gaps, [], "two attempts in one session are below D1");
+  });
+
+  it("without a closed event the D1 count is unchanged", () => {
+    const skill = "dhkl-cubic";
+    const gaps = openGaps(
+      [
+        recurrence(skill, "sem_modelo", {
+          attempts: ["a-1", "a-2", "a-3"],
+          lastAt: "2026-11-19T12:30:00.000Z",
+          attemptDetails: [
+            detail("a-1", "s-1", "2026-11-19T12:00:00.000Z"),
+            detail("a-2", "s-2", "2026-11-19T12:15:00.000Z"),
+            detail("a-3", "s-2", "2026-11-19T12:30:00.000Z"),
+          ],
+        }),
+      ],
+      [],
+    );
+
+    assert.deepEqual(
+      gaps.map((gap) => [gap.attempts, gap.sessions, gap.openedAt]),
+      [[["a-1", "a-2", "a-3"], 2, "2026-11-19T12:30:00.000Z"]],
     );
   });
 

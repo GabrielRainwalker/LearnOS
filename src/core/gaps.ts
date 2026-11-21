@@ -4,8 +4,9 @@
  * A recurrence (S-70) only becomes a gap for the two diagnoses that a prior
  * model or a missing access explains: `sem_modelo` and `sem_acesso`. The count
  * is already unaided, closed and uncontested; here it additionally needs two
- * attempts from two distinct study sessions, and no `closed` event after the
- * latest of them.
+ * attempts from two distinct study sessions. A closed gap reopens only on
+ * evidence made after the closing (S-77, decision E1): one slip after
+ * remediation is not enough.
  *
  * The block is likewise a relation over `deps` (S-62): the target where the
  * gap was found stays free, and so does every target that does not depend on
@@ -49,32 +50,39 @@ export interface CatalogSet {
 }
 
 /**
- * D1: from `recurring()`: GAP_DIAGNOSES only, at least two qualifying attempts
- * in at least two distinct sessions, and no "closed" event after the latest of
- * them. A closed event before the latest attempt does not close the new gap.
+ * D1: from `recurring()`: GAP_DIAGNOSES only and at least two qualifying
+ * attempts in at least two distinct sessions. Once a `closed` event exists for
+ * the same skill and diagnosis, only the qualifying attempts strictly after it
+ * are counted (E1): the evidence that opened the gap cannot reopen it, and one
+ * fresh slip does not either.
  *
- * The openedAt is the time of the latest qualifying attempt: that is the
- * evidence which confirms the gap (an `opened` event records when it was seen).
+ * The openedAt is the time of the latest counted attempt: that is the evidence
+ * which confirms the gap (an `opened` event records when it was seen). Without
+ * a `closed` event every qualifying attempt counts, as before.
  */
 export function openGaps(recurrences: readonly Recurrence[], events: readonly GapEvent[]): Gap[] {
   const gaps: Gap[] = [];
 
   for (const recurrence of recurrences) {
     if (!GAP_DIAGNOSES.includes(recurrence.diagnosis)) continue;
-    if (recurrence.attempts.length < 2) continue;
-    if (recurrence.sessions < 2) continue;
 
-    const leastClosedAt = latestClosedAt(events, recurrence.skill, recurrence.diagnosis);
-    // Strictly after the latest attempt: an event at the same instant is not
-    // "after" it, so it does not close the gap.
-    if (leastClosedAt !== null && recurrence.lastAt < leastClosedAt) continue;
+    const closedAt = latestClosedAt(events, recurrence.skill, recurrence.diagnosis);
+    const fresh = closedAt === null ? null : recurrence.attemptDetails.filter((detail) => detail.at > closedAt);
+    // Strictly after: an event at the same instant is not "after" it.
+    const attempts = fresh === null ? [...recurrence.attempts] : fresh.map((detail) => detail.attemptId);
+    const sessions = fresh === null ? recurrence.sessions : new Set(fresh.map((detail) => detail.sessionId)).size;
+    const openedAt = fresh === null ? recurrence.lastAt : fresh[fresh.length - 1]?.at;
+
+    if (attempts.length < 2) continue;
+    if (sessions < 2) continue;
+    if (openedAt === undefined) continue;
 
     gaps.push({
       skill: recurrence.skill,
       diagnosis: recurrence.diagnosis,
-      attempts: [...recurrence.attempts],
-      sessions: recurrence.sessions,
-      openedAt: recurrence.lastAt,
+      attempts,
+      sessions,
+      openedAt,
     });
   }
 
