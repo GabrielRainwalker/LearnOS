@@ -7,6 +7,7 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
 import type { GapEvent } from "../core/gaps.ts";
 import { isUnaided, taintedAtProduction } from "../core/policy.ts";
@@ -64,6 +65,10 @@ const ATTEMPT_COLUMNS =
 
 /** Settings key of the course chosen by the learner (S-62). */
 const CHOSEN_COURSE_KEY = "chosen_course";
+
+/** Budget settings (S-80); a missing key means the default of that period. */
+const BUDGET_SESSION_KEY = "budget.sessionUsd";
+const BUDGET_MONTH_KEY = "budget.monthUsd";
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore {
   private readonly db: DatabaseSync;
@@ -380,6 +385,63 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       byTarget.set(target.targetId, slots);
     }
     return byTarget;
+  }
+
+  // ---- budget settings and events (S-80) -----------------------------------
+
+  /** The limits stored in `settings`; a missing or invalid key means the default. */
+  getBudgetLimits(): BudgetLimits {
+    return {
+      sessionUsd: this.budgetSetting(BUDGET_SESSION_KEY, DEFAULT_LIMITS.sessionUsd),
+      monthUsd: this.budgetSetting(BUDGET_MONTH_KEY, DEFAULT_LIMITS.monthUsd),
+    };
+  }
+
+  /** Writes both keys together, so a half-applied change never reaches a check. */
+  setBudgetLimits(limits: BudgetLimits): void {
+    withTransaction(this.db, () => {
+      const write = this.db.prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      );
+      write.run(BUDGET_SESSION_KEY, String(limits.sessionUsd));
+      write.run(BUDGET_MONTH_KEY, String(limits.monthUsd));
+    });
+  }
+
+  /** Appends one audit event. There is deliberately no update or delete counterpart. */
+  appendBudgetEvent(event: BudgetEvent): void {
+    this.db
+      .prepare(
+        `INSERT INTO budget_events (at, kind, period, spent_usd, limit_usd, detail)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(event.at, event.kind, event.period, event.spentUsd, event.limitUsd, event.detail);
+  }
+
+  /** The append-only audit log, in the order it was written. */
+  listBudgetEvents(): BudgetEvent[] {
+    return (
+      this.db
+        .prepare("SELECT at, kind, period, spent_usd, limit_usd, detail FROM budget_events ORDER BY id")
+        .all() as Row[]
+    ).map(
+      (row): BudgetEvent => ({
+        at: String(row["at"]),
+        kind: String(row["kind"]) as BudgetEvent["kind"],
+        period: String(row["period"]) as BudgetEvent["period"],
+        spentUsd: row["spent_usd"] === null ? null : Number(row["spent_usd"]),
+        limitUsd: row["limit_usd"] === null ? null : Number(row["limit_usd"]),
+        detail: row["detail"] === null ? null : String(row["detail"]),
+      }),
+    );
+  }
+
+  private budgetSetting(key: string, fallback: number): number {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
+    if (row === undefined) return fallback;
+    const value = Number(row["value"]);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
   }
 
   // ---- model usage ledger (S-78) -------------------------------------------

@@ -11,6 +11,7 @@ import { type Harness, HarnessError } from "../../src/core/controller.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
+import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { refreshUi } from "./widget.ts";
@@ -139,25 +140,41 @@ export function register(rt: LearningOsRuntime): void {
 
   // While the source is closed and an attempt is awaited, the learner's message IS the attempt.
   rt.pi.on("input", async (event, ctx) => {
-    if (!rt.session) return undefined;
     const text = typeof event.text === "string" ? event.text : "";
     if (!text || text.startsWith("/")) return undefined;
-    if (!rt.session.harness.awaitingAttempt()) return undefined;
-    try {
-      const outcome = rt.session.harness.submitAttempt(text);
-      const scheduled = rt.session.harness.scheduleIfFluent();
-      refreshUi(rt, ctx);
-      const v = outcome.verification;
-      const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
-      const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
-      return { action: "transform", text: `${text}\n\n${summary}${scheduleNote}` };
-    } catch (err) {
-      if (err instanceof HarnessError && err.code === "format_error") {
-        return { action: "transform", text: `${text}\n\n[not recorded as an attempt: ${err.message}]` };
+
+    // S-80: the attempt is recorded before the gate. The harness writes it
+    // without a model, so a refusal must not lose the learner's production.
+    let attemptText: string | null = null;
+    if (rt.session?.harness.awaitingAttempt()) {
+      try {
+        const outcome = rt.session.harness.submitAttempt(text);
+        const scheduled = rt.session.harness.scheduleIfFluent();
+        refreshUi(rt, ctx);
+        const v = outcome.verification;
+        const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
+        const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
+        attemptText = `${text}\n\n${summary}${scheduleNote}`;
+      } catch (err) {
+        if (err instanceof HarnessError && err.code === "format_error") {
+          attemptText = `${text}\n\n[not recorded as an attempt: ${err.message}]`;
+        } else {
+          if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
+          return undefined;
+        }
       }
-      if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
-      return undefined;
     }
+
+    // Before the text reaches the model, refuse a call that would exceed the
+    // budget. "handled" stops this run without a model request (Pi 1.5.2).
+    const decision = checkBudget(rt, "tutor_turn");
+    if (!decision.allowed) {
+      ctx.ui.notify(`${refusalNotice(decision)}\no tutor não responderá até o orçamento permitir.`, "error");
+      refreshUi(rt, ctx);
+      return { action: "handled" };
+    }
+
+    return attemptText === null ? undefined : { action: "transform", text: attemptText };
   });
 
   rt.pi.on("session_start", async (_event, ctx) => {

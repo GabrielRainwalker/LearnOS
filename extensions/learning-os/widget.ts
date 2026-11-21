@@ -6,9 +6,11 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { formatLimit, formatUsd } from "../../src/core/budget.ts";
 import { allowedActions, objectiveMet } from "../../src/core/policy.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
+import { budgetStatus } from "./budget-gate.ts";
 import { syncGaps } from "./gaps-sync.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -53,6 +55,19 @@ export function stateLine(rt: LearningOsRuntime): string {
   return `fase=${s.phase} · fonte=${s.sourceVisibility} · hint=${s.hintLevel} · slots=${s.slots.length}/${s.target.requiredSlots.length}`;
 }
 
+/**
+ * S-80: spent and limit for the session and the month. `⚠` marks the 80 %
+ * warning and `⛔` a refusal; the amounts themselves stay two-place decimals.
+ */
+function budgetLine(rt: LearningOsRuntime): string {
+  const status = budgetStatus(rt);
+  const mark = status.decision.allowed ? (status.decision.warn === null ? "" : " ⚠") : " ⛔";
+  return (
+    `orçamento: US$ ${formatUsd(status.spent.sessionUsd)} / ${formatLimit(status.limits.sessionUsd)} sessão · ` +
+    `US$ ${formatUsd(status.spent.monthUsd)} / ${formatLimit(status.limits.monthUsd)} mês${mark}`
+  );
+}
+
 /** Push the status line and the panel; a no-op without UI. */
 export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   // S-72: every refresh follows an attempt, a command or the session start, so
@@ -61,7 +76,7 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   if (!ctx.hasUI) return;
   ctx.ui.setStatus("learning-os", stateLine(rt));
   if (!rt.session) {
-    ctx.ui.setWidget("learning-os", []);
+    ctx.ui.setWidget("learning-os", [budgetLine(rt)]);
     return;
   }
   const s = rt.session.harness.snapshot();
@@ -92,5 +107,6 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
       s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";
     lines.push(`✓ objetivo cumprido — /next para seguir${scheduled}`);
   }
+  lines.push(budgetLine(rt));
   ctx.ui.setWidget("learning-os", lines);
 }
