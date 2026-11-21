@@ -7,8 +7,8 @@
  * Pure in-memory logic; persistence is injected through `LearnerStore`.
  */
 
-import type { DomainPack } from "../packs/pack.ts";
 import { revealsExpectedValue } from "./leaks.ts";
+import type { DomainPack } from "./pack.ts";
 import {
   advanceAllowed,
   allowedActions,
