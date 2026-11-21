@@ -2,7 +2,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { Gap } from "../../../../src/core/gaps.ts";
-import { planRemediation } from "../../../../src/core/remediation.ts";
+import { planRemediation } from "../../../../src/ingestion/remediation.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import { getPack } from "../../../../src/packs/registry.ts";
 import { syncGaps } from "../../gaps-sync.ts";
@@ -48,7 +48,7 @@ export function register(rt: LearningOsRuntime): void {
         const plan = planRemediation(
           gap,
           catalog,
-          pack,
+          pack.varyItem.bind(pack),
           new Set(rt.store.attemptedItemIds(original.targetId)),
           previous.length + 1,
         );
