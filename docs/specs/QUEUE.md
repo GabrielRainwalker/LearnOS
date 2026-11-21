@@ -77,7 +77,7 @@
 | S-81 | `uat:bakeoff`: the same live scenarios across several models, one report, no winner chosen | review | — | false |
 | S-82 | `/explore`: free conversation, never inside a closed attempt | running | — | true |
 | S-83 | Per-phase routing chosen by the learner: phase → model and thinking | pending | S-80, S-81 | true |
-| S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | pending | S-80 | true |
+| S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | running | S-80 | true |
 | S-85 | `/library review`: the learner approves, edits or rejects each proposal; approved ones become profile catalog | pending | S-84 | true |
 | S-86 | V2.3 in `uat:auto`: scenarios 13.x–15.x and human item H7 | pending | S-76, S-77, S-79, S-82, S-83, S-85 | false |
 
