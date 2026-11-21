@@ -22,6 +22,13 @@ export interface RecurrenceAttempt {
   at: string;
 }
 
+/** Per-attempt time and session, so a closed gap can require fresh evidence (S-77). */
+export interface RecurrenceAttemptDetail {
+  attemptId: string;
+  sessionId: string;
+  at: string;
+}
+
 /** A hypothesis: the same diagnosis recurring on one skill. */
 export interface Recurrence {
   skill: string;
@@ -31,6 +38,8 @@ export interface Recurrence {
   /** Distinct sessionIds among `attempts`. */
   sessions: number;
   lastAt: string;
+  /** The same attempts with their time and session, oldest first. */
+  attemptDetails: RecurrenceAttemptDetail[];
 }
 
 interface Group {
@@ -69,6 +78,11 @@ export function recurring(attempts: readonly RecurrenceAttempt[]): Recurrence[] 
       attempts: ordered.map((attempt) => attempt.attemptId),
       sessions: new Set(ordered.map((attempt) => attempt.sessionId)).size,
       lastAt: last.at,
+      attemptDetails: ordered.map((attempt) => ({
+        attemptId: attempt.attemptId,
+        sessionId: attempt.sessionId,
+        at: attempt.at,
+      })),
     });
   }
 
