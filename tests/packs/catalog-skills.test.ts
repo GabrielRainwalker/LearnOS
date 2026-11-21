@@ -191,7 +191,11 @@ describe("S-69 — catalog skills and typed relations", () => {
 
     assert.deepEqual(
       targetsWithSkill(set, "bragg-law").map((target) => target.targetId),
-      ["ponder-bragg-2theta", "aluminium-bragg-200", "nickel-bragg-220"],
+      ["ponder-bragg-2theta", "aluminium-bragg-200", "nickel-bragg-220", "bragg-derivation"],
+    );
+    assert.deepEqual(
+      targetsWithSkill(set, "derivation-reasoning").map((target) => target.targetId),
+      ["bragg-derivation"],
     );
     assert.deepEqual(
       targetsWithSkill(set, "adicao-com-reagrupamento").map((target) => target.targetId),
