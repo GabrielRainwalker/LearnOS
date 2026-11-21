@@ -72,7 +72,7 @@
 | S-76 | `src/core` imports nothing outside itself | done | — | true |
 | S-77 | A closed gap reopens only on fresh evidence | running | — | true |
 | S-78 | Cost ledger: every model call recorded per profile, session and day | running | — | true |
-| S-79 | Derivation pack: reconstructing a deduction step by step | pending | — | true |
+| S-79 | Derivation pack: reconstructing a deduction step by step | running | — | true |
 | S-80 | Budget: per-session and per-month limits; a call that would exceed is refused before it starts | pending | S-78 | true |
 | S-81 | `uat:bakeoff`: the same live scenarios across several models, one report, no winner chosen | pending | — | false |
 | S-82 | `/explore`: free conversation, never inside a closed attempt | pending | — | true |
