@@ -344,12 +344,14 @@ function assistantMessage(
     provider: model.provider,
     model: model.id,
     content,
+    // S-78: a turn must report the tokens it used, even with a zero-priced
+    // model, so the usage ledger has something to record.
     usage: {
-      input: 0,
-      output: 0,
+      input: 120,
+      output: 30,
       cacheRead: 0,
       cacheWrite: 0,
-      totalTokens: 0,
+      totalTokens: 150,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
     stopReason,

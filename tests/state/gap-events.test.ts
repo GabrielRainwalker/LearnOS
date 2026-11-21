@@ -127,7 +127,7 @@ describe("S-72 — gap events", () => {
           .prepare("SELECT version FROM migrations ORDER BY version")
           .all()
           .map((row) => Number(row["version"]));
-        assert.deepEqual(versions, [1, 2, 3, 4, 5, 6, 7]);
+        assert.deepEqual(versions, [1, 2, 3, 4, 5, 6, 7, 8]);
 
         const columns = db
           .prepare("PRAGMA table_info(gap_events)")
