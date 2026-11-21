@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H6) keeps the
+ * invents a second assertion language. A `human` item (H1–H7) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H6. */
+  /** H1–H7. */
   id: string;
   title: string;
-  /** H1–H3 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The six human items of the UAT report, scored 1–5. */
+/** The seven human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -60,6 +60,11 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
     id: "H6",
     title: "Ciclo adaptativo com erros reais: lacuna, bloqueio, remediação e contestação",
     requiresLive: false,
+  },
+  {
+    id: "H7",
+    title: "Bancada real (Kimi K3, GLM e outro) e um dia de estudo com o roteamento escolhido e o orçamento padrão",
+    requiresLive: true,
   },
 ];
 
@@ -363,6 +368,101 @@ export const SCENARIOS: readonly UatScenario[] = [
       "adaptive cycle: two sem_modelo errors in two sessions, dependant blocked, /map shows the gap, /remediate retest passes, block lifts, history intact",
     ],
     human: "H6",
+  },
+  // S-86 — V2.3 checklist, sections 13–15. The mapped tests are the S-76, S-77,
+  // S-79, S-78, S-80, S-83, S-81, S-82, S-84 and S-85 tests; the end-to-end
+  // budgeted day is its own `tests/uat` scenario with the stub model. `uat:auto`
+  // runs only `tests/runtime` and `tests/uat`, so the two steps whose proof is a
+  // static/core test (S-76 and S-77) are re-asserted in
+  // `tests/uat/budgeted-day-runtime.test.ts` under the exact names of those
+  // specs, instead of changing the runner.
+  {
+    id: "13.1",
+    title: "13.1 O núcleo não importa nada de fora",
+    tests: ["no file in src/core imports from outside src/core, types included"],
+  },
+  {
+    id: "13.2",
+    title: "13.2 Lacuna fechada só reabre com evidência nova",
+    tests: ["one qualifying attempt after a closed event does not reopen the gap"],
+  },
+  {
+    id: "13.3",
+    title: "13.3 Dedução reconstruída passo a passo; `reveal` registra exposição",
+    tests: [
+      "a hint that states step 2 is refused as a hidden-cue leak",
+      "reveal is refused before the second attempt and recorded as exposure after it",
+      "a correct unaided derivation fills closed_production",
+    ],
+  },
+  {
+    id: "14.1",
+    title: "14.1 Cada chamada de modelo fica no livro de custos",
+    tests: [
+      "each stub-model turn records one usage row with the turn's tokens",
+      "/usage reports the session and today's totals",
+    ],
+  },
+  {
+    id: "14.2",
+    title: "14.2 Orçamento estourado recusa a chamada, avisa e registra",
+    tests: [
+      "with the session budget spent, the next learner message makes no model request and the refusal is logged",
+      "in ClosedAttempt the attempt is still recorded when the budget refuses the tutor",
+      "/budget set changes the limits and logs limits_changed",
+      "the widget shows spent and limits",
+    ],
+  },
+  {
+    id: "14.3",
+    title: "14.3 Roteamento por fase troca o modelo antes da chamada",
+    tests: [
+      "entering a routed phase switches to its model before the next request",
+      "with no routing nothing switches",
+      "a phase without a route keeps the previous model",
+      "/route set refuses a model the registry does not know",
+    ],
+  },
+  {
+    id: "14.4",
+    title: "14.4 Bancada compara modelos sem escolher vencedor",
+    tests: [
+      "an invalid model refuses the whole run before any request",
+      "models run in order with one shared budget; models after exhaustion are reported as not run",
+      "the report has one row per model and scenario with the ADR-008 columns and never names a winner",
+      "no key value appears in report.md or report.json",
+    ],
+  },
+  {
+    id: "15.1",
+    title: "15.1 Exploração livre nunca vira tentativa",
+    tests: [
+      "/explore is refused while the source is closed",
+      "messages during exploration are never recorded as attempts and fill no slot",
+      "/explore detaches the exercise and /study-resume restores it with phase, hint and slots",
+      "tutor_turn is refused with not_in_exercise while exploring",
+      "/study ends exploration and starts the target",
+    ],
+  },
+  {
+    id: "15.2",
+    title: "15.2 Classificação fica pendente até aprovação",
+    tests: [
+      "/library classify stores pending proposals and records the helper's usage as classify",
+      "nothing reaches the catalog: loadCatalogSet is unchanged after classify",
+      "approve writes the target into the profile catalog and /study lists it",
+      "an approval that would break catalog validation writes nothing and stays pending",
+      "reject keeps the proposal as rejected with its reason",
+      "edit changes the pending payload before approval",
+    ],
+  },
+  {
+    id: "15.3",
+    title: "15.3 Um dia com orçamento, de ponta a ponta",
+    tests: [
+      "a budgeted day: route set, study until the session budget refuses, attempt still captured, /explore, classify proposals approved into the catalog, /next starts the approved target",
+    ],
+    human: "H7",
   },
   {
     id: "X.cmd",
