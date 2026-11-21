@@ -23,7 +23,7 @@
      - a interface `DomainPack` passa para `src/core/pack.ts`, e `src/packs/pack.ts` a reexporta;
      - `planRemediation` vai para `src/ingestion/remediation.ts` e recebe a função `vary` em vez do pack;
      - um teste estático falha se qualquer arquivo de `src/core` importar de fora, inclusive só tipo.
-2. **Reabertura imediata de lacuna.** Depois de um reteste aprovado, um único erro novo reabre a lacuna. A contagem histórica já tem as 2 tentativas, e basta uma nova depois do `closed`. Isso segue a spec S-72 que eu escrevi, mas pedagogicamente é duro: um deslize volta a bloquear. A proposta (decisão E1) é exigir, depois de um `closed`, de novo 2 tentativas qualificantes em 2 sessões, contando só as posteriores ao fechamento (S-77).
+2. **Reabertura imediata de lacuna.** Depois de um reteste aprovado, um único erro novo reabre a lacuna. A contagem histórica já tem as 2 tentativas, e basta uma nova depois do `closed`. Isso segue a spec S-72 que eu escrevi, mas pedagogicamente é duro: um deslize volta a bloquear. A decisão E1 exige, depois de um `closed`, de novo 2 tentativas qualificantes em 2 sessões, contando só as posteriores ao fechamento (S-77).
 
 **Pendências humanas:**
 - H5: dia de estudo com PDF próprio, da V2.1.
@@ -76,12 +76,12 @@ São 11 specs, com 4 de largura na onda 0. Caminho crítico: S-78 → S-80 → S
 
 **Antes de escrever S-80/S-82/S-83:** confirmar no Pi 1.5.2 as APIs de troca de modelo e de thinking pela extensão, e o evento certo para recusar uma chamada antes de ela começar. Hoje só `run-live.ts` usa `setModel`, e pela sessão do SDK, não pela extensão.
 
-## 5. Decisões (pendentes)
+## 5. Decisões (Gabriel, 2026-11-20)
 
-- **E1 — Reabertura de lacuna.** Recomendado: depois de um `closed`, a lacuna só reabre com 2 tentativas qualificantes novas em 2 sessões. Alternativa: manter como está, onde 1 erro novo basta.
-- **E2 — Orçamento padrão do perfil.** Recomendado: US$ 0,50 por sessão e US$ 10 por mês, editável no `profile.json`; estourou → recusa. Alternativas: valores maiores, ou só registrar sem recusar (contraria o §10.3 "DECIDIDO").
-- **E3 — Escopo.** Recomendado: síntese multifonte e `/scan` vão para a V2.3.1, depois da bancada e do roteamento. Alternativa: tudo na V2.3, com +5 specs e caminho crítico mais longo.
-- **E4 — Modo de conversa padrão** (pergunta 4 do plano pós-V2). Recomendado: tutor guiado como padrão, com exploração livre só por `/explore`.
+- **E1 — Reabertura de lacuna:** depois de um `closed`, a lacuna só reabre com 2 tentativas qualificantes **posteriores ao fechamento**, em 2 sessões distintas (S-77).
+- **E2 — Orçamento padrão:** US$ 0,50 por sessão e US$ 10 por mês, editáveis no `profile.json`. Uma chamada que estouraria o limite é recusada antes de começar (S-80).
+- **E3 — Escopo:** síntese multifonte e `/scan` ficam para a V2.3.1.
+- **E4 — Conversa:** tutor guiado como padrão; exploração livre só com `/explore`, nunca durante uma tentativa fechada (S-82).
 
 ## 6. Fora da fila
 
