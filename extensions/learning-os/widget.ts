@@ -13,6 +13,7 @@ import type { ExerciseState } from "../../src/core/types.ts";
 import { budgetStatus } from "./budget-gate.ts";
 import { isExploring } from "./commands/adaptive/explore.ts";
 import { syncGaps } from "./gaps-sync.ts";
+import { routingLine } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 const KIND_PT_BR: Readonly<Record<string, string>> = {
@@ -119,6 +120,10 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
       s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";
     lines.push(`✓ objetivo cumprido — /next para seguir${scheduled}`);
   }
+  // S-83: the routed model, marked `(manual)` while a /model change outlives
+  // the route in this phase.
+  const routed = routingLine(rt, ctx);
+  if (routed !== null) lines.push(routed);
   lines.push(budgetLine(rt));
   ctx.ui.setWidget("learning-os", lines);
 }
