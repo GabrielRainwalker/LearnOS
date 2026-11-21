@@ -11,6 +11,9 @@
  * S-84 adds `/library classify <sourceId>`: the extraction helper proposes
  * catalog targets, which stay pending in the evidence store. `--model <p/m>`
  * stores the helper's model (setting `helper.classify`).
+ *
+ * S-85 adds `/library review <sourceId>`: the learner approves, edits or
+ * rejects each pending proposal, one at a time.
  */
 import { resolve } from "node:path";
 
@@ -21,6 +24,7 @@ import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evi
 import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatFigureLines } from "./figure.ts";
+import { handleReview, REVIEW_USAGE } from "./review.ts";
 
 export const LIBRARY_COMMAND = "library";
 
@@ -64,9 +68,11 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("library", {
     description:
       "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
-      "lista as figuras de uma fonte ou classifica uma fonte em propostas pendentes: " +
+      "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes ou " +
+      "revê essas propostas uma a uma: " +
       '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
-      "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>]",
+      "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
+      "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>]",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -78,6 +84,10 @@ export function register(rt: LearningOsRuntime): void {
       const [subcommand, ...rest] = tokens;
       if (subcommand === "classify") {
         await handleClassify(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "review") {
+        handleReview(rt, ctx, rest);
         return;
       }
       if (subcommand === "figures") {
@@ -128,7 +138,8 @@ export function register(rt: LearningOsRuntime): void {
 const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
   "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] — " +
-  "ou /library para listar as fontes.";
+  "ou /library para listar as fontes.\n" +
+  REVIEW_USAGE;
 
 /**
  * `/library classify`: without `--model` it uses the stored setting; without a
