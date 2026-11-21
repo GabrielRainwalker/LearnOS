@@ -12,6 +12,7 @@ import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { refreshUi } from "./widget.ts";
@@ -71,18 +72,49 @@ function nextItemLines(state: ExerciseState, harness: Harness): string[] {
   }
 }
 
+/**
+ * S-82: the note injected in exploration. It replaces the exercise state: there
+ * is no phase, no attempt, no slot and no source rule to apply. `tutor_turn` is
+ * refused while this mode is on.
+ */
+function explorationNote(rt: LearningOsRuntime): string {
+  return [
+    "<learning_os_exploration>",
+    "mode: explore",
+    `topic: ${rt.exploring?.topic ?? "livre"}`,
+    "rules: answer the learner freely and directly; do not call tutor_turn; nothing said here is recorded as an attempt and no slot is filled; never claim mastery or fluency.",
+    `end: /${EXPLORE_COMMAND} stop, /study, /next, /retrieve or /remediate.`,
+    "</learning_os_exploration>",
+  ].join("\n");
+}
+
 export function register(rt: LearningOsRuntime): void {
+  // S-82: exploration is memory-only; a fresh runtime starts outside it.
+  if (rt.exploring === undefined) rt.exploring = null;
+
   // S-61: every UI refresh first drops temporary exports if the source is
   // hidden (after /close) or the profile changed (/profile).
   lastFiguresDir.set(rt, rt.paths.figuresDir);
   const refresh = rt.refreshUi;
   rt.refreshUi = (ctx) => {
+    // S-82: /study, /next, /retrieve and /remediate all attach a session and
+    // refresh; that attachment ends exploration before anything is recorded.
+    if (rt.session !== null) endExploration(rt);
     cleanupBeforeRefresh(rt);
     refresh(ctx);
   };
 
   // Veto: nothing that could show the source runs while the source is hidden.
   rt.pi.on("tool_call", async (event) => {
+    // S-82: exploration has no exercise, so there is nothing for a TutorTurn
+    // to act on; the tutor answers freely instead.
+    if (isExploring(rt) && event.toolName === "tutor_turn") {
+      return {
+        block: true,
+        reason:
+          "Learning_OS: not_in_exercise — exploration has no exercise, attempt or slot; answer the learner freely.",
+      };
+    }
     if (!rt.session) return undefined;
     const s = rt.session.harness.snapshot();
     if (s.sourceVisibility === "hidden" && !TOOLS_ALLOWED_WHILE_HIDDEN.has(event.toolName)) {
@@ -95,13 +127,25 @@ export function register(rt: LearningOsRuntime): void {
   });
 
   // S-61: an accepted tutor_turn may close the source; the copy goes with it.
-  rt.pi.on("tool_result", async () => {
+  rt.pi.on("tool_result", async (event) => {
     cleanupHiddenExports(rt);
+    // S-82: in exploration `study_status` reports the mode, not an exercise
+    // (there is none); the tool itself keeps its read-only contract.
+    if (isExploring(rt) && event.toolName === "study_status") {
+      const view = { mode: "explore" };
+      return { content: [{ type: "text", text: JSON.stringify(view) }], details: view };
+    }
     return undefined;
   });
 
   // Re-inject the structured state every turn. The transcript is not the state.
   rt.pi.on("before_agent_start", async () => {
+    // S-82: in exploration the exploration note replaces the exercise state.
+    if (isExploring(rt)) {
+      return {
+        message: { customType: "learning-os-explore", content: explorationNote(rt), display: false },
+      };
+    }
     if (!rt.session) return undefined;
     const s = rt.session.harness.snapshot();
     const last = s.attempts.at(-1);
@@ -145,8 +189,9 @@ export function register(rt: LearningOsRuntime): void {
 
     // S-80: the attempt is recorded before the gate. The harness writes it
     // without a model, so a refusal must not lose the learner's production.
+    // S-82: in exploration nothing is an attempt, even if a session were loaded.
     let attemptText: string | null = null;
-    if (rt.session?.harness.awaitingAttempt()) {
+    if (!isExploring(rt) && rt.session?.harness.awaitingAttempt()) {
       try {
         const outcome = rt.session.harness.submitAttempt(text);
         const scheduled = rt.session.harness.scheduleIfFluent();
