@@ -53,15 +53,14 @@ São 7 specs em duas trilhas independentes, síntese (S-87…S-90) e scan (S-91,
 - S-92 mexe em `hooks.ts`; nenhuma outra spec desta versão mexe nele.
 - S-88 e S-89 registram em `commands/sources/index.ts`, mas estão encadeadas.
 
-## 4. Decisões (pendentes)
+## 4. Decisões (Gabriel, 2026-11-22)
 
-- **F1 — Critério de aprovação de síntese** (pergunta 7 do plano pós-V2). Recomendado:
-  - o aprendiz aprova uma versão inteira, nunca afirmação por afirmação;
-  - a tela mostra cada afirmação com status e fontes;
-  - afirmações `conflict`, `ambiguous` ou `source_suspect` aparecem destacadas e exigem `--accept-flagged` para aprovar;
-  - ninguém marca `common` à mão.
-- **F2 — Vista da síntese durante a tentativa fechada.** Recomendado: escondida, como a fonte. Alternativa: visível como "resumo de consulta". Contraria o invariante 3 se a síntese contiver o modelo do exercício.
-- **F3 — Formato do `/scan`.** Recomendado: só arquivo (foto do celular ou scan salvo); scanner direto fica para a trilha W.
+- **F1 — Aprovação de síntese.**
+  - O aprendiz aprova a versão inteira, vendo cada afirmação com status e fontes.
+  - `conflict`, `ambiguous` e `source_suspect` aparecem destacadas e exigem `--accept-flagged`.
+  - Ninguém marca `common` à mão.
+- **F2 — Fechamento:** a síntese aprovada é escondida como a fonte (kind `source`) durante a tentativa fechada.
+- **F3 — `/scan`:** só arquivo (png, jpg ou pdf de uma página). O scanner direto fica para a trilha W.
 
 ## 5. Depois da V2.3.1
 
