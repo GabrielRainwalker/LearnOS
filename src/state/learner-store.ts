@@ -21,9 +21,11 @@ import type {
   CurrentItem,
   Diagnosis,
   ExerciseState,
+  HelpEvent,
   HintLevel,
   Phase,
   ScheduleEntry,
+  SessionMode,
   SlotKind,
   SlotRecord,
   SourceVisibility,
@@ -155,7 +157,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   load(sessionId: string): ExerciseState | null {
     const exercise = this.db
       .prepare(
-        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id FROM exercises WHERE session_id = ?",
+        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, mode, deadline_at, submitted_at FROM exercises WHERE session_id = ?",
       )
       .get(sessionId);
     if (!exercise) return null;
@@ -221,6 +223,10 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       itemTainted: Number(exercise["item_tainted"]) !== 0,
       retrievalSessionId: exercise["retrieval_session_id"] === null ? null : String(exercise["retrieval_session_id"]),
       rejectionStreak: Number(exercise["rejection_streak"]),
+      // Rows written before S-102 carry the migration default: study, no exam.
+      mode: String(exercise["mode"] ?? "study") as SessionMode,
+      deadlineAt: exercise["deadline_at"] === null ? null : String(exercise["deadline_at"]),
+      submittedAt: exercise["submitted_at"] === null ? null : String(exercise["submitted_at"]),
     };
   }
 
@@ -230,8 +236,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       this.db
         .prepare(
           `INSERT INTO exercises
-             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, mode, deadline_at, submitted_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(session_id) DO UPDATE SET
              target_json = excluded.target_json,
              phase = excluded.phase,
@@ -242,6 +248,9 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
              current_item_json = excluded.current_item_json,
              item_tainted = excluded.item_tainted,
              retrieval_session_id = excluded.retrieval_session_id,
+             mode = excluded.mode,
+             deadline_at = excluded.deadline_at,
+             submitted_at = excluded.submitted_at,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -255,6 +264,9 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
           JSON.stringify(state.currentItem),
           state.itemTainted ? 1 : 0,
           state.retrievalSessionId,
+          state.mode ?? "study",
+          state.deadlineAt ?? null,
+          state.submittedAt ?? null,
           now,
         );
 
@@ -477,6 +489,31 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
          ON CONFLICT(date) DO UPDATE SET json = excluded.json`,
       )
       .run(exception.date, JSON.stringify(exception));
+  }
+
+  // ---- help events (S-102) -------------------------------------------------
+
+  /** Appends one help received in diagnostic training. There is no update or delete counterpart. */
+  appendHelpEvent(event: HelpEvent): void {
+    this.db
+      .prepare("INSERT INTO help_events (session_id, at, kind, hint_level) VALUES (?, ?, ?, ?)")
+      .run(event.sessionId, event.at, event.kind, event.hintLevel);
+  }
+
+  /** Every help of one session, in the order it was received. */
+  listHelpEvents(sessionId: string): HelpEvent[] {
+    return (
+      this.db
+        .prepare("SELECT session_id, at, kind, hint_level FROM help_events WHERE session_id = ? ORDER BY id")
+        .all(sessionId) as Row[]
+    ).map(
+      (row): HelpEvent => ({
+        sessionId: String(row["session_id"]),
+        at: String(row["at"]),
+        kind: String(row["kind"]) as HelpEvent["kind"],
+        hintLevel: String(row["hint_level"]) as HintLevel,
+      }),
+    );
   }
 
   // ---- budget settings and events (S-80) -----------------------------------

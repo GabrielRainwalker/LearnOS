@@ -105,6 +105,9 @@ function fullState(): ExerciseState {
     itemTainted: true,
     retrievalSessionId: "r-open",
     rejectionStreak: 2,
+    mode: "diagnostic_training",
+    deadlineAt: "2026-11-10T13:00:00.000Z",
+    submittedAt: null,
   };
 }
 
