@@ -5,14 +5,26 @@
  * here and one line below. No other lane and no root file changes.
  */
 import type { LearningOsRuntime } from "../../runtime.ts";
+import {
+  APPROVE_SYNTHESIS_COMMAND,
+  REJECT_SYNTHESIS_COMMAND,
+  register as registerApproveSynthesisCommand,
+} from "./approve-synthesis.ts";
 import { FIGURE_COMMAND, register as registerFigureCommand } from "./figure.ts";
 import { LIBRARY_COMMAND, register as registerLibraryCommand } from "./library.ts";
 import { register as registerSynthesizeCommand, SYNTHESIZE_COMMAND } from "./synthesize.ts";
 
-export const SOURCES_COMMANDS: readonly string[] = [FIGURE_COMMAND, LIBRARY_COMMAND, SYNTHESIZE_COMMAND];
+export const SOURCES_COMMANDS: readonly string[] = [
+  FIGURE_COMMAND,
+  LIBRARY_COMMAND,
+  SYNTHESIZE_COMMAND,
+  APPROVE_SYNTHESIS_COMMAND,
+  REJECT_SYNTHESIS_COMMAND,
+];
 
 export function registerSourcesCommands(rt: LearningOsRuntime): void {
   registerFigureCommand(rt);
   registerLibraryCommand(rt);
   registerSynthesizeCommand(rt);
+  registerApproveSynthesisCommand(rt);
 }
