@@ -3,4 +3,10 @@
  *
  * A spec that adds a sources command appends one line here.
  */
-export const SOURCES_COMMANDS: readonly string[] = ["figure", "library", "synthesize"];
+export const SOURCES_COMMANDS: readonly string[] = [
+  "figure",
+  "library",
+  "synthesize",
+  "approve-synthesis",
+  "reject-synthesis",
+];
