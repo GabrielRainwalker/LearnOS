@@ -100,6 +100,9 @@ function exercise(sessionId: string, attemptId: string, production: string, at: 
     itemTainted: false,
     retrievalSessionId: null,
     rejectionStreak: 0,
+    mode: "study",
+    deadlineAt: null,
+    submittedAt: null,
   };
 }
 
@@ -408,7 +411,7 @@ describe("S-56 — backup and verified restore", () => {
 
       const db = openDatabase(path);
       try {
-        assert.deepEqual(versions(db, "migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert.deepEqual(versions(db, "migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
       } finally {
         db.close();
       }

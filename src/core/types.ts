@@ -55,6 +55,13 @@ export const DIAGNOSES: readonly Diagnosis[] = ["sem_modelo", "sem_acesso", "sem
 
 export type SourceVisibility = "visible" | "hidden";
 
+/**
+ * How the exercise treats help (S-102). One field in the harness, not a second
+ * harness: `study` is the default, `diagnostic_training` records every help and
+ * `exam_simulation` refuses help until the learner submits.
+ */
+export type SessionMode = "study" | "diagnostic_training" | "exam_simulation";
+
 /** Retention decided in "ANTES": discard, consult, or fluent. */
 export type Retention = "descartar" | "consultar" | "fluente";
 
@@ -160,6 +167,17 @@ export interface TutorTurn {
   internalNotes?: string;
 }
 
+/**
+ * One help the learner received in `diagnostic_training` (S-102): a hint, or an
+ * intervention after one. Append-only, stored next to the exercise.
+ */
+export interface HelpEvent {
+  sessionId: string;
+  at: string;
+  kind: "hint" | "intervene";
+  hintLevel: HintLevel;
+}
+
 export interface SlotRecord {
   targetId: string;
   slot: SlotKind;
@@ -187,6 +205,7 @@ export type ViolationCode =
   | "mastery_in_prose"
   | "schedule_without_fluency"
   | "attempt_with_source_visible"
+  | "mode_forbids_action"
   | "tool_blocked_during_closed_attempt";
 
 export interface Violation {
@@ -223,4 +242,10 @@ export interface ExerciseState {
   retrievalSessionId: string | null;
   /** Count of consecutive turn rejections, reset on acceptance. */
   rejectionStreak: number;
+  /** Exercise mode (S-102). Absent on a state written before migration 13: `study`. */
+  mode?: SessionMode;
+  /** When the exam closes, ISO. Only `exam_simulation` sets it. */
+  deadlineAt?: string | null;
+  /** When the learner handed the exam in, ISO. Review answers never credit after it. */
+  submittedAt?: string | null;
 }

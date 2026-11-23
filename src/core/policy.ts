@@ -4,7 +4,17 @@
  *
  * Pure functions over ExerciseState. No I/O.
  */
-import type { ActionKind, Attempt, HintLevel, Phase, SlotKind, SourceVisibility, Target } from "./types.ts";
+import type {
+  ActionKind,
+  Attempt,
+  HintLevel,
+  Phase,
+  SessionMode,
+  SlotKind,
+  SourceVisibility,
+  Target,
+  TutorTurn,
+} from "./types.ts";
 
 /** Phases in which the source view is visible to the learner (and to the model). */
 export function visibilityForPhase(phase: Phase): SourceVisibility {
@@ -50,7 +60,26 @@ export function phaseAfterAction(action: ActionKind): Phase {
 }
 
 /** Which actions the harness authorizes from a given phase. */
-export function allowedActions(phase: Phase): readonly ActionKind[] {
+export function allowedActions(phase: Phase, ctx: ActionContext = STUDY): readonly ActionKind[] {
+  const actions = phaseActions(phase);
+  if (ctx.mode !== "exam_simulation" || ctx.submitted) return actions;
+  // Before the exam is handed in only receiving answers and stopping remain:
+  // no hint, no reveal, no diagnosis, no intervention (S-102).
+  return actions.filter((action) => EXAM_BEFORE_SUBMISSION.has(action));
+}
+
+/** Session facts `allowedActions` needs; `study` is the default so old calls stand. */
+export interface ActionContext {
+  mode: SessionMode;
+  submitted: boolean;
+}
+
+const STUDY: ActionContext = { mode: "study", submitted: false };
+
+/** Actions an `exam_simulation` keeps before submission. */
+const EXAM_BEFORE_SUBMISSION: ReadonlySet<ActionKind> = new Set(["orient", "attempt", "stop"]);
+
+function phaseActions(phase: Phase): readonly ActionKind[] {
   switch (phase) {
     case "Target":
       return ["orient", "read", "attempt", "stop"];
@@ -74,6 +103,21 @@ export function allowedActions(phase: Phase): readonly ActionKind[] {
     case "Advance":
       return ["orient", "advance", "stop"];
   }
+}
+
+/**
+ * The name of the help an `exam_simulation` refuses before submission, or null
+ * when the turn is allowed. `reveal` is named before `hint`, and a carried
+ * diagnosis before its carrier, so the violation says what the exam forbade.
+ */
+export function examForbidden(turn: Pick<TutorTurn, "actionKind" | "hintLevel" | "diagnosis">): string | null {
+  if (turn.actionKind === "hint" && turn.hintLevel === "reveal") return "reveal";
+  if (turn.actionKind === "hint") return "hint";
+  if (turn.diagnosis !== null) return "diagnosis";
+  if (turn.actionKind === "retry" || turn.actionKind === "vary" || turn.actionKind === "select_model") {
+    return "intervene";
+  }
+  return null;
 }
 
 /** Only `none` and `H0` keep an attempt unaided. */
