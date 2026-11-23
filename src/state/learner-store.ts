@@ -33,6 +33,7 @@ import type {
 import type { UsageRecord, UsageTotals, UsageTotalsQuery } from "../core/usage.ts";
 import { dayKey, monthKey } from "../core/usage.ts";
 import { openDatabase, withTransaction } from "./db.ts";
+import type { ScanRecord } from "./scans.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -444,6 +445,78 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     return Number.isFinite(value) && value >= 0 ? value : fallback;
   }
 
+  // ---- scans (S-91) --------------------------------------------------------
+
+  /**
+   * Registers a file that `storeScan` already copied into the profile. The
+   * lifecycle starts at `stored`; only `setScanTranscription` and `confirmScan`
+   * move it forward.
+   */
+  addScan(scan: Omit<ScanRecord, "status" | "transcription" | "confirmedText">): void {
+    this.db
+      .prepare(
+        `INSERT INTO scans
+           (scan_id, session_id, file, sha256, bytes, mime, original_name, status,
+            transcription, confirmed_text, created_at, confirmed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'stored', NULL, NULL, ?, NULL)`,
+      )
+      .run(
+        scan.scanId,
+        scan.sessionId,
+        scan.file,
+        scan.sha256,
+        scan.bytes,
+        scan.mime,
+        scan.originalName,
+        scan.createdAt,
+      );
+  }
+
+  /** One scan by id, or null when it was never stored. */
+  getScan(scanId: string): ScanRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT scan_id, session_id, file, sha256, bytes, mime, original_name, status,
+                transcription, confirmed_text, created_at
+           FROM scans
+          WHERE scan_id = ?`,
+      )
+      .get(scanId);
+    return row ? hydrateScan(row) : null;
+  }
+
+  /**
+   * Stores the transcription the learner is about to confirm. A scan that is
+   * already confirmed is evidence and never changes; replacing the pending
+   * transcription (S-92's `/scan edit`) keeps it `transcribed`.
+   */
+  setScanTranscription(scanId: string, transcription: string): void {
+    const result = this.db
+      .prepare(
+        `UPDATE scans
+            SET transcription = ?, status = 'transcribed'
+          WHERE scan_id = ? AND status IN ('stored', 'transcribed')`,
+      )
+      .run(transcription, scanId);
+    if (Number(result.changes) === 0) {
+      throw new Error(`A digitalização '${scanId}' não existe ou já foi confirmada: o texto não muda.`);
+    }
+  }
+
+  /** `transcribed → confirmed`; only a pending transcription can be confirmed. */
+  confirmScan(scanId: string, text: string): void {
+    const result = this.db
+      .prepare(
+        `UPDATE scans
+            SET status = 'confirmed', confirmed_text = ?, confirmed_at = ?
+          WHERE scan_id = ? AND status = 'transcribed'`,
+      )
+      .run(text, new Date().toISOString(), scanId);
+    if (Number(result.changes) === 0) {
+      throw new Error(`A digitalização '${scanId}' não tem transcrição pendente para confirmar.`);
+    }
+  }
+
   // ---- model usage ledger (S-78) -------------------------------------------
 
   /** Appends one assistant message. There is deliberately no update or delete counterpart. */
@@ -786,6 +859,22 @@ function hydrateContest(row: Row): Contest {
     rationale: row["rationale"] === null ? null : String(row["rationale"]),
     openedAt: String(row["opened_at"]),
     decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function hydrateScan(row: Row): ScanRecord {
+  return {
+    scanId: String(row["scan_id"]),
+    sessionId: String(row["session_id"]),
+    file: String(row["file"]),
+    sha256: String(row["sha256"]),
+    bytes: Number(row["bytes"]),
+    mime: String(row["mime"]) as ScanRecord["mime"],
+    originalName: String(row["original_name"]),
+    status: String(row["status"]) as ScanRecord["status"],
+    transcription: row["transcription"] === null ? null : String(row["transcription"]),
+    confirmedText: row["confirmed_text"] === null ? null : String(row["confirmed_text"]),
+    createdAt: String(row["created_at"]),
   };
 }
 
