@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H8) keeps the
+ * invents a second assertion language. A `human` item (H1–H9) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H8. */
+  /** H1–H9. */
   id: string;
   title: string;
-  /** H1–H3, H7 and H8 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H9 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The eight human items of the UAT report, scored 1–5. */
+/** The nine human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -69,6 +69,11 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H8",
     title: "Síntese real e resposta manuscrita real com GPT-6.1 Sol",
+    requiresLive: true,
+  },
+  {
+    id: "H9",
+    title: "Conectar o Google Agenda, sincronizar duas vezes sem duplicar, e um dia seguindo a rotina",
     requiresLive: true,
   },
 ];
@@ -533,6 +538,72 @@ export const SCENARIOS: readonly UatScenario[] = [
       "scan: closed attempt, /scan, edit, confirm, one attempt recorded and verified",
     ],
     human: "H8",
+  },
+  // S-101 — V2.4 checklist, section 18. The S-94, S-97, S-98, S-99 and S-100
+  // proofs are the runtime tests next to their commands; S-95 and S-96 live in
+  // `tests/core` and `tests/calendar`, so `uat:auto` (which runs only
+  // `tests/runtime` and `tests/uat`) re-asserts their exact names in
+  // `tests/uat/routine-day-runtime.test.ts`. The routine day is its own
+  // end-to-end scenario; H9 stays human.
+  {
+    id: "18.1",
+    title: "18.1 Exceção de rotina vale só no dia",
+    tests: [
+      "/routine set and /routine exception persist and /routine shows the next slot",
+      "the widget shows the next slot and the due retrievals",
+    ],
+  },
+  {
+    id: "18.2",
+    title: "18.2 Sincronização de agenda idempotente e sem a pergunta de revisão",
+    tests: [
+      "applying the plan and planning again yields no operation",
+      "an archived entry's event is deleted and events not created by Learning_OS are never touched",
+      "the event description never contains the retrieval question",
+      "events are placed in the first routine slot on or after the due date",
+      "first sync creates the dedicated calendar and one event per entry",
+      "a second sync makes no write request",
+      "events without the Learning_OS property are never modified or deleted",
+      "no token or secret appears in stdout, stderr or thrown errors",
+    ],
+  },
+  {
+    id: "18.3",
+    title: "18.3 Lacunas de cobertura entre catálogo e corpus",
+    tests: ["/coverage --course restricts the report to the course"],
+  },
+  {
+    id: "18.4",
+    title: "18.4 Inglês: legenda e texto ocultos durante a tentativa",
+    tests: [
+      "the passage is unreadable and leaves the context during the closed attempt",
+      "a correct unaided vocabulary answer fills closed_production",
+    ],
+  },
+  {
+    id: "18.5",
+    title: "18.5 Rubrica de escrita é formativa e nunca preenche slot",
+    tests: [
+      "/rubric stores formative feedback and fills no slot",
+      "/rubric is refused during a closed attempt",
+      "the helper request contains the rubric and the learner text only",
+    ],
+  },
+  {
+    id: "18.6",
+    title: "18.6 Vídeo guarda link, intervalo e procedência; nada é baixado",
+    tests: [
+      "/video open is refused while the source is closed and opens the link with the start time otherwise",
+      "nothing is fetched from the network when adding or opening a segment",
+    ],
+  },
+  {
+    id: "18.7",
+    title: "18.7 Um dia de rotina de ponta a ponta",
+    tests: [
+      "a routine day: routine set, exception today, next slot shown, vocabulary item solved, rubric feedback formative, video refused while closed",
+    ],
+    human: "H9",
   },
   {
     id: "X.cmd",
