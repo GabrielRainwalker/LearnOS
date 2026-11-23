@@ -228,7 +228,7 @@ describe("S-100 — video segments", () => {
             .prepare("SELECT version FROM evidence_migrations ORDER BY version")
             .all()
             .map((row) => Number(row["version"])),
-          [1, 2, 3, 4, 5, 6],
+          [1, 2, 3, 4, 5, 6, 7],
         );
         const tables = check
           .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
