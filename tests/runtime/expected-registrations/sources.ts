@@ -11,4 +11,5 @@ export const SOURCES_COMMANDS: readonly string[] = [
   "reject-synthesis",
   "coverage",
   "synthesis",
+  "video",
 ];

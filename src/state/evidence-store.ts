@@ -155,6 +155,28 @@ export interface FigureAsset {
   claimIds?: readonly string[];
 }
 
+/**
+ * One video segment as evidence (S-100): the link, the interval and where it
+ * came from. The URL must be `https:` and the interval is `0 ≤ start < end`.
+ * Nothing is downloaded, embedded or transcribed.
+ */
+export interface VideoSegmentInput {
+  segmentId: string;
+  url: string;
+  /** Whole seconds from the beginning of the video. */
+  startSec: number;
+  /** Whole seconds; must be greater than `startSec`. */
+  endSec: number;
+  title: string;
+  /** Who published it and where it was found. */
+  provenance: string;
+  targetIds: string[];
+}
+
+export interface VideoSegment extends VideoSegmentInput {
+  createdAt: string;
+}
+
 /** The extraction helper's confidence in a proposal, never a mastery judgement. */
 export type ProposalUncertainty = "low" | "medium" | "high";
 
@@ -286,6 +308,9 @@ const SYNTHESIS_SELECT = `SELECT synthesis_id, target_id, version, status, sourc
 
 const SYNTHESIS_EVIDENCE_RELATIONS: readonly SynthesisEvidenceRelation[] = ["supports", "mentions"];
 const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "rejected"];
+
+const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
+  FROM video_segments`;
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -567,6 +592,71 @@ export class SqliteEvidenceStore {
             .all(sourceId)
     ) as Row[];
     return rows.map(hydrateAsset);
+  }
+
+  /**
+   * Stores one video segment. The URL must be `https:`, the interval must be
+   * `0 ≤ start < end` in whole seconds, the provenance must be non-empty and
+   * every target id must exist in the catalog set the caller passes (the store
+   * cannot import the catalog itself). Nothing is fetched.
+   */
+  addVideoSegment(input: VideoSegmentInput, knownTargetIds: Iterable<string>): VideoSegment {
+    requireNonEmpty(input.segmentId, "segmentId");
+    requireNonEmpty(input.url, "url");
+    requireNonEmpty(input.title, "title");
+    requireNonEmpty(input.provenance, "provenance");
+    requireHttpsUrl(input.url);
+    requireInterval(input.startSec, input.endSec);
+    if (!Array.isArray(input.targetIds)) {
+      throw new EvidenceError("invalid_video_segment", "targetIds must be an array of target ids");
+    }
+    const known = new Set(knownTargetIds);
+    for (const targetId of input.targetIds) {
+      requireNonEmpty(targetId, "targetIds[]");
+      if (!known.has(targetId)) {
+        throw new EvidenceError("unknown_target", `target '${targetId}' does not exist in the catalog set`);
+      }
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO video_segments
+           (segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(segment_id) DO UPDATE SET
+           url = excluded.url,
+           start_sec = excluded.start_sec,
+           end_sec = excluded.end_sec,
+           title = excluded.title,
+           provenance = excluded.provenance,
+           target_ids_json = excluded.target_ids_json`,
+      )
+      .run(
+        input.segmentId,
+        input.url,
+        input.startSec,
+        input.endSec,
+        input.title.trim(),
+        input.provenance.trim(),
+        JSON.stringify(input.targetIds),
+        new Date().toISOString(),
+      );
+
+    const stored = this.getVideoSegment(input.segmentId);
+    if (!stored) throw new EvidenceError("invalid_video_segment", `segment '${input.segmentId}' was not stored`);
+    return stored;
+  }
+
+  getVideoSegment(segmentId: string): VideoSegment | null {
+    const row = this.db.prepare(`${VIDEO_SEGMENT_SELECT} WHERE segment_id = ?`).get(segmentId);
+    return row ? hydrateVideoSegment(row) : null;
+  }
+
+  /** Every segment, or only those attached to `targetId`, by creation order. */
+  listVideoSegments(targetId?: string): VideoSegment[] {
+    const rows = this.db.prepare(`${VIDEO_SEGMENT_SELECT} ORDER BY created_at, rowid`).all() as Row[];
+    const segments = rows.map(hydrateVideoSegment);
+    return targetId === undefined ? segments : segments.filter((segment) => segment.targetIds.includes(targetId));
   }
 
   /**
@@ -1067,6 +1157,19 @@ function hydrateAsset(row: Row): FigureAsset {
   };
 }
 
+function hydrateVideoSegment(row: Row): VideoSegment {
+  return {
+    segmentId: String(row["segment_id"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_sec"]),
+    endSec: Number(row["end_sec"]),
+    title: String(row["title"]),
+    provenance: String(row["provenance"]),
+    targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
+    createdAt: String(row["created_at"]),
+  };
+}
+
 function hydrateProposal(row: Row): ProposalRecord {
   const decidedAt = row["decided_at"];
   return {
@@ -1086,6 +1189,26 @@ function hydrateProposal(row: Row): ProposalRecord {
 function requireNonEmpty(value: string, field: string): void {
   if (typeof value !== "string" || value.trim() === "") {
     throw new EvidenceError("invalid_input", `${field} must be a non-empty string`);
+  }
+}
+
+/** A source material link must be `https:`; a malformed URL is refused too. */
+function requireHttpsUrl(value: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new EvidenceError("invalid_video_segment", `url '${value}' is not a valid URL`);
+  }
+  if (parsed.protocol !== "https:") {
+    throw new EvidenceError("invalid_video_segment", "a video segment url must use https:");
+  }
+}
+
+/** Whole seconds, `0 ≤ start < end`. */
+function requireInterval(startSec: number, endSec: number): void {
+  if (!Number.isInteger(startSec) || !Number.isInteger(endSec) || startSec < 0 || endSec <= startSec) {
+    throw new EvidenceError("invalid_video_segment", "the interval must be whole seconds with 0 ≤ start < end");
   }
 }
 
