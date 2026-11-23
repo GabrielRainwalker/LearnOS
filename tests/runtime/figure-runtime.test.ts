@@ -243,7 +243,9 @@ async function withFigureRuntime(run: (context: FigureContext) => Promise<void>)
     cleanupExports(paths.figuresDir);
     learner.close();
     evidence.close();
-    rmSync(dir, { recursive: true, force: true });
+    // The opener is detached and may still be writing its record file while the
+    // temp dir is removed; retry the transient ENOTEMPTY instead of failing.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 
