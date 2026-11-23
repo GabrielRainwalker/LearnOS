@@ -177,6 +177,71 @@ export interface VideoSegment extends VideoSegmentInput {
   createdAt: string;
 }
 
+/** A bank is either the official key of an exam or model-generated practice. */
+export type QuestionBankOrigin = "official" | "ai_generated";
+
+export const QUESTION_BANK_ORIGINS: readonly QuestionBankOrigin[] = ["official", "ai_generated"];
+
+export type QuestionKind = "multiple_choice" | "short_answer" | "discursive";
+
+export const QUESTION_KINDS: readonly QuestionKind[] = ["multiple_choice", "short_answer", "discursive"];
+
+/** The notice (edital) a bank belongs to; a reference, never source text. */
+export interface BankNotice {
+  title: string;
+  sourceId?: string;
+  rubricIds?: string[];
+}
+
+export interface BankQuestionInput {
+  questionId: string;
+  statement: string;
+  kind: QuestionKind;
+  options?: string[];
+  /** Required for `multiple_choice` and `short_answer`; written to `question_keys`. */
+  key?: string;
+  /** Required for `discursive`. */
+  rubricId?: string;
+  skills?: string[];
+  /** Optional marker; an official bank refuses an `ai_generated` question. */
+  origin?: QuestionBankOrigin;
+}
+
+export interface QuestionBankInput {
+  bankId: string;
+  origin: QuestionBankOrigin;
+  board?: string;
+  year?: number;
+  notice?: BankNotice;
+  questions: BankQuestionInput[];
+}
+
+/** A bank as listings see it: metadata and counts, never a key. */
+export interface QuestionBankSummary {
+  bankId: string;
+  origin: QuestionBankOrigin;
+  board?: string;
+  year?: number;
+  notice?: BankNotice;
+  questionCount: number;
+}
+
+/**
+ * A question as `getQuestion` and `listQuestions` return it: everything the
+ * tutor or the simulation may know, and never the key (`question_keys`).
+ */
+export interface QuestionMeta {
+  questionId: string;
+  bankId: string;
+  /** The bank's origin, so a simulation can keep generated questions apart. */
+  origin: QuestionBankOrigin;
+  kind: QuestionKind;
+  statement: string;
+  options?: string[];
+  rubricId?: string;
+  skills?: string[];
+}
+
 /** The extraction helper's confidence in a proposal, never a mastery judgement. */
 export type ProposalUncertainty = "low" | "medium" | "high";
 
@@ -311,6 +376,14 @@ const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "
 
 const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
   FROM video_segments`;
+
+const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json,
+         COUNT(q.question_id) AS question_count
+  FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.bank_id`;
+
+const QUESTION_SELECT = `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement,
+         q.options_json, q.rubric_id, q.skills_json
+  FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id`;
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -935,6 +1008,121 @@ export class SqliteEvidenceStore {
     });
   }
 
+  /**
+   * Stores one imported question bank (S-103). The bank id must be new: a
+   * re-import is refused instead of replacing a bank that an exam may cite.
+   *
+   * A `multiple_choice` or `short_answer` question needs a key, which is written
+   * only to `question_keys`; a `discursive` one needs a rubric. An official
+   * bank refuses a question marked `ai_generated`: generated questions live in
+   * their own bank and are labelled by the bank's origin.
+   */
+  addBank(bank: QuestionBankInput): QuestionBankSummary {
+    requireBankString(bank.bankId, "bankId");
+    assertBankOneOf(bank.origin, QUESTION_BANK_ORIGINS, "origin");
+    if (bank.board !== undefined) requireBankString(bank.board, "board");
+    if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
+      throw invalidBank("year must be a positive integer when present");
+    }
+    const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
+
+    if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
+      throw invalidBank("a bank needs at least one question");
+    }
+    if (this.getBank(bank.bankId)) {
+      throw new EvidenceError("bank_exists", `bank '${bank.bankId}' already exists`);
+    }
+
+    const seen = new Set<string>();
+    for (const question of bank.questions) {
+      validateBankQuestion(question, bank.origin, seen);
+      if (this.getQuestion(question.questionId)) {
+        throw new EvidenceError("question_exists", `question '${question.questionId}' already belongs to another bank`);
+      }
+    }
+
+    withTransaction(this.db, () => {
+      this.db
+        .prepare("INSERT INTO question_banks (bank_id, origin, board, year, notice_json) VALUES (?, ?, ?, ?, ?)")
+        .run(
+          bank.bankId,
+          bank.origin,
+          bank.board?.trim() ?? null,
+          bank.year ?? null,
+          notice === undefined ? null : JSON.stringify(notice),
+        );
+
+      const insertQuestion = this.db.prepare(
+        `INSERT INTO questions
+           (question_id, bank_id, kind, statement, options_json, rubric_id, skills_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
+      for (const question of bank.questions) {
+        insertQuestion.run(
+          question.questionId,
+          bank.bankId,
+          question.kind,
+          question.statement,
+          question.options === undefined ? null : JSON.stringify(question.options),
+          question.rubricId?.trim() ?? null,
+          question.skills === undefined ? null : JSON.stringify(question.skills),
+        );
+        if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
+      }
+    });
+
+    const stored = this.getBank(bank.bankId);
+    if (!stored) throw invalidBank(`bank '${bank.bankId}' was not stored`);
+    return stored;
+  }
+
+  /** Metadata of one bank with its question count, or null. Never a key. */
+  getBank(bankId: string): QuestionBankSummary | null {
+    const row = this.db.prepare(`${QUESTION_BANK_SELECT} WHERE b.bank_id = ? GROUP BY b.bank_id`).get(bankId);
+    return row ? hydrateQuestionBank(row) : null;
+  }
+
+  /** Every bank with its question count, ordered by bank id. Never a key. */
+  listBanks(): QuestionBankSummary[] {
+    return (this.db.prepare(`${QUESTION_BANK_SELECT} GROUP BY b.bank_id ORDER BY b.bank_id`).all() as Row[]).map(
+      hydrateQuestionBank,
+    );
+  }
+
+  /** One question without its key, or null. */
+  getQuestion(questionId: string): QuestionMeta | null {
+    const row = this.db.prepare(`${QUESTION_SELECT} WHERE q.question_id = ?`).get(questionId);
+    return row ? hydrateQuestion(row) : null;
+  }
+
+  /** The questions of one bank without their keys, in import order. */
+  listQuestions(bankId: string): QuestionMeta[] {
+    return (this.db.prepare(`${QUESTION_SELECT} WHERE q.bank_id = ? ORDER BY q.rowid`).all(bankId) as Row[]).map(
+      hydrateQuestion,
+    );
+  }
+
+  /**
+   * Checks one answer against the key of `questionId`. This is the only method
+   * that reads `question_keys`; an unknown or keyless question is `ok: false`.
+   * Comparison ignores surrounding and repeated spaces and letter case; a
+   * multiple-choice answer may be the letter or the option text.
+   */
+  verifyAnswer(questionId: string, answer: string): { ok: boolean } {
+    const row = this.db
+      .prepare(
+        `SELECT q.kind, q.options_json, k.key
+         FROM questions q JOIN question_keys k ON k.question_id = q.question_id
+         WHERE q.question_id = ?`,
+      )
+      .get(questionId);
+    if (!row) return { ok: false };
+
+    const options = row["options_json"] === null ? undefined : (JSON.parse(String(row["options_json"])) as string[]);
+    return { ok: answerMatches(String(row["kind"]) as QuestionKind, options, String(row["key"]), answer) };
+  }
+
   close(): void {
     this.db.close();
   }
@@ -1168,6 +1356,147 @@ function hydrateVideoSegment(row: Row): VideoSegment {
     targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
     createdAt: String(row["created_at"]),
   };
+}
+
+function hydrateQuestionBank(row: Row): QuestionBankSummary {
+  const board = row["board"];
+  const year = row["year"];
+  const notice = row["notice_json"];
+  return {
+    bankId: String(row["bank_id"]),
+    origin: String(row["origin"]) as QuestionBankOrigin,
+    ...(board === null || board === undefined ? {} : { board: String(board) }),
+    ...(year === null || year === undefined ? {} : { year: Number(year) }),
+    ...(notice === null || notice === undefined ? {} : { notice: JSON.parse(String(notice)) as BankNotice }),
+    questionCount: Number(row["question_count"]),
+  };
+}
+
+function hydrateQuestion(row: Row): QuestionMeta {
+  const options = row["options_json"];
+  const rubricId = row["rubric_id"];
+  const skills = row["skills_json"];
+  return {
+    questionId: String(row["question_id"]),
+    bankId: String(row["bank_id"]),
+    origin: String(row["origin"]) as QuestionBankOrigin,
+    kind: String(row["kind"]) as QuestionKind,
+    statement: String(row["statement"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+    ...(rubricId === null || rubricId === undefined ? {} : { rubricId: String(rubricId) }),
+    ...(skills === null || skills === undefined ? {} : { skills: JSON.parse(String(skills)) as string[] }),
+  };
+}
+
+function validateBankNotice(notice: BankNotice): BankNotice {
+  requireBankString(notice.title, "notice.title");
+  if (notice.sourceId !== undefined) requireBankString(notice.sourceId, "notice.sourceId");
+  if (notice.rubricIds !== undefined) requireBankStringArray(notice.rubricIds, "notice.rubricIds");
+  return {
+    title: notice.title.trim(),
+    ...(notice.sourceId === undefined ? {} : { sourceId: notice.sourceId.trim() }),
+    ...(notice.rubricIds === undefined ? {} : { rubricIds: [...notice.rubricIds] }),
+  };
+}
+
+function validateBankQuestion(question: BankQuestionInput, bankOrigin: QuestionBankOrigin, seen: Set<string>): void {
+  requireBankString(question.questionId, "questions[].questionId");
+  if (seen.has(question.questionId)) {
+    throw invalidBank(`question '${question.questionId}' appears twice in the same bank`);
+  }
+  seen.add(question.questionId);
+
+  requireBankString(question.statement, "questions[].statement");
+  assertBankOneOf(question.kind, QUESTION_KINDS, "questions[].kind");
+
+  if (question.options !== undefined) {
+    requireBankStringArray(question.options, "questions[].options");
+    if (question.kind === "multiple_choice" && question.options.length < 2) {
+      throw invalidBank(`multiple_choice question '${question.questionId}' needs at least two options`);
+    }
+  } else if (question.kind === "multiple_choice") {
+    throw invalidBank(`multiple_choice question '${question.questionId}' needs options`);
+  }
+
+  if (question.key !== undefined) requireBankString(question.key, "questions[].key");
+  if ((question.kind === "multiple_choice" || question.kind === "short_answer") && question.key === undefined) {
+    throw invalidBank(`${question.kind} question '${question.questionId}' needs a key`);
+  }
+
+  if (question.rubricId !== undefined) requireBankString(question.rubricId, "questions[].rubricId");
+  if (question.kind === "discursive" && question.rubricId === undefined) {
+    throw invalidBank(`discursive question '${question.questionId}' needs a rubricId`);
+  }
+
+  if (question.skills !== undefined) requireBankStringArray(question.skills, "questions[].skills");
+
+  if (question.origin !== undefined) {
+    assertBankOneOf(question.origin, QUESTION_BANK_ORIGINS, "questions[].origin");
+    if (question.origin !== bankOrigin) {
+      throw invalidBank(
+        bankOrigin === "official"
+          ? `question '${question.questionId}' is marked '${question.origin}' inside an official bank`
+          : `question '${question.questionId}' is marked '${question.origin}' inside an '${bankOrigin}' bank`,
+      );
+    }
+  }
+}
+
+function requireBankString(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw invalidBank(`${field} must be a non-empty string`);
+  }
+}
+
+function requireBankStringArray(value: readonly string[], field: string): void {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((item) => typeof item !== "string" || item.trim() === "")
+  ) {
+    throw invalidBank(`${field} must be a non-empty array of non-empty strings`);
+  }
+}
+
+function assertBankOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {
+  if (!allowed.includes(value)) throw invalidBank(`${field} must be one of: ${allowed.join(", ")}`);
+}
+
+function invalidBank(message: string): EvidenceError {
+  return new EvidenceError("invalid_bank", message);
+}
+
+function normalizeAnswer(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The option text a letter names (`B` → `options[1]`), or null. */
+function optionText(options: readonly string[], value: string): string | null {
+  const letter = value.trim().toUpperCase();
+  if (letter.length !== 1) return null;
+  const index = letter.charCodeAt(0) - "A".charCodeAt(0);
+  return options[index] ?? null;
+}
+
+/** Exact text, or a multiple-choice letter against its option text. */
+function answerMatches(
+  kind: QuestionKind,
+  options: readonly string[] | undefined,
+  key: string,
+  answer: string,
+): boolean {
+  const expected = normalizeAnswer(key);
+  const given = normalizeAnswer(answer);
+  if (expected === given) return true;
+  if (kind !== "multiple_choice" || options === undefined) return false;
+
+  const keyText = optionText(options, key);
+  const answerText = optionText(options, answer);
+  return (
+    (keyText !== null && normalizeAnswer(keyText) === given) ||
+    (answerText !== null && normalizeAnswer(answerText) === expected) ||
+    (keyText !== null && answerText !== null && normalizeAnswer(keyText) === normalizeAnswer(answerText))
+  );
 }
 
 function hydrateProposal(row: Row): ProposalRecord {
