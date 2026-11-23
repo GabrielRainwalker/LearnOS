@@ -227,7 +227,7 @@ describe("S-90 — synthesis exposures", () => {
 
       const check = new DatabaseSync(path);
       try {
-        assert.deepEqual(versions(check, "migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert.deepEqual(versions(check, "migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         const tables = check
           .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
           .all()
