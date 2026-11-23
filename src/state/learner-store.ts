@@ -5,11 +5,24 @@
  * payload are JSON because they are read as a whole and never queried.
  * `save` is a single transaction: a failed write leaves the previous state.
  */
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
 import type { GapEvent } from "../core/gaps.ts";
+import {
+  type InvestigationAction,
+  type InvestigationAuthor,
+  type InvestigationDecision,
+  type InvestigationEntry,
+  type InvestigationEntryKind,
+  type InvestigationOutcome,
+  type InvestigationPhase,
+  type InvestigationSnapshot,
+  recordLearnerText,
+  takeInvestigationAction,
+} from "../core/investigation.ts";
 import { isUnaided, taintedAtProduction } from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
@@ -84,6 +97,35 @@ export interface DueRetrieval {
   target: Target;
   entry: ScheduleEntry;
 }
+
+/** A stored investigation (S-106). Investigations fill no mastery slot. */
+export interface InvestigationRecord {
+  investigationId: string;
+  question: string;
+  phase: InvestigationPhase;
+  outcome: InvestigationOutcome | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+/** One append-only investigation entry; `position` is the write order. */
+export interface InvestigationEntryRecord extends InvestigationEntry {
+  investigationId: string;
+  position: number;
+}
+
+/** A refused tutor turn in an investigation, kept as an audit log. */
+export interface InvestigationRefusal {
+  investigationId: string;
+  action: string;
+  reason: string;
+  at: string;
+}
+
+/** A transition either advances the investigation or names why it was refused. */
+export type InvestigationResult =
+  | { ok: true; investigation: InvestigationRecord }
+  | { ok: false; errors: readonly string[] };
 
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
@@ -1020,6 +1062,221 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     return rows.map(hydrateRubricFeedback);
   }
 
+  // ---- investigations (S-106) ----------------------------------------------
+
+  /** Starts an investigation in `formulate` and records its question as entry 0. */
+  openInvestigation(question: string, at: string, investigationId: string = randomUUID()): InvestigationRecord {
+    const text = question.trim();
+    if (text.length === 0) throw new Error("an investigation needs a question");
+    withTransaction(this.db, () => {
+      this.db
+        .prepare(
+          `INSERT INTO investigations (id, question, phase, outcome, created_at, closed_at)
+           VALUES (?, ?, 'formulate', NULL, ?, NULL)`,
+        )
+        .run(investigationId, text, at);
+      this.db
+        .prepare(
+          `INSERT INTO investigation_entries (investigation_id, position, kind, author, text, at)
+           VALUES (?, 0, 'question', 'learner', ?, ?)`,
+        )
+        .run(investigationId, text, at);
+    });
+    return this.requireInvestigation(investigationId);
+  }
+
+  /** The investigation open in the profile; `closed` investigations are history. */
+  activeInvestigation(): InvestigationRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, question, phase, outcome, created_at, closed_at
+           FROM investigations
+          WHERE phase <> 'closed'
+          ORDER BY rowid DESC
+          LIMIT 1`,
+      )
+      .get();
+    return row ? hydrateInvestigation(row) : null;
+  }
+
+  /** One investigation by id, or null when it was never started. */
+  getInvestigation(investigationId: string): InvestigationRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, question, phase, outcome, created_at, closed_at
+           FROM investigations
+          WHERE id = ?`,
+      )
+      .get(investigationId);
+    return row ? hydrateInvestigation(row) : null;
+  }
+
+  /** Every investigation ever started, oldest first. */
+  listInvestigations(): InvestigationRecord[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT id, question, phase, outcome, created_at, closed_at
+             FROM investigations
+            ORDER BY rowid`,
+        )
+        .all() as Row[]
+    ).map(hydrateInvestigation);
+  }
+
+  /** The append-only entries of one investigation, in write order. */
+  listInvestigationEntries(investigationId: string): InvestigationEntryRecord[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT investigation_id, position, kind, author, text, at
+             FROM investigation_entries
+            WHERE investigation_id = ?
+            ORDER BY position`,
+        )
+        .all(investigationId) as Row[]
+    ).map(hydrateInvestigationEntry);
+  }
+
+  /** The append-only refusal log of one investigation, oldest first. */
+  listInvestigationRefusals(investigationId: string): InvestigationRefusal[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT investigation_id, action, reason, at
+             FROM investigation_refusals
+            WHERE investigation_id = ?
+            ORDER BY id`,
+        )
+        .all(investigationId) as Row[]
+    ).map((row) => ({
+      investigationId: String(row["investigation_id"]),
+      action: String(row["action"]),
+      reason: String(row["reason"]),
+      at: String(row["at"]),
+    }));
+  }
+
+  /** Appends one refusal; the tool calls this when it rejects a turn before the state machine. */
+  logInvestigationRefusal(investigationId: string, action: string, reason: string, at: string): void {
+    this.db
+      .prepare("INSERT INTO investigation_refusals (investigation_id, action, reason, at) VALUES (?, ?, ?, ?)")
+      .run(investigationId, action, reason, at);
+  }
+
+  /** The learner's next message after the question is the first solution; only then may critique follow. */
+  recordInvestigationFirstSolution(investigationId: string, text: string, at: string): InvestigationResult {
+    const decision = recordLearnerText(this.snapshotOf(investigationId), text, at);
+    return this.commitInvestigation(investigationId, "first_solution", decision, at);
+  }
+
+  /** A revision is a new row; the earlier solution and critique stay untouched. */
+  recordInvestigationRevision(investigationId: string, text: string, at: string): InvestigationResult {
+    const decision = recordLearnerText(this.snapshotOf(investigationId), text, at);
+    return this.commitInvestigation(investigationId, "revision", decision, at);
+  }
+
+  /** The tutor asks a clarifying question; the phase moves to waiting for the first solution. */
+  askInvestigationQuestion(investigationId: string, text: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "ask_question", text, at });
+  }
+
+  /** The tutor critiques; refused until the first solution is recorded. */
+  recordInvestigationCritique(investigationId: string, text: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "critique", text, at });
+  }
+
+  /** The tutor asks for a revision; the learner's next message becomes a new row. */
+  requestInvestigationRevision(investigationId: string, text: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "request_revision", text, at });
+  }
+
+  /** Records one of the four outcomes; needs a critique and a revision unless the learner skips it. */
+  recordInvestigationEvaluation(
+    investigationId: string,
+    outcome: InvestigationOutcome,
+    text: string,
+    at: string,
+    skipRevision = false,
+  ): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "evaluate", outcome, text, at, skipRevision });
+  }
+
+  /** Closes an investigation; `closed_at` is set once and the outcome, if any, is kept. */
+  closeInvestigation(investigationId: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "close", at });
+  }
+
+  private tutorAction(
+    investigationId: string,
+    input: {
+      action: InvestigationAction;
+      text?: string;
+      outcome?: InvestigationOutcome;
+      skipRevision?: boolean;
+      at: string;
+    },
+  ): InvestigationResult {
+    const decision = takeInvestigationAction(this.snapshotOf(investigationId), input);
+    return this.commitInvestigation(investigationId, input.action, decision, input.at);
+  }
+
+  private snapshotOf(investigationId: string): InvestigationSnapshot {
+    const record = this.requireInvestigation(investigationId);
+    return {
+      phase: record.phase,
+      outcome: record.outcome,
+      entries: this.listInvestigationEntries(investigationId).map(({ kind, author, text, at }) => ({
+        kind,
+        author,
+        text,
+        at,
+      })),
+    };
+  }
+
+  private commitInvestigation(
+    investigationId: string,
+    action: string,
+    decision: InvestigationDecision,
+    at: string,
+  ): InvestigationResult {
+    if (!decision.ok) {
+      this.logInvestigationRefusal(investigationId, action, decision.errors.join("; "), at);
+      return { ok: false, errors: decision.errors };
+    }
+    const current = this.requireInvestigation(investigationId);
+    withTransaction(this.db, () => {
+      const closedAt = decision.phase === "closed" ? (current.closedAt ?? at) : current.closedAt;
+      this.db
+        .prepare("UPDATE investigations SET phase = ?, outcome = ?, closed_at = ? WHERE id = ?")
+        .run(decision.phase, decision.outcome, closedAt, investigationId);
+      if (decision.entry) this.appendInvestigationEntry(investigationId, decision.entry);
+    });
+    return { ok: true, investigation: this.requireInvestigation(investigationId) };
+  }
+
+  private appendInvestigationEntry(investigationId: string, entry: InvestigationEntry): void {
+    const next = this.db
+      .prepare(
+        "SELECT COALESCE(MAX(position), -1) + 1 AS position FROM investigation_entries WHERE investigation_id = ?",
+      )
+      .get(investigationId);
+    const position = Number(next?.["position"] ?? 0);
+    this.db
+      .prepare(
+        `INSERT INTO investigation_entries (investigation_id, position, kind, author, text, at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(investigationId, position, entry.kind, entry.author, entry.text, entry.at);
+  }
+
+  private requireInvestigation(investigationId: string): InvestigationRecord {
+    const record = this.getInvestigation(investigationId);
+    if (!record) throw new Error(`unknown investigation '${investigationId}'`);
+    return record;
+  }
+
   private loadSchedule(targetId: string): ScheduleEntry | null {
     const row = this.db
       .prepare("SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE target_id = ?")
@@ -1033,6 +1290,28 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       archived: Number(row["archived"]) !== 0,
     };
   }
+}
+
+function hydrateInvestigation(row: Row): InvestigationRecord {
+  return {
+    investigationId: String(row["id"]),
+    question: String(row["question"]),
+    phase: String(row["phase"]) as InvestigationPhase,
+    outcome: row["outcome"] === null ? null : (String(row["outcome"]) as InvestigationOutcome),
+    createdAt: String(row["created_at"]),
+    closedAt: row["closed_at"] === null ? null : String(row["closed_at"]),
+  };
+}
+
+function hydrateInvestigationEntry(row: Row): InvestigationEntryRecord {
+  return {
+    investigationId: String(row["investigation_id"]),
+    position: Number(row["position"]),
+    kind: String(row["kind"]) as InvestigationEntryKind,
+    author: String(row["author"]) as InvestigationAuthor,
+    text: String(row["text"]),
+    at: String(row["at"]),
+  };
 }
 
 function hydrateRemediation(row: Row): RemediationRecord {

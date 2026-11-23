@@ -12,4 +12,5 @@ export const ADAPTIVE_COMMANDS: readonly string[] = [
   "explore",
   "route",
   "rubric",
+  "investigate",
 ];

@@ -8,6 +8,7 @@
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { BUDGET_COMMAND, register as registerBudgetCommand } from "./budget.ts";
 import { EXPLORE_COMMAND, register as registerExploreCommand } from "./explore.ts";
+import { INVESTIGATE_COMMAND, register as registerInvestigateCommand } from "./investigate.ts";
 import { MAP_COMMAND, register as registerMapCommand } from "./map.ts";
 import { PROGRESS_COMMAND, register as registerProgressCommand } from "./progress.ts";
 import { REMEDIATE_COMMAND, register as registerRemediateCommand } from "./remediate.ts";
@@ -24,6 +25,7 @@ export const ADAPTIVE_COMMANDS: readonly string[] = [
   EXPLORE_COMMAND,
   ROUTE_COMMAND,
   RUBRIC_COMMAND,
+  INVESTIGATE_COMMAND,
 ];
 
 export function registerAdaptiveCommands(rt: LearningOsRuntime): void {
@@ -35,4 +37,5 @@ export function registerAdaptiveCommands(rt: LearningOsRuntime): void {
   registerExploreCommand(rt);
   registerRouteCommand(rt);
   registerRubricCommand(rt);
+  registerInvestigateCommand(rt);
 }
