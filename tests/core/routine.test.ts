@@ -72,7 +72,7 @@ describe("S-94 — profile routine", () => {
       slot: { start: "09:00", end: "10:00" },
     });
 
-    // After the last slot of the week, next Monday repeats it.
+    // After the last study day of the week (Tuesday), the next slot is next Monday.
     assert.deepEqual(nextSlot(week, [], new Date("2026-11-25T20:00:00.000Z")), {
       date: "2026-11-30",
       slot: { start: "09:00", end: "10:00" },
