@@ -80,13 +80,37 @@
 | S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | done | S-80 | true |
 | S-85 | `/library review`: the learner approves, edits or rejects each proposal; approved ones become profile catalog | done | S-84 | true |
 | S-86 | V2.3 in `uat:auto`: scenarios 13.x–15.x and human item H7 | done | S-76, S-77, S-79, S-82, S-83, S-85 | false |
+| S-117 | Registration order expectations split per lane, so parallel specs stop editing one test file | pending | — | true |
 | S-87 | Synthesis versions in the evidence store | pending | — | true |
-| S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | pending | S-87 | true |
-| S-89 | `/approve-synthesis`: the learner reviews and approves or rejects a whole version | pending | S-88 | true |
-| S-90 | Reading an approved synthesis: hidden with the source, exposure recorded per version | pending | S-89, S-91 | true |
+| S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | pending | S-87, S-117 | true |
+| S-89 | `/approve-synthesis`: the learner reviews and approves or rejects a whole version | pending | S-88, S-117 | true |
+| S-90 | Reading an approved synthesis: hidden with the source, exposure recorded per version | pending | S-89, S-91, S-117 | true |
 | S-91 | Scan attachments stored in the profile | pending | — | true |
-| S-92 | `/scan` in a closed attempt: a vision helper transcribes only the image; only confirmed text becomes the attempt | pending | S-91 | true |
+| S-92 | `/scan` in a closed attempt: a vision helper transcribes only the image; only confirmed text becomes the attempt | pending | S-91, S-117 | true |
 | S-93 | V2.3.1 in `uat:auto`: scenarios 16.x–17.x and human item H8 | pending | S-90, S-92 | false |
+| S-94 | Profile routine: study days, time slots and breaks; a one-day exception | pending | S-90, S-117 | true |
+| S-95 | Calendar sync plan: a pure, idempotent diff between schedule and calendar | pending | — | true |
+| S-96 | Google Calendar mirror: `calendar:connect` once, `calendar:sync` any time | pending | S-94, S-95 | false |
+| S-97 | Coverage gaps: what the catalog asks for that the corpus does not support | pending | S-117 | true |
+| S-98 | `language.en` pack: vocabulary and reading with deterministic verifiers | pending | — | true |
+| S-99 | Writing rubric: formative feedback judged by a helper, never a slot | pending | S-98, S-117 | true |
+| S-100 | `video_segment` evidence: link, interval and provenance; nothing downloaded | pending | S-87, S-117 | true |
+| S-101 | V2.4 in `uat:auto`: scenarios 18.x and human item H9 | pending | S-93, S-96, S-97, S-99, S-100 | false |
+| S-102 | `SessionMode`: study, diagnostic training and exam simulation in the harness policy | pending | S-94 | true |
+| S-103 | Question banks and exam notices: the official key stored apart; AI-generated questions marked and separate | pending | S-100, S-117 | true |
+| S-104 | `/exam`: a timed simulation from a bank; no help until submission; report afterwards | pending | S-102, S-103, S-117 | true |
+| S-105 | Discursive answers and essays: graded against the notice rubric; formative unless the rubric is official | pending | S-99, S-103 | true |
+| S-106 | Investigation (PBL): first solution recorded before any critique; four-state evaluation | pending | S-102, S-117 | true |
+| S-107 | The AI-predicted solution never reaches the evaluating turn | pending | S-106, S-117 | true |
+| S-108 | Portfolio and reasoning profile: counts of observed habits, nothing more | pending | S-106, S-117 | true |
+| S-109 | V2.5 in `uat:auto`: scenarios 19.x and human item H10 | pending | S-101, S-104, S-105, S-107, S-108 | false |
+| S-110 | Local web server: `127.0.0.1` only, a session token, and a bridge to Pi in RPC mode | pending | S-109 | false |
+| S-111 | Web conversation and widget: messages, input, slash commands and the harness state | pending | S-110 | true |
+| S-112 | Web menu and areas: disciplines, courses, library and progress | pending | S-111 | true |
+| S-113 | Web PDF page and figure viewer that obeys the harness; closure revokes | pending | S-111 | true |
+| S-114 | Visual map: the prerequisite tree as SVG | pending | S-112 | true |
+| S-115 | Scanner service (Windows, NAPS2 CLI): a scanned page enters the same `/scan` flow | pending | S-111 | true |
+| S-116 | Trilha W in `uat:auto`: scenarios 20.x ("no route bypasses the harness") and human item H11 | pending | S-109, S-113, S-114, S-115 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -107,3 +131,5 @@ V2.2 (2026-11-19, `docs/plans/learning-os-v2.2.md`): S-67…S-75 in five waves. 
 V2.3 (2026-11-20, `docs/plans/learning-os-v2.3.md`): S-76…S-86. Wave 0 holds S-76, S-77, S-78, S-79 and S-81. Reserved migrations: learner 0008 = S-78, 0009 = S-80; evidence 0004 = S-84. S-82 overlaps S-78, S-80 and S-83 in the extension; S-53 serializes them. S-81 and S-86 are `auto-merge: false`. Decisions E1–E4 are in the plan §5.
 
 V2.3.1 (2026-11-22, `docs/plans/learning-os-v2.3.1.md`): S-87…S-93 in two lanes, synthesis (S-87→S-88→S-89→S-90) and scan (S-91→S-92), joined in S-93. Reserved migrations: evidence 0005 = S-87; learner 0010 = S-91, 0011 = S-90 (hence S-90 depends on S-91). Only S-93 is `auto-merge: false`. Decisions F1–F3 are in the plan §4.
+
+V2.4, V2.5 and trilha W (2026-11-22, `docs/plans/learning-os-v2.4-v2.5-w.md`): S-94…S-116, plus S-117, which goes first and splits the pinned registration list per lane so command specs stop colliding on one test file. Reserved migrations: learner 0012 = S-94, 0013 = S-102, 0014 = S-106; evidence 0006 = S-100, 0007 = S-103. The `scenarios.ts` chain is S-93 → S-101 → S-109 → S-116. Trilha W starts after V2.5 (S-110 depends on S-109). Human merge: S-96, S-101, S-109, S-110, S-116.
