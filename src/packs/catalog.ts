@@ -52,6 +52,19 @@ function catalogDirectory(packId: string): string {
   return separator === -1 ? packId : packId.slice(0, separator);
 }
 
+/**
+ * Where the pack's code and catalog live. Normally the family folder; a pack
+ * whose folder is named after the whole id (`language.en` lives in
+ * `language-en/`, S-98) keeps the catalog next to its code instead.
+ */
+function catalogLocation(packId: string): { url: URL; label: string } {
+  const family = catalogDirectory(packId);
+  const named = packId.replaceAll(".", "-");
+  const directory =
+    named !== family && existsSync(new URL(`./${named}/catalog.json`, import.meta.url)) ? named : family;
+  return { url: new URL(`./${directory}/catalog.json`, import.meta.url), label: `${directory}/catalog.json` };
+}
+
 function asRecord(value: unknown, where: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${where}: expected an object`);
@@ -104,7 +117,7 @@ interface OverlayFile {
 /** Load `src/packs/<pack>/catalog.json` and bind it to the registered pack. */
 export function loadCatalog(packId: string): { targets: Target[] } {
   const pack = getPack(packId);
-  const url = new URL(`./${catalogDirectory(pack.id)}/catalog.json`, import.meta.url);
+  const { url } = catalogLocation(pack.id);
   const raw: unknown = JSON.parse(readFileSync(url, "utf8"));
   return parseCatalog(pack.id, raw);
 }
@@ -117,9 +130,9 @@ export function loadCatalog(packId: string): { targets: Target[] } {
  */
 export function loadCatalogSet(overlayDir?: string): CatalogSet {
   const documents: CatalogDocument[] = registeredPacks().map((pack) => {
-    const url = new URL(`./${catalogDirectory(pack.id)}/catalog.json`, import.meta.url);
+    const { url, label } = catalogLocation(pack.id);
     const raw: unknown = JSON.parse(readFileSync(url, "utf8"));
-    return readCatalogDocument(pack.id, raw, `catalog '${catalogDirectory(pack.id)}/catalog.json'`);
+    return readCatalogDocument(pack.id, raw, `catalog '${label}'`);
   });
 
   for (const overlay of readOverlays(overlayDir)) {
