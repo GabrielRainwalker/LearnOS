@@ -7,10 +7,12 @@
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { FIGURE_COMMAND, register as registerFigureCommand } from "./figure.ts";
 import { LIBRARY_COMMAND, register as registerLibraryCommand } from "./library.ts";
+import { register as registerSynthesizeCommand, SYNTHESIZE_COMMAND } from "./synthesize.ts";
 
-export const SOURCES_COMMANDS: readonly string[] = [FIGURE_COMMAND, LIBRARY_COMMAND];
+export const SOURCES_COMMANDS: readonly string[] = [FIGURE_COMMAND, LIBRARY_COMMAND, SYNTHESIZE_COMMAND];
 
 export function registerSourcesCommands(rt: LearningOsRuntime): void {
   registerFigureCommand(rt);
   registerLibraryCommand(rt);
+  registerSynthesizeCommand(rt);
 }
