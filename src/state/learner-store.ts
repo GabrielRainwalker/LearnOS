@@ -14,6 +14,7 @@ import { isUnaided, taintedAtProduction } from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
+import type { Routine, RoutineException } from "../core/routine.ts";
 import type { RubricFeedback, RubricFeedbackStore } from "../core/rubric.ts";
 import type {
   Attempt,
@@ -439,6 +440,43 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       byTarget.set(target.targetId, slots);
     }
     return byTarget;
+  }
+
+  // ---- routine (S-94) ------------------------------------------------------
+
+  /** The active profile's routine, or null when the learner has not set one. */
+  getRoutine(): Routine | null {
+    const row = this.db.prepare("SELECT json FROM routine WHERE id = 1").get();
+    if (row === undefined) return null;
+    return JSON.parse(String(row["json"])) as Routine;
+  }
+
+  /** Replaces the whole routine; the single row makes a half write impossible. */
+  setRoutine(routine: Routine): void {
+    this.db
+      .prepare(
+        `INSERT INTO routine (id, json) VALUES (1, ?)
+         ON CONFLICT(id) DO UPDATE SET json = excluded.json`,
+      )
+      .run(JSON.stringify(routine));
+  }
+
+  /** Every one-day exception, in local date order. */
+  routineExceptions(): RoutineException[] {
+    return (this.db.prepare("SELECT date, json FROM routine_exceptions ORDER BY date").all() as Row[]).map((row) => {
+      const stored = JSON.parse(String(row["json"])) as RoutineException;
+      return { date: String(row["date"]), slots: stored.slots };
+    });
+  }
+
+  /** Adds an exception for one date, replacing a previous one for the same date. */
+  setRoutineException(exception: RoutineException): void {
+    this.db
+      .prepare(
+        `INSERT INTO routine_exceptions (date, json) VALUES (?, ?)
+         ON CONFLICT(date) DO UPDATE SET json = excluded.json`,
+      )
+      .run(exception.date, JSON.stringify(exception));
   }
 
   // ---- budget settings and events (S-80) -----------------------------------
