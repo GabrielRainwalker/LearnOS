@@ -48,6 +48,18 @@ export type RubricOutcomeKind =
   | "budget"
   | "error";
 
+/** The only evidence-store method the helper needs (S-105). */
+export interface RubricSource {
+  getRubric(rubricId: string): Rubric | null;
+}
+
+/** What one grade needs: the rubric, the answer it judges and the attempt it belongs to. */
+export interface RubricGradeRequest {
+  rubricId: string;
+  answer: string;
+  attemptId: string | null;
+}
+
 /** What one `/rubric` did. The command only prints `message`. */
 export interface RubricOutcome {
   kind: RubricOutcomeKind;
@@ -84,11 +96,13 @@ export function writeRubricModel(learnerDb: string, value: string): void {
 }
 
 /**
- * A rubric shipped with a pack, or null when the id names none. S-105 extends
- * this to the evidence store. The id is matched against a strict pattern, so a
- * command argument can never read a file outside the rubrics directory.
+ * A rubric shipped with a pack or imported with a bank (S-105), or null when the
+ * id names none. The id is matched against a strict pattern, so a command
+ * argument can never read a file outside the rubrics directory.
  */
-export function loadRubric(rubricId: string): Rubric | null {
+export function loadRubric(rubricId: string, evidence?: RubricSource | null): Rubric | null {
+  const stored = evidence?.getRubric(rubricId);
+  if (stored !== undefined && stored !== null) return stored;
   if (!RUBRIC_ID.test(rubricId)) return null;
   const file = new URL(`${rubricId}.json`, RUBRICS_DIR);
   if (!existsSync(file)) return null;
@@ -134,14 +148,36 @@ export async function gradeWrittenAnswer(
     return outcome("no_answer", "nenhuma resposta escrita registrada para avaliar.");
   }
 
+  return gradeAnswer(rt, ctx, {
+    rubricId,
+    answer: attempt.production,
+    attemptId: attempt.attemptId,
+  });
+}
+
+/**
+ * Grades one recorded answer. `/exam submit` calls this for each pending
+ * discursive answer (S-105); `/rubric` reaches it through `gradeWrittenAnswer`.
+ * Each call is budget-gated on its own, because each one is a paid completion.
+ */
+export async function gradeAnswer(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  request: RubricGradeRequest,
+): Promise<RubricOutcome> {
+  const snapshot = rt.session?.harness.snapshot();
+  if (!snapshot) {
+    return outcome("no_answer", "nenhum exercício ativo — a rubrica avalia uma resposta já registrada.");
+  }
+
   let rubric: Rubric | null;
   try {
-    rubric = loadRubric(rubricId);
+    rubric = loadRubric(request.rubricId, rt.evidence);
   } catch (error) {
-    return outcome("error", `não foi possível ler a rubrica '${rubricId}' (${messageOf(error)}).`);
+    return outcome("error", `não foi possível ler a rubrica '${request.rubricId}' (${messageOf(error)}).`);
   }
   if (rubric === null) {
-    return outcome("unknown_rubric", `rubrica '${rubricId}' não encontrada.`);
+    return outcome("unknown_rubric", `rubrica '${request.rubricId}' não encontrada.`);
   }
 
   const setting = readRubricModel(rt.paths.learnerDb);
@@ -163,7 +199,7 @@ export async function gradeWrittenAnswer(
     return outcome("budget", `${refusalNotice(decision)} — nenhuma avaliação foi feita.`);
   }
 
-  const prompt = buildRubricPrompt(rubric, attempt.production);
+  const prompt = buildRubricPrompt(rubric, request.answer);
   let text: string;
   let costUsd = 0;
   try {
@@ -215,13 +251,13 @@ export async function gradeWrittenAnswer(
     feedbackId,
     sessionId: snapshot.sessionId,
     targetId: snapshot.target.targetId,
-    attemptId: attempt.attemptId,
+    attemptId: request.attemptId,
     rubricId: result.rubricId,
     label: result.label,
     scores: result.scores,
     total: result.total,
     max: result.max,
-    answer: attempt.production,
+    answer: request.answer,
     model: `${configured.provider}/${configured.modelId}`,
     createdAt: new Date().toISOString(),
   };
@@ -239,7 +275,7 @@ export async function gradeWrittenAnswer(
 
   return {
     kind: "ok",
-    message: report(rubric, result),
+    message: formatRubricReport(rubric, result),
     feedbackId,
     result,
     costUsd,
@@ -247,7 +283,7 @@ export async function gradeWrittenAnswer(
 }
 
 /** Each criterion with its score and justification, then the explicitly unofficial total. */
-function report(rubric: Rubric, result: RubricResult): string {
+export function formatRubricReport(rubric: Rubric, result: RubricResult): string {
   const lines = [`rubrica ${rubric.rubricId} (${labelText(result.label)}):`];
   for (const score of result.scores) {
     const criterion = rubric.criteria.find((candidate) => candidate.id === score.criterionId);

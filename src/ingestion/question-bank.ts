@@ -7,9 +7,13 @@
  * and stored apart by `src/state/evidence-store.ts`; `parseBankFile` never
  * prints it back inside a problem message.
  *
- * `src/ingestion` may import `src/core` and `src/state` only (AGENTS.md); this
- * module imports nothing.
+ * S-105 adds the rubrics a bank may carry for its discursive questions. The
+ * S-99 schema applies; an official rubric is accepted only when the bank is
+ * official and the notice names it.
+ *
+ * `src/ingestion` may import `src/core` and `src/state` only (AGENTS.md).
  */
+import { parseRubric, type Rubric } from "../core/rubric.ts";
 
 export type BankOrigin = "official" | "ai_generated";
 
@@ -48,6 +52,8 @@ export interface BankFile {
   year?: number;
   notice?: BankNotice;
   questions: BankQuestion[];
+  /** Rubrics the discursive questions name (S-105), in S-99's schema. */
+  rubrics?: Rubric[];
 }
 
 /**
@@ -76,6 +82,7 @@ export function parseBankFile(json: string): { bank: BankFile; problems: string[
   const board = optionalString(raw["board"], "board", problems);
   const year = readYear(raw["year"], problems);
   const notice = readNotice(raw["notice"], problems);
+  const rubrics = readRubrics(raw["rubrics"], bankOrigin, notice, problems);
 
   const questions: BankQuestion[] = [];
   const seen = new Set<string>();
@@ -93,6 +100,7 @@ export function parseBankFile(json: string): { bank: BankFile; problems: string[
   if (board !== undefined) bank.board = board;
   if (year !== undefined) bank.year = year;
   if (notice !== undefined) bank.notice = notice;
+  if (rubrics !== undefined) bank.rubrics = rubrics;
   return { bank, problems };
 }
 
@@ -209,6 +217,60 @@ function readNotice(value: unknown, problems: string[]): BankNotice | undefined 
   if (sourceId !== undefined) notice.sourceId = sourceId;
   if (rubricIds !== undefined) notice.rubricIds = rubricIds;
   return notice;
+}
+
+function readRubrics(
+  value: unknown,
+  bankOrigin: BankOrigin,
+  notice: BankNotice | undefined,
+  problems: string[],
+): Rubric[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    problems.push("rubrics must be an array when present");
+    return undefined;
+  }
+
+  const rubrics: Rubric[] = [];
+  const seen = new Set<string>();
+  value.forEach((raw, index) => {
+    const where = `rubrics[${index}]`;
+    let rubric: Rubric;
+    try {
+      rubric = parseRubric(raw);
+    } catch (error) {
+      problems.push(`${where}: ${messageOf(error)}`);
+      return;
+    }
+    if (seen.has(rubric.rubricId)) {
+      problems.push(`${where} repeats rubricId '${rubric.rubricId}'`);
+      return;
+    }
+    seen.add(rubric.rubricId);
+
+    if (!rubric.official) {
+      rubrics.push(rubric);
+      return;
+    }
+    // An official grade needs an official notice that names the rubric; any
+    // other combination is refused here, never downgraded silently.
+    if (bankOrigin !== "official") {
+      problems.push(
+        `${where} ('${rubric.rubricId}') is official inside an '${bankOrigin}' bank; an official rubric needs an official notice`,
+      );
+      return;
+    }
+    if (!(notice?.rubricIds ?? []).includes(rubric.rubricId)) {
+      problems.push(`${where} ('${rubric.rubricId}') is official but notice.rubricIds does not name it`);
+      return;
+    }
+    rubrics.push(rubric);
+  });
+  return rubrics;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function readStringArray(value: unknown, field: string, problems: string[]): string[] | undefined {
