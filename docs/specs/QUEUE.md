@@ -80,7 +80,7 @@
 | S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | done | S-80 | true |
 | S-85 | `/library review`: the learner approves, edits or rejects each proposal; approved ones become profile catalog | done | S-84 | true |
 | S-86 | V2.3 in `uat:auto`: scenarios 13.x–15.x and human item H7 | done | S-76, S-77, S-79, S-82, S-83, S-85 | false |
-| S-117 | Registration order expectations split per lane, so parallel specs stop editing one test file | running | — | true |
+| S-117 | Registration order expectations split per lane, so parallel specs stop editing one test file | done | — | true |
 | S-87 | Synthesis versions in the evidence store | running | — | true |
 | S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | pending | S-87, S-117 | true |
 | S-89 | `/approve-synthesis`: the learner reviews and approves or rejects a whole version | pending | S-88, S-117 | true |
