@@ -80,6 +80,13 @@
 | S-84 | Import classification as proposals: an extraction helper proposes targets; nothing is approved automatically | done | S-80 | true |
 | S-85 | `/library review`: the learner approves, edits or rejects each proposal; approved ones become profile catalog | done | S-84 | true |
 | S-86 | V2.3 in `uat:auto`: scenarios 13.x–15.x and human item H7 | done | S-76, S-77, S-79, S-82, S-83, S-85 | false |
+| S-87 | Synthesis versions in the evidence store | pending | — | true |
+| S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | pending | S-87 | true |
+| S-89 | `/approve-synthesis`: the learner reviews and approves or rejects a whole version | pending | S-88 | true |
+| S-90 | Reading an approved synthesis: hidden with the source, exposure recorded per version | pending | S-89, S-91 | true |
+| S-91 | Scan attachments stored in the profile | pending | — | true |
+| S-92 | `/scan` in a closed attempt: a vision helper transcribes only the image; only confirmed text becomes the attempt | pending | S-91 | true |
+| S-93 | V2.3.1 in `uat:auto`: scenarios 16.x–17.x and human item H8 | pending | S-90, S-92 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -98,3 +105,5 @@ S-10 is `superseded`: only its lockfile reached develop (integrator stash was ne
 V2.2 (2026-11-19, `docs/plans/learning-os-v2.2.md`): S-67…S-75 in five waves. Wave 0 (S-67, S-68, S-69) shares no file. The new command lane is `commands/adaptive/` (S-67). Reserved migrations: learner 0006 = S-72, 0007 = S-73. S-73 and S-74 both edit `extensions/learning-os/gaps-sync.ts`; S-53 serializes them. Only S-75 is `auto-merge: false`. Decisions D1–D3 are in the plan §6.
 
 V2.3 (2026-11-20, `docs/plans/learning-os-v2.3.md`): S-76…S-86. Wave 0 holds S-76, S-77, S-78, S-79 and S-81. Reserved migrations: learner 0008 = S-78, 0009 = S-80; evidence 0004 = S-84. S-82 overlaps S-78, S-80 and S-83 in the extension; S-53 serializes them. S-81 and S-86 are `auto-merge: false`. Decisions E1–E4 are in the plan §5.
+
+V2.3.1 (2026-11-22, `docs/plans/learning-os-v2.3.1.md`): S-87…S-93 in two lanes, synthesis (S-87→S-88→S-89→S-90) and scan (S-91→S-92), joined in S-93. Reserved migrations: evidence 0005 = S-87; learner 0010 = S-91, 0011 = S-90 (hence S-90 depends on S-91). Only S-93 is `auto-merge: false`. Decisions F1–F3 are in the plan §4.

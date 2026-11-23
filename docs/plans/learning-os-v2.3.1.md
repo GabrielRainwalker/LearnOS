@@ -42,12 +42,12 @@ São 7 specs em duas trilhas independentes, síntese (S-87…S-90) e scan (S-91,
 | S-87 | Synthesis versions in the evidence store: immutable versions; each claim linked to blocks through `ClaimEvidence`; status computed by the store | I + estado | `evidence-store.ts`, `src/ingestion/synthesis.ts` (pure) | evidence 0005 (`syntheses`, `synthesis_claims`) | — | auto |
 | S-88 | `/synthesize <targetId>`: helper drafts from the target's sources; every claim must cite existing blocks or is dropped; budget-gated; stored as `draft` | I + E | `src/ingestion/synthesis-prompt.ts`, `extensions/.../synthesis-helper.ts`, `commands/sources/synthesize.ts` | — | S-87 | auto |
 | S-89 | `/approve-synthesis <id>` / `reject`: shows each claim with its status and sources; approval freezes the version; F1 criteria | E | `commands/sources/approve-synthesis.ts` | — | S-88 | auto |
-| S-90 | `synthesis_read` tool and `/synthesis <targetId>`: approved version only, hidden with the source (S-68), exposure recorded per session and version | E + estado | `tools/synthesis-read.ts`, `learner-store.ts` | learner 0010 (`synthesis_exposures`) | S-89 | auto |
-| S-91 | Scan attachments: copy into `<perfil>/scans/`, sha256, size and type checks (png/jpg/pdf one page) | estado + I | `src/state/scans.ts` | learner 0011 (`scans`) | — | auto |
+| S-90 | `synthesis_read` tool and `/synthesis <targetId>`: approved version only, hidden with the source (S-68), exposure recorded per session and version | E + estado | `tools/synthesis-read.ts`, `learner-store.ts` | learner 0011 (`synthesis_exposures`) | S-89, S-91 | auto |
+| S-91 | Scan attachments: copy into `<perfil>/scans/`, sha256, size and type checks (png/jpg/pdf one page) | estado + I | `src/state/scans.ts` | learner 0010 (`scans`) | — | auto |
 | S-92 | `/scan <arquivo>` in ClosedAttempt: vision helper transcribes the image only; `/scan confirm` or `/scan edit <texto>`; only confirmed text becomes the attempt | E + N | `extensions/.../vision-helper.ts`, `commands/data/scan.ts`, `hooks.ts` | — | S-91 | auto |
 | S-93 | V2.3.1 scenarios 16.x–17.x in `uat:auto` and human item H8 | UAT | `scripts/uat/scenarios.ts`, `tests/uat/*` | — | S-90, S-92 | **review** |
 
-**Reserva de migrações:** evidence 0005 = S-87; learner 0010 = S-90, 0011 = S-91.
+**Reserva de migrações:** evidence 0005 = S-87; learner 0010 = S-91, 0011 = S-90.
 
 **Sobreposição prevista.**
 - S-92 mexe em `hooks.ts`; nenhuma outra spec desta versão mexe nele.
