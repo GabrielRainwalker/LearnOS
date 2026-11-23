@@ -1,5 +1,6 @@
 /** `/contest` and `/contest-decide`: the learner contests, the host decides. */
 import { openGaps } from "../../../src/core/gaps.ts";
+import { PORTFOLIO_CONTEST_SCOPE, portfolioCountIdFromContest } from "../../../src/core/portfolio.ts";
 import { recurring } from "../../../src/core/recurrence.ts";
 import {
   type ContestDecision,
@@ -10,18 +11,36 @@ import {
 } from "../../../src/core/reviews.ts";
 import { type ContestGapEffect, syncGapsAfterContest } from "../gaps-sync.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
+import { decidePortfolioContest, openPortfolioContest } from "./adaptive/portfolio.ts";
 import { COMMANDS } from "./names.ts";
+
+const USE_CONTEST = "Uso: /contest <justificativa> [--diagnosis] | /contest <justificativa> --portfolio <countId>";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand(COMMANDS.contest, {
     description:
       "Contestar a verificação ou o diagnóstico da última tentativa: /contest <justificativa> [--diagnosis]. A decisão é uma ação do host.",
     handler: async (args, ctx) => {
-      if (!rt.session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
-      const { justification, kind } = parseContestArgs(args ?? "");
+      const { justification, kind, portfolioCountId } = parseContestArgs(args ?? "");
       if (!justification) {
-        return ctx.ui.notify("Uso: /contest <justificativa> [--diagnosis]", "error");
+        return ctx.ui.notify(USE_CONTEST, "error");
       }
+
+      if (portfolioCountId !== null) {
+        try {
+          const contest = openPortfolioContest(rt, portfolioCountId, justification);
+          ctx.ui.notify(
+            `Contestação da contagem '${portfolioCountId}' registrada (${contest.contestId}). ` +
+              "A contagem fica oculta, sem valor, até a decisão do host.",
+            "info",
+          );
+        } catch (error) {
+          ctx.ui.notify(`Learning_OS: ${(error as Error).message}`, "error");
+        }
+        return;
+      }
+
+      if (!rt.session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
       const s = rt.session.harness.snapshot();
       const last = s.attempts.at(-1);
       if (!last) return ctx.ui.notify("Nenhuma tentativa para contestar.", "error");
@@ -43,11 +62,31 @@ export function register(rt: LearningOsRuntime): void {
     description:
       "Registrar a decisão do host sobre uma contestação: /contest-decide <contestId> upheld|rejected <rationale>.",
     handler: async (args, ctx) => {
-      if (!rt.session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
       const parsed = parseContestDecisionArgs(args ?? "");
       if (!parsed) {
         return ctx.ui.notify("Uso: /contest-decide <contestId> upheld|rejected <rationale>", "error");
       }
+
+      const existing = rt.store.getContest(parsed.contestId);
+      if (existing && existing.sessionId === PORTFOLIO_CONTEST_SCOPE) {
+        try {
+          const contest = decidePortfolioContest(rt, parsed.contestId, parsed.outcome, parsed.rationale);
+          const countId = portfolioCountIdFromContest(contest) ?? "?";
+          const effect =
+            contest.outcome === "upheld"
+              ? "A contagem continua oculta, sem valor; os registros que a sustentam permanecem."
+              : "A contagem volta a aparecer com o seu valor.";
+          ctx.ui.notify(
+            `Contestação ${contest.contestId} da contagem '${countId}' decidida: ${contest.outcome}. ${contest.rationale}\n${effect}`,
+            "info",
+          );
+        } catch (error) {
+          ctx.ui.notify(`Learning_OS: ${(error as Error).message}`, "error");
+        }
+        return;
+      }
+
+      if (!rt.session) return ctx.ui.notify("Sem alvo ativo. Use /study.", "error");
       const session = rt.session;
       try {
         // The contested attempt still counts before the decision: this is the
@@ -100,12 +139,27 @@ function parseContestDecisionArgs(
   return { contestId, outcome, rationale };
 }
 
-function parseContestArgs(args: string): { justification: string; kind: ContestKind } {
+function parseContestArgs(args: string): {
+  justification: string;
+  kind: ContestKind;
+  portfolioCountId: string | null;
+} {
   let kind: ContestKind = "verification";
+  let portfolioCountId: string | null = null;
   const words: string[] = [];
-  for (const token of args.trim().split(/\s+/)) {
+  const tokens = args.trim().split(/\s+/);
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
     if (token === "--diagnosis" || token === "--diagnostico") kind = "diagnosis";
-    else if (token) words.push(token);
+    else if (token === "--portfolio") {
+      const value = tokens[index + 1];
+      if (value !== undefined && !value.startsWith("--")) {
+        portfolioCountId = value;
+        index += 1;
+      } else {
+        portfolioCountId = "";
+      }
+    } else if (token) words.push(token);
   }
-  return { justification: words.join(" "), kind };
+  return { justification: words.join(" "), kind, portfolioCountId };
 }
