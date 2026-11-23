@@ -95,7 +95,7 @@
 | S-98 | `language.en` pack: vocabulary and reading with deterministic verifiers | done | — | true |
 | S-99 | Writing rubric: formative feedback judged by a helper, never a slot | done | S-98, S-117 | true |
 | S-100 | `video_segment` evidence: link, interval and provenance; nothing downloaded | done | S-87, S-117 | true |
-| S-101 | V2.4 in `uat:auto`: scenarios 18.x and human item H9 | review | S-93, S-96, S-97, S-99, S-100 | false |
+| S-101 | V2.4 in `uat:auto`: scenarios 18.x and human item H9 | done | S-93, S-96, S-97, S-99, S-100 | false |
 | S-102 | `SessionMode`: study, diagnostic training and exam simulation in the harness policy | done | S-94 | true |
 | S-103 | Question banks and exam notices: the official key stored apart; AI-generated questions marked and separate | done | S-100, S-117 | true |
 | S-104 | `/exam`: a timed simulation from a bank; no help until submission; report afterwards | done | S-102, S-103, S-117 | true |
