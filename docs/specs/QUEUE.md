@@ -93,7 +93,7 @@
 | S-96 | Google Calendar mirror: `calendar:connect` once, `calendar:sync` any time | pending | S-94, S-95 | false |
 | S-97 | Coverage gaps: what the catalog asks for that the corpus does not support | running | S-117 | true |
 | S-98 | `language.en` pack: vocabulary and reading with deterministic verifiers | done | — | true |
-| S-99 | Writing rubric: formative feedback judged by a helper, never a slot | running | S-98, S-117 | true |
+| S-99 | Writing rubric: formative feedback judged by a helper, never a slot | done | S-98, S-117 | true |
 | S-100 | `video_segment` evidence: link, interval and provenance; nothing downloaded | pending | S-87, S-117 | true |
 | S-101 | V2.4 in `uat:auto`: scenarios 18.x and human item H9 | pending | S-93, S-96, S-97, S-99, S-100 | false |
 | S-102 | `SessionMode`: study, diagnostic training and exam simulation in the harness policy | pending | S-94 | true |
