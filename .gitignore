@@ -6,6 +6,7 @@
 *.pem
 *.key
 auth.json
+**/google-oauth*.json
 
 # Learner data (profiles, SQLite, sources, scans) live in LEARNING_OS_DATA_DIR, outside the repo
 # Anchored to the repo root so it never ignores source folders named `data`
