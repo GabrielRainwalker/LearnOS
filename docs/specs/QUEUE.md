@@ -84,7 +84,7 @@
 | S-87 | Synthesis versions in the evidence store | done | — | true |
 | S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | done | S-87, S-117 | true |
 | S-89 | `/approve-synthesis`: the learner reviews and approves or rejects a whole version | done | S-88, S-117 | true |
-| S-90 | Reading an approved synthesis: hidden with the source, exposure recorded per version | pending | S-89, S-91, S-117 | true |
+| S-90 | Reading an approved synthesis: hidden with the source, exposure recorded per version | running | S-89, S-91, S-117 | true |
 | S-91 | Scan attachments stored in the profile | done | — | true |
 | S-92 | `/scan` in a closed attempt: a vision helper transcribes only the image; only confirmed text becomes the attempt | done | S-91, S-117 | true |
 | S-93 | V2.3.1 in `uat:auto`: scenarios 16.x–17.x and human item H8 | pending | S-90, S-92 | false |
