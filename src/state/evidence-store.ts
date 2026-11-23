@@ -8,6 +8,7 @@
  *
  * Pure data access: no PDF parsing, no model calls, no tutoring.
  */
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { Target } from "../core/types.ts";
@@ -196,6 +197,61 @@ export interface ProposalFilter {
   status?: ProposalStatus;
 }
 
+/** A synthesis version is `draft` until the learner decides (S-89). */
+export type SynthesisStatus = "draft" | "approved" | "rejected";
+
+export const SYNTHESIS_STATUSES: readonly SynthesisStatus[] = ["draft", "approved", "rejected"];
+
+/** Decision F1: these labels are shown flagged and need an explicit acceptance. */
+export const FLAGGED_SUPPORT_STATUSES: readonly SupportStatus[] = ["conflict", "ambiguous", "source_suspect"];
+
+export function isFlaggedSupportStatus(status: SupportStatus): boolean {
+  return FLAGGED_SUPPORT_STATUSES.includes(status);
+}
+
+/** A synthesis statement only supports or mentions its blocks. */
+export type SynthesisEvidenceRelation = "supports" | "mentions";
+
+export interface SynthesisEvidenceRef {
+  sourceId: string;
+  blockId: string;
+  relation: SynthesisEvidenceRelation;
+}
+
+/** One statement of a synthesis: a `Claim` plus the blocks it rests on. */
+export interface SynthesisStatement {
+  claimId: string;
+  text: string;
+  evidence: SynthesisEvidenceRef[];
+}
+
+/** An immutable, numbered version of a synthesis about one target. */
+export interface SynthesisVersion {
+  synthesisId: string;
+  targetId: string;
+  version: number;
+  status: SynthesisStatus;
+  statements: SynthesisStatement[];
+  sourceIds: string[];
+  createdAt: string;
+  decidedAt: string | null;
+  helperModel: string | null;
+  flaggedAccepted: boolean;
+}
+
+/** What a draft writer supplies; the store numbers and timestamps the version. */
+export interface SynthesisDraftInput {
+  targetId: string;
+  statements: SynthesisStatement[];
+  helperModel: string | null;
+}
+
+export interface SynthesisStatementStatus {
+  claimId: string;
+  supportStatus: SupportStatus;
+  flagged: boolean;
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -223,6 +279,13 @@ const SUPPORT_STRENGTHS: readonly SupportStrength[] = ["weak", "moderate", "stro
 const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
          uncertainty, rationale, status, created_at, decided_at, helper_model
   FROM proposals`;
+
+const SYNTHESIS_SELECT = `SELECT synthesis_id, target_id, version, status, source_ids_json,
+         created_at, decided_at, helper_model, flagged_accepted
+  FROM syntheses`;
+
+const SYNTHESIS_EVIDENCE_RELATIONS: readonly SynthesisEvidenceRelation[] = ["supports", "mentions"];
+const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "rejected"];
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -608,8 +671,229 @@ export class SqliteEvidenceStore {
     return { ...proposal, status, decidedAt };
   }
 
+  /**
+   * Stores one synthesis as the next version of `targetId`.
+   *
+   * Every evidence pair must name an existing block; an unknown one refuses the
+   * whole draft with `unknown_block`. Each statement becomes a claim created
+   * without a support status, so the store's own default applies, and each pair
+   * becomes a `ClaimEvidence` link anchored on the block's verbatim. Claims,
+   * links, the version row and the statement rows are written in one
+   * transaction. A claim that already states a synthesis version is refused:
+   * editing a stored version is not a supported operation (S-87).
+   */
+  addSynthesisDraft(input: SynthesisDraftInput): SynthesisVersion {
+    requireNonEmpty(input.targetId, "targetId");
+    if (input.helperModel !== null) requireNonEmpty(input.helperModel, "helperModel");
+    const statements = validateSynthesisStatements(input.statements);
+
+    for (const statement of statements) {
+      for (const pair of statement.evidence) {
+        if (!this.getBlock(pair.sourceId, pair.blockId)) {
+          throw new EvidenceError(
+            "unknown_block",
+            `statement '${statement.claimId}' cites '${pair.sourceId}/${pair.blockId}', which does not exist`,
+          );
+        }
+      }
+    }
+    for (const statement of statements) {
+      const stored = this.db
+        .prepare("SELECT 1 FROM synthesis_statements WHERE claim_id = ? LIMIT 1")
+        .get(statement.claimId);
+      if (stored) {
+        throw new EvidenceError(
+          "claim_in_synthesis",
+          `claim '${statement.claimId}' already states a synthesis version; a change needs a new claim id`,
+        );
+      }
+    }
+
+    return withTransaction(this.db, () => {
+      const next = this.db
+        .prepare("SELECT COALESCE(MAX(version), 0) + 1 AS version FROM syntheses WHERE target_id = ?")
+        .get(input.targetId) as Row;
+      const version = Number(next["version"]);
+      const synthesisId = `syn-${randomUUID()}`;
+      const sourceIds = [
+        ...new Set(statements.flatMap((statement) => statement.evidence.map((pair) => pair.sourceId))),
+      ];
+
+      this.db
+        .prepare(
+          `INSERT INTO syntheses
+             (synthesis_id, target_id, version, status, source_ids_json, created_at, decided_at, helper_model,
+              flagged_accepted)
+           VALUES (?, ?, ?, 'draft', ?, ?, NULL, ?, 0)`,
+        )
+        .run(
+          synthesisId,
+          input.targetId,
+          version,
+          JSON.stringify(sourceIds),
+          new Date().toISOString(),
+          input.helperModel,
+        );
+
+      const insertStatement = this.db.prepare(
+        `INSERT INTO synthesis_statements (synthesis_id, position, claim_id, text) VALUES (?, ?, ?, ?)`,
+      );
+      statements.forEach((statement, position) => {
+        this.addClaim({ claimId: statement.claimId, normalizedText: statement.text });
+        for (const pair of statement.evidence) {
+          const block = this.getBlock(pair.sourceId, pair.blockId);
+          if (!block) {
+            throw new EvidenceError(
+              "unknown_block",
+              `statement '${statement.claimId}' cites '${pair.sourceId}/${pair.blockId}', which does not exist`,
+            );
+          }
+          this.addClaimEvidence({
+            claimId: statement.claimId,
+            sourceId: pair.sourceId,
+            blockId: pair.blockId,
+            relation: pair.relation,
+            anchor: block.verbatim,
+            author: "model",
+          });
+        }
+        insertStatement.run(synthesisId, position, statement.claimId, statement.text);
+      });
+
+      const stored = this.getSynthesis(synthesisId);
+      if (!stored) throw new EvidenceError("invalid_synthesis", `synthesis '${synthesisId}' was not stored`);
+      return stored;
+    });
+  }
+
+  getSynthesis(synthesisId: string): SynthesisVersion | null {
+    const row = this.db.prepare(`${SYNTHESIS_SELECT} WHERE synthesis_id = ?`).get(synthesisId);
+    return row ? this.hydrateSynthesis(row) : null;
+  }
+
+  /** Every version of one target, newest first. */
+  listSyntheses(targetId: string): SynthesisVersion[] {
+    const rows = this.db
+      .prepare(`${SYNTHESIS_SELECT} WHERE target_id = ? ORDER BY version DESC`)
+      .all(targetId) as Row[];
+    return rows.map((row) => this.hydrateSynthesis(row));
+  }
+
+  /** The newest approved version of one target, or null. Drafts and rejections are skipped. */
+  latestApproved(targetId: string): SynthesisVersion | null {
+    const row = this.db
+      .prepare(`${SYNTHESIS_SELECT} WHERE target_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1`)
+      .get(targetId);
+    return row ? this.hydrateSynthesis(row) : null;
+  }
+
+  /**
+   * Records the learner's decision (decision F1). Only a `draft` may be decided;
+   * approving one with flagged statements requires `acceptFlagged`. A decided
+   * version never changes again (`synthesis_decided`).
+   */
+  decideSynthesis(
+    synthesisId: string,
+    decision: "approved" | "rejected",
+    opts: { acceptFlagged?: boolean } = {},
+  ): SynthesisVersion {
+    assertOneOf(decision, SYNTHESIS_DECISIONS, "decision");
+    const version = this.getSynthesis(synthesisId);
+    if (!version) {
+      throw new EvidenceError("unknown_synthesis", `synthesis '${synthesisId}' does not exist`);
+    }
+    if (version.status !== "draft") {
+      throw new EvidenceError("synthesis_decided", `synthesis '${synthesisId}' is already ${version.status}`);
+    }
+
+    const flagged = this.statementStatuses(version).some((statement) => statement.flagged);
+    if (decision === "approved" && flagged && opts.acceptFlagged !== true) {
+      throw new EvidenceError(
+        "flagged_requires_accept",
+        `synthesis '${synthesisId}' has flagged statements; approve again with acceptFlagged to accept them`,
+      );
+    }
+
+    const accepted = decision === "approved" && opts.acceptFlagged === true;
+    const result = this.db
+      .prepare(
+        `UPDATE syntheses SET status = ?, decided_at = ?, flagged_accepted = ?
+         WHERE synthesis_id = ? AND status = 'draft'`,
+      )
+      .run(decision, new Date().toISOString(), accepted ? 1 : 0, synthesisId);
+    if (Number(result.changes) === 0) {
+      throw new EvidenceError("synthesis_decided", `synthesis '${synthesisId}' is no longer a draft`);
+    }
+
+    const stored = this.getSynthesis(synthesisId);
+    if (!stored) throw new EvidenceError("unknown_synthesis", `synthesis '${synthesisId}' does not exist`);
+    return stored;
+  }
+
+  /** The claim's support status for each statement, with the flagged mark of decision F1. */
+  statementStatuses(version: SynthesisVersion): SynthesisStatementStatus[] {
+    return version.statements.map((statement) => {
+      const claim = this.getClaim(statement.claimId);
+      if (!claim) {
+        throw new EvidenceError("unknown_claim", `claim '${statement.claimId}' does not exist`);
+      }
+      return {
+        claimId: statement.claimId,
+        supportStatus: claim.supportStatus,
+        flagged: isFlaggedSupportStatus(claim.supportStatus),
+      };
+    });
+  }
+
   close(): void {
     this.db.close();
+  }
+
+  private hydrateSynthesis(row: Row): SynthesisVersion {
+    const synthesisId = String(row["synthesis_id"]);
+    const statements = (
+      this.db
+        .prepare(
+          `SELECT claim_id, text FROM synthesis_statements
+           WHERE synthesis_id = ? ORDER BY position`,
+        )
+        .all(synthesisId) as Row[]
+    ).map(
+      (statement): SynthesisStatement => ({
+        claimId: String(statement["claim_id"]),
+        text: String(statement["text"]),
+        evidence: this.synthesisEvidence(String(statement["claim_id"])),
+      }),
+    );
+    const decidedAt = row["decided_at"];
+    const helperModel = row["helper_model"];
+    return {
+      synthesisId,
+      targetId: String(row["target_id"]),
+      version: Number(row["version"]),
+      status: String(row["status"]) as SynthesisStatus,
+      statements,
+      sourceIds: JSON.parse(String(row["source_ids_json"])) as string[],
+      createdAt: String(row["created_at"]),
+      decidedAt: decidedAt === null || decidedAt === undefined ? null : String(decidedAt),
+      helperModel: helperModel === null || helperModel === undefined ? null : String(helperModel),
+      flaggedAccepted: Number(row["flagged_accepted"]) === 1,
+    };
+  }
+
+  /** The pairs a synthesis statement cites; later links of other relations are not part of it. */
+  private synthesisEvidence(claimId: string): SynthesisEvidenceRef[] {
+    const rows = this.db
+      .prepare(
+        `SELECT source_id, block_id, relation FROM claim_evidence
+         WHERE claim_id = ? AND relation IN ('supports', 'mentions') ORDER BY id`,
+      )
+      .all(claimId) as Row[];
+    return rows.map((row) => ({
+      sourceId: String(row["source_id"]),
+      blockId: String(row["block_id"]),
+      relation: String(row["relation"]) as SynthesisEvidenceRelation,
+    }));
   }
 
   private validateAsset(input: FigureAssetInput): void {
@@ -803,6 +1087,33 @@ function requireNonEmpty(value: string, field: string): void {
   if (typeof value !== "string" || value.trim() === "") {
     throw new EvidenceError("invalid_input", `${field} must be a non-empty string`);
   }
+}
+
+function validateSynthesisStatements(statements: readonly SynthesisStatement[]): readonly SynthesisStatement[] {
+  if (!Array.isArray(statements) || statements.length === 0) {
+    throw new EvidenceError("invalid_synthesis", "a synthesis needs at least one statement");
+  }
+  const claimIds = new Set<string>();
+  for (const statement of statements) {
+    requireNonEmpty(statement.claimId, "statements[].claimId");
+    requireNonEmpty(statement.text, "statements[].text");
+    if (claimIds.has(statement.claimId)) {
+      throw new EvidenceError(
+        "invalid_synthesis",
+        `claim '${statement.claimId}' states more than one statement in the same draft`,
+      );
+    }
+    claimIds.add(statement.claimId);
+    if (!Array.isArray(statement.evidence) || statement.evidence.length === 0) {
+      throw new EvidenceError("invalid_synthesis", `statement '${statement.claimId}' cites no evidence`);
+    }
+    for (const pair of statement.evidence) {
+      requireNonEmpty(pair.sourceId, "statements[].evidence[].sourceId");
+      requireNonEmpty(pair.blockId, "statements[].evidence[].blockId");
+      assertOneOf(pair.relation, SYNTHESIS_EVIDENCE_RELATIONS, "statements[].evidence[].relation");
+    }
+  }
+  return statements;
 }
 
 function assertOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {
