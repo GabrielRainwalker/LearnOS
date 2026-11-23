@@ -64,6 +64,16 @@ Com a fonte fechada, não reescreva fórmulas da fonte em nenhuma ação (vary, 
 - A fonte de um exercício não tem regra aqui porque não há exercício; ainda assim, não transforme a conversa em resumo pronto do material.
 - `/explore stop`, `/study`, `/next`, `/retrieve` ou `/remediate` encerram o modo. Um exercício destacado pelo `/explore` volta com `/study-resume`, com fase, hint e slots preservados.
 
+## Investigação (PBL) — `/investigate`
+
+`/investigate <pergunta>` abre uma investigação: uma sessão própria, sem exercício, que **não preenche slot**. O estado fica no LearnerStore, então ela sobrevive a um reinício. `/investigate status` mostra a fase e as entradas; `/investigate close` encerra.
+
+1. Em `formulate`, o aprendiz escreve a pergunta; você só pode fazer perguntas de esclarecimento (`ask_question`).
+2. A primeira solução do aprendiz é gravada antes de qualquer crítica: não critique, não avalie e não peça correção antes dela.
+3. Depois da primeira solução, critique (`critique`) e peça revisão (`request_revision`); cada revisão é uma entrada nova, nunca uma edição da anterior.
+4. Avalie (`evaluate`) só com ao menos uma crítica e uma revisão, ou quando o aprendiz pedir `--skip-revision`; o resultado é exatamente `sustentada`, `promissora`, `refutada` ou `inconclusiva`.
+5. `inconclusiva` é um resultado legítimo, não uma falha. Encerre com `close`; nenhuma investigação concede fluência nem preenche slot.
+
 ## Remediação (lacuna confirmada)
 
 Quando um alvo dependente for recusado por lacuna, o caminho é `/remediate <skill>`. O harness deriva um item novo do alvo que carrega a habilidade, com linhagem para o original e para as tentativas que confirmaram a lacuna.

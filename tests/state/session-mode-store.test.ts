@@ -120,7 +120,7 @@ describe("S-102 — session mode in the learner store", () => {
           .prepare("SELECT version FROM migrations ORDER BY version")
           .all()
           .map((row) => Number(row["version"]));
-        assert.equal(versions.at(-1), 13);
+        assert.equal(versions.at(-1), 14);
 
         const columns = db
           .prepare("PRAGMA table_info(exercises)")
