@@ -54,6 +54,26 @@ export interface ExerciseSummary {
   updatedAt: string;
 }
 
+/** How an approved synthesis reached the learner (S-90). */
+export type SynthesisExposureVia = "tool" | "command";
+
+/** One read of an approved synthesis, bound to the study session that saw it. */
+export interface SynthesisExposure {
+  sessionId: string;
+  synthesisId: string;
+  version: number;
+  at: string;
+  via: SynthesisExposureVia;
+}
+
+/** What a read appends; the store timestamps the row. */
+export interface SynthesisExposureInput {
+  sessionId: string;
+  synthesisId: string;
+  version: number;
+  via: SynthesisExposureVia;
+}
+
 /** A schedule entry that is due, with the exercise it belongs to. */
 export interface DueRetrieval {
   /** Store session that holds the target's slots and attempts. */
@@ -548,6 +568,43 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     if (Number(result.changes) === 0) {
       throw new Error(`A digitalização '${scanId}' não tem transcrição pendente para confirmar.`);
     }
+  }
+
+  // ---- synthesis exposures (S-90) ------------------------------------------
+
+  /** Appends one read of an approved synthesis. There is deliberately no update or delete counterpart. */
+  recordSynthesisExposure(exposure: SynthesisExposureInput): void {
+    if (!Number.isInteger(exposure.version) || exposure.version < 1) {
+      throw new Error("a synthesis exposure needs a positive integer version.");
+    }
+    this.db
+      .prepare(
+        `INSERT INTO synthesis_exposures (session_id, synthesis_id, version, at, via)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(exposure.sessionId, exposure.synthesisId, exposure.version, new Date().toISOString(), exposure.via);
+  }
+
+  /** Every exposure of one study session, in the order it was read. */
+  synthesisExposures(sessionId: string): SynthesisExposure[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT session_id, synthesis_id, version, at, via
+             FROM synthesis_exposures
+            WHERE session_id = ?
+            ORDER BY id`,
+        )
+        .all(sessionId) as Row[]
+    ).map(
+      (row): SynthesisExposure => ({
+        sessionId: String(row["session_id"]),
+        synthesisId: String(row["synthesis_id"]),
+        version: Number(row["version"]),
+        at: String(row["at"]),
+        via: String(row["via"]) as SynthesisExposureVia,
+      }),
+    );
   }
 
   // ---- model usage ledger (S-78) -------------------------------------------
