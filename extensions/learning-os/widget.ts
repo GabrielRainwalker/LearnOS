@@ -15,12 +15,16 @@ import { isExploring } from "./commands/adaptive/explore.ts";
 import { syncGaps } from "./gaps-sync.ts";
 import { routingLine } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+import { pendingScan } from "./vision-helper.ts";
 
 const KIND_PT_BR: Readonly<Record<string, string>> = {
   original: "original",
   isomorph: "isomorfo",
   selection: "seleção",
 };
+
+/** S-92: a transcription is waiting for confirmation before it becomes the attempt. */
+export const PENDING_TRANSCRIPTION_LINE = "transcrição pendente — /scan confirm ou /scan edit";
 
 /** S-82: the learner-facing line while free exploration is on. */
 export const EXPLORATION_LINE = "modo exploração — /explore stop para voltar";
@@ -79,6 +83,9 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   // S-72: every refresh follows an attempt, a command or the session start, so
   // this is where the gap log is brought up to date. It appends only openings.
   const gaps = syncGaps(rt);
+  // S-92: reading the pending scan also discards it when the phase or session
+  // changed, even without a UI.
+  const pending = pendingScan(rt);
   if (!ctx.hasUI) return;
   // S-82: free conversation has no exercise panel, only the mode line and the
   // budget (S-80 applies there as usual).
@@ -120,6 +127,9 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
       s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";
     lines.push(`✓ objetivo cumprido — /next para seguir${scheduled}`);
   }
+  // S-92: the learner sees the pending transcription only as a notification;
+  // the panel carries the one line that says how to confirm or edit it.
+  if (pending !== null) lines.push(PENDING_TRANSCRIPTION_LINE);
   // S-83: the routed model, marked `(manual)` while a /model change outlives
   // the route in this phase.
   const routed = routingLine(rt, ctx);
