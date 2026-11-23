@@ -82,7 +82,7 @@
 | S-86 | V2.3 in `uat:auto`: scenarios 13.x–15.x and human item H7 | done | S-76, S-77, S-79, S-82, S-83, S-85 | false |
 | S-117 | Registration order expectations split per lane, so parallel specs stop editing one test file | done | — | true |
 | S-87 | Synthesis versions in the evidence store | done | — | true |
-| S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | running | S-87, S-117 | true |
+| S-88 | `/synthesize <targetId>`: a helper drafts a multi-source synthesis from the target's sources | done | S-87, S-117 | true |
 | S-89 | `/approve-synthesis`: the learner reviews and approves or rejects a whole version | pending | S-88, S-117 | true |
 | S-90 | Reading an approved synthesis: hidden with the source, exposure recorded per version | pending | S-89, S-91, S-117 | true |
 | S-91 | Scan attachments stored in the profile | done | — | true |
