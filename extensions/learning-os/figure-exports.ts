@@ -71,3 +71,17 @@ export function openExport(figuresDir: string, asset: FigureAsset): string {
   child.unref();
   return copy;
 }
+
+/**
+ * Hands a URL to the system browser through the same opener `/figure` uses.
+ * This process never fetches the page: a video segment is opened, not
+ * downloaded (S-100).
+ */
+export function openUrl(url: string): Opener {
+  const opener = openerFor(url);
+  const child = spawn(opener.command, opener.args, { detached: true, stdio: "ignore" });
+  // A missing browser must not crash the session; `/video` already notified.
+  child.on("error", () => {});
+  child.unref();
+  return opener;
+}

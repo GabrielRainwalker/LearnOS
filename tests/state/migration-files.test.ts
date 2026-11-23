@@ -255,7 +255,7 @@ describe("S-55 — migrations as files", () => {
         assert.equal(String(source["lineage"]), "independent");
         assert.equal(source["lineage_reason"], null);
 
-        assert.deepEqual(versions(check, "evidence_migrations"), [1, 2, 3, 4, 5]);
+        assert.deepEqual(versions(check, "evidence_migrations"), [1, 2, 3, 4, 5, 6]);
         assert.deepEqual(
           versions(check, "migrations"),
           [1, 2, 3, 4],
@@ -289,8 +289,9 @@ describe("S-55 — migrations as files", () => {
           "sources",
           "syntheses",
           "synthesis_statements",
+          "video_segments",
         ]);
-        assert.deepEqual(versions(db, "evidence_migrations"), [1, 2, 3, 4, 5]);
+        assert.deepEqual(versions(db, "evidence_migrations"), [1, 2, 3, 4, 5, 6]);
       } finally {
         db.close();
       }
@@ -357,7 +358,7 @@ describe("S-55 — migrations as files", () => {
       // The learner bookkeeping is not evidence bookkeeping.
       assert.deepEqual(
         pendingMigrations(db, "evidence").map((migration) => migration.version),
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 6],
       );
     } finally {
       db.close();
