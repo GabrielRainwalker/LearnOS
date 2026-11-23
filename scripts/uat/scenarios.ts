@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H7) keeps the
+ * invents a second assertion language. A `human` item (H1–H8) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H7. */
+  /** H1–H8. */
   id: string;
   title: string;
-  /** H1–H3 and H7 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3, H7 and H8 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The seven human items of the UAT report, scored 1–5. */
+/** The eight human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -64,6 +64,11 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H7",
     title: "Bancada real (Kimi K3, GLM e outro) e um dia de estudo com o roteamento escolhido e o orçamento padrão",
+    requiresLive: true,
+  },
+  {
+    id: "H8",
+    title: "Síntese real e resposta manuscrita real com GPT-6.1 Sol",
     requiresLive: true,
   },
 ];
@@ -463,6 +468,71 @@ export const SCENARIOS: readonly UatScenario[] = [
       "a budgeted day: route set, study until the session budget refuses, attempt still captured, /explore, classify proposals approved into the catalog, /next starts the approved target",
     ],
     human: "H7",
+  },
+  // S-93 — V2.3.1 checklist, sections 16–17. The S-87 and S-91 proofs live in
+  // `tests/state`; `uat:auto` runs only `tests/runtime` and `tests/uat`, so
+  // their acceptance tests are re-asserted under the exact names of those specs
+  // in `tests/uat/synthesis-scan-runtime.test.ts`, as S-86 did for S-76/S-77.
+  // The two end-to-end scenarios (17.3) drive the synthesis and the scan
+  // through the Pi runtime with stub helpers; H8 stays human.
+  {
+    id: "16.1",
+    title: "16.1 Síntese em versões imutáveis; nada vira `common` sem proveniência",
+    tests: [
+      "a draft gets the next version number and never replaces an earlier version",
+      "statement support is computed by the store and is never common for single-source prose",
+    ],
+  },
+  {
+    id: "16.2",
+    title: "16.2 O helper só mantém afirmações que citam blocos reais",
+    tests: ["/synthesize stores a draft version and records usage as synthesize"],
+  },
+  {
+    id: "16.3",
+    title: "16.3 Aprovação da versão inteira; marcadas exigem `--accept-flagged`",
+    tests: [
+      "the review lists each statement with status and locators and marks flagged ones",
+      "approval without --accept-flagged is refused when a statement is flagged",
+      "a confirmed approval freezes the version; a second decision is refused",
+    ],
+  },
+  {
+    id: "16.4",
+    title: "16.4 Síntese escondida com a fonte; exposição por versão",
+    tests: [
+      "synthesis_read returns the latest approved version only, never a draft",
+      "synthesis_read is blocked and its output leaves the context when the source closes",
+      "/synthesis is refused while the source is closed",
+      "each read records the exposed version for the session",
+    ],
+  },
+  {
+    id: "17.1",
+    title: "17.1 Manuscrito guardado no perfil com hash",
+    tests: ["a png or jpg is copied into scans/ with its sha256 and detected by magic bytes"],
+  },
+  {
+    id: "17.2",
+    title: "17.2 Só a imagem vai ao helper; só o texto confirmado vira tentativa",
+    tests: [
+      "the vision request contains the image and the fixed instruction and nothing else",
+      "no attempt exists before /scan confirm",
+      "/scan confirm records exactly one attempt with the confirmed text, through the same capture as typing",
+      "/scan edit replaces the transcription that will be confirmed",
+      "/scan is refused outside a closed attempt",
+      "the transcription never appears in the model context before confirmation",
+      "with the budget spent or no vision model set, no call is made",
+    ],
+  },
+  {
+    id: "17.3",
+    title: "17.3 Síntese e manuscrito de ponta a ponta",
+    tests: [
+      "synthesis: synthesize, review, approve with --accept-flagged, read while visible, hidden after close, exposure recorded",
+      "scan: closed attempt, /scan, edit, confirm, one attempt recorded and verified",
+    ],
+    human: "H8",
   },
   {
     id: "X.cmd",
