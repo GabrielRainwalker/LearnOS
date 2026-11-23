@@ -11,4 +11,5 @@ export const ADAPTIVE_COMMANDS: readonly string[] = [
   "budget",
   "explore",
   "route",
+  "rubric",
 ];

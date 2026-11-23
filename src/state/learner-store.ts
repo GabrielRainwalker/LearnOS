@@ -14,6 +14,7 @@ import { isUnaided, taintedAtProduction } from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
+import type { RubricFeedback, RubricFeedbackStore } from "../core/rubric.ts";
 import type {
   Attempt,
   CurrentItem,
@@ -71,7 +72,7 @@ const CHOSEN_COURSE_KEY = "chosen_course";
 const BUDGET_SESSION_KEY = "budget.sessionUsd";
 const BUDGET_MONTH_KEY = "budget.monthUsd";
 
-export class SqliteLearnerStore implements LearnerStore, ContestStore {
+export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {
   private readonly db: DatabaseSync;
 
   /** `":memory:"` is allowed for tests. */
@@ -94,6 +95,38 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
           decided_at    TEXT
         );
         CREATE INDEX IF NOT EXISTS contests_by_session ON contests (session_id);
+
+        -- S-99: formative rubric feedback. A grade is stored next to the answer
+        -- it judged, never in the exercise snapshot: no attempt, slot or
+        -- diagnosis changes because a model graded a text. Append-only, like
+        -- the contests table, so it needs no migration number.
+        CREATE TABLE IF NOT EXISTS rubric_feedback (
+          feedback_id TEXT PRIMARY KEY,
+          session_id  TEXT NOT NULL,
+          target_id   TEXT NOT NULL,
+          attempt_id  TEXT,
+          rubric_id   TEXT NOT NULL,
+          label       TEXT NOT NULL CHECK (label IN ('formativa','oficial')),
+          total       REAL NOT NULL,
+          max_points  REAL NOT NULL,
+          scores_json TEXT NOT NULL,
+          answer      TEXT NOT NULL,
+          model       TEXT NOT NULL,
+          created_at  TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS rubric_feedback_by_session ON rubric_feedback (session_id);
+
+        CREATE TRIGGER IF NOT EXISTS rubric_feedback_no_update
+        BEFORE UPDATE ON rubric_feedback
+        BEGIN
+          SELECT RAISE(ABORT, 'rubric_feedback is append-only');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS rubric_feedback_no_delete
+        BEFORE DELETE ON rubric_feedback
+        BEGIN
+          SELECT RAISE(ABORT, 'rubric_feedback is append-only');
+        END;
       `);
     });
   }
@@ -818,6 +851,43 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     ).map(hydrateContest);
   }
 
+  // ---- rubric feedback (S-99) ---------------------------------------------
+
+  /** Appends one grade. There is deliberately no update or delete counterpart. */
+  addRubricFeedback(feedback: RubricFeedback): void {
+    this.db
+      .prepare(
+        `INSERT INTO rubric_feedback
+           (feedback_id, session_id, target_id, attempt_id, rubric_id, label, total, max_points,
+            scores_json, answer, model, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        feedback.feedbackId,
+        feedback.sessionId,
+        feedback.targetId,
+        feedback.attemptId,
+        feedback.rubricId,
+        feedback.label,
+        feedback.total,
+        feedback.max,
+        JSON.stringify(feedback.scores),
+        feedback.answer,
+        feedback.model,
+        feedback.createdAt,
+      );
+  }
+
+  /** The append-only feedback log, oldest first; `sessionId` narrows it. */
+  listRubricFeedback(sessionId?: string): RubricFeedback[] {
+    const sql =
+      sessionId === undefined
+        ? "SELECT feedback_id, session_id, target_id, attempt_id, rubric_id, label, total, max_points, scores_json, answer, model, created_at FROM rubric_feedback ORDER BY rowid"
+        : "SELECT feedback_id, session_id, target_id, attempt_id, rubric_id, label, total, max_points, scores_json, answer, model, created_at FROM rubric_feedback WHERE session_id = ? ORDER BY rowid";
+    const rows = (sessionId === undefined ? this.db.prepare(sql).all() : this.db.prepare(sql).all(sessionId)) as Row[];
+    return rows.map(hydrateRubricFeedback);
+  }
+
   private loadSchedule(targetId: string): ScheduleEntry | null {
     const row = this.db
       .prepare("SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE target_id = ?")
@@ -859,6 +929,23 @@ function hydrateContest(row: Row): Contest {
     rationale: row["rationale"] === null ? null : String(row["rationale"]),
     openedAt: String(row["opened_at"]),
     decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function hydrateRubricFeedback(row: Row): RubricFeedback {
+  return {
+    feedbackId: String(row["feedback_id"]),
+    sessionId: String(row["session_id"]),
+    targetId: String(row["target_id"]),
+    attemptId: row["attempt_id"] === null ? null : String(row["attempt_id"]),
+    rubricId: String(row["rubric_id"]),
+    label: String(row["label"]) as RubricFeedback["label"],
+    scores: JSON.parse(String(row["scores_json"])) as RubricFeedback["scores"],
+    total: Number(row["total"]),
+    max: Number(row["max_points"]),
+    answer: String(row["answer"]),
+    model: String(row["model"]),
+    createdAt: String(row["created_at"]),
   };
 }
 

@@ -12,6 +12,7 @@ import { MAP_COMMAND, register as registerMapCommand } from "./map.ts";
 import { PROGRESS_COMMAND, register as registerProgressCommand } from "./progress.ts";
 import { REMEDIATE_COMMAND, register as registerRemediateCommand } from "./remediate.ts";
 import { ROUTE_COMMAND, register as registerRouteCommand } from "./route.ts";
+import { RUBRIC_COMMAND, register as registerRubricCommand } from "./rubric.ts";
 import { register as registerUsageCommand, USAGE_COMMAND } from "./usage-command.ts";
 
 export const ADAPTIVE_COMMANDS: readonly string[] = [
@@ -22,6 +23,7 @@ export const ADAPTIVE_COMMANDS: readonly string[] = [
   BUDGET_COMMAND,
   EXPLORE_COMMAND,
   ROUTE_COMMAND,
+  RUBRIC_COMMAND,
 ];
 
 export function registerAdaptiveCommands(rt: LearningOsRuntime): void {
@@ -32,4 +34,5 @@ export function registerAdaptiveCommands(rt: LearningOsRuntime): void {
   registerBudgetCommand(rt);
   registerExploreCommand(rt);
   registerRouteCommand(rt);
+  registerRubricCommand(rt);
 }
