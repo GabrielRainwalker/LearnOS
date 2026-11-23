@@ -10,6 +10,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { hiddenKinds, shouldDrop } from "../../src/core/context.ts";
 import { type Harness, HarnessError } from "../../src/core/controller.ts";
+import type { InvestigationPhase } from "../../src/core/investigation.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
@@ -119,6 +120,17 @@ function nextItemLines(state: ExerciseState, harness: Harness): string[] {
 }
 
 /**
+ * S-107: phase of the investigation open in the profile, if any. The context
+ * hook needs it even when no exercise is attached (an investigation detaches
+ * the exercise). A hook-only fixture may omit the store, so the lookup stays
+ * tolerant of its absence.
+ */
+function investigationPhaseOf(rt: LearningOsRuntime): InvestigationPhase | null {
+  const store = (rt as { store?: LearningOsRuntime["store"] }).store;
+  return store?.activeInvestigation()?.phase ?? null;
+}
+
+/**
  * S-82: the note injected in exploration. It replaces the exercise state: there
  * is no phase, no attempt, no slot and no source rule to apply. `tutor_turn` is
  * refused while this mode is on.
@@ -222,9 +234,10 @@ export function register(rt: LearningOsRuntime): void {
 
   // Close the source in the model's context too: drop blocks whose kind is hidden now.
   rt.pi.on("context", async (event) => {
-    if (!rt.session) return undefined;
-    const s = rt.session.harness.snapshot();
-    const kinds = hiddenKinds(s);
+    const phase = investigationPhaseOf(rt);
+    if (!rt.session && phase === null) return undefined;
+    const visibility = rt.session ? rt.session.harness.snapshot().sourceVisibility : "visible";
+    const kinds = hiddenKinds({ sourceVisibility: visibility, investigationPhase: phase });
     // AgentMessage is a union without a common `details`; the filter only reads that field.
     const candidate = event.messages as Array<(typeof event.messages)[number] & { details?: unknown }>;
     const messages = candidate.filter((message) => !shouldDrop(message.details, kinds));

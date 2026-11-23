@@ -9,4 +9,5 @@ export const TOOLS: readonly string[] = [
   "source_read",
   "source_outline",
   "synthesis_read",
+  "investigation_note",
 ];

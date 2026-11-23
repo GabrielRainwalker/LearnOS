@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { type HiddenKind, hiddenKinds, shouldDrop } from "../../src/core/context.ts";
+import { INVESTIGATION_PHASES } from "../../src/core/investigation.ts";
 import { visibilityForPhase } from "../../src/core/policy.ts";
 import type { Phase } from "../../src/core/types.ts";
 
@@ -49,6 +50,28 @@ describe("context hidden kinds", () => {
     assert.equal(shouldDrop({ learningOsHidden: { kind: "source" } }, hidden), true);
     assert.equal(shouldDrop({ learningOsSource: true }, visible), false);
     assert.equal(shouldDrop({ learningOsHidden: { kind: "source" } }, visible), false);
+  });
+
+  it("expected_solution is hidden exactly during evaluation", () => {
+    for (const phase of INVESTIGATION_PHASES) {
+      const kinds = hiddenKinds({ sourceVisibility: "visible", investigationPhase: phase });
+      assert.equal(
+        kinds.has("expected_solution"),
+        phase === "evaluation",
+        `expected_solution hiding follows the investigation phase in ${phase}`,
+      );
+      assert.equal(kinds.has("source"), false, `an investigation never hides the source (${phase})`);
+    }
+
+    // The source rule keeps working while an investigation is in evaluation.
+    const together = hiddenKinds({ sourceVisibility: "hidden", investigationPhase: "evaluation" });
+    assert.equal(together.has("source"), true);
+    assert.equal(together.has("expected_solution"), true);
+
+    // No open investigation: the prediction is not hidden by the source rule.
+    const noInvestigation = hiddenKinds({ sourceVisibility: "hidden", investigationPhase: null });
+    assert.equal(noInvestigation.has("source"), true);
+    assert.equal(noInvestigation.has("expected_solution"), false);
   });
 
   it("unknown kinds and malformed details are never dropped", () => {
