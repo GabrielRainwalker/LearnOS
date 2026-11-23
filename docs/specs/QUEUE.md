@@ -100,7 +100,7 @@
 | S-103 | Question banks and exam notices: the official key stored apart; AI-generated questions marked and separate | blocked | S-100, S-117 | true |
 | S-104 | `/exam`: a timed simulation from a bank; no help until submission; report afterwards | pending | S-102, S-103, S-117 | true |
 | S-105 | Discursive answers and essays: graded against the notice rubric; formative unless the rubric is official | pending | S-99, S-103 | true |
-| S-106 | Investigation (PBL): first solution recorded before any critique; four-state evaluation | pending | S-102, S-117 | true |
+| S-106 | Investigation (PBL): first solution recorded before any critique; four-state evaluation | running | S-102, S-117 | true |
 | S-107 | The AI-predicted solution never reaches the evaluating turn | pending | S-106, S-117 | true |
 | S-108 | Portfolio and reasoning profile: counts of observed habits, nothing more | pending | S-106, S-117 | true |
 | S-109 | V2.5 in `uat:auto`: scenarios 19.x and human item H10 | pending | S-101, S-104, S-105, S-107, S-108 | false |
