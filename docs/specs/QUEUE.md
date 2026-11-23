@@ -90,7 +90,7 @@
 | S-93 | V2.3.1 in `uat:auto`: scenarios 16.x–17.x and human item H8 | done | S-90, S-92 | false |
 | S-94 | Profile routine: study days, time slots and breaks; a one-day exception | done | S-90, S-117 | true |
 | S-95 | Calendar sync plan: a pure, idempotent diff between schedule and calendar | done | — | true |
-| S-96 | Google Calendar mirror: `calendar:connect` once, `calendar:sync` any time | review | S-94, S-95 | false |
+| S-96 | Google Calendar mirror: `calendar:connect` once, `calendar:sync` any time | done | S-94, S-95 | false |
 | S-97 | Coverage gaps: what the catalog asks for that the corpus does not support | done | S-117 | true |
 | S-98 | `language.en` pack: vocabulary and reading with deterministic verifiers | done | — | true |
 | S-99 | Writing rubric: formative feedback judged by a helper, never a slot | done | S-98, S-117 | true |
