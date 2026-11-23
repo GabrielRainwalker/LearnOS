@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { parseRubric, type Rubric } from "../core/rubric.ts";
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
@@ -214,6 +215,8 @@ export interface QuestionBankInput {
   year?: number;
   notice?: BankNotice;
   questions: BankQuestionInput[];
+  /** Rubrics the discursive questions name (S-105); `official` needs an official notice. */
+  rubrics?: Rubric[];
 }
 
 /** A bank as listings see it: metadata and counts, never a key. */
@@ -1009,6 +1012,55 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * Stores one rubric (S-105). The S-99 schema is validated here, so a caller
+   * cannot write a rubric that would later make a grade ambiguous.
+   */
+  addRubric(rubric: Rubric): Rubric {
+    const parsed = validateRubricValue(rubric);
+    this.ensureRubricTable();
+    this.writeRubric(parsed);
+    return parsed;
+  }
+
+  /** One rubric by id, or null. */
+  getRubric(rubricId: string): Rubric | null {
+    if (!this.hasRubricTable()) return null;
+    const row = this.db.prepare("SELECT payload_json FROM rubrics WHERE rubric_id = ?").get(rubricId);
+    return row ? (JSON.parse(String(row["payload_json"])) as Rubric) : null;
+  }
+
+  private hasRubricTable(): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rubrics'").get() !== undefined;
+  }
+
+  /**
+   * Created on first use, not in the constructor: an untouched evidence file
+   * keeps exactly the tables its migrations define (S-105 adds no migration).
+   */
+  private ensureRubricTable(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS rubrics (
+        rubric_id    TEXT PRIMARY KEY,
+        official     INTEGER NOT NULL CHECK (official IN (0, 1)),
+        payload_json TEXT NOT NULL,
+        created_at   TEXT NOT NULL
+      );
+    `);
+  }
+
+  private writeRubric(rubric: Rubric): void {
+    this.ensureRubricTable();
+    this.db
+      .prepare(
+        `INSERT INTO rubrics (rubric_id, official, payload_json, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(rubric_id) DO UPDATE SET
+           official = excluded.official,
+           payload_json = excluded.payload_json`,
+      )
+      .run(rubric.rubricId, rubric.official ? 1 : 0, JSON.stringify(rubric), new Date().toISOString());
+  }
+
+  /**
    * Stores one imported question bank (S-103). The bank id must be new: a
    * re-import is refused instead of replacing a bank that an exam may cite.
    *
@@ -1025,6 +1077,7 @@ export class SqliteEvidenceStore {
       throw invalidBank("year must be a positive integer when present");
     }
     const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
+    const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
 
     if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
       throw invalidBank("a bank needs at least one question");
@@ -1070,6 +1123,7 @@ export class SqliteEvidenceStore {
         );
         if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
       }
+      for (const rubric of rubrics) this.writeRubric(rubric);
     });
 
     const stored = this.getBank(bank.bankId);
@@ -1399,6 +1453,46 @@ function validateBankNotice(notice: BankNotice): BankNotice {
   };
 }
 
+function validateBankRubrics(
+  rubrics: readonly Rubric[] | undefined,
+  bankOrigin: QuestionBankOrigin,
+  notice: BankNotice | undefined,
+): Rubric[] {
+  if (rubrics === undefined) return [];
+  if (!Array.isArray(rubrics)) throw invalidRubric("rubrics must be an array when present");
+
+  const validated: Rubric[] = [];
+  const seen = new Set<string>();
+  for (const rubric of rubrics) {
+    const parsed = validateRubricValue(rubric);
+    if (seen.has(parsed.rubricId)) {
+      throw invalidRubric(`rubric '${parsed.rubricId}' appears twice in the same bank`);
+    }
+    seen.add(parsed.rubricId);
+    if (parsed.official) {
+      if (bankOrigin !== "official") {
+        throw invalidRubric(
+          `rubric '${parsed.rubricId}' is official inside an '${bankOrigin}' bank; ` +
+            "an official rubric needs an official notice",
+        );
+      }
+      if (!(notice?.rubricIds ?? []).includes(parsed.rubricId)) {
+        throw invalidRubric(`rubric '${parsed.rubricId}' is official but notice.rubricIds does not name it`);
+      }
+    }
+    validated.push(parsed);
+  }
+  return validated;
+}
+
+function validateRubricValue(rubric: Rubric): Rubric {
+  try {
+    return parseRubric(rubric);
+  } catch (error) {
+    throw invalidRubric(error instanceof Error ? error.message : String(error));
+  }
+}
+
 function validateBankQuestion(question: BankQuestionInput, bankOrigin: QuestionBankOrigin, seen: Set<string>): void {
   requireBankString(question.questionId, "questions[].questionId");
   if (seen.has(question.questionId)) {
@@ -1464,6 +1558,10 @@ function assertBankOneOf<T extends string>(value: T, allowed: readonly T[], fiel
 
 function invalidBank(message: string): EvidenceError {
   return new EvidenceError("invalid_bank", message);
+}
+
+function invalidRubric(message: string): EvidenceError {
+  return new EvidenceError("invalid_rubric", message);
 }
 
 function normalizeAnswer(value: string): string {

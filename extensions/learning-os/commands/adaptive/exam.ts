@@ -5,9 +5,10 @@
  * question. It is recorded through the harness, the learner sees only
  * `[resposta registrada]`, and the tutor receives exactly that text: no hint, no
  * diagnosis and no key until `/exam submit` or the deadline. The report scores
- * each answer with `verifyAnswer` (S-103); discursive answers stay pending for
- * S-105. The exam target carries the bank, the seed and the start time, so the
- * same questions come back after `Harness.resume` (invariant 6).
+ * each answer with `verifyAnswer` (S-103) and grades discursive answers with the
+ * rubric helper (S-105); those grades never credit a slot. The exam target
+ * carries the bank, the seed and the start time, so the same questions come back
+ * after `Harness.resume` (invariant 6).
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -23,8 +24,10 @@ import {
   scoreExam,
 } from "../../../../src/core/exam.ts";
 import type { DomainPack } from "../../../../src/core/pack.ts";
+import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import type { ExerciseState, Target } from "../../../../src/core/types.ts";
 import type { QuestionBankSummary, QuestionMeta } from "../../../../src/state/evidence-store.ts";
+import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const EXAM_COMMAND = "exam";
@@ -87,11 +90,11 @@ export function register(rt: LearningOsRuntime): void {
       const raw = (args ?? "").trim();
       try {
         if (raw === "submit") {
-          submitAndReport(rt, ctx);
+          await submitAndReport(rt, ctx);
           return;
         }
         if (raw === "") {
-          showProgressOrReport(rt, ctx);
+          await showProgressOrReport(rt, ctx);
           return;
         }
         const parsed = parseExamArgs(raw);
@@ -231,7 +234,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   );
 }
 
-function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
   if (!session || session.harness.snapshot().mode !== "exam_simulation") {
     ctx.ui.notify(USAGE, "info");
@@ -239,13 +242,13 @@ function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): voi
   }
   const snapshot = session.harness.snapshot();
   if (snapshot.submittedAt !== null) {
-    showReport(rt, ctx);
+    await showReport(rt, ctx);
     return;
   }
   if (deadlinePassed(snapshot)) {
     finishExam(rt);
     ctx.ui.notify("Learning_OS: tempo esgotado — simulado entregue.", "info");
-    showReport(rt, ctx);
+    await showReport(rt, ctx);
     return;
   }
 
@@ -266,14 +269,14 @@ function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): voi
   );
 }
 
-function submitAndReport(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+async function submitAndReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
   if (!session || session.harness.snapshot().mode !== "exam_simulation") {
     ctx.ui.notify("Learning_OS: não há simulado em andamento para entregar.", "info");
     return;
   }
   finishExam(rt);
-  showReport(rt, ctx);
+  await showReport(rt, ctx);
 }
 
 function finishExam(rt: LearningOsRuntime): void {
@@ -285,35 +288,68 @@ function finishExam(rt: LearningOsRuntime): void {
   clearDeadline(rt);
 }
 
-function showReport(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+async function showReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
   if (!session || session.harness.snapshot().mode !== "exam_simulation") return;
-  ctx.ui.notify(buildReport(rt, session.harness.snapshot()), "info");
+  const snapshot = session.harness.snapshot();
+  ctx.ui.notify(await buildReport(rt, ctx, snapshot), "info");
   rt.refreshUi(ctx);
 }
 
-function buildReport(rt: LearningOsRuntime, snapshot: ExerciseState): string {
+interface DiscursiveGrade {
+  graded: boolean;
+  label: RubricResult["label"] | null;
+  message: string;
+}
+
+async function buildReport(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: ExerciseState): Promise<string> {
   const view = examView(rt);
   if (view === null) return "Learning_OS: resultado indisponível — o banco deste simulado não está mais disponível.";
   const { bank, parameters, questions } = view;
   const answers: ExamAnswer[] = [];
+  const rows: string[] = [];
+  const gradeLines: string[] = [];
+  const feedback = feedbackByAttempt(rt, snapshot.sessionId);
   let unanswered = 0;
+  let pending = 0;
+  let graded = 0;
 
-  const rows = questions.map((question, index) => {
+  for (const [index, question] of questions.entries()) {
     const attempt = snapshot.attempts[index];
     if (attempt === undefined) {
       unanswered += 1;
-      return `${index + 1}. ${question.questionId} · não respondida`;
+      rows.push(`${index + 1}. ${question.questionId} · não respondida`);
+      continue;
     }
-    const ok =
-      question.kind === "discursive" ? null : rt.evidence.verifyAnswer(question.questionId, attempt.production).ok;
-    answers.push({ questionId: question.questionId, ok });
-    const status = ok === null ? "pendente" : ok ? "acerto ✓" : "erro ✗";
+
     const previous =
       index === 0 ? parameters.startedAt : (snapshot.attempts[index - 1]?.createdAt ?? parameters.startedAt);
     const elapsed = Date.parse(attempt.createdAt) - Date.parse(previous);
-    return `${index + 1}. ${question.questionId} · ${status} · ${formatExamClock(elapsed)} · ${oneLine(attempt.production)}`;
-  });
+    let status: string;
+
+    if (question.kind === "discursive") {
+      // S-105: the rubric is the one the notice names; a grade never becomes a
+      // verification, so the answer stays `ok: null` for the score.
+      answers.push({ questionId: question.questionId, ok: null });
+      const grade = await gradeDiscursive(rt, ctx, question, attempt.attemptId, attempt.production, feedback);
+      if (grade.graded) {
+        graded += 1;
+        status = `avaliada — ${grade.label}`;
+      } else {
+        pending += 1;
+        status = "pendente";
+      }
+      gradeLines.push(...grade.message.split("\n").map((line) => `    ${line}`));
+    } else {
+      const ok = rt.evidence.verifyAnswer(question.questionId, attempt.production).ok;
+      answers.push({ questionId: question.questionId, ok });
+      status = ok ? "acerto ✓" : "erro ✗";
+    }
+
+    rows.push(
+      `${index + 1}. ${question.questionId} · ${status} · ${formatExamClock(elapsed)} · ${oneLine(attempt.production)}`,
+    );
+  }
 
   const score = scoreExam(answers);
   const submittedAt = typeof snapshot.submittedAt === "string" ? Date.parse(snapshot.submittedAt) : Date.now();
@@ -321,9 +357,69 @@ function buildReport(rt: LearningOsRuntime, snapshot: ExerciseState): string {
   return [
     `Learning_OS: resultado do simulado — ${examTitle(bank)}`,
     ...rows,
-    `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${score.pending} · ` +
-      `não respondidas: ${unanswered} · tempo total: ${formatExamClock(totalElapsed)}`,
+    ...gradeLines,
+    `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
+      `não respondidas: ${unanswered} · tempo total: ${formatExamClock(totalElapsed)}` +
+      (graded === 0 ? "" : ` · avaliadas por rubrica: ${graded}`),
   ].join("\n");
+}
+
+/** The rubric feedback already stored for this simulation, by attempt id. */
+function feedbackByAttempt(rt: LearningOsRuntime, sessionId: string): Map<string, RubricFeedback> {
+  const index = new Map<string, RubricFeedback>();
+  for (const feedback of rt.store.listRubricFeedback(sessionId)) {
+    if (feedback.attemptId !== null) index.set(feedback.attemptId, feedback);
+  }
+  return index;
+}
+
+/**
+ * Grades one discursive answer with the rubric stored with its bank (S-105).
+ * A missing rubric or a refused budget leaves it pending; the report says why.
+ */
+async function gradeDiscursive(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  question: QuestionMeta,
+  attemptId: string,
+  answer: string,
+  stored: Map<string, RubricFeedback>,
+): Promise<DiscursiveGrade> {
+  const rubricId = question.rubricId;
+  if (rubricId === undefined) {
+    return { graded: false, label: null, message: `${question.questionId}: sem rubrica — pendente.` };
+  }
+  const rubric = loadRubric(rubricId, rt.evidence);
+  if (rubric === null) {
+    return {
+      graded: false,
+      label: null,
+      message: `${question.questionId}: rubrica '${rubricId}' não encontrada — pendente.`,
+    };
+  }
+
+  const previous = stored.get(attemptId);
+  if (previous !== undefined) {
+    // A repeated report (or a resumed session) shows the grade once; it never
+    // pays for the same answer twice.
+    return { graded: true, label: previous.label, message: formatRubricReport(rubric, resultOf(previous)) };
+  }
+
+  const outcome = await gradeAnswer(rt, ctx, { rubricId, answer, attemptId });
+  if (outcome.kind === "ok" && outcome.result !== null) {
+    return { graded: true, label: outcome.result.label, message: outcome.message };
+  }
+  return { graded: false, label: null, message: `${question.questionId}: ${outcome.message}` };
+}
+
+function resultOf(feedback: RubricFeedback): RubricResult {
+  return {
+    rubricId: feedback.rubricId,
+    scores: feedback.scores,
+    total: feedback.total,
+    max: feedback.max,
+    label: feedback.label,
+  };
 }
 
 function examView(rt: LearningOsRuntime): ExamView | null {
@@ -390,7 +486,7 @@ async function handleInput(
   if (deadlinePassed(snapshot)) {
     finishExam(rt);
     ctx.ui.notify("Learning_OS: tempo esgotado — a resposta não foi registrada e o simulado foi entregue.", "error");
-    showReport(rt, ctx);
+    await showReport(rt, ctx);
     return { action: "handled" };
   }
 
@@ -415,7 +511,7 @@ async function handleInput(
     if (error instanceof HarnessError && error.code === "exam_time_over") {
       finishExam(rt);
       ctx.ui.notify("Learning_OS: tempo esgotado — a resposta não foi registrada e o simulado foi entregue.", "error");
-      showReport(rt, ctx);
+      await showReport(rt, ctx);
       return { action: "handled" };
     }
     const message = error instanceof Error ? error.message : String(error);
@@ -471,7 +567,7 @@ function armDeadline(rt: LearningOsRuntime, ctx: ExtensionContext, deadlineAt: s
     if (snapshot.mode !== "exam_simulation" || snapshot.submittedAt !== null) return;
     finishExam(rt);
     ctx.ui.notify("Learning_OS: tempo esgotado — simulado entregue.", "info");
-    showReport(rt, ctx);
+    void showReport(rt, ctx);
   }, delay);
   timer.unref();
   deadlineTimers.set(rt, timer);
