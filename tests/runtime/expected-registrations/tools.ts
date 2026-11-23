@@ -3,4 +3,10 @@
  *
  * A spec that adds a tool appends one line here.
  */
-export const TOOLS: readonly string[] = ["tutor_turn", "study_status", "source_read", "source_outline"];
+export const TOOLS: readonly string[] = [
+  "tutor_turn",
+  "study_status",
+  "source_read",
+  "source_outline",
+  "synthesis_read",
+];

@@ -16,6 +16,7 @@ Toda fala pedagógica sai pela ferramenta `tutor_turn`, uma vez por turno, com *
 - Se o harness rejeitar, leia o motivo e emita um novo `tutor_turn`. Na segunda falha de ordem única, o harness substitui sua instrução por um template canônico.
 - `study_status` mostra fase, visibilidade, hint em vigor, slots e a última verificação. Consulte antes de diagnosticar.
 - Quando `study_status.sources` não estiver vazio, use `source_outline` para dizer ao aprendiz quais páginas ler; chame `source_read` só para os blocos que você citar.
+- Quando `study_status.synthesis` existir, leia a versão aprovada no Input com `synthesis_read`; como a fonte, a síntese sai do seu contexto quando a fonte fecha.
 
 ## As quatro etapas (Compasso)
 

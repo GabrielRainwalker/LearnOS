@@ -175,7 +175,7 @@ function fakeRuntime(store: SqliteLearnerStore): {
       },
     },
     store,
-    evidence: { getSource: () => undefined } as unknown as SqliteEvidenceStore,
+    evidence: { getSource: () => undefined, latestApproved: () => null } as unknown as SqliteEvidenceStore,
     session: null,
     refreshUi: () => {},
   };

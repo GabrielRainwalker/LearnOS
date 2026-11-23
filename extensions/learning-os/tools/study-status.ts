@@ -57,9 +57,14 @@ export function register(rt: LearningOsRuntime): void {
       // Open gaps on the current target's own skills (S-72). A gap in another
       // target only enters the view through `/map` or the refusal of /study.
       const gaps = syncGaps(rt).filter((gap) => skills.has(gap.skill));
+      const approved = rt.evidence.latestApproved(s.target.targetId);
       const view = {
         target: s.target.statement,
         sources: sourcesView(rt, s.target.sourceIds),
+        // The latest approved synthesis, if any: the tutor reads its statements
+        // with `synthesis_read` while the source is visible (S-90). A draft is
+        // never named here.
+        synthesis: approved === null ? null : { synthesisId: approved.synthesisId, version: approved.version },
         currentItem: currentItemView(s.currentItem),
         retention: s.target.retention,
         phase: s.phase,

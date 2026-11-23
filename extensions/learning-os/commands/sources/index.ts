@@ -13,6 +13,7 @@ import {
 import { COVERAGE_COMMAND, register as registerCoverageCommand } from "./coverage.ts";
 import { FIGURE_COMMAND, register as registerFigureCommand } from "./figure.ts";
 import { LIBRARY_COMMAND, register as registerLibraryCommand } from "./library.ts";
+import { register as registerSynthesisCommand, SYNTHESIS_COMMAND } from "./synthesis.ts";
 import { register as registerSynthesizeCommand, SYNTHESIZE_COMMAND } from "./synthesize.ts";
 
 export const SOURCES_COMMANDS: readonly string[] = [
@@ -22,6 +23,7 @@ export const SOURCES_COMMANDS: readonly string[] = [
   APPROVE_SYNTHESIS_COMMAND,
   REJECT_SYNTHESIS_COMMAND,
   COVERAGE_COMMAND,
+  SYNTHESIS_COMMAND,
 ];
 
 export function registerSourcesCommands(rt: LearningOsRuntime): void {
@@ -30,4 +32,5 @@ export function registerSourcesCommands(rt: LearningOsRuntime): void {
   registerSynthesizeCommand(rt);
   registerApproveSynthesisCommand(rt);
   registerCoverageCommand(rt);
+  registerSynthesisCommand(rt);
 }
