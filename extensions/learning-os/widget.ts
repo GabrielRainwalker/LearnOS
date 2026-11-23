@@ -7,6 +7,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { formatLimit, formatUsd } from "../../src/core/budget.ts";
+import { examProgressText } from "../../src/core/exam.ts";
 import { allowedActions, objectiveMet } from "../../src/core/policy.ts";
 import { nextSlot, type Weekday } from "../../src/core/routine.ts";
 import { RETRIEVALS_TO_ARCHIVE } from "../../src/core/schedule.ts";
@@ -74,6 +75,9 @@ export function stateLine(rt: LearningOsRuntime): string {
   if (isExploring(rt)) return EXPLORATION_LINE;
   if (!rt.session) return "Learning_OS: sem alvo ativo. Use /study.";
   const s = rt.session.harness.snapshot();
+  // S-104: the simulation's own line is the clock and the question count.
+  const exam = examProgressText(s);
+  if (exam !== null) return exam;
   return `fase=${s.phase} · fonte=${s.sourceVisibility} · hint=${s.hintLevel} · slots=${s.slots.length}/${s.target.requiredSlots.length}`;
 }
 
@@ -148,6 +152,9 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
     `NEXT  ${allowedActions(s.phase).join(" | ")}`,
     `LATER ${later}`,
   ];
+  // S-104: while an exam runs, the clock and the question count lead the panel.
+  const exam = examProgressText(s);
+  if (exam !== null) lines.unshift(exam);
   // S-72: one warning line per open gap the current target itself touches.
   const touched = new Set<string>();
   for (const gap of gaps) {
