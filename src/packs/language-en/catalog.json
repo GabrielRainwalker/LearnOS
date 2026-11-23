@@ -1,0 +1,85 @@
+{
+  "packId": "language.en",
+  "version": "1.0.0",
+  "targets": [
+    {
+      "targetId": "en-vocab-science",
+      "statement": "Dizer em inglês o termo que cada definição descreve, com a fonte fechada.",
+      "retention": "fluente",
+      "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
+      "hiddenCues": [
+        "photosynthesis",
+        "evaporation",
+        "condensation",
+        "erosion",
+        "gravity",
+        "friction",
+        "electron",
+        "catalyst",
+        "solvent",
+        "habitat",
+        "predator",
+        "equilibrium"
+      ],
+      "discipline": "Inglês",
+      "skills": ["en-vocabulary"],
+      "publicParameters": {
+        "kind": "vocabulary",
+        "prompt": "Processo pelo qual as plantas transformam luz em energia química.",
+        "lang": "pt"
+      }
+    },
+    {
+      "targetId": "en-reading-short",
+      "statement": "Responder, com a fonte fechada, às perguntas de compreensão do texto.",
+      "retention": "consultar",
+      "requiredSlots": ["closed_production"],
+      "hiddenCues": [
+        "moving water",
+        "water",
+        "the current",
+        "twice a day",
+        "two times a day",
+        "the moon and the sun",
+        "moon and sun",
+        "the sun and the moon",
+        "concrete and asphalt",
+        "asphalt and concrete",
+        "they help rain soak into the ground",
+        "help rain soak into the ground",
+        "rain soaks into the ground",
+        "the shade it will give",
+        "the shade in twenty years",
+        "shade in twenty years"
+      ],
+      "discipline": "Inglês",
+      "skills": ["en-reading"],
+      "publicParameters": {
+        "kind": "reading",
+        "passageSourceId": "tidal-energy",
+        "questions": [
+          {
+            "id": "turbine-driver",
+            "prompt": "What turns the blades of a tidal turbine?"
+          },
+          {
+            "id": "current-frequency",
+            "prompt": "How often do the strongest currents arrive?"
+          },
+          {
+            "id": "tide-pull",
+            "prompt": "Which two bodies cause the tides?"
+          }
+        ]
+      }
+    }
+  ],
+  "courses": [
+    {
+      "courseId": "language-en-basics",
+      "title": "Inglês: vocabulário e leitura de textos curtos",
+      "discipline": "Inglês",
+      "targets": ["en-vocab-science", "en-reading-short"]
+    }
+  ]
+}
