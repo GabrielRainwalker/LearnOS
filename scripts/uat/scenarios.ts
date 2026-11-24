@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H10) keeps the
+ * invents a second assertion language. A `human` item (H1–H11) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H10. */
+  /** H1–H11. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H10 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H11 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The ten human items of the UAT report, scored 1–5. */
+/** The eleven human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -79,6 +79,11 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H10",
     title: "Simulado real com um banco seu e uma investigação PBL completa",
+    requiresLive: true,
+  },
+  {
+    id: "H11",
+    title: "Um dia de estudo pela UI web, visualizador fechando com a fonte e scanner com a HP PSC 1510",
     requiresLive: true,
   },
 ];
@@ -673,6 +678,84 @@ export const SCENARIOS: readonly UatScenario[] = [
       "investigation: question, first solution, critique, revision, evaluation inconclusiva, prediction hidden during evaluation",
     ],
     human: "H10",
+  },
+  // S-116 — trilha W, section 20. The S-110…S-115 proofs live in `tests/web`;
+  // `uat:auto` runs only `tests/runtime` and `tests/uat`, so their acceptance
+  // tests are re-asserted under the exact names of those specs in
+  // `tests/uat/web-routes.test.ts` and `tests/uat/web-day-runtime.test.ts`, as
+  // S-86, S-93, S-101 and S-109 did. Every route is audited instead of trusted;
+  // H11 stays human.
+  {
+    id: "20.1",
+    title: "20.1 Servidor só local, com token",
+    tests: [
+      "binds 127.0.0.1 only and refuses requests without the token",
+      "refuses a foreign Host header",
+      "POST /api/input reaches Pi and Pi's events arrive on /api/events",
+      "when Pi exits the stream reports pi_exit and input answers 503",
+    ],
+  },
+  {
+    id: "20.2",
+    title: "20.2 Conversa e widget no navegador",
+    tests: [
+      "message deltas accumulate into one tutor message",
+      "widget and status events replace the widget lines",
+      "message text is never interpreted as HTML",
+      "/api/widget returns the last widget lines Pi reported",
+    ],
+  },
+  {
+    id: "20.3",
+    title: "20.3 Menu e áreas só leem; ações passam pelo Pi",
+    tests: [
+      "views open the databases read-only and a write attempt throws",
+      "the library view hides synthesis text and figures while the source is closed",
+      "there is no route that changes state: every non-GET route other than /api/input answers 405",
+    ],
+  },
+  {
+    id: "20.4",
+    title: "20.4 Visualizador de PDF fecha com a fonte e não guarda cache",
+    tests: [
+      "page and figure routes answer 403 while hidden and 200 while visible",
+      "a missing or stale state file is treated as hidden",
+      "responses carry Cache-Control no-store",
+      "the render cache is deleted when the source becomes hidden",
+      "the client reducer removes every source element on a hidden visibility event",
+    ],
+  },
+  {
+    id: "20.5",
+    title: "20.5 Mapa visual igual ao `/map`",
+    tests: [
+      "a target is always placed below all its prerequisites",
+      "the layout is deterministic for the same map",
+      "nodes and marks match buildMap for the same course",
+    ],
+  },
+  {
+    id: "20.6",
+    title: "20.6 Scanner entrega no mesmo fluxo do `/scan`",
+    tests: [
+      "with LEARNING_OS_NAPS2 unset the route is absent",
+      "a scan outside a closed attempt is refused without running the scanner",
+      "a scan sends /scan with the produced file to Pi",
+      "the scanner is run with an argument array and a timeout, never through a shell",
+    ],
+  },
+  {
+    id: "20.7",
+    title: "20.7 Nenhuma rota burla o harness",
+    tests: ["every registered route is a closure-obeying GET or goes through Pi"],
+  },
+  {
+    id: "20.8",
+    title: "20.8 Um dia pela web de ponta a ponta (stub)",
+    tests: [
+      "web day: open with token, /study via input, viewer visible, /close hides it and returns 403, attempt recorded through Pi",
+    ],
+    human: "H11",
   },
   {
     id: "X.cmd",

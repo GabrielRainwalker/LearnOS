@@ -58,6 +58,45 @@ export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
 const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
 const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
 
+/**
+ * S-116 — the route table the UAT audit enumerates.
+ *
+ * Every route the server answers is listed here exactly once. A `read` route
+ * never changes pedagogical state; a `pi` route only forwards a command to Pi,
+ * which applies the same hooks, tools and refusals as the TUI. `gated` means the
+ * reply is source material and is refused while the harness reports the source
+ * hidden; `view` means the JSON payload already applies the closure (the
+ * Biblioteca view lists ids and counts only while hidden); `none` carries no
+ * source material.
+ *
+ * This table is descriptive: the dispatcher below keeps its ordering and
+ * answers exactly as before. `tests/uat/web-routes.test.ts` probes every row.
+ */
+export type WebRouteAccess = "read" | "pi";
+export type WebRouteClosure = "gated" | "view" | "none";
+
+export interface WebRoute {
+  method: "GET" | "POST";
+  /** Path template; `:name` is one URL segment. `/*` is the static fallback. */
+  pattern: string;
+  access: WebRouteAccess;
+  closure: WebRouteClosure;
+}
+
+/** Every route of the local web server, in dispatch order. */
+export const WEB_ROUTES: readonly WebRoute[] = [
+  { method: "GET", pattern: "/api/events", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/widget", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/scan", access: "read", closure: "none" },
+  { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
+  { method: "GET", pattern: "/api/figure/:assetId", access: "read", closure: "gated" },
+  { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/view/map", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/:area", access: "read", closure: "view" },
+  { method: "GET", pattern: "/*", access: "read", closure: "none" },
+];
+
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
