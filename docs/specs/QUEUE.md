@@ -107,7 +107,7 @@
 | S-110 | Local web server: `127.0.0.1` only, a session token, and a bridge to Pi in RPC mode | done | S-109 | false |
 | S-111 | Web conversation and widget: messages, input, slash commands and the harness state | done | S-110 | true |
 | S-112 | Web menu and areas: disciplines, courses, library and progress | blocked | S-111 | true |
-| S-113 | Web PDF page and figure viewer that obeys the harness; closure revokes | pending | S-111 | true |
+| S-113 | Web PDF page and figure viewer that obeys the harness; closure revokes | running | S-111 | true |
 | S-114 | Visual map: the prerequisite tree as SVG | pending | S-112 | true |
 | S-115 | Scanner service (Windows, NAPS2 CLI): a scanned page enters the same `/scan` flow | pending | S-111 | true |
 | S-116 | Trilha W in `uat:auto`: scenarios 20.x ("no route bypasses the harness") and human item H11 | pending | S-109, S-113, S-114, S-115 | false |
