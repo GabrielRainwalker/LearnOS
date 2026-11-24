@@ -19,9 +19,16 @@
  * because it also splits on U+2028 and U+2029.
  */
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+
+import { resolvePiCommand } from "./pi-command.ts";
 
 const RPC_ARGS = ["--mode", "rpc", "--no-session", "--approve"] as const;
 const NEWLINE = 0x0a;
+
+function readJsonFile(path: string): unknown {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
 
 export interface PiRecord {
   type: string;
@@ -65,11 +72,13 @@ export class PiRpc {
 
   constructor(options: PiRpcOptions) {
     const env = options.env ?? process.env;
-    const bin = options.bin ?? env["LEARNING_OS_PI_BIN"] ?? "pi";
-    this.#child = spawn(bin, [...RPC_ARGS], {
+    const resolutionEnv = options.bin === undefined ? env : { ...env, LEARNING_OS_PI_BIN: options.bin };
+    const command = resolvePiCommand(RPC_ARGS, resolutionEnv, process.platform, existsSync, readJsonFile);
+    this.#child = spawn(command.file, command.args, {
       cwd: options.workspace,
       env,
       stdio: ["pipe", "pipe", "pipe"],
+      shell: false,
     });
 
     this.#child.stdout.on("data", (chunk: Buffer) => this.#consume(chunk));
