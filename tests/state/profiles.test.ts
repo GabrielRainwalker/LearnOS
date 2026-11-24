@@ -77,6 +77,9 @@ function exercise(sessionId: string, attemptId: string, at: string): ExerciseSta
     itemTainted: false,
     retrievalSessionId: null,
     rejectionStreak: 0,
+    mode: "study",
+    deadlineAt: null,
+    submittedAt: null,
   };
 }
 

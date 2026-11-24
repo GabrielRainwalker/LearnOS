@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Learning_OS — web</title>
+  </head>
+  <body>
+    <header>
+      <h1>Learning_OS</h1>
+      <span id="connection" aria-live="polite">conectando…</span>
+    </header>
+
+    <main>
+      <section id="conversation" aria-label="conversa" aria-live="polite"></section>
+      <aside>
+        <section class="widget" aria-label="estado do Learning_OS">
+          <h2>Learning_OS</h2>
+          <div id="widget"></div>
+        </section>
+        <div id="toasts" aria-live="assertive"></div>
+      </aside>
+    </main>
+
+    <footer>
+      <form id="input-form">
+        <textarea
+          id="text"
+          rows="3"
+          autocomplete="off"
+          placeholder="Mensagem ou comando (/study …)"
+        ></textarea>
+        <button type="submit">Enviar</button>
+      </form>
+      <p class="hint">Enter envia · Shift+Enter quebra a linha · comandos começam com /</p>
+    </footer>
+
+    <script type="module">
+      // Static assets need the same session token as the page (S-110).
+      const token = new URL(window.location.href).searchParams.get("t") ?? "";
+      const suffix = token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
+      const stylesheet = document.createElement("link");
+      stylesheet.rel = "stylesheet";
+      stylesheet.href = `./app.css${suffix}`;
+      document.head.append(stylesheet);
+      await import(`./app.js${suffix}`).catch((error) => {
+        document.getElementById("connection").textContent = `falha ao carregar a página: ${String(error)}`;
+      });
+    </script>
+  </body>
+</html>

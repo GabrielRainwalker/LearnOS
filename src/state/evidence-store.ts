@@ -8,8 +8,10 @@
  *
  * Pure data access: no PDF parsing, no model calls, no tutoring.
  */
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { parseRubric, type Rubric } from "../core/rubric.ts";
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
@@ -154,6 +156,95 @@ export interface FigureAsset {
   claimIds?: readonly string[];
 }
 
+/**
+ * One video segment as evidence (S-100): the link, the interval and where it
+ * came from. The URL must be `https:` and the interval is `0 ≤ start < end`.
+ * Nothing is downloaded, embedded or transcribed.
+ */
+export interface VideoSegmentInput {
+  segmentId: string;
+  url: string;
+  /** Whole seconds from the beginning of the video. */
+  startSec: number;
+  /** Whole seconds; must be greater than `startSec`. */
+  endSec: number;
+  title: string;
+  /** Who published it and where it was found. */
+  provenance: string;
+  targetIds: string[];
+}
+
+export interface VideoSegment extends VideoSegmentInput {
+  createdAt: string;
+}
+
+/** A bank is either the official key of an exam or model-generated practice. */
+export type QuestionBankOrigin = "official" | "ai_generated";
+
+export const QUESTION_BANK_ORIGINS: readonly QuestionBankOrigin[] = ["official", "ai_generated"];
+
+export type QuestionKind = "multiple_choice" | "short_answer" | "discursive";
+
+export const QUESTION_KINDS: readonly QuestionKind[] = ["multiple_choice", "short_answer", "discursive"];
+
+/** The notice (edital) a bank belongs to; a reference, never source text. */
+export interface BankNotice {
+  title: string;
+  sourceId?: string;
+  rubricIds?: string[];
+}
+
+export interface BankQuestionInput {
+  questionId: string;
+  statement: string;
+  kind: QuestionKind;
+  options?: string[];
+  /** Required for `multiple_choice` and `short_answer`; written to `question_keys`. */
+  key?: string;
+  /** Required for `discursive`. */
+  rubricId?: string;
+  skills?: string[];
+  /** Optional marker; an official bank refuses an `ai_generated` question. */
+  origin?: QuestionBankOrigin;
+}
+
+export interface QuestionBankInput {
+  bankId: string;
+  origin: QuestionBankOrigin;
+  board?: string;
+  year?: number;
+  notice?: BankNotice;
+  questions: BankQuestionInput[];
+  /** Rubrics the discursive questions name (S-105); `official` needs an official notice. */
+  rubrics?: Rubric[];
+}
+
+/** A bank as listings see it: metadata and counts, never a key. */
+export interface QuestionBankSummary {
+  bankId: string;
+  origin: QuestionBankOrigin;
+  board?: string;
+  year?: number;
+  notice?: BankNotice;
+  questionCount: number;
+}
+
+/**
+ * A question as `getQuestion` and `listQuestions` return it: everything the
+ * tutor or the simulation may know, and never the key (`question_keys`).
+ */
+export interface QuestionMeta {
+  questionId: string;
+  bankId: string;
+  /** The bank's origin, so a simulation can keep generated questions apart. */
+  origin: QuestionBankOrigin;
+  kind: QuestionKind;
+  statement: string;
+  options?: string[];
+  rubricId?: string;
+  skills?: string[];
+}
+
 /** The extraction helper's confidence in a proposal, never a mastery judgement. */
 export type ProposalUncertainty = "low" | "medium" | "high";
 
@@ -196,6 +287,61 @@ export interface ProposalFilter {
   status?: ProposalStatus;
 }
 
+/** A synthesis version is `draft` until the learner decides (S-89). */
+export type SynthesisStatus = "draft" | "approved" | "rejected";
+
+export const SYNTHESIS_STATUSES: readonly SynthesisStatus[] = ["draft", "approved", "rejected"];
+
+/** Decision F1: these labels are shown flagged and need an explicit acceptance. */
+export const FLAGGED_SUPPORT_STATUSES: readonly SupportStatus[] = ["conflict", "ambiguous", "source_suspect"];
+
+export function isFlaggedSupportStatus(status: SupportStatus): boolean {
+  return FLAGGED_SUPPORT_STATUSES.includes(status);
+}
+
+/** A synthesis statement only supports or mentions its blocks. */
+export type SynthesisEvidenceRelation = "supports" | "mentions";
+
+export interface SynthesisEvidenceRef {
+  sourceId: string;
+  blockId: string;
+  relation: SynthesisEvidenceRelation;
+}
+
+/** One statement of a synthesis: a `Claim` plus the blocks it rests on. */
+export interface SynthesisStatement {
+  claimId: string;
+  text: string;
+  evidence: SynthesisEvidenceRef[];
+}
+
+/** An immutable, numbered version of a synthesis about one target. */
+export interface SynthesisVersion {
+  synthesisId: string;
+  targetId: string;
+  version: number;
+  status: SynthesisStatus;
+  statements: SynthesisStatement[];
+  sourceIds: string[];
+  createdAt: string;
+  decidedAt: string | null;
+  helperModel: string | null;
+  flaggedAccepted: boolean;
+}
+
+/** What a draft writer supplies; the store numbers and timestamps the version. */
+export interface SynthesisDraftInput {
+  targetId: string;
+  statements: SynthesisStatement[];
+  helperModel: string | null;
+}
+
+export interface SynthesisStatementStatus {
+  claimId: string;
+  supportStatus: SupportStatus;
+  flagged: boolean;
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -223,6 +369,24 @@ const SUPPORT_STRENGTHS: readonly SupportStrength[] = ["weak", "moderate", "stro
 const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
          uncertainty, rationale, status, created_at, decided_at, helper_model
   FROM proposals`;
+
+const SYNTHESIS_SELECT = `SELECT synthesis_id, target_id, version, status, source_ids_json,
+         created_at, decided_at, helper_model, flagged_accepted
+  FROM syntheses`;
+
+const SYNTHESIS_EVIDENCE_RELATIONS: readonly SynthesisEvidenceRelation[] = ["supports", "mentions"];
+const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "rejected"];
+
+const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
+  FROM video_segments`;
+
+const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json,
+         COUNT(q.question_id) AS question_count
+  FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.bank_id`;
+
+const QUESTION_SELECT = `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement,
+         q.options_json, q.rubric_id, q.skills_json
+  FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id`;
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -507,6 +671,71 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * Stores one video segment. The URL must be `https:`, the interval must be
+   * `0 ≤ start < end` in whole seconds, the provenance must be non-empty and
+   * every target id must exist in the catalog set the caller passes (the store
+   * cannot import the catalog itself). Nothing is fetched.
+   */
+  addVideoSegment(input: VideoSegmentInput, knownTargetIds: Iterable<string>): VideoSegment {
+    requireNonEmpty(input.segmentId, "segmentId");
+    requireNonEmpty(input.url, "url");
+    requireNonEmpty(input.title, "title");
+    requireNonEmpty(input.provenance, "provenance");
+    requireHttpsUrl(input.url);
+    requireInterval(input.startSec, input.endSec);
+    if (!Array.isArray(input.targetIds)) {
+      throw new EvidenceError("invalid_video_segment", "targetIds must be an array of target ids");
+    }
+    const known = new Set(knownTargetIds);
+    for (const targetId of input.targetIds) {
+      requireNonEmpty(targetId, "targetIds[]");
+      if (!known.has(targetId)) {
+        throw new EvidenceError("unknown_target", `target '${targetId}' does not exist in the catalog set`);
+      }
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO video_segments
+           (segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(segment_id) DO UPDATE SET
+           url = excluded.url,
+           start_sec = excluded.start_sec,
+           end_sec = excluded.end_sec,
+           title = excluded.title,
+           provenance = excluded.provenance,
+           target_ids_json = excluded.target_ids_json`,
+      )
+      .run(
+        input.segmentId,
+        input.url,
+        input.startSec,
+        input.endSec,
+        input.title.trim(),
+        input.provenance.trim(),
+        JSON.stringify(input.targetIds),
+        new Date().toISOString(),
+      );
+
+    const stored = this.getVideoSegment(input.segmentId);
+    if (!stored) throw new EvidenceError("invalid_video_segment", `segment '${input.segmentId}' was not stored`);
+    return stored;
+  }
+
+  getVideoSegment(segmentId: string): VideoSegment | null {
+    const row = this.db.prepare(`${VIDEO_SEGMENT_SELECT} WHERE segment_id = ?`).get(segmentId);
+    return row ? hydrateVideoSegment(row) : null;
+  }
+
+  /** Every segment, or only those attached to `targetId`, by creation order. */
+  listVideoSegments(targetId?: string): VideoSegment[] {
+    const rows = this.db.prepare(`${VIDEO_SEGMENT_SELECT} ORDER BY created_at, rowid`).all() as Row[];
+    const segments = rows.map(hydrateVideoSegment);
+    return targetId === undefined ? segments : segments.filter((segment) => segment.targetIds.includes(targetId));
+  }
+
+  /**
    * Stores one import proposal as `pending`. A re-run of the same classification
    * keeps the proposal's decision: an upsert refreshes the payload but never
    * moves an approved or rejected proposal back to pending.
@@ -608,8 +837,395 @@ export class SqliteEvidenceStore {
     return { ...proposal, status, decidedAt };
   }
 
+  /**
+   * Stores one synthesis as the next version of `targetId`.
+   *
+   * Every evidence pair must name an existing block; an unknown one refuses the
+   * whole draft with `unknown_block`. Each statement becomes a claim created
+   * without a support status, so the store's own default applies, and each pair
+   * becomes a `ClaimEvidence` link anchored on the block's verbatim. Claims,
+   * links, the version row and the statement rows are written in one
+   * transaction. A claim that already states a synthesis version is refused:
+   * editing a stored version is not a supported operation (S-87).
+   */
+  addSynthesisDraft(input: SynthesisDraftInput): SynthesisVersion {
+    requireNonEmpty(input.targetId, "targetId");
+    if (input.helperModel !== null) requireNonEmpty(input.helperModel, "helperModel");
+    const statements = validateSynthesisStatements(input.statements);
+
+    for (const statement of statements) {
+      for (const pair of statement.evidence) {
+        if (!this.getBlock(pair.sourceId, pair.blockId)) {
+          throw new EvidenceError(
+            "unknown_block",
+            `statement '${statement.claimId}' cites '${pair.sourceId}/${pair.blockId}', which does not exist`,
+          );
+        }
+      }
+    }
+    for (const statement of statements) {
+      const stored = this.db
+        .prepare("SELECT 1 FROM synthesis_statements WHERE claim_id = ? LIMIT 1")
+        .get(statement.claimId);
+      if (stored) {
+        throw new EvidenceError(
+          "claim_in_synthesis",
+          `claim '${statement.claimId}' already states a synthesis version; a change needs a new claim id`,
+        );
+      }
+    }
+
+    return withTransaction(this.db, () => {
+      const next = this.db
+        .prepare("SELECT COALESCE(MAX(version), 0) + 1 AS version FROM syntheses WHERE target_id = ?")
+        .get(input.targetId) as Row;
+      const version = Number(next["version"]);
+      const synthesisId = `syn-${randomUUID()}`;
+      const sourceIds = [
+        ...new Set(statements.flatMap((statement) => statement.evidence.map((pair) => pair.sourceId))),
+      ];
+
+      this.db
+        .prepare(
+          `INSERT INTO syntheses
+             (synthesis_id, target_id, version, status, source_ids_json, created_at, decided_at, helper_model,
+              flagged_accepted)
+           VALUES (?, ?, ?, 'draft', ?, ?, NULL, ?, 0)`,
+        )
+        .run(
+          synthesisId,
+          input.targetId,
+          version,
+          JSON.stringify(sourceIds),
+          new Date().toISOString(),
+          input.helperModel,
+        );
+
+      const insertStatement = this.db.prepare(
+        `INSERT INTO synthesis_statements (synthesis_id, position, claim_id, text) VALUES (?, ?, ?, ?)`,
+      );
+      statements.forEach((statement, position) => {
+        this.addClaim({ claimId: statement.claimId, normalizedText: statement.text });
+        for (const pair of statement.evidence) {
+          const block = this.getBlock(pair.sourceId, pair.blockId);
+          if (!block) {
+            throw new EvidenceError(
+              "unknown_block",
+              `statement '${statement.claimId}' cites '${pair.sourceId}/${pair.blockId}', which does not exist`,
+            );
+          }
+          this.addClaimEvidence({
+            claimId: statement.claimId,
+            sourceId: pair.sourceId,
+            blockId: pair.blockId,
+            relation: pair.relation,
+            anchor: block.verbatim,
+            author: "model",
+          });
+        }
+        insertStatement.run(synthesisId, position, statement.claimId, statement.text);
+      });
+
+      const stored = this.getSynthesis(synthesisId);
+      if (!stored) throw new EvidenceError("invalid_synthesis", `synthesis '${synthesisId}' was not stored`);
+      return stored;
+    });
+  }
+
+  getSynthesis(synthesisId: string): SynthesisVersion | null {
+    const row = this.db.prepare(`${SYNTHESIS_SELECT} WHERE synthesis_id = ?`).get(synthesisId);
+    return row ? this.hydrateSynthesis(row) : null;
+  }
+
+  /** Every version of one target, newest first. */
+  listSyntheses(targetId: string): SynthesisVersion[] {
+    const rows = this.db
+      .prepare(`${SYNTHESIS_SELECT} WHERE target_id = ? ORDER BY version DESC`)
+      .all(targetId) as Row[];
+    return rows.map((row) => this.hydrateSynthesis(row));
+  }
+
+  /** The newest approved version of one target, or null. Drafts and rejections are skipped. */
+  latestApproved(targetId: string): SynthesisVersion | null {
+    const row = this.db
+      .prepare(`${SYNTHESIS_SELECT} WHERE target_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1`)
+      .get(targetId);
+    return row ? this.hydrateSynthesis(row) : null;
+  }
+
+  /**
+   * Records the learner's decision (decision F1). Only a `draft` may be decided;
+   * approving one with flagged statements requires `acceptFlagged`. A decided
+   * version never changes again (`synthesis_decided`).
+   */
+  decideSynthesis(
+    synthesisId: string,
+    decision: "approved" | "rejected",
+    opts: { acceptFlagged?: boolean } = {},
+  ): SynthesisVersion {
+    assertOneOf(decision, SYNTHESIS_DECISIONS, "decision");
+    const version = this.getSynthesis(synthesisId);
+    if (!version) {
+      throw new EvidenceError("unknown_synthesis", `synthesis '${synthesisId}' does not exist`);
+    }
+    if (version.status !== "draft") {
+      throw new EvidenceError("synthesis_decided", `synthesis '${synthesisId}' is already ${version.status}`);
+    }
+
+    const flagged = this.statementStatuses(version).some((statement) => statement.flagged);
+    if (decision === "approved" && flagged && opts.acceptFlagged !== true) {
+      throw new EvidenceError(
+        "flagged_requires_accept",
+        `synthesis '${synthesisId}' has flagged statements; approve again with acceptFlagged to accept them`,
+      );
+    }
+
+    const accepted = decision === "approved" && opts.acceptFlagged === true;
+    const result = this.db
+      .prepare(
+        `UPDATE syntheses SET status = ?, decided_at = ?, flagged_accepted = ?
+         WHERE synthesis_id = ? AND status = 'draft'`,
+      )
+      .run(decision, new Date().toISOString(), accepted ? 1 : 0, synthesisId);
+    if (Number(result.changes) === 0) {
+      throw new EvidenceError("synthesis_decided", `synthesis '${synthesisId}' is no longer a draft`);
+    }
+
+    const stored = this.getSynthesis(synthesisId);
+    if (!stored) throw new EvidenceError("unknown_synthesis", `synthesis '${synthesisId}' does not exist`);
+    return stored;
+  }
+
+  /** The claim's support status for each statement, with the flagged mark of decision F1. */
+  statementStatuses(version: SynthesisVersion): SynthesisStatementStatus[] {
+    return version.statements.map((statement) => {
+      const claim = this.getClaim(statement.claimId);
+      if (!claim) {
+        throw new EvidenceError("unknown_claim", `claim '${statement.claimId}' does not exist`);
+      }
+      return {
+        claimId: statement.claimId,
+        supportStatus: claim.supportStatus,
+        flagged: isFlaggedSupportStatus(claim.supportStatus),
+      };
+    });
+  }
+
+  /**
+   * Stores one rubric (S-105). The S-99 schema is validated here, so a caller
+   * cannot write a rubric that would later make a grade ambiguous.
+   */
+  addRubric(rubric: Rubric): Rubric {
+    const parsed = validateRubricValue(rubric);
+    this.ensureRubricTable();
+    this.writeRubric(parsed);
+    return parsed;
+  }
+
+  /** One rubric by id, or null. */
+  getRubric(rubricId: string): Rubric | null {
+    if (!this.hasRubricTable()) return null;
+    const row = this.db.prepare("SELECT payload_json FROM rubrics WHERE rubric_id = ?").get(rubricId);
+    return row ? (JSON.parse(String(row["payload_json"])) as Rubric) : null;
+  }
+
+  private hasRubricTable(): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'rubrics'").get() !== undefined;
+  }
+
+  /**
+   * Created on first use, not in the constructor: an untouched evidence file
+   * keeps exactly the tables its migrations define (S-105 adds no migration).
+   */
+  private ensureRubricTable(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS rubrics (
+        rubric_id    TEXT PRIMARY KEY,
+        official     INTEGER NOT NULL CHECK (official IN (0, 1)),
+        payload_json TEXT NOT NULL,
+        created_at   TEXT NOT NULL
+      );
+    `);
+  }
+
+  private writeRubric(rubric: Rubric): void {
+    this.ensureRubricTable();
+    this.db
+      .prepare(
+        `INSERT INTO rubrics (rubric_id, official, payload_json, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(rubric_id) DO UPDATE SET
+           official = excluded.official,
+           payload_json = excluded.payload_json`,
+      )
+      .run(rubric.rubricId, rubric.official ? 1 : 0, JSON.stringify(rubric), new Date().toISOString());
+  }
+
+  /**
+   * Stores one imported question bank (S-103). The bank id must be new: a
+   * re-import is refused instead of replacing a bank that an exam may cite.
+   *
+   * A `multiple_choice` or `short_answer` question needs a key, which is written
+   * only to `question_keys`; a `discursive` one needs a rubric. An official
+   * bank refuses a question marked `ai_generated`: generated questions live in
+   * their own bank and are labelled by the bank's origin.
+   */
+  addBank(bank: QuestionBankInput): QuestionBankSummary {
+    requireBankString(bank.bankId, "bankId");
+    assertBankOneOf(bank.origin, QUESTION_BANK_ORIGINS, "origin");
+    if (bank.board !== undefined) requireBankString(bank.board, "board");
+    if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
+      throw invalidBank("year must be a positive integer when present");
+    }
+    const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
+    const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
+
+    if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
+      throw invalidBank("a bank needs at least one question");
+    }
+    if (this.getBank(bank.bankId)) {
+      throw new EvidenceError("bank_exists", `bank '${bank.bankId}' already exists`);
+    }
+
+    const seen = new Set<string>();
+    for (const question of bank.questions) {
+      validateBankQuestion(question, bank.origin, seen);
+      if (this.getQuestion(question.questionId)) {
+        throw new EvidenceError("question_exists", `question '${question.questionId}' already belongs to another bank`);
+      }
+    }
+
+    withTransaction(this.db, () => {
+      this.db
+        .prepare("INSERT INTO question_banks (bank_id, origin, board, year, notice_json) VALUES (?, ?, ?, ?, ?)")
+        .run(
+          bank.bankId,
+          bank.origin,
+          bank.board?.trim() ?? null,
+          bank.year ?? null,
+          notice === undefined ? null : JSON.stringify(notice),
+        );
+
+      const insertQuestion = this.db.prepare(
+        `INSERT INTO questions
+           (question_id, bank_id, kind, statement, options_json, rubric_id, skills_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
+      for (const question of bank.questions) {
+        insertQuestion.run(
+          question.questionId,
+          bank.bankId,
+          question.kind,
+          question.statement,
+          question.options === undefined ? null : JSON.stringify(question.options),
+          question.rubricId?.trim() ?? null,
+          question.skills === undefined ? null : JSON.stringify(question.skills),
+        );
+        if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
+      }
+      for (const rubric of rubrics) this.writeRubric(rubric);
+    });
+
+    const stored = this.getBank(bank.bankId);
+    if (!stored) throw invalidBank(`bank '${bank.bankId}' was not stored`);
+    return stored;
+  }
+
+  /** Metadata of one bank with its question count, or null. Never a key. */
+  getBank(bankId: string): QuestionBankSummary | null {
+    const row = this.db.prepare(`${QUESTION_BANK_SELECT} WHERE b.bank_id = ? GROUP BY b.bank_id`).get(bankId);
+    return row ? hydrateQuestionBank(row) : null;
+  }
+
+  /** Every bank with its question count, ordered by bank id. Never a key. */
+  listBanks(): QuestionBankSummary[] {
+    return (this.db.prepare(`${QUESTION_BANK_SELECT} GROUP BY b.bank_id ORDER BY b.bank_id`).all() as Row[]).map(
+      hydrateQuestionBank,
+    );
+  }
+
+  /** One question without its key, or null. */
+  getQuestion(questionId: string): QuestionMeta | null {
+    const row = this.db.prepare(`${QUESTION_SELECT} WHERE q.question_id = ?`).get(questionId);
+    return row ? hydrateQuestion(row) : null;
+  }
+
+  /** The questions of one bank without their keys, in import order. */
+  listQuestions(bankId: string): QuestionMeta[] {
+    return (this.db.prepare(`${QUESTION_SELECT} WHERE q.bank_id = ? ORDER BY q.rowid`).all(bankId) as Row[]).map(
+      hydrateQuestion,
+    );
+  }
+
+  /**
+   * Checks one answer against the key of `questionId`. This is the only method
+   * that reads `question_keys`; an unknown or keyless question is `ok: false`.
+   * Comparison ignores surrounding and repeated spaces and letter case; a
+   * multiple-choice answer may be the letter or the option text.
+   */
+  verifyAnswer(questionId: string, answer: string): { ok: boolean } {
+    const row = this.db
+      .prepare(
+        `SELECT q.kind, q.options_json, k.key
+         FROM questions q JOIN question_keys k ON k.question_id = q.question_id
+         WHERE q.question_id = ?`,
+      )
+      .get(questionId);
+    if (!row) return { ok: false };
+
+    const options = row["options_json"] === null ? undefined : (JSON.parse(String(row["options_json"])) as string[]);
+    return { ok: answerMatches(String(row["kind"]) as QuestionKind, options, String(row["key"]), answer) };
+  }
+
   close(): void {
     this.db.close();
+  }
+
+  private hydrateSynthesis(row: Row): SynthesisVersion {
+    const synthesisId = String(row["synthesis_id"]);
+    const statements = (
+      this.db
+        .prepare(
+          `SELECT claim_id, text FROM synthesis_statements
+           WHERE synthesis_id = ? ORDER BY position`,
+        )
+        .all(synthesisId) as Row[]
+    ).map(
+      (statement): SynthesisStatement => ({
+        claimId: String(statement["claim_id"]),
+        text: String(statement["text"]),
+        evidence: this.synthesisEvidence(String(statement["claim_id"])),
+      }),
+    );
+    const decidedAt = row["decided_at"];
+    const helperModel = row["helper_model"];
+    return {
+      synthesisId,
+      targetId: String(row["target_id"]),
+      version: Number(row["version"]),
+      status: String(row["status"]) as SynthesisStatus,
+      statements,
+      sourceIds: JSON.parse(String(row["source_ids_json"])) as string[],
+      createdAt: String(row["created_at"]),
+      decidedAt: decidedAt === null || decidedAt === undefined ? null : String(decidedAt),
+      helperModel: helperModel === null || helperModel === undefined ? null : String(helperModel),
+      flaggedAccepted: Number(row["flagged_accepted"]) === 1,
+    };
+  }
+
+  /** The pairs a synthesis statement cites; later links of other relations are not part of it. */
+  private synthesisEvidence(claimId: string): SynthesisEvidenceRef[] {
+    const rows = this.db
+      .prepare(
+        `SELECT source_id, block_id, relation FROM claim_evidence
+         WHERE claim_id = ? AND relation IN ('supports', 'mentions') ORDER BY id`,
+      )
+      .all(claimId) as Row[];
+    return rows.map((row) => ({
+      sourceId: String(row["source_id"]),
+      blockId: String(row["block_id"]),
+      relation: String(row["relation"]) as SynthesisEvidenceRelation,
+    }));
   }
 
   private validateAsset(input: FigureAssetInput): void {
@@ -783,6 +1399,204 @@ function hydrateAsset(row: Row): FigureAsset {
   };
 }
 
+function hydrateVideoSegment(row: Row): VideoSegment {
+  return {
+    segmentId: String(row["segment_id"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_sec"]),
+    endSec: Number(row["end_sec"]),
+    title: String(row["title"]),
+    provenance: String(row["provenance"]),
+    targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
+    createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateQuestionBank(row: Row): QuestionBankSummary {
+  const board = row["board"];
+  const year = row["year"];
+  const notice = row["notice_json"];
+  return {
+    bankId: String(row["bank_id"]),
+    origin: String(row["origin"]) as QuestionBankOrigin,
+    ...(board === null || board === undefined ? {} : { board: String(board) }),
+    ...(year === null || year === undefined ? {} : { year: Number(year) }),
+    ...(notice === null || notice === undefined ? {} : { notice: JSON.parse(String(notice)) as BankNotice }),
+    questionCount: Number(row["question_count"]),
+  };
+}
+
+function hydrateQuestion(row: Row): QuestionMeta {
+  const options = row["options_json"];
+  const rubricId = row["rubric_id"];
+  const skills = row["skills_json"];
+  return {
+    questionId: String(row["question_id"]),
+    bankId: String(row["bank_id"]),
+    origin: String(row["origin"]) as QuestionBankOrigin,
+    kind: String(row["kind"]) as QuestionKind,
+    statement: String(row["statement"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+    ...(rubricId === null || rubricId === undefined ? {} : { rubricId: String(rubricId) }),
+    ...(skills === null || skills === undefined ? {} : { skills: JSON.parse(String(skills)) as string[] }),
+  };
+}
+
+function validateBankNotice(notice: BankNotice): BankNotice {
+  requireBankString(notice.title, "notice.title");
+  if (notice.sourceId !== undefined) requireBankString(notice.sourceId, "notice.sourceId");
+  if (notice.rubricIds !== undefined) requireBankStringArray(notice.rubricIds, "notice.rubricIds");
+  return {
+    title: notice.title.trim(),
+    ...(notice.sourceId === undefined ? {} : { sourceId: notice.sourceId.trim() }),
+    ...(notice.rubricIds === undefined ? {} : { rubricIds: [...notice.rubricIds] }),
+  };
+}
+
+function validateBankRubrics(
+  rubrics: readonly Rubric[] | undefined,
+  bankOrigin: QuestionBankOrigin,
+  notice: BankNotice | undefined,
+): Rubric[] {
+  if (rubrics === undefined) return [];
+  if (!Array.isArray(rubrics)) throw invalidRubric("rubrics must be an array when present");
+
+  const validated: Rubric[] = [];
+  const seen = new Set<string>();
+  for (const rubric of rubrics) {
+    const parsed = validateRubricValue(rubric);
+    if (seen.has(parsed.rubricId)) {
+      throw invalidRubric(`rubric '${parsed.rubricId}' appears twice in the same bank`);
+    }
+    seen.add(parsed.rubricId);
+    if (parsed.official) {
+      if (bankOrigin !== "official") {
+        throw invalidRubric(
+          `rubric '${parsed.rubricId}' is official inside an '${bankOrigin}' bank; ` +
+            "an official rubric needs an official notice",
+        );
+      }
+      if (!(notice?.rubricIds ?? []).includes(parsed.rubricId)) {
+        throw invalidRubric(`rubric '${parsed.rubricId}' is official but notice.rubricIds does not name it`);
+      }
+    }
+    validated.push(parsed);
+  }
+  return validated;
+}
+
+function validateRubricValue(rubric: Rubric): Rubric {
+  try {
+    return parseRubric(rubric);
+  } catch (error) {
+    throw invalidRubric(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function validateBankQuestion(question: BankQuestionInput, bankOrigin: QuestionBankOrigin, seen: Set<string>): void {
+  requireBankString(question.questionId, "questions[].questionId");
+  if (seen.has(question.questionId)) {
+    throw invalidBank(`question '${question.questionId}' appears twice in the same bank`);
+  }
+  seen.add(question.questionId);
+
+  requireBankString(question.statement, "questions[].statement");
+  assertBankOneOf(question.kind, QUESTION_KINDS, "questions[].kind");
+
+  if (question.options !== undefined) {
+    requireBankStringArray(question.options, "questions[].options");
+    if (question.kind === "multiple_choice" && question.options.length < 2) {
+      throw invalidBank(`multiple_choice question '${question.questionId}' needs at least two options`);
+    }
+  } else if (question.kind === "multiple_choice") {
+    throw invalidBank(`multiple_choice question '${question.questionId}' needs options`);
+  }
+
+  if (question.key !== undefined) requireBankString(question.key, "questions[].key");
+  if ((question.kind === "multiple_choice" || question.kind === "short_answer") && question.key === undefined) {
+    throw invalidBank(`${question.kind} question '${question.questionId}' needs a key`);
+  }
+
+  if (question.rubricId !== undefined) requireBankString(question.rubricId, "questions[].rubricId");
+  if (question.kind === "discursive" && question.rubricId === undefined) {
+    throw invalidBank(`discursive question '${question.questionId}' needs a rubricId`);
+  }
+
+  if (question.skills !== undefined) requireBankStringArray(question.skills, "questions[].skills");
+
+  if (question.origin !== undefined) {
+    assertBankOneOf(question.origin, QUESTION_BANK_ORIGINS, "questions[].origin");
+    if (question.origin !== bankOrigin) {
+      throw invalidBank(
+        bankOrigin === "official"
+          ? `question '${question.questionId}' is marked '${question.origin}' inside an official bank`
+          : `question '${question.questionId}' is marked '${question.origin}' inside an '${bankOrigin}' bank`,
+      );
+    }
+  }
+}
+
+function requireBankString(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw invalidBank(`${field} must be a non-empty string`);
+  }
+}
+
+function requireBankStringArray(value: readonly string[], field: string): void {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((item) => typeof item !== "string" || item.trim() === "")
+  ) {
+    throw invalidBank(`${field} must be a non-empty array of non-empty strings`);
+  }
+}
+
+function assertBankOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {
+  if (!allowed.includes(value)) throw invalidBank(`${field} must be one of: ${allowed.join(", ")}`);
+}
+
+function invalidBank(message: string): EvidenceError {
+  return new EvidenceError("invalid_bank", message);
+}
+
+function invalidRubric(message: string): EvidenceError {
+  return new EvidenceError("invalid_rubric", message);
+}
+
+function normalizeAnswer(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The option text a letter names (`B` → `options[1]`), or null. */
+function optionText(options: readonly string[], value: string): string | null {
+  const letter = value.trim().toUpperCase();
+  if (letter.length !== 1) return null;
+  const index = letter.charCodeAt(0) - "A".charCodeAt(0);
+  return options[index] ?? null;
+}
+
+/** Exact text, or a multiple-choice letter against its option text. */
+function answerMatches(
+  kind: QuestionKind,
+  options: readonly string[] | undefined,
+  key: string,
+  answer: string,
+): boolean {
+  const expected = normalizeAnswer(key);
+  const given = normalizeAnswer(answer);
+  if (expected === given) return true;
+  if (kind !== "multiple_choice" || options === undefined) return false;
+
+  const keyText = optionText(options, key);
+  const answerText = optionText(options, answer);
+  return (
+    (keyText !== null && normalizeAnswer(keyText) === given) ||
+    (answerText !== null && normalizeAnswer(answerText) === expected) ||
+    (keyText !== null && answerText !== null && normalizeAnswer(keyText) === normalizeAnswer(answerText))
+  );
+}
+
 function hydrateProposal(row: Row): ProposalRecord {
   const decidedAt = row["decided_at"];
   return {
@@ -803,6 +1617,53 @@ function requireNonEmpty(value: string, field: string): void {
   if (typeof value !== "string" || value.trim() === "") {
     throw new EvidenceError("invalid_input", `${field} must be a non-empty string`);
   }
+}
+
+/** A source material link must be `https:`; a malformed URL is refused too. */
+function requireHttpsUrl(value: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new EvidenceError("invalid_video_segment", `url '${value}' is not a valid URL`);
+  }
+  if (parsed.protocol !== "https:") {
+    throw new EvidenceError("invalid_video_segment", "a video segment url must use https:");
+  }
+}
+
+/** Whole seconds, `0 ≤ start < end`. */
+function requireInterval(startSec: number, endSec: number): void {
+  if (!Number.isInteger(startSec) || !Number.isInteger(endSec) || startSec < 0 || endSec <= startSec) {
+    throw new EvidenceError("invalid_video_segment", "the interval must be whole seconds with 0 ≤ start < end");
+  }
+}
+
+function validateSynthesisStatements(statements: readonly SynthesisStatement[]): readonly SynthesisStatement[] {
+  if (!Array.isArray(statements) || statements.length === 0) {
+    throw new EvidenceError("invalid_synthesis", "a synthesis needs at least one statement");
+  }
+  const claimIds = new Set<string>();
+  for (const statement of statements) {
+    requireNonEmpty(statement.claimId, "statements[].claimId");
+    requireNonEmpty(statement.text, "statements[].text");
+    if (claimIds.has(statement.claimId)) {
+      throw new EvidenceError(
+        "invalid_synthesis",
+        `claim '${statement.claimId}' states more than one statement in the same draft`,
+      );
+    }
+    claimIds.add(statement.claimId);
+    if (!Array.isArray(statement.evidence) || statement.evidence.length === 0) {
+      throw new EvidenceError("invalid_synthesis", `statement '${statement.claimId}' cites no evidence`);
+    }
+    for (const pair of statement.evidence) {
+      requireNonEmpty(pair.sourceId, "statements[].evidence[].sourceId");
+      requireNonEmpty(pair.blockId, "statements[].evidence[].blockId");
+      assertOneOf(pair.relation, SYNTHESIS_EVIDENCE_RELATIONS, "statements[].evidence[].relation");
+    }
+  }
+  return statements;
 }
 
 function assertOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {

@@ -1,0 +1,867 @@
+/**
+ * Local web server for Learning_OS (S-110).
+ *
+ * It binds 127.0.0.1 only, requires a random session token on every request
+ * (query `t` or `X-Learning-OS-Token`) and rejects foreign `Host` headers as a
+ * DNS-rebinding guard. The browser never reaches SQLite or the harness: every
+ * action goes through Pi in RPC mode, so the same hooks, tools and refusals as
+ * the TUI apply.
+ *
+ * Routes:
+ * - POST /api/input  {text} -> RPC prompt, 202/503;
+ * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
+ *                              `event: visibility` while the harness state changes);
+ * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
+ * - GET  /api/source/<sourceId>/page/<n>.png -> rendered page, only while visible (S-113);
+ * - GET  /api/figure/<assetId>               -> original figure, only while visible (S-113);
+ * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
+ * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
+ *                       closed attempt awaiting production (S-115);
+ * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
+ * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
+ * - GET  static files under web/public with `Cache-Control: no-store`.
+ *
+ * Only `POST /api/input` reaches Pi; every other non-GET method answers 405.
+ * The views open SQLite with `readOnly`, so the web never writes state.
+ *
+ * No runtime dependency: node builtins only.
+ */
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { extname, join, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { buildMap, type MapMark, type MapNode } from "../src/core/map.ts";
+import { isProductionPhase } from "../src/core/policy.ts";
+import type { Phase } from "../src/core/types.ts";
+import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
+import { resolveDataDir } from "../src/state/data-dir.ts";
+import { activeProfile, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import { layoutMap, type MapLayout } from "./map-layout.ts";
+import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
+import { PageRenderCache } from "./render.ts";
+import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
+import { type DisciplinesView, isViewArea, loadView, type ViewAction } from "./views.ts";
+
+const LOOPBACK = "127.0.0.1";
+const MAX_BODY_BYTES = 1_000_000;
+const DEFAULT_WORKSPACE = "examples/learner-workspace";
+
+/** S-113: the harness publishes its state here, inside the active profile. */
+export const WEB_STATE_FILE = ".web-state.json";
+/** A state file older than this is hidden, even if it says otherwise. */
+export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
+
+const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
+const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
+
+/**
+ * S-116 — the route table the UAT audit enumerates.
+ *
+ * Every route the server answers is listed here exactly once. A `read` route
+ * never changes pedagogical state; a `pi` route only forwards a command to Pi,
+ * which applies the same hooks, tools and refusals as the TUI. `gated` means the
+ * reply is source material and is refused while the harness reports the source
+ * hidden; `view` means the JSON payload already applies the closure (the
+ * Biblioteca view lists ids and counts only while hidden); `none` carries no
+ * source material.
+ *
+ * This table is descriptive: the dispatcher below keeps its ordering and
+ * answers exactly as before. `tests/uat/web-routes.test.ts` probes every row.
+ */
+export type WebRouteAccess = "read" | "pi";
+export type WebRouteClosure = "gated" | "view" | "none";
+
+export interface WebRoute {
+  method: "GET" | "POST";
+  /** Path template; `:name` is one URL segment. `/*` is the static fallback. */
+  pattern: string;
+  access: WebRouteAccess;
+  closure: WebRouteClosure;
+}
+
+/** Every route of the local web server, in dispatch order. */
+export const WEB_ROUTES: readonly WebRoute[] = [
+  { method: "GET", pattern: "/api/events", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/widget", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/scan", access: "read", closure: "none" },
+  { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
+  { method: "GET", pattern: "/api/figure/:assetId", access: "read", closure: "gated" },
+  { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/view/map", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/:area", access: "read", closure: "view" },
+  { method: "GET", pattern: "/*", access: "read", closure: "none" },
+];
+
+const CONTENT_TYPES: Readonly<Record<string, string>> = {
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+
+const FIGURE_TYPES: Readonly<Record<string, string>> = {
+  ".gif": "image/gif",
+  ".jpeg": "image/jpeg",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+};
+
+export type SourceVisibility = "visible" | "hidden";
+
+/** Shape of `.web-state.json` (S-113). Missing fields make the gate fail closed. */
+export interface WebState {
+  phase: string | null;
+  sourceVisibility: SourceVisibility;
+  sessionId: string | null;
+  targetId: string | null;
+  updatedAt: string;
+}
+
+export interface WebServerOptions {
+  /** TCP port; 0 (the default) asks the kernel for a random free port. */
+  port?: number | undefined;
+  /** Folder Pi runs in; the extension loads as in the TUI. */
+  workspace?: string | undefined;
+  /** Learner data root; defaults to `LEARNING_OS_DATA_DIR` or the platform default. */
+  dataDir?: string | undefined;
+  /** Static root, defaults to `web/public/` next to this file. */
+  publicDir?: string | undefined;
+  /** Profile directory holding `.web-state.json`; defaults to the active profile. */
+  profileDir?: string | undefined;
+  /** Pi executable; defaults to `LEARNING_OS_PI_BIN` or `pi`. */
+  piBin?: string | undefined;
+  /** Environment for Pi; defaults to `process.env`, keys included. */
+  env?: NodeJS.ProcessEnv | undefined;
+}
+
+export interface RunningWebServer {
+  server: Server;
+  pi: PiRpc;
+  port: number;
+  token: string;
+  /** `http://127.0.0.1:<port>/?t=<token>` — the URL printed once at startup. */
+  url: string;
+  close(): Promise<void>;
+}
+
+interface StaticFile {
+  path: string;
+  contentType: string;
+}
+
+function defaultPublicDir(): string {
+  return fileURLToPath(new URL("./public/", import.meta.url));
+}
+
+function tokenMatches(expected: string, provided: string | undefined): boolean {
+  if (provided === undefined) return false;
+  const expectedBytes = Buffer.from(expected, "utf8");
+  const providedBytes = Buffer.from(provided, "utf8");
+  if (expectedBytes.length !== providedBytes.length) return false;
+  return timingSafeEqual(expectedBytes, providedBytes);
+}
+
+function requestToken(req: IncomingMessage, url: URL): string | undefined {
+  const header = req.headers["x-learning-os-token"];
+  if (typeof header === "string") return header;
+  const query = url.searchParams.get("t");
+  return query ?? undefined;
+}
+
+function hostAllowed(host: string | undefined, port: number): boolean {
+  return host === `${LOOPBACK}:${port}` || host === `localhost:${port}`;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(payload),
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(payload);
+}
+
+function writeSse(res: ServerResponse, event: string, payload: unknown): void {
+  if (res.writableEnded || res.destroyed) return;
+  res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) throw new Error("request body is too large");
+    chunks.push(buffer);
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  return JSON.parse(text);
+}
+
+function staticFile(publicDir: string, pathname: string): StaticFile | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (decoded.includes("\0")) return null;
+  const relative = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+  const file = resolve(publicDir, relative);
+  if (file !== publicDir && !file.startsWith(publicDir + sep)) return null;
+  const contentType = CONTENT_TYPES[extname(file).toLowerCase()];
+  if (contentType === undefined) return null;
+  return { path: file, contentType };
+}
+
+async function serveStatic(res: ServerResponse, publicDir: string, pathname: string): Promise<void> {
+  const file = staticFile(publicDir, pathname);
+  if (file === null) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  let content: Buffer;
+  try {
+    content = await readFile(file.path);
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  res.writeHead(200, {
+    "Cache-Control": "no-store",
+    "Content-Length": content.length,
+    "Content-Type": file.contentType,
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(content);
+}
+
+/** The profile directory when the caller does not pass one (`LEARNING_OS_PROFILE_DIR` wins). */
+export function activeProfileDir(env: NodeJS.ProcessEnv = process.env): string {
+  const pinned = env["LEARNING_OS_PROFILE_DIR"]?.trim();
+  if (pinned) return resolve(pinned);
+  const dataDir = resolveDataDir(env);
+  return profilePaths(dataDir, activeProfile(dataDir)).dir;
+}
+
+/**
+ * S-114: the visual map of one course. `tree` is exactly `buildMap`'s output
+ * (S-71), so the drawing cannot disagree with `/map` in the TUI; `layout` only
+ * places those nodes and edges. Marks come from the same read-only view the
+ * Disciplinas area uses.
+ */
+export interface MapView {
+  area: "map";
+  courseId: string;
+  title: string;
+  discipline: string;
+  tree: MapNode[];
+  layout: MapLayout;
+  actions: ViewAction[];
+}
+
+/** The map of a course, or `null` when the catalog has no such course. */
+export function loadMapView(paths: ProfilePaths, courseId: string, catalog?: CatalogSet): MapView | null {
+  const set = catalog ?? loadCatalogSet(paths.catalogDir);
+  const course = set.courses.find((candidate) => candidate.courseId === courseId);
+  if (course === undefined) return null;
+
+  const disciplines = loadView(paths, "disciplines", { catalog: set }) as DisciplinesView;
+  const marks = new Map<string, MapMark>();
+  for (const group of disciplines.disciplines) {
+    for (const line of group.targets) marks.set(line.targetId, line.mark);
+  }
+
+  const byId = new Map(set.targets.map((target) => [target.targetId, target]));
+  const selection = course.targets.flatMap((targetId) => {
+    const target = byId.get(targetId);
+    return target === undefined ? [] : [target];
+  });
+  const tree = buildMap(selection, marks);
+
+  return {
+    area: "map",
+    courseId: course.courseId,
+    title: course.title,
+    discipline: course.discipline,
+    tree,
+    layout: layoutMap(tree),
+    actions: [{ label: "mapa textual", command: `/map --course ${course.courseId}` }],
+  };
+}
+
+/** Parses `.web-state.json`; anything unexpected counts as absent (hidden). */
+export function parseWebState(text: string): WebState | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const visibility = record["sourceVisibility"];
+  const updatedAt = record["updatedAt"];
+  if (visibility !== "visible" && visibility !== "hidden") return null;
+  if (typeof updatedAt !== "string" || Number.isNaN(Date.parse(updatedAt))) return null;
+  return {
+    phase: typeof record["phase"] === "string" ? record["phase"] : null,
+    sourceVisibility: visibility,
+    sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : null,
+    targetId: typeof record["targetId"] === "string" ? record["targetId"] : null,
+    updatedAt,
+  };
+}
+
+/**
+ * The decision for one request. A missing state, no session, `hidden`, or a file
+ * older than ten minutes all answer `hidden`: the gate fails closed.
+ */
+export function visibilityOf(state: WebState | null, now: number = Date.now()): SourceVisibility {
+  if (state === null) return "hidden";
+  if (state.sourceVisibility !== "visible") return "hidden";
+  if (state.sessionId === null) return "hidden";
+  const updated = Date.parse(state.updatedAt);
+  if (!Number.isFinite(updated) || now - updated > WEB_STATE_STALE_MS) return "hidden";
+  return "visible";
+}
+
+/**
+ * S-115: the scanner is allowed only while the harness awaits a production —
+ * a fresh state file, a session, the source hidden and a production phase. The
+ * phase string is validated against the core policy, never trusted as free text.
+ */
+export function awaitingProduction(state: WebState | null, now: number = Date.now()): boolean {
+  if (state === null) return false;
+  if (state.sourceVisibility !== "hidden") return false;
+  if (state.sessionId === null) return false;
+  if (state.phase === null || !isProductionPhase(state.phase as Phase)) return false;
+  const updated = Date.parse(state.updatedAt);
+  if (!Number.isFinite(updated) || now - updated > WEB_STATE_STALE_MS) return false;
+  return true;
+}
+
+/** One URL path segment after decoding; null for anything that could escape a folder. */
+function safeSegment(value: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+  if (decoded.length === 0 || decoded.includes("\0") || decoded.includes("/") || decoded.includes("\\")) return null;
+  if (decoded === "." || decoded === "..") return null;
+  return decoded;
+}
+
+/** The file of one asset from the profile's evidence database, if it is under `figuresDir`. */
+function figureFile(evidenceDb: string, figuresDir: string, assetId: string): string | null {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(evidenceDb, { readOnly: true });
+    const row = db.prepare("SELECT file FROM assets WHERE asset_id = ?").get(assetId) as
+      | Record<string, unknown>
+      | undefined;
+    const relative = row?.["file"];
+    if (typeof relative !== "string" || relative.length === 0) return null;
+    const candidate = resolve(figuresDir, relative);
+    if (candidate !== figuresDir && !candidate.startsWith(figuresDir + sep)) return null;
+    return candidate;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+async function sendFile(res: ServerResponse, path: string, contentType: string): Promise<void> {
+  let content: Buffer;
+  try {
+    content = await readFile(path);
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  res.writeHead(200, {
+    "Cache-Control": "no-store",
+    "Content-Length": content.length,
+    "Content-Type": contentType,
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(content);
+}
+
+export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
+  const workspace = resolve(options.workspace ?? DEFAULT_WORKSPACE);
+  const publicDir = resolve(options.publicDir ?? defaultPublicDir());
+  const dataDir = resolve(options.dataDir ?? resolveDataDir(options.env ?? process.env));
+  const requestedPort = options.port ?? 0;
+  const token = randomBytes(32).toString("hex");
+  const sseClients = new Set<ServerResponse>();
+  const env = options.env ?? process.env;
+  const profileDir = resolve(options.profileDir ?? activeProfileDir(env));
+  const stateFile = join(profileDir, WEB_STATE_FILE);
+  const sourcesDir = join(profileDir, "sources");
+  const figuresDir = join(profileDir, "figures");
+  const evidenceDb = join(profileDir, "evidence.sqlite");
+  const renders = new PageRenderCache(token);
+
+  const pi = new PiRpc({
+    workspace,
+    bin: options.piBin,
+    env,
+  });
+
+  let boundPort = requestedPort;
+  let closing = false;
+  let lastVisibility: SourceVisibility = "hidden";
+
+  const readState = async (): Promise<WebState | null> => {
+    try {
+      return parseWebState(await readFile(stateFile, "utf8"));
+    } catch {
+      return null;
+    }
+  };
+
+  /** Broadcaster for `event: visibility`; hidden revokes every rendered page. */
+  const announce = (visibility: SourceVisibility): void => {
+    if (visibility === lastVisibility) return;
+    lastVisibility = visibility;
+    if (visibility === "hidden") renders.wipe();
+    for (const client of sseClients) writeSse(client, "visibility", { sourceVisibility: visibility });
+  };
+
+  // The extension runs in another process; polling is how the server notices a
+  // flip even when the browser makes no request. The timestamp is unref'd so
+  // tests and the CLI can exit without waiting for it.
+  const poll = setInterval(() => {
+    if (closing) return;
+    void readState()
+      .then((state) => {
+        if (!closing) announce(visibilityOf(state));
+      })
+      .catch(() => undefined);
+  }, 500);
+  poll.unref();
+  // S-111: the last widget panel and status line the extension pushed through
+  // Pi's RPC extension-UI subprotocol. The browser asks for it when it opens or
+  // reconnects, so it does not have to replay the event stream.
+  let widgetLines: string[] = [];
+  let statusText: string | null = null;
+
+  const trackExtensionUi = (record: PiRecord): void => {
+    if (record["type"] !== "extension_ui_request") return;
+    const method = record["method"];
+    if (method === "setWidget") {
+      const lines = record["widgetLines"];
+      widgetLines = Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
+      return;
+    }
+    if (method === "setStatus") {
+      const text = record["statusText"];
+      statusText = typeof text === "string" && text.length > 0 ? text : null;
+    }
+  };
+
+  const removeEvent = pi.onEvent((record: PiRecord) => {
+    trackExtensionUi(record);
+    for (const client of sseClients) writeSse(client, "pi", record);
+  });
+  const removeExit = pi.onExit(() => {
+    for (const client of sseClients) {
+      writeSse(client, "pi_exit", {});
+      client.end();
+    }
+    sseClients.clear();
+  });
+
+  const openEvents = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    res.writeHead(200, {
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.flushHeaders();
+    if (pi.exited) {
+      writeSse(res, "pi_exit", {});
+      res.end();
+      return;
+    }
+    sseClients.add(res);
+    const visibility = visibilityOf(await readState());
+    writeSse(res, "visibility", { sourceVisibility: visibility });
+    announce(visibility);
+    const remove = (): void => {
+      sseClients.delete(res);
+    };
+    req.on("close", remove);
+    res.on("close", remove);
+  };
+
+  const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = await readJsonBody(req);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "invalid JSON body";
+      sendJson(res, 400, { error: message });
+      return;
+    }
+    if (typeof body !== "object" || body === null) {
+      sendJson(res, 400, { error: "expected a JSON object with a text field" });
+      return;
+    }
+    const text = (body as Record<string, unknown>)["text"];
+    if (typeof text !== "string" || text.trim().length === 0) {
+      sendJson(res, 400, { error: "text must be a non-empty string" });
+      return;
+    }
+    try {
+      const result = await pi.prompt(text);
+      sendJson(res, 202, { ok: true, disposition: result.disposition ?? null });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the prompt";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
+  /**
+   * S-115: the browser asks the server for one scan. The server refuses unless
+   * `.web-state.json` says the harness awaits a production, then runs NAPS2 and
+   * sends `/scan <file>` through the ordinary prompt path: Pi still validates it,
+   * stores it (S-91) and asks for confirmation (S-92).
+   */
+  const handleScan = async (res: ServerResponse): Promise<void> => {
+    // The route does not exist without a configured scanner.
+    if (naps2Binary(env) === null) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    if (!awaitingProduction(await readState())) {
+      sendJson(res, 409, { error: "O scanner só funciona numa tentativa fechada aguardando produção." });
+      return;
+    }
+    if (pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let outDir: string;
+    try {
+      outDir = scanOutputDir();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "temporary folder failed";
+      sendJson(res, 500, { error: `Não foi possível preparar a digitalização: ${message}` });
+      return;
+    }
+    const scanned = await scanPage(outDir, { env });
+    if (!scanned.ok) {
+      sendJson(res, 502, { error: scanned.error });
+      return;
+    }
+    try {
+      const result = await pi.prompt(`/scan ${scanned.file}`);
+      sendJson(res, 202, { ok: true, file: scanned.file, disposition: result.disposition ?? null });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the prompt";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
+  /**
+   * S-113: every request for source material reads `.web-state.json` again.
+   * There is deliberately no remembered decision: a state file written a moment
+   * ago by the extension applies to the very next request.
+   */
+  const requireVisible = async (res: ServerResponse): Promise<boolean> => {
+    const visibility = visibilityOf(await readState());
+    announce(visibility);
+    if (visibility === "visible") return true;
+    renders.wipe();
+    sendJson(res, 403, { error: "source is hidden" });
+    return false;
+  };
+
+  const servePage = async (res: ServerResponse, sourceId: string, page: number): Promise<void> => {
+    if (!(await requireVisible(res))) return;
+    const pdfPath = join(sourcesDir, sourceId, "original.pdf");
+    if (!existsSync(pdfPath)) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    let rendered: string | null;
+    try {
+      rendered = renders.render(pdfPath, page);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "page rendering failed";
+      sendJson(res, 500, { error: message });
+      return;
+    }
+    if (rendered === null) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    await sendFile(res, rendered, "image/png");
+  };
+
+  const serveFigure = async (res: ServerResponse, assetId: string): Promise<void> => {
+    if (!(await requireVisible(res))) return;
+    const file = figureFile(evidenceDb, figuresDir, assetId);
+    if (file === null) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    const contentType = FIGURE_TYPES[extname(file).toLowerCase()];
+    if (contentType === undefined) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    await sendFile(res, file, contentType);
+  };
+
+  // Seed the SSE side with the state at startup; requests still re-read it.
+  lastVisibility = visibilityOf(await readState());
+
+  const server = createServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? "/", `http://${LOOPBACK}:${boundPort}`);
+      if (!hostAllowed(req.headers.host, boundPort)) {
+        sendJson(res, 403, { error: "forbidden host" });
+        return;
+      }
+      if (!tokenMatches(token, requestToken(req, url))) {
+        sendJson(res, 401, { error: "missing or invalid token" });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/events") {
+        await openEvents(req, res);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/widget") {
+        sendJson(res, 200, { widget: widgetLines, status: statusText });
+        return;
+      }
+      if (url.pathname === "/api/scan") {
+        // The capability probe lets the page hide the button; the POST below is
+        // the only thing that touches the scanner.
+        if (naps2Binary(env) === null) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        if (req.method === "GET") {
+          sendJson(res, 200, { available: true });
+          return;
+        }
+        if (req.method === "POST") {
+          await handleScan(res);
+          return;
+        }
+        sendJson(res, 405, { error: "method not allowed" });
+        return;
+      }
+      const pageMatch = PAGE_ROUTE.exec(url.pathname);
+      if (req.method === "GET" && pageMatch !== null) {
+        const sourceId = safeSegment(pageMatch[1] ?? "");
+        const page = Number(pageMatch[2]);
+        if (sourceId === null || !Number.isSafeInteger(page) || page < 1) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        await servePage(res, sourceId, page);
+        return;
+      }
+      const figureMatch = FIGURE_ROUTE.exec(url.pathname);
+      if (req.method === "GET" && figureMatch !== null) {
+        const assetId = safeSegment(figureMatch[1] ?? "");
+        if (assetId === null) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        await serveFigure(res, assetId);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/input") {
+        await handleInput(req, res);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/view/map") {
+        const courseId = url.searchParams.get("course");
+        if (courseId === null || courseId.trim().length === 0) {
+          sendJson(res, 400, { error: "course is required" });
+          return;
+        }
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          const view = loadMapView(profile, courseId);
+          if (view === null) {
+            sendJson(res, 404, { error: `unknown course '${courseId}'` });
+            return;
+          }
+          sendJson(res, 200, view);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith("/api/view/")) {
+        const area = url.pathname.slice("/api/view/".length);
+        if (!isViewArea(area)) {
+          sendJson(res, 404, { error: "unknown area" });
+          return;
+        }
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          sendJson(res, 200, loadView(profile, area));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
+      if (req.method === "GET") {
+        await serveStatic(res, publicDir, url.pathname);
+        return;
+      }
+      sendJson(res, 405, { error: "method not allowed" });
+    })().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "internal error";
+      if (!res.headersSent) sendJson(res, 500, { error: message });
+      else if (!res.writableEnded) res.end();
+    });
+  });
+
+  try {
+    await new Promise<void>((resolveListen, rejectListen) => {
+      const onError = (error: Error): void => {
+        rejectListen(error);
+      };
+      server.once("error", onError);
+      server.listen(requestedPort, LOOPBACK, () => {
+        server.off("error", onError);
+        resolveListen();
+      });
+    });
+  } catch (error) {
+    removeEvent();
+    removeExit();
+    clearInterval(poll);
+    renders.wipe();
+    await pi.dispose();
+    throw error;
+  }
+
+  const address = server.address();
+  if (typeof address === "object" && address !== null) boundPort = address.port;
+
+  const url = `http://${LOOPBACK}:${boundPort}/?t=${token}`;
+
+  const close = async (): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    clearInterval(poll);
+    removeEvent();
+    removeExit();
+    renders.wipe();
+    for (const client of sseClients) client.end();
+    sseClients.clear();
+    const closed = new Promise<void>((resolveClose) => {
+      server.close(() => resolveClose());
+    });
+    server.closeAllConnections();
+    await closed;
+    await pi.dispose();
+  };
+
+  return { server, pi, port: boundPort, token, url, close };
+}
+
+export interface CliOptions extends WebServerOptions {
+  port: number;
+}
+
+export function parseArgs(argv: readonly string[]): CliOptions {
+  const options: CliOptions = { port: 0 };
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === undefined) continue;
+    if (argument === "--port" || argument.startsWith("--port=")) {
+      const value = argument === "--port" ? argv[index + 1] : argument.slice("--port=".length);
+      if (argument === "--port") index += 1;
+      const port = Number(value);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error(`invalid --port value: ${value ?? ""}`);
+      }
+      options.port = port;
+      continue;
+    }
+    if (argument === "--workspace" || argument.startsWith("--workspace=")) {
+      const value = argument === "--workspace" ? argv[index + 1] : argument.slice("--workspace=".length);
+      if (argument === "--workspace") index += 1;
+      if (value === undefined || value.trim().length === 0) throw new Error("--workspace needs a directory");
+      options.workspace = value;
+      continue;
+    }
+    throw new Error(`unknown argument: ${argument}`);
+  }
+  return options;
+}
+
+async function main(): Promise<void> {
+  let options: CliOptions;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid arguments";
+    process.stderr.write(`${message}\nusage: npm run web -- [--port <number>] [--workspace <dir>]\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const running = await startWebServer(options);
+  process.stdout.write(`${running.url}\n`);
+
+  const shutdown = (): void => {
+    void running.close().finally(() => process.exit(0));
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+  main().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "failed to start the web server";
+    process.stderr.write(`${message}\n`);
+    process.exitCode = 1;
+  });
+}

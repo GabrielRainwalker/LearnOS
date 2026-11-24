@@ -27,9 +27,11 @@ import { register as registerStudyResumeCommand } from "./commands/study-resume.
 import { register as registerHooks } from "./hooks.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { openStores, resolveDataPaths } from "./stores.ts";
+import { register as registerInvestigationNoteTool } from "./tools/investigation-note.ts";
 import { register as registerSourceOutlineTool } from "./tools/source-outline.ts";
 import { register as registerSourceReadTool } from "./tools/source-read.ts";
 import { register as registerStudyStatusTool } from "./tools/study-status.ts";
+import { register as registerSynthesisReadTool } from "./tools/synthesis-read.ts";
 import { register as registerTutorTurnTool } from "./tools/tutor-turn.ts";
 import { register as registerUsageListener } from "./usage.ts";
 import { refreshUi } from "./widget.ts";
@@ -54,6 +56,8 @@ export default function learningOs(pi: ExtensionAPI) {
   registerStudyStatusTool(rt);
   registerSourceReadTool(rt);
   registerSourceOutlineTool(rt);
+  registerSynthesisReadTool(rt);
+  registerInvestigationNoteTool(rt);
 
   registerHooks(rt);
   registerUsageListener(rt);

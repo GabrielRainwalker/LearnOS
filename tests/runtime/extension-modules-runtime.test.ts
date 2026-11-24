@@ -13,6 +13,12 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { ADAPTIVE_COMMANDS } from "./expected-registrations/adaptive.ts";
+import { CORE_COMMANDS } from "./expected-registrations/core.ts";
+import { COURSE_COMMANDS } from "./expected-registrations/course.ts";
+import { DATA_COMMANDS } from "./expected-registrations/data.ts";
+import { SOURCES_COMMANDS } from "./expected-registrations/sources.ts";
+import { TOOLS } from "./expected-registrations/tools.ts";
 import { createStubModel, loadPiRuntime, openLearningOsSession } from "./stub-model.ts";
 
 const RUNTIME = process.env["LEARNING_OS_RUNTIME_TESTS"] === "1";
@@ -39,35 +45,18 @@ function loadNames(): Promise<NamesModule> {
 }
 
 /**
- * The pre-split registration order, written out literally, plus the commands
- * later specs add (`backup` from S-56, `profile` from S-57, `note` from S-58,
- * `library` from S-59, `figure` from S-61, `next` from S-63, `map` from S-71,
- * `progress` from S-70, `remediate` from S-73, `usage` from S-78, `budget`
- * from S-80, `explore` from S-82, `route` from S-83) in their registration order.
+ * The pre-split registration order plus the commands later specs add, split
+ * per lane (S-117). A spec that adds a command appends one line to its own
+ * lane's file instead of editing this test.
  */
-const EXPECTED_COMMANDS = [
-  "study",
-  "study-resume",
-  "close",
-  "status",
-  "contest",
-  "contest-decide",
-  "retrieve",
-  "backup",
-  "profile",
-  "note",
-  "figure",
-  "library",
-  "next",
-  "map",
-  "progress",
-  "remediate",
-  "usage",
-  "budget",
-  "explore",
-  "route",
+const EXPECTED_COMMANDS: readonly string[] = [
+  ...CORE_COMMANDS,
+  ...DATA_COMMANDS,
+  ...SOURCES_COMMANDS,
+  ...COURSE_COMMANDS,
+  ...ADAPTIVE_COMMANDS,
 ];
-const EXPECTED_TOOLS = ["tutor_turn", "study_status", "source_read", "source_outline"];
+const EXPECTED_TOOLS: readonly string[] = TOOLS;
 
 interface RegisteredCommandLike {
   invocationName: string;
@@ -135,6 +124,19 @@ describe("S-54 extension modules", () => {
     for (const name of LEARNING_OS_COMMANDS) {
       const files = registrations.get(name) ?? [];
       assert.ok(files.length > 0, `/${name} is registered by a module under commands/`);
+    }
+  });
+
+  it("the expected registration lists contain no duplicate names", () => {
+    for (const [kind, names] of [
+      ["command", EXPECTED_COMMANDS],
+      ["tool", EXPECTED_TOOLS],
+    ] as const) {
+      const seen = new Set<string>();
+      for (const name of names) {
+        assert.ok(!seen.has(name), `expected ${kind} list repeats ${name}`);
+        seen.add(name);
+      }
     }
   });
 

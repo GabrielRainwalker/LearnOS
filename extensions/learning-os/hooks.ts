@@ -6,8 +6,11 @@
  * `/study`, `/study-resume` and `/retrieve`.
  */
 
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+
 import { hiddenKinds, shouldDrop } from "../../src/core/context.ts";
 import { type Harness, HarnessError } from "../../src/core/controller.ts";
+import type { InvestigationPhase } from "../../src/core/investigation.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
@@ -22,6 +25,49 @@ const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
 
 /** The figures dir each runtime was last seen with, to clean a profile on switch. */
 const lastFiguresDir = new WeakMap<LearningOsRuntime, string>();
+
+/** Runtimes whose next extension input was already captured by `/scan confirm`. */
+const scanSubmissions = new WeakSet<LearningOsRuntime>();
+
+/**
+ * S-92: `/scan confirm` records the attempt itself and then hands the tutor the
+ * transformed text through `pi.sendUserMessage`. The `input` hook fires for that
+ * extension message too; this one-shot mark stops it from capturing the same
+ * answer a second time.
+ */
+export function markScanSubmission(rt: LearningOsRuntime): void {
+  scanSubmissions.add(rt);
+}
+
+function takeScanSubmission(rt: LearningOsRuntime, source: string | undefined): boolean {
+  const marked = scanSubmissions.delete(rt);
+  return marked && source === "extension";
+}
+
+/**
+ * S-92: the attempt capture shared by typing and `/scan confirm`. Returns the
+ * transformed text the tutor should receive, or null when there was nothing to
+ * record. Refusals never lose the learner's production (S-80).
+ */
+export function captureAttempt(rt: LearningOsRuntime, ctx: ExtensionContext, text: string): string | null {
+  // S-82: in exploration nothing is an attempt, even if a session were loaded.
+  if (isExploring(rt) || !rt.session?.harness.awaitingAttempt()) return null;
+  try {
+    const outcome = rt.session.harness.submitAttempt(text);
+    const scheduled = rt.session.harness.scheduleIfFluent();
+    refreshUi(rt, ctx);
+    const v = outcome.verification;
+    const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : `failed ${v.failedFields.join(", ")}`}; slot filled: ${outcome.slotFilled ?? "none"}]`;
+    const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
+    return `${text}\n\n${summary}${scheduleNote}`;
+  } catch (err) {
+    if (err instanceof HarnessError && err.code === "format_error") {
+      return `${text}\n\n[not recorded as an attempt: ${err.message}]`;
+    }
+    if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
+    return null;
+  }
+}
 
 /**
  * S-61: while the harness reports the source hidden, learners cannot keep a
@@ -71,6 +117,17 @@ function nextItemLines(state: ExerciseState, harness: Harness): string[] {
     // A pack that cannot draw the next item now will refuse the vary anyway.
     return [];
   }
+}
+
+/**
+ * S-107: phase of the investigation open in the profile, if any. The context
+ * hook needs it even when no exercise is attached (an investigation detaches
+ * the exercise). A hook-only fixture may omit the store, so the lookup stays
+ * tolerant of its absence.
+ */
+function investigationPhaseOf(rt: LearningOsRuntime): InvestigationPhase | null {
+  const store = (rt as { store?: LearningOsRuntime["store"] }).store;
+  return store?.activeInvestigation()?.phase ?? null;
 }
 
 /**
@@ -166,7 +223,7 @@ export function register(rt: LearningOsRuntime): void {
       `slots_required: ${s.target.requiredSlots.join(", ")}`,
       `slots_filled: ${s.slots.map((x) => x.slot).join(", ") || "none"}`,
       last?.verification
-        ? `last_attempt_verification: ${last.verification.ok ? "ok" : "failed fields " + last.verification.failedFields.join(", ")} (under hint ${last.hintLevel})`
+        ? `last_attempt_verification: ${last.verification.ok ? "ok" : `failed fields ${last.verification.failedFields.join(", ")}`} (under hint ${last.hintLevel})`
         : "last_attempt_verification: none",
       `last_diagnosis: ${s.lastDiagnosis ?? "none"}`,
       "rules: emit exactly one tutor_turn; one order; never state mastery; the harness writes slots.",
@@ -177,9 +234,10 @@ export function register(rt: LearningOsRuntime): void {
 
   // Close the source in the model's context too: drop blocks whose kind is hidden now.
   rt.pi.on("context", async (event) => {
-    if (!rt.session) return undefined;
-    const s = rt.session.harness.snapshot();
-    const kinds = hiddenKinds(s);
+    const phase = investigationPhaseOf(rt);
+    if (!rt.session && phase === null) return undefined;
+    const visibility = rt.session ? rt.session.harness.snapshot().sourceVisibility : "visible";
+    const kinds = hiddenKinds({ sourceVisibility: visibility, investigationPhase: phase });
     // AgentMessage is a union without a common `details`; the filter only reads that field.
     const candidate = event.messages as Array<(typeof event.messages)[number] & { details?: unknown }>;
     const messages = candidate.filter((message) => !shouldDrop(message.details, kinds));
@@ -191,28 +249,10 @@ export function register(rt: LearningOsRuntime): void {
     const text = typeof event.text === "string" ? event.text : "";
     if (!text || text.startsWith("/")) return undefined;
 
-    // S-80: the attempt is recorded before the gate. The harness writes it
-    // without a model, so a refusal must not lose the learner's production.
-    // S-82: in exploration nothing is an attempt, even if a session were loaded.
-    let attemptText: string | null = null;
-    if (!isExploring(rt) && rt.session?.harness.awaitingAttempt()) {
-      try {
-        const outcome = rt.session.harness.submitAttempt(text);
-        const scheduled = rt.session.harness.scheduleIfFluent();
-        refreshUi(rt, ctx);
-        const v = outcome.verification;
-        const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : "failed " + v.failedFields.join(", ")}; slot filled: ${outcome.slotFilled ?? "none"}]`;
-        const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
-        attemptText = `${text}\n\n${summary}${scheduleNote}`;
-      } catch (err) {
-        if (err instanceof HarnessError && err.code === "format_error") {
-          attemptText = `${text}\n\n[not recorded as an attempt: ${err.message}]`;
-        } else {
-          if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
-          return undefined;
-        }
-      }
-    }
+    // S-92: `/scan confirm` already captured this text; let the tutor see the
+    // transformed message, but never record the attempt twice.
+    const alreadyCaptured = takeScanSubmission(rt, event.source);
+    const attemptText = alreadyCaptured ? null : captureAttempt(rt, ctx, text);
 
     // Before the text reaches the model, refuse a call that would exceed the
     // budget. "handled" stops this run without a model request (Pi 1.5.2).

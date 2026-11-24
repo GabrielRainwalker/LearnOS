@@ -5,23 +5,40 @@
  * payload are JSON because they are read as a whole and never queried.
  * `save` is a single transaction: a failed write leaves the previous state.
  */
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
 import type { GapEvent } from "../core/gaps.ts";
+import {
+  type InvestigationAction,
+  type InvestigationAuthor,
+  type InvestigationDecision,
+  type InvestigationEntry,
+  type InvestigationEntryKind,
+  type InvestigationOutcome,
+  type InvestigationPhase,
+  type InvestigationSnapshot,
+  recordLearnerText,
+  takeInvestigationAction,
+} from "../core/investigation.ts";
 import { isUnaided, taintedAtProduction } from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
+import type { Routine, RoutineException } from "../core/routine.ts";
+import type { RubricFeedback, RubricFeedbackStore } from "../core/rubric.ts";
 import type {
   Attempt,
   CurrentItem,
   Diagnosis,
   ExerciseState,
+  HelpEvent,
   HintLevel,
   Phase,
   ScheduleEntry,
+  SessionMode,
   SlotKind,
   SlotRecord,
   SourceVisibility,
@@ -33,6 +50,7 @@ import type {
 import type { UsageRecord, UsageTotals, UsageTotalsQuery } from "../core/usage.ts";
 import { dayKey, monthKey } from "../core/usage.ts";
 import { openDatabase, withTransaction } from "./db.ts";
+import type { ScanRecord } from "./scans.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -52,6 +70,26 @@ export interface ExerciseSummary {
   updatedAt: string;
 }
 
+/** How an approved synthesis reached the learner (S-90). */
+export type SynthesisExposureVia = "tool" | "command";
+
+/** One read of an approved synthesis, bound to the study session that saw it. */
+export interface SynthesisExposure {
+  sessionId: string;
+  synthesisId: string;
+  version: number;
+  at: string;
+  via: SynthesisExposureVia;
+}
+
+/** What a read appends; the store timestamps the row. */
+export interface SynthesisExposureInput {
+  sessionId: string;
+  synthesisId: string;
+  version: number;
+  via: SynthesisExposureVia;
+}
+
 /** A schedule entry that is due, with the exercise it belongs to. */
 export interface DueRetrieval {
   /** Store session that holds the target's slots and attempts. */
@@ -59,6 +97,35 @@ export interface DueRetrieval {
   target: Target;
   entry: ScheduleEntry;
 }
+
+/** A stored investigation (S-106). Investigations fill no mastery slot. */
+export interface InvestigationRecord {
+  investigationId: string;
+  question: string;
+  phase: InvestigationPhase;
+  outcome: InvestigationOutcome | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+/** One append-only investigation entry; `position` is the write order. */
+export interface InvestigationEntryRecord extends InvestigationEntry {
+  investigationId: string;
+  position: number;
+}
+
+/** A refused tutor turn in an investigation, kept as an audit log. */
+export interface InvestigationRefusal {
+  investigationId: string;
+  action: string;
+  reason: string;
+  at: string;
+}
+
+/** A transition either advances the investigation or names why it was refused. */
+export type InvestigationResult =
+  | { ok: true; investigation: InvestigationRecord }
+  | { ok: false; errors: readonly string[] };
 
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
@@ -70,7 +137,7 @@ const CHOSEN_COURSE_KEY = "chosen_course";
 const BUDGET_SESSION_KEY = "budget.sessionUsd";
 const BUDGET_MONTH_KEY = "budget.monthUsd";
 
-export class SqliteLearnerStore implements LearnerStore, ContestStore {
+export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {
   private readonly db: DatabaseSync;
 
   /** `":memory:"` is allowed for tests. */
@@ -93,6 +160,38 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
           decided_at    TEXT
         );
         CREATE INDEX IF NOT EXISTS contests_by_session ON contests (session_id);
+
+        -- S-99: formative rubric feedback. A grade is stored next to the answer
+        -- it judged, never in the exercise snapshot: no attempt, slot or
+        -- diagnosis changes because a model graded a text. Append-only, like
+        -- the contests table, so it needs no migration number.
+        CREATE TABLE IF NOT EXISTS rubric_feedback (
+          feedback_id TEXT PRIMARY KEY,
+          session_id  TEXT NOT NULL,
+          target_id   TEXT NOT NULL,
+          attempt_id  TEXT,
+          rubric_id   TEXT NOT NULL,
+          label       TEXT NOT NULL CHECK (label IN ('formativa','oficial')),
+          total       REAL NOT NULL,
+          max_points  REAL NOT NULL,
+          scores_json TEXT NOT NULL,
+          answer      TEXT NOT NULL,
+          model       TEXT NOT NULL,
+          created_at  TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS rubric_feedback_by_session ON rubric_feedback (session_id);
+
+        CREATE TRIGGER IF NOT EXISTS rubric_feedback_no_update
+        BEFORE UPDATE ON rubric_feedback
+        BEGIN
+          SELECT RAISE(ABORT, 'rubric_feedback is append-only');
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS rubric_feedback_no_delete
+        BEFORE DELETE ON rubric_feedback
+        BEGIN
+          SELECT RAISE(ABORT, 'rubric_feedback is append-only');
+        END;
       `);
     });
   }
@@ -100,7 +199,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
   load(sessionId: string): ExerciseState | null {
     const exercise = this.db
       .prepare(
-        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id FROM exercises WHERE session_id = ?",
+        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, mode, deadline_at, submitted_at FROM exercises WHERE session_id = ?",
       )
       .get(sessionId);
     if (!exercise) return null;
@@ -166,6 +265,10 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       itemTainted: Number(exercise["item_tainted"]) !== 0,
       retrievalSessionId: exercise["retrieval_session_id"] === null ? null : String(exercise["retrieval_session_id"]),
       rejectionStreak: Number(exercise["rejection_streak"]),
+      // Rows written before S-102 carry the migration default: study, no exam.
+      mode: String(exercise["mode"] ?? "study") as SessionMode,
+      deadlineAt: exercise["deadline_at"] === null ? null : String(exercise["deadline_at"]),
+      submittedAt: exercise["submitted_at"] === null ? null : String(exercise["submitted_at"]),
     };
   }
 
@@ -175,8 +278,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       this.db
         .prepare(
           `INSERT INTO exercises
-             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             (session_id, target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, mode, deadline_at, submitted_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(session_id) DO UPDATE SET
              target_json = excluded.target_json,
              phase = excluded.phase,
@@ -187,6 +290,9 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
              current_item_json = excluded.current_item_json,
              item_tainted = excluded.item_tainted,
              retrieval_session_id = excluded.retrieval_session_id,
+             mode = excluded.mode,
+             deadline_at = excluded.deadline_at,
+             submitted_at = excluded.submitted_at,
              updated_at = excluded.updated_at`,
         )
         .run(
@@ -200,6 +306,9 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
           JSON.stringify(state.currentItem),
           state.itemTainted ? 1 : 0,
           state.retrievalSessionId,
+          state.mode ?? "study",
+          state.deadlineAt ?? null,
+          state.submittedAt ?? null,
           now,
         );
 
@@ -387,6 +496,68 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     return byTarget;
   }
 
+  // ---- routine (S-94) ------------------------------------------------------
+
+  /** The active profile's routine, or null when the learner has not set one. */
+  getRoutine(): Routine | null {
+    const row = this.db.prepare("SELECT json FROM routine WHERE id = 1").get();
+    if (row === undefined) return null;
+    return JSON.parse(String(row["json"])) as Routine;
+  }
+
+  /** Replaces the whole routine; the single row makes a half write impossible. */
+  setRoutine(routine: Routine): void {
+    this.db
+      .prepare(
+        `INSERT INTO routine (id, json) VALUES (1, ?)
+         ON CONFLICT(id) DO UPDATE SET json = excluded.json`,
+      )
+      .run(JSON.stringify(routine));
+  }
+
+  /** Every one-day exception, in local date order. */
+  routineExceptions(): RoutineException[] {
+    return (this.db.prepare("SELECT date, json FROM routine_exceptions ORDER BY date").all() as Row[]).map((row) => {
+      const stored = JSON.parse(String(row["json"])) as RoutineException;
+      return { date: String(row["date"]), slots: stored.slots };
+    });
+  }
+
+  /** Adds an exception for one date, replacing a previous one for the same date. */
+  setRoutineException(exception: RoutineException): void {
+    this.db
+      .prepare(
+        `INSERT INTO routine_exceptions (date, json) VALUES (?, ?)
+         ON CONFLICT(date) DO UPDATE SET json = excluded.json`,
+      )
+      .run(exception.date, JSON.stringify(exception));
+  }
+
+  // ---- help events (S-102) -------------------------------------------------
+
+  /** Appends one help received in diagnostic training. There is no update or delete counterpart. */
+  appendHelpEvent(event: HelpEvent): void {
+    this.db
+      .prepare("INSERT INTO help_events (session_id, at, kind, hint_level) VALUES (?, ?, ?, ?)")
+      .run(event.sessionId, event.at, event.kind, event.hintLevel);
+  }
+
+  /** Every help of one session, in the order it was received. */
+  listHelpEvents(sessionId: string): HelpEvent[] {
+    return (
+      this.db
+        .prepare("SELECT session_id, at, kind, hint_level FROM help_events WHERE session_id = ? ORDER BY id")
+        .all(sessionId) as Row[]
+    ).map(
+      (row): HelpEvent => ({
+        sessionId: String(row["session_id"]),
+        at: String(row["at"]),
+        kind: String(row["kind"]) as HelpEvent["kind"],
+        hintLevel: String(row["hint_level"]) as HintLevel,
+      }),
+    );
+  }
+
   // ---- budget settings and events (S-80) -----------------------------------
 
   /** The limits stored in `settings`; a missing or invalid key means the default. */
@@ -442,6 +613,115 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     if (row === undefined) return fallback;
     const value = Number(row["value"]);
     return Number.isFinite(value) && value >= 0 ? value : fallback;
+  }
+
+  // ---- scans (S-91) --------------------------------------------------------
+
+  /**
+   * Registers a file that `storeScan` already copied into the profile. The
+   * lifecycle starts at `stored`; only `setScanTranscription` and `confirmScan`
+   * move it forward.
+   */
+  addScan(scan: Omit<ScanRecord, "status" | "transcription" | "confirmedText">): void {
+    this.db
+      .prepare(
+        `INSERT INTO scans
+           (scan_id, session_id, file, sha256, bytes, mime, original_name, status,
+            transcription, confirmed_text, created_at, confirmed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'stored', NULL, NULL, ?, NULL)`,
+      )
+      .run(
+        scan.scanId,
+        scan.sessionId,
+        scan.file,
+        scan.sha256,
+        scan.bytes,
+        scan.mime,
+        scan.originalName,
+        scan.createdAt,
+      );
+  }
+
+  /** One scan by id, or null when it was never stored. */
+  getScan(scanId: string): ScanRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT scan_id, session_id, file, sha256, bytes, mime, original_name, status,
+                transcription, confirmed_text, created_at
+           FROM scans
+          WHERE scan_id = ?`,
+      )
+      .get(scanId);
+    return row ? hydrateScan(row) : null;
+  }
+
+  /**
+   * Stores the transcription the learner is about to confirm. A scan that is
+   * already confirmed is evidence and never changes; replacing the pending
+   * transcription (S-92's `/scan edit`) keeps it `transcribed`.
+   */
+  setScanTranscription(scanId: string, transcription: string): void {
+    const result = this.db
+      .prepare(
+        `UPDATE scans
+            SET transcription = ?, status = 'transcribed'
+          WHERE scan_id = ? AND status IN ('stored', 'transcribed')`,
+      )
+      .run(transcription, scanId);
+    if (Number(result.changes) === 0) {
+      throw new Error(`A digitalização '${scanId}' não existe ou já foi confirmada: o texto não muda.`);
+    }
+  }
+
+  /** `transcribed → confirmed`; only a pending transcription can be confirmed. */
+  confirmScan(scanId: string, text: string): void {
+    const result = this.db
+      .prepare(
+        `UPDATE scans
+            SET status = 'confirmed', confirmed_text = ?, confirmed_at = ?
+          WHERE scan_id = ? AND status = 'transcribed'`,
+      )
+      .run(text, new Date().toISOString(), scanId);
+    if (Number(result.changes) === 0) {
+      throw new Error(`A digitalização '${scanId}' não tem transcrição pendente para confirmar.`);
+    }
+  }
+
+  // ---- synthesis exposures (S-90) ------------------------------------------
+
+  /** Appends one read of an approved synthesis. There is deliberately no update or delete counterpart. */
+  recordSynthesisExposure(exposure: SynthesisExposureInput): void {
+    if (!Number.isInteger(exposure.version) || exposure.version < 1) {
+      throw new Error("a synthesis exposure needs a positive integer version.");
+    }
+    this.db
+      .prepare(
+        `INSERT INTO synthesis_exposures (session_id, synthesis_id, version, at, via)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(exposure.sessionId, exposure.synthesisId, exposure.version, new Date().toISOString(), exposure.via);
+  }
+
+  /** Every exposure of one study session, in the order it was read. */
+  synthesisExposures(sessionId: string): SynthesisExposure[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT session_id, synthesis_id, version, at, via
+             FROM synthesis_exposures
+            WHERE session_id = ?
+            ORDER BY id`,
+        )
+        .all(sessionId) as Row[]
+    ).map(
+      (row): SynthesisExposure => ({
+        sessionId: String(row["session_id"]),
+        synthesisId: String(row["synthesis_id"]),
+        version: Number(row["version"]),
+        at: String(row["at"]),
+        via: String(row["via"]) as SynthesisExposureVia,
+      }),
+    );
   }
 
   // ---- model usage ledger (S-78) -------------------------------------------
@@ -745,6 +1025,258 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
     ).map(hydrateContest);
   }
 
+  // ---- rubric feedback (S-99) ---------------------------------------------
+
+  /** Appends one grade. There is deliberately no update or delete counterpart. */
+  addRubricFeedback(feedback: RubricFeedback): void {
+    this.db
+      .prepare(
+        `INSERT INTO rubric_feedback
+           (feedback_id, session_id, target_id, attempt_id, rubric_id, label, total, max_points,
+            scores_json, answer, model, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        feedback.feedbackId,
+        feedback.sessionId,
+        feedback.targetId,
+        feedback.attemptId,
+        feedback.rubricId,
+        feedback.label,
+        feedback.total,
+        feedback.max,
+        JSON.stringify(feedback.scores),
+        feedback.answer,
+        feedback.model,
+        feedback.createdAt,
+      );
+  }
+
+  /** The append-only feedback log, oldest first; `sessionId` narrows it. */
+  listRubricFeedback(sessionId?: string): RubricFeedback[] {
+    const sql =
+      sessionId === undefined
+        ? "SELECT feedback_id, session_id, target_id, attempt_id, rubric_id, label, total, max_points, scores_json, answer, model, created_at FROM rubric_feedback ORDER BY rowid"
+        : "SELECT feedback_id, session_id, target_id, attempt_id, rubric_id, label, total, max_points, scores_json, answer, model, created_at FROM rubric_feedback WHERE session_id = ? ORDER BY rowid";
+    const rows = (sessionId === undefined ? this.db.prepare(sql).all() : this.db.prepare(sql).all(sessionId)) as Row[];
+    return rows.map(hydrateRubricFeedback);
+  }
+
+  // ---- investigations (S-106) ----------------------------------------------
+
+  /** Starts an investigation in `formulate` and records its question as entry 0. */
+  openInvestigation(question: string, at: string, investigationId: string = randomUUID()): InvestigationRecord {
+    const text = question.trim();
+    if (text.length === 0) throw new Error("an investigation needs a question");
+    withTransaction(this.db, () => {
+      this.db
+        .prepare(
+          `INSERT INTO investigations (id, question, phase, outcome, created_at, closed_at)
+           VALUES (?, ?, 'formulate', NULL, ?, NULL)`,
+        )
+        .run(investigationId, text, at);
+      this.db
+        .prepare(
+          `INSERT INTO investigation_entries (investigation_id, position, kind, author, text, at)
+           VALUES (?, 0, 'question', 'learner', ?, ?)`,
+        )
+        .run(investigationId, text, at);
+    });
+    return this.requireInvestigation(investigationId);
+  }
+
+  /** The investigation open in the profile; `closed` investigations are history. */
+  activeInvestigation(): InvestigationRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, question, phase, outcome, created_at, closed_at
+           FROM investigations
+          WHERE phase <> 'closed'
+          ORDER BY rowid DESC
+          LIMIT 1`,
+      )
+      .get();
+    return row ? hydrateInvestigation(row) : null;
+  }
+
+  /** One investigation by id, or null when it was never started. */
+  getInvestigation(investigationId: string): InvestigationRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, question, phase, outcome, created_at, closed_at
+           FROM investigations
+          WHERE id = ?`,
+      )
+      .get(investigationId);
+    return row ? hydrateInvestigation(row) : null;
+  }
+
+  /** Every investigation ever started, oldest first. */
+  listInvestigations(): InvestigationRecord[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT id, question, phase, outcome, created_at, closed_at
+             FROM investigations
+            ORDER BY rowid`,
+        )
+        .all() as Row[]
+    ).map(hydrateInvestigation);
+  }
+
+  /** The append-only entries of one investigation, in write order. */
+  listInvestigationEntries(investigationId: string): InvestigationEntryRecord[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT investigation_id, position, kind, author, text, at
+             FROM investigation_entries
+            WHERE investigation_id = ?
+            ORDER BY position`,
+        )
+        .all(investigationId) as Row[]
+    ).map(hydrateInvestigationEntry);
+  }
+
+  /** The append-only refusal log of one investigation, oldest first. */
+  listInvestigationRefusals(investigationId: string): InvestigationRefusal[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT investigation_id, action, reason, at
+             FROM investigation_refusals
+            WHERE investigation_id = ?
+            ORDER BY id`,
+        )
+        .all(investigationId) as Row[]
+    ).map((row) => ({
+      investigationId: String(row["investigation_id"]),
+      action: String(row["action"]),
+      reason: String(row["reason"]),
+      at: String(row["at"]),
+    }));
+  }
+
+  /** Appends one refusal; the tool calls this when it rejects a turn before the state machine. */
+  logInvestigationRefusal(investigationId: string, action: string, reason: string, at: string): void {
+    this.db
+      .prepare("INSERT INTO investigation_refusals (investigation_id, action, reason, at) VALUES (?, ?, ?, ?)")
+      .run(investigationId, action, reason, at);
+  }
+
+  /** The learner's next message after the question is the first solution; only then may critique follow. */
+  recordInvestigationFirstSolution(investigationId: string, text: string, at: string): InvestigationResult {
+    const decision = recordLearnerText(this.snapshotOf(investigationId), text, at);
+    return this.commitInvestigation(investigationId, "first_solution", decision, at);
+  }
+
+  /** A revision is a new row; the earlier solution and critique stay untouched. */
+  recordInvestigationRevision(investigationId: string, text: string, at: string): InvestigationResult {
+    const decision = recordLearnerText(this.snapshotOf(investigationId), text, at);
+    return this.commitInvestigation(investigationId, "revision", decision, at);
+  }
+
+  /** The tutor asks a clarifying question; the phase moves to waiting for the first solution. */
+  askInvestigationQuestion(investigationId: string, text: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "ask_question", text, at });
+  }
+
+  /** The tutor critiques; refused until the first solution is recorded. */
+  recordInvestigationCritique(investigationId: string, text: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "critique", text, at });
+  }
+
+  /** The tutor asks for a revision; the learner's next message becomes a new row. */
+  requestInvestigationRevision(investigationId: string, text: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "request_revision", text, at });
+  }
+
+  /** Records one of the four outcomes; needs a critique and a revision unless the learner skips it. */
+  recordInvestigationEvaluation(
+    investigationId: string,
+    outcome: InvestigationOutcome,
+    text: string,
+    at: string,
+    skipRevision = false,
+  ): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "evaluate", outcome, text, at, skipRevision });
+  }
+
+  /** Closes an investigation; `closed_at` is set once and the outcome, if any, is kept. */
+  closeInvestigation(investigationId: string, at: string): InvestigationResult {
+    return this.tutorAction(investigationId, { action: "close", at });
+  }
+
+  private tutorAction(
+    investigationId: string,
+    input: {
+      action: InvestigationAction;
+      text?: string;
+      outcome?: InvestigationOutcome;
+      skipRevision?: boolean;
+      at: string;
+    },
+  ): InvestigationResult {
+    const decision = takeInvestigationAction(this.snapshotOf(investigationId), input);
+    return this.commitInvestigation(investigationId, input.action, decision, input.at);
+  }
+
+  private snapshotOf(investigationId: string): InvestigationSnapshot {
+    const record = this.requireInvestigation(investigationId);
+    return {
+      phase: record.phase,
+      outcome: record.outcome,
+      entries: this.listInvestigationEntries(investigationId).map(({ kind, author, text, at }) => ({
+        kind,
+        author,
+        text,
+        at,
+      })),
+    };
+  }
+
+  private commitInvestigation(
+    investigationId: string,
+    action: string,
+    decision: InvestigationDecision,
+    at: string,
+  ): InvestigationResult {
+    if (!decision.ok) {
+      this.logInvestigationRefusal(investigationId, action, decision.errors.join("; "), at);
+      return { ok: false, errors: decision.errors };
+    }
+    const current = this.requireInvestigation(investigationId);
+    withTransaction(this.db, () => {
+      const closedAt = decision.phase === "closed" ? (current.closedAt ?? at) : current.closedAt;
+      this.db
+        .prepare("UPDATE investigations SET phase = ?, outcome = ?, closed_at = ? WHERE id = ?")
+        .run(decision.phase, decision.outcome, closedAt, investigationId);
+      if (decision.entry) this.appendInvestigationEntry(investigationId, decision.entry);
+    });
+    return { ok: true, investigation: this.requireInvestigation(investigationId) };
+  }
+
+  private appendInvestigationEntry(investigationId: string, entry: InvestigationEntry): void {
+    const next = this.db
+      .prepare(
+        "SELECT COALESCE(MAX(position), -1) + 1 AS position FROM investigation_entries WHERE investigation_id = ?",
+      )
+      .get(investigationId);
+    const position = Number(next?.["position"] ?? 0);
+    this.db
+      .prepare(
+        `INSERT INTO investigation_entries (investigation_id, position, kind, author, text, at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(investigationId, position, entry.kind, entry.author, entry.text, entry.at);
+  }
+
+  private requireInvestigation(investigationId: string): InvestigationRecord {
+    const record = this.getInvestigation(investigationId);
+    if (!record) throw new Error(`unknown investigation '${investigationId}'`);
+    return record;
+  }
+
   private loadSchedule(targetId: string): ScheduleEntry | null {
     const row = this.db
       .prepare("SELECT target_id, question, due_at, retrievals, archived FROM schedule WHERE target_id = ?")
@@ -758,6 +1290,28 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore {
       archived: Number(row["archived"]) !== 0,
     };
   }
+}
+
+function hydrateInvestigation(row: Row): InvestigationRecord {
+  return {
+    investigationId: String(row["id"]),
+    question: String(row["question"]),
+    phase: String(row["phase"]) as InvestigationPhase,
+    outcome: row["outcome"] === null ? null : (String(row["outcome"]) as InvestigationOutcome),
+    createdAt: String(row["created_at"]),
+    closedAt: row["closed_at"] === null ? null : String(row["closed_at"]),
+  };
+}
+
+function hydrateInvestigationEntry(row: Row): InvestigationEntryRecord {
+  return {
+    investigationId: String(row["investigation_id"]),
+    position: Number(row["position"]),
+    kind: String(row["kind"]) as InvestigationEntryKind,
+    author: String(row["author"]) as InvestigationAuthor,
+    text: String(row["text"]),
+    at: String(row["at"]),
+  };
 }
 
 function hydrateRemediation(row: Row): RemediationRecord {
@@ -786,6 +1340,39 @@ function hydrateContest(row: Row): Contest {
     rationale: row["rationale"] === null ? null : String(row["rationale"]),
     openedAt: String(row["opened_at"]),
     decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function hydrateRubricFeedback(row: Row): RubricFeedback {
+  return {
+    feedbackId: String(row["feedback_id"]),
+    sessionId: String(row["session_id"]),
+    targetId: String(row["target_id"]),
+    attemptId: row["attempt_id"] === null ? null : String(row["attempt_id"]),
+    rubricId: String(row["rubric_id"]),
+    label: String(row["label"]) as RubricFeedback["label"],
+    scores: JSON.parse(String(row["scores_json"])) as RubricFeedback["scores"],
+    total: Number(row["total"]),
+    max: Number(row["max_points"]),
+    answer: String(row["answer"]),
+    model: String(row["model"]),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateScan(row: Row): ScanRecord {
+  return {
+    scanId: String(row["scan_id"]),
+    sessionId: String(row["session_id"]),
+    file: String(row["file"]),
+    sha256: String(row["sha256"]),
+    bytes: Number(row["bytes"]),
+    mime: String(row["mime"]) as ScanRecord["mime"],
+    originalName: String(row["original_name"]),
+    status: String(row["status"]) as ScanRecord["status"],
+    transcription: row["transcription"] === null ? null : String(row["transcription"]),
+    confirmedText: row["confirmed_text"] === null ? null : String(row["confirmed_text"]),
+    createdAt: String(row["created_at"]),
   };
 }
 

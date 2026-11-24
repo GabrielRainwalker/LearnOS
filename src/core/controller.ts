@@ -14,6 +14,7 @@ import {
   allowedActions,
   attemptsInCurrentSitting,
   correctedBefore,
+  examForbidden,
   hintRank,
   isProductionPhase,
   isUnaided,
@@ -32,9 +33,11 @@ import { leaksHiddenCue, narratesMastery, validateTutorTurn } from "./tutor-turn
 import type {
   Attempt,
   ExerciseState,
+  HelpEvent,
   HintLevel,
   Phase,
   ScheduleEntry,
+  SessionMode,
   SlotKind,
   Target,
   TutorTurn,
@@ -57,16 +60,27 @@ export const systemClock: Clock = {
 export interface LearnerStore {
   load(sessionId: string): ExerciseState | null;
   save(state: ExerciseState): void;
+  /** Appends one help record (S-102): every help in diagnostic training is recorded. */
+  appendHelpEvent(event: HelpEvent): void;
 }
 
 export class MemoryStore implements LearnerStore {
   private readonly states = new Map<string, ExerciseState>();
+  private readonly helps = new Map<string, HelpEvent[]>();
   load(sessionId: string): ExerciseState | null {
     const s = this.states.get(sessionId);
     return s ? structuredClone(s) : null;
   }
   save(state: ExerciseState): void {
     this.states.set(state.sessionId, structuredClone(state));
+  }
+  appendHelpEvent(event: HelpEvent): void {
+    const events = this.helps.get(event.sessionId) ?? [];
+    events.push({ ...event });
+    this.helps.set(event.sessionId, events);
+  }
+  listHelpEvents(sessionId: string): readonly HelpEvent[] {
+    return (this.helps.get(sessionId) ?? []).map((event) => ({ ...event }));
   }
 }
 
@@ -105,6 +119,14 @@ const TERMINATING_ON_REPEAT: ReadonlySet<ViolationCode> = new Set([
   "mastery_in_prose",
 ]);
 
+/** What a trusted host sets when it binds a session (S-102). */
+export interface BeginOptions {
+  /** Exercise mode; `study` when omitted. */
+  mode?: SessionMode;
+  /** Exam deadline, ISO. Only `exam_simulation` reads it. */
+  deadlineAt?: string | null;
+}
+
 export class Harness {
   private state: ExerciseState;
 
@@ -116,7 +138,8 @@ export class Harness {
   ) {
     if (!initial) throw new HarnessError("no_state", "use Harness.begin or Harness.resume");
     // A state written before S-14 lacks these fields: no item is tainted and no
-    // retrieval sitting is open.
+    // retrieval sitting is open. One written before S-102 is a study session
+    // with no deadline and no submission.
     this.state = {
       ...initial,
       itemTainted: initial.itemTainted === true,
@@ -126,6 +149,9 @@ export class Harness {
         publicParameters: initial.target.publicParameters,
         kind: "original",
       },
+      mode: initial.mode ?? "study",
+      deadlineAt: initial.deadlineAt ?? null,
+      submittedAt: initial.submittedAt ?? null,
     };
   }
 
@@ -136,6 +162,7 @@ export class Harness {
     sessionId: string,
     target: Target,
     clock: Clock = systemClock,
+    options: BeginOptions = {},
   ): Harness {
     if (target.domainId !== pack.id) throw new HarnessError("pack_mismatch");
     const existing = store.load(sessionId);
@@ -158,6 +185,9 @@ export class Harness {
       itemTainted: false,
       retrievalSessionId: null,
       rejectionStreak: 0,
+      mode: options.mode ?? "study",
+      deadlineAt: options.deadlineAt ?? null,
+      submittedAt: null,
     };
     store.save(state);
     return new Harness(pack, store, clock, state);
@@ -255,6 +285,15 @@ export class Harness {
     }
     if (next.retrievalSessionId !== this.state.retrievalSessionId) {
       throw new HarnessError("review_mismatch", "the reviewed state changed the retrieval sitting");
+    }
+    if ((next.mode ?? "study") !== (this.state.mode ?? "study")) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the session mode");
+    }
+    if ((next.deadlineAt ?? null) !== (this.state.deadlineAt ?? null)) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the exam deadline");
+    }
+    if ((next.submittedAt ?? null) !== (this.state.submittedAt ?? null)) {
+      throw new HarnessError("review_mismatch", "the reviewed state changed the exam submission");
     }
     if (next.rejectionStreak !== this.state.rejectionStreak) {
       throw new HarnessError("review_mismatch", "the reviewed state changed the rejection streak");
@@ -364,6 +403,13 @@ export class Harness {
    */
   submitAttempt(raw: string): AttemptOutcome {
     const phaseWhenProduced = this.state.phase;
+    // An exam closes at its deadline: the answer is refused and the session is
+    // handed in, so what follows is review and never credits (S-102).
+    if (this.inExamBeforeSubmission() && this.deadlinePassed()) {
+      this.state.submittedAt = this.clock.now().toISOString();
+      this.persist();
+      throw new HarnessError("exam_time_over", `the exam deadline '${this.state.deadlineAt ?? ""}' has passed`);
+    }
     if (this.state.sourceVisibility !== "hidden") {
       this.violate("attempt_with_source_visible", `phase=${phaseWhenProduced}`);
       throw new HarnessError("attempt_with_source_visible");
@@ -380,8 +426,10 @@ export class Harness {
     const verification = this.pack.verify(itemTarget, parsed.values);
     // The exposure this attempt met is recorded as it is now, before the
     // attempt can change the taint; a retrieval sitting tags only the attempt
-    // that answers it (S-33, audit C-01/C-02).
-    const taintAtProduction = this.state.itemTainted;
+    // that answers it (S-33, audit C-01/C-02). A review answer after the exam
+    // was handed in is tainted by definition: it never credits.
+    const examReview = this.state.mode === "exam_simulation" && this.state.submittedAt !== null;
+    const taintAtProduction = this.state.itemTainted || examReview;
     const openRetrievalSessionId = this.state.retrievalSessionId;
     const attempt: Attempt = {
       attemptId: this.clock.id(),
@@ -437,7 +485,7 @@ export class Harness {
       // that attempt is no longer loaded, the bound session is still the answer.
       const closedSession = this.sessionFilling("closed_production") ?? this.state.sessionId;
       if (closedSession !== retrievalSessionId) {
-        const counted = verification.ok && isUnaided(hintAtProduction);
+        const counted = !examReview && verification.ok && isUnaided(hintAtProduction);
         this.state.schedule = recordRetrieval(
           this.state.schedule,
           counted,
@@ -470,6 +518,31 @@ export class Harness {
       slotsRemaining: slotsRemaining(this.state.target, this.state.slots),
       phase: this.state.phase,
     };
+  }
+
+  /**
+   * Host operation: the learner hands the exam in (S-104's `/exam submit` also
+   * reaches the deadline through `submitAttempt`). Review opens and every answer
+   * produced from now on is tainted: it never credits. Idempotent.
+   */
+  submitExam(now: Date = this.clock.now()): { submittedAt: string } {
+    if ((this.state.mode ?? "study") !== "exam_simulation") {
+      throw new HarnessError("not_exam_mode", "only an exam_simulation is handed in");
+    }
+    const submittedAt = this.state.submittedAt ?? now.toISOString();
+    this.state.submittedAt = submittedAt;
+    this.persist();
+    return { submittedAt };
+  }
+
+  /** An exam that has not been handed in yet is the only one whose actions are narrowed. */
+  private inExamBeforeSubmission(): boolean {
+    return (this.state.mode ?? "study") === "exam_simulation" && this.state.submittedAt === null;
+  }
+
+  private deadlinePassed(): boolean {
+    if (this.state.deadlineAt === null || this.state.deadlineAt === undefined) return false;
+    return this.clock.now().getTime() > new Date(this.state.deadlineAt).getTime();
   }
 
   /** The model emitted a turn. Validate, enforce, transition. State is untouched on rejection. */
@@ -613,10 +686,21 @@ export class Harness {
       errors.push("instruction narrates mastery; the harness writes slots, not prose");
       return this.reject("mastery_in_prose", errors);
     }
-    if (!allowedActions(phase).includes(turn.actionKind)) {
-      errors.push(
-        `action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${allowedActions(phase).join(", ")})`,
-      );
+    // An exam before submission refuses help by mode, before phase: the tutor
+    // must not hint, reveal, diagnose or intervene while the learner answers.
+    if (this.inExamBeforeSubmission()) {
+      const forbidden = examForbidden(turn);
+      if (forbidden) {
+        errors.push(`'${forbidden}' is not allowed in an exam_simulation before submission`);
+        return this.reject("mode_forbids_action", errors);
+      }
+    }
+    const actions = allowedActions(phase, {
+      mode: this.state.mode ?? "study",
+      submitted: this.state.submittedAt !== null,
+    });
+    if (!actions.includes(turn.actionKind)) {
+      errors.push(`action '${turn.actionKind}' not authorized in phase '${phase}' (allowed: ${actions.join(", ")})`);
       return this.reject("phase_not_authorized", errors);
     }
     // A new item that can fill no slot only costs the learner time and requests
@@ -727,6 +811,19 @@ export class Harness {
       };
     } else if (turn.actionKind === "attempt" || turn.actionKind === "read" || turn.actionKind === "advance") {
       // A fresh attempt on the same item keeps the hint in force; reading resets nothing.
+    }
+    // Every help in diagnostic training is recorded, hint level and time
+    // included, so the aid the learner received is auditable (S-102).
+    if (
+      (this.state.mode ?? "study") === "diagnostic_training" &&
+      (turn.actionKind === "hint" || (phase === "Intervene" && turn.actionKind === "retry"))
+    ) {
+      this.store.appendHelpEvent({
+        sessionId: this.state.sessionId,
+        at: this.clock.now().toISOString(),
+        kind: turn.actionKind === "hint" ? "hint" : "intervene",
+        hintLevel: this.state.hintLevel,
+      });
     }
     this.state.rejectionStreak = 0;
     this.persist();

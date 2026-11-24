@@ -7,10 +7,10 @@
  * changes); otherwise the tool is looked up on PATH.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo";
+export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo" | "pdftoppm";
 
 const POPPLER_DIR_ENV = "LEARNING_OS_POPPLER_DIR";
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -66,6 +66,41 @@ export function pdfToText(pdfPath: string): string {
     throw new Error(`pdftotext falhou ao ler '${pdfPath}'${stderr ? `: ${stderr}` : ""}`);
   }
   return result.stdout;
+}
+
+/** Page count from `pdfinfo`; a missing or malformed line is an error. */
+export function pdfPageCount(pdfPath: string): number {
+  const tool = popplerTool("pdfinfo");
+  const result = spawnSync(tool, [pdfPath], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+  throwOnFailure(result, "pdfinfo", pdfPath);
+  const match = /^Pages:\s*(\d+)\s*$/m.exec(result.stdout);
+  if (!match?.[1]) {
+    throw new Error(`pdfinfo não informou o número de páginas de '${pdfPath}'`);
+  }
+  return Number(match[1]);
+}
+
+/**
+ * Renders page 1 of `pdfPath` as a PNG at `pngPath` with `pdftoppm -png -f 1
+ * -l 1 -singlefile`. The caller checks the page count first; this function
+ * never decides how many pages are acceptable.
+ */
+export function pdfFirstPageToPng(pdfPath: string, pngPath: string): void {
+  const target = pngPath.endsWith(".png") ? pngPath : `${pngPath}.png`;
+  const prefix = target.slice(0, -".png".length);
+  const tool = popplerTool("pdftoppm");
+  const result = spawnSync(tool, ["-png", "-f", "1", "-l", "1", "-singlefile", pdfPath, prefix], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+  throwOnFailure(result, "pdftoppm", pdfPath);
+  if (!existsSync(target)) {
+    throw new Error(`pdftoppm não gerou a imagem de '${pdfPath}'`);
+  }
+  if (target !== pngPath) renameSync(target, pngPath);
 }
 
 /** One raster image listed by `pdfimages -list`. */

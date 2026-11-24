@@ -1,0 +1,33 @@
+{
+  "rubricId": "writing-basic",
+  "official": false,
+  "criteria": [
+    {
+      "id": "task",
+      "title": "Tarefa",
+      "levels": [
+        { "score": 0, "descriptor": "Não responde ao que foi pedido." },
+        { "score": 1, "descriptor": "Responde em parte, com trechos vagos ou fora do tema." },
+        { "score": 2, "descriptor": "Responde ao que foi pedido, com informação suficiente." }
+      ]
+    },
+    {
+      "id": "organization",
+      "title": "Organização",
+      "levels": [
+        { "score": 0, "descriptor": "Sem ordem reconhecível." },
+        { "score": 1, "descriptor": "Ordem parcial; as ligações entre as frases são pouco claras." },
+        { "score": 2, "descriptor": "Ordem clara, com abertura, desenvolvimento e fecho." }
+      ]
+    },
+    {
+      "id": "language",
+      "title": "Língua",
+      "levels": [
+        { "score": 0, "descriptor": "Os erros impedem a compreensão." },
+        { "score": 1, "descriptor": "Erros frequentes, mas o texto continua compreensível." },
+        { "score": 2, "descriptor": "Poucos erros; vocabulário e estruturas adequados ao nível." }
+      ]
+    }
+  ]
+}

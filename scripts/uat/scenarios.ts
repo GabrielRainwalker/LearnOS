@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H7) keeps the
+ * invents a second assertion language. A `human` item (H1–H11) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H7. */
+  /** H1–H11. */
   id: string;
   title: string;
-  /** H1–H3 and H7 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H11 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The seven human items of the UAT report, scored 1–5. */
+/** The eleven human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -64,6 +64,26 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H7",
     title: "Bancada real (Kimi K3, GLM e outro) e um dia de estudo com o roteamento escolhido e o orçamento padrão",
+    requiresLive: true,
+  },
+  {
+    id: "H8",
+    title: "Síntese real e resposta manuscrita real com GPT-6.1 Sol",
+    requiresLive: true,
+  },
+  {
+    id: "H9",
+    title: "Conectar o Google Agenda, sincronizar duas vezes sem duplicar, e um dia seguindo a rotina",
+    requiresLive: true,
+  },
+  {
+    id: "H10",
+    title: "Simulado real com um banco seu e uma investigação PBL completa",
+    requiresLive: true,
+  },
+  {
+    id: "H11",
+    title: "Um dia de estudo pela UI web, visualizador fechando com a fonte e scanner com a HP PSC 1510",
     requiresLive: true,
   },
 ];
@@ -463,6 +483,279 @@ export const SCENARIOS: readonly UatScenario[] = [
       "a budgeted day: route set, study until the session budget refuses, attempt still captured, /explore, classify proposals approved into the catalog, /next starts the approved target",
     ],
     human: "H7",
+  },
+  // S-93 — V2.3.1 checklist, sections 16–17. The S-87 and S-91 proofs live in
+  // `tests/state`; `uat:auto` runs only `tests/runtime` and `tests/uat`, so
+  // their acceptance tests are re-asserted under the exact names of those specs
+  // in `tests/uat/synthesis-scan-runtime.test.ts`, as S-86 did for S-76/S-77.
+  // The two end-to-end scenarios (17.3) drive the synthesis and the scan
+  // through the Pi runtime with stub helpers; H8 stays human.
+  {
+    id: "16.1",
+    title: "16.1 Síntese em versões imutáveis; nada vira `common` sem proveniência",
+    tests: [
+      "a draft gets the next version number and never replaces an earlier version",
+      "statement support is computed by the store and is never common for single-source prose",
+    ],
+  },
+  {
+    id: "16.2",
+    title: "16.2 O helper só mantém afirmações que citam blocos reais",
+    tests: ["/synthesize stores a draft version and records usage as synthesize"],
+  },
+  {
+    id: "16.3",
+    title: "16.3 Aprovação da versão inteira; marcadas exigem `--accept-flagged`",
+    tests: [
+      "the review lists each statement with status and locators and marks flagged ones",
+      "approval without --accept-flagged is refused when a statement is flagged",
+      "a confirmed approval freezes the version; a second decision is refused",
+    ],
+  },
+  {
+    id: "16.4",
+    title: "16.4 Síntese escondida com a fonte; exposição por versão",
+    tests: [
+      "synthesis_read returns the latest approved version only, never a draft",
+      "synthesis_read is blocked and its output leaves the context when the source closes",
+      "/synthesis is refused while the source is closed",
+      "each read records the exposed version for the session",
+    ],
+  },
+  {
+    id: "17.1",
+    title: "17.1 Manuscrito guardado no perfil com hash",
+    tests: ["a png or jpg is copied into scans/ with its sha256 and detected by magic bytes"],
+  },
+  {
+    id: "17.2",
+    title: "17.2 Só a imagem vai ao helper; só o texto confirmado vira tentativa",
+    tests: [
+      "the vision request contains the image and the fixed instruction and nothing else",
+      "no attempt exists before /scan confirm",
+      "/scan confirm records exactly one attempt with the confirmed text, through the same capture as typing",
+      "/scan edit replaces the transcription that will be confirmed",
+      "/scan is refused outside a closed attempt",
+      "the transcription never appears in the model context before confirmation",
+      "with the budget spent or no vision model set, no call is made",
+    ],
+  },
+  {
+    id: "17.3",
+    title: "17.3 Síntese e manuscrito de ponta a ponta",
+    tests: [
+      "synthesis: synthesize, review, approve with --accept-flagged, read while visible, hidden after close, exposure recorded",
+      "scan: closed attempt, /scan, edit, confirm, one attempt recorded and verified",
+    ],
+    human: "H8",
+  },
+  // S-101 — V2.4 checklist, section 18. The S-94, S-97, S-98, S-99 and S-100
+  // proofs are the runtime tests next to their commands; S-95 and S-96 live in
+  // `tests/core` and `tests/calendar`, so `uat:auto` (which runs only
+  // `tests/runtime` and `tests/uat`) re-asserts their exact names in
+  // `tests/uat/routine-day-runtime.test.ts`. The routine day is its own
+  // end-to-end scenario; H9 stays human.
+  {
+    id: "18.1",
+    title: "18.1 Exceção de rotina vale só no dia",
+    tests: [
+      "/routine set and /routine exception persist and /routine shows the next slot",
+      "the widget shows the next slot and the due retrievals",
+    ],
+  },
+  {
+    id: "18.2",
+    title: "18.2 Sincronização de agenda idempotente e sem a pergunta de revisão",
+    tests: [
+      "applying the plan and planning again yields no operation",
+      "an archived entry's event is deleted and events not created by Learning_OS are never touched",
+      "the event description never contains the retrieval question",
+      "events are placed in the first routine slot on or after the due date",
+      "first sync creates the dedicated calendar and one event per entry",
+      "a second sync makes no write request",
+      "events without the Learning_OS property are never modified or deleted",
+      "no token or secret appears in stdout, stderr or thrown errors",
+    ],
+  },
+  {
+    id: "18.3",
+    title: "18.3 Lacunas de cobertura entre catálogo e corpus",
+    tests: ["/coverage --course restricts the report to the course"],
+  },
+  {
+    id: "18.4",
+    title: "18.4 Inglês: legenda e texto ocultos durante a tentativa",
+    tests: [
+      "the passage is unreadable and leaves the context during the closed attempt",
+      "a correct unaided vocabulary answer fills closed_production",
+    ],
+  },
+  {
+    id: "18.5",
+    title: "18.5 Rubrica de escrita é formativa e nunca preenche slot",
+    tests: [
+      "/rubric stores formative feedback and fills no slot",
+      "/rubric is refused during a closed attempt",
+      "the helper request contains the rubric and the learner text only",
+    ],
+  },
+  {
+    id: "18.6",
+    title: "18.6 Vídeo guarda link, intervalo e procedência; nada é baixado",
+    tests: [
+      "/video open is refused while the source is closed and opens the link with the start time otherwise",
+      "nothing is fetched from the network when adding or opening a segment",
+    ],
+  },
+  {
+    id: "18.7",
+    title: "18.7 Um dia de rotina de ponta a ponta",
+    tests: [
+      "a routine day: routine set, exception today, next slot shown, vocabulary item solved, rubric feedback formative, video refused while closed",
+    ],
+    human: "H9",
+  },
+  // S-109 — V2.5 checklist, section 19. The S-102, S-103, S-106 and S-108
+  // proofs live in `tests/core` and `tests/state`; `uat:auto` runs only
+  // `tests/runtime` and `tests/uat`, so their acceptance tests are re-asserted
+  // under the exact names of those specs in
+  // `tests/uat/exam-and-investigation-runtime.test.ts`, as S-86, S-93 and S-101
+  // did. The exam and the investigation are their own end-to-end scenarios; H10
+  // stays human.
+  {
+    id: "19.1",
+    title: "19.1 Simulado sem dica nem diagnóstico até a entrega",
+    tests: [
+      "exam_simulation refuses hint, reveal, diagnose and intervene before submission",
+      "during the simulation the tutor receives no answer content and gives no hint or diagnosis",
+    ],
+  },
+  {
+    id: "19.2",
+    title: "19.2 Treino diagnóstico registra a ajuda",
+    tests: ["diagnostic_training records every help and later attempts are aided"],
+  },
+  {
+    id: "19.3",
+    title: "19.3 Gabarito separado; questão gerada por IA marcada e à parte",
+    tests: [
+      "no answer key appears in study_status, tool results or the model context",
+      "AI-generated questions live in their own bank and are labelled",
+    ],
+  },
+  {
+    id: "19.4",
+    title: "19.4 Nota sem rubrica oficial sai formativa",
+    tests: ["a discursive answer graded with a non-official rubric is labelled formativa"],
+  },
+  {
+    id: "19.5",
+    title: "19.5 PBL grava a primeira solução antes da crítica; quatro estados",
+    tests: [
+      "a tutor critique before the first solution is refused and logged",
+      "the evaluation accepts exactly the four outcomes, inconclusiva included",
+    ],
+  },
+  {
+    id: "19.6",
+    title: "19.6 Solução prevista pela IA fora do contexto da avaliação",
+    tests: ["the model context of the evaluating turn contains no expected_solution block"],
+  },
+  {
+    id: "19.7",
+    title: "19.7 Portfólio só com contagens neutras e contestáveis",
+    tests: [
+      "/portfolio lists closed investigations with outcome and revisions",
+      "a contested count is hidden until decided and stays hidden when upheld",
+      "labels are neutral; personal judgments are refused",
+    ],
+  },
+  {
+    id: "19.8",
+    title: "19.8 Simulado e investigação de ponta a ponta",
+    tests: [
+      "exam: draw, answer without feedback, deadline, report, discursive formativa",
+      "investigation: question, first solution, critique, revision, evaluation inconclusiva, prediction hidden during evaluation",
+    ],
+    human: "H10",
+  },
+  // S-116 — trilha W, section 20. The S-110…S-115 proofs live in `tests/web`;
+  // `uat:auto` runs only `tests/runtime` and `tests/uat`, so their acceptance
+  // tests are re-asserted under the exact names of those specs in
+  // `tests/uat/web-routes.test.ts` and `tests/uat/web-day-runtime.test.ts`, as
+  // S-86, S-93, S-101 and S-109 did. Every route is audited instead of trusted;
+  // H11 stays human.
+  {
+    id: "20.1",
+    title: "20.1 Servidor só local, com token",
+    tests: [
+      "binds 127.0.0.1 only and refuses requests without the token",
+      "refuses a foreign Host header",
+      "POST /api/input reaches Pi and Pi's events arrive on /api/events",
+      "when Pi exits the stream reports pi_exit and input answers 503",
+    ],
+  },
+  {
+    id: "20.2",
+    title: "20.2 Conversa e widget no navegador",
+    tests: [
+      "message deltas accumulate into one tutor message",
+      "widget and status events replace the widget lines",
+      "message text is never interpreted as HTML",
+      "/api/widget returns the last widget lines Pi reported",
+    ],
+  },
+  {
+    id: "20.3",
+    title: "20.3 Menu e áreas só leem; ações passam pelo Pi",
+    tests: [
+      "views open the databases read-only and a write attempt throws",
+      "the library view hides synthesis text and figures while the source is closed",
+      "there is no route that changes state: every non-GET route other than /api/input answers 405",
+    ],
+  },
+  {
+    id: "20.4",
+    title: "20.4 Visualizador de PDF fecha com a fonte e não guarda cache",
+    tests: [
+      "page and figure routes answer 403 while hidden and 200 while visible",
+      "a missing or stale state file is treated as hidden",
+      "responses carry Cache-Control no-store",
+      "the render cache is deleted when the source becomes hidden",
+      "the client reducer removes every source element on a hidden visibility event",
+    ],
+  },
+  {
+    id: "20.5",
+    title: "20.5 Mapa visual igual ao `/map`",
+    tests: [
+      "a target is always placed below all its prerequisites",
+      "the layout is deterministic for the same map",
+      "nodes and marks match buildMap for the same course",
+    ],
+  },
+  {
+    id: "20.6",
+    title: "20.6 Scanner entrega no mesmo fluxo do `/scan`",
+    tests: [
+      "with LEARNING_OS_NAPS2 unset the route is absent",
+      "a scan outside a closed attempt is refused without running the scanner",
+      "a scan sends /scan with the produced file to Pi",
+      "the scanner is run with an argument array and a timeout, never through a shell",
+    ],
+  },
+  {
+    id: "20.7",
+    title: "20.7 Nenhuma rota burla o harness",
+    tests: ["every registered route is a closure-obeying GET or goes through Pi"],
+  },
+  {
+    id: "20.8",
+    title: "20.8 Um dia pela web de ponta a ponta (stub)",
+    tests: [
+      "web day: open with token, /study via input, viewer visible, /close hides it and returns 403, attempt recorded through Pi",
+    ],
+    human: "H11",
   },
   {
     id: "X.cmd",

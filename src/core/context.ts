@@ -8,7 +8,10 @@
  *
  * S-68: the hook hides by kind, so future kinds (`figure`,
  * `expected_solution`) reuse the same mechanism without touching the hook.
+ * S-107: `expected_solution` is hidden exactly while an investigation is in
+ * `evaluation`, so the turn that evaluates cannot anchor on the prediction.
  */
+import type { InvestigationPhase } from "./investigation.ts";
 import type { SourceVisibility } from "./types.ts";
 
 /** Any message that can carry tool-result details. */
@@ -19,12 +22,23 @@ export interface MessageWithDetails {
 /** Tool-result kinds the `context` hook can hide. */
 export type HiddenKind = "source" | "figure" | "expected_solution";
 
+/** What the `context` hook must know to decide which kinds to hide now. */
+export interface HiddenKindsSnapshot {
+  sourceVisibility: SourceVisibility;
+  /** Phase of the investigation open in the profile, when there is one (S-107). */
+  investigationPhase?: InvestigationPhase | null;
+}
+
 /**
  * Kinds hidden right now. "source" when visibility is hidden
- * (policy.visibilityForPhase); the others are never hidden yet.
+ * (policy.visibilityForPhase); "expected_solution" exactly while the
+ * investigation is in `evaluation` (S-107). `figure` is never hidden yet.
  */
-export function hiddenKinds(snapshot: { sourceVisibility: SourceVisibility }): ReadonlySet<HiddenKind> {
-  return snapshot.sourceVisibility === "hidden" ? new Set<HiddenKind>(["source"]) : new Set<HiddenKind>();
+export function hiddenKinds(snapshot: HiddenKindsSnapshot): ReadonlySet<HiddenKind> {
+  const kinds: HiddenKind[] = [];
+  if (snapshot.sourceVisibility === "hidden") kinds.push("source");
+  if (snapshot.investigationPhase === "evaluation") kinds.push("expected_solution");
+  return new Set(kinds);
 }
 
 /**

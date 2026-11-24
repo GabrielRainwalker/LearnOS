@@ -17,6 +17,7 @@ src/state       LearnerStore / EvidenceStore on node:sqlite             ← impo
 src/packs       DomainPack interface + packs (crystallography, …)       ← imports src/core only
 src/ingestion   source pages → verbatim spans; derived practice         ← imports src/core, src/state
 extensions/     the Pi bridge: tools, hooks, commands, widget           ← imports src/*, Pi
+web/            local web UI: Pi RPC bridge + static pages               ← imports src/* read-only, never extensions/
 skills/         Markdown the tutor reads (judgment side)                ← no code
 tests/          node:test; fixtures are data copied from V1, never code
 ```
