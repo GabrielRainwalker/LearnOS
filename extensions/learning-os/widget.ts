@@ -18,6 +18,7 @@ import { syncGaps } from "./gaps-sync.ts";
 import { routingLine } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { pendingScan } from "./vision-helper.ts";
+import { writeWebState } from "./web-state.ts";
 
 const KIND_PT_BR: Readonly<Record<string, string>> = {
   original: "original",
@@ -115,6 +116,10 @@ function weekdayOf(date: string): Weekday {
 
 /** Push the status line and the panel; a no-op without UI. */
 export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  // S-113: the web server lives in another process; every refresh publishes the
+  // harness visibility it may serve source material under. It runs without a UI,
+  // and before anything that could throw, so closure is never missed.
+  writeWebState(rt);
   // S-72: every refresh follows an attempt, a command or the session start, so
   // this is where the gap log is brought up to date. It appends only openings.
   const gaps = syncGaps(rt);

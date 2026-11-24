@@ -12,6 +12,8 @@ const MAX_TOASTS = 5;
 /**
  * @typedef {{ role: string, text: string, streaming: boolean }} ViewMessage
  * @typedef {{ id: number, message: string, type: string }} Toast
+ * @typedef {{ kind: "page", sourceId: string, page: number, src: string }
+ *   | { kind: "figure", assetId: string, src: string }} SourceElement
  * @typedef {{
  *   messages: ViewMessage[],
  *   widget: string[],
@@ -19,13 +21,15 @@ const MAX_TOASTS = 5;
  *   toasts: Toast[],
  *   nextToastId: number,
  *   piExited: boolean,
+ *   sourceVisibility: "visible" | "hidden",
+ *   sourceElements: SourceElement[],
  * }} ViewState
  * @typedef {{ type: "paragraph", text: string }
  *   | { type: "code", text: string }
  *   | { type: "list", ordered: boolean, items: string[] }} MarkdownBlock
  */
 
-/** A fresh, empty view model. */
+/** A fresh, empty view model. Source material starts hidden until the server says otherwise. */
 export function initialState() {
   return {
     messages: [],
@@ -34,6 +38,8 @@ export function initialState() {
     toasts: [],
     nextToastId: 1,
     piExited: false,
+    sourceVisibility: "hidden",
+    sourceElements: [],
   };
 }
 
@@ -49,8 +55,13 @@ export function reduce(state, event) {
       return endMessage(state, event.message);
     case "extension_ui_request":
       return applyExtensionUi(state, event);
+    case "visibility":
+      return applyVisibility(state, event.sourceVisibility);
+    case "source":
+      return addSourceElements(state, event.elements);
     case "pi_exit":
-      return { ...state, piExited: true };
+      // Pi exiting also revokes what it was showing.
+      return { ...state, piExited: true, sourceVisibility: "hidden", sourceElements: [] };
     default:
       return state;
   }
@@ -165,6 +176,33 @@ function applyExtensionUi(state, event) {
     };
   }
   return state;
+}
+
+/**
+ * S-113: the server is the only authority on visibility. A hidden event clears
+ * every source element in the same reduction, so no image or page survives in
+ * the view model (and therefore none survives in the DOM).
+ */
+function applyVisibility(state, visibility) {
+  if (visibility !== "visible") {
+    return { ...state, sourceVisibility: "hidden", sourceElements: [] };
+  }
+  return { ...state, sourceVisibility: "visible" };
+}
+
+function isSourceElement(element) {
+  return (
+    element !== null &&
+    typeof element === "object" &&
+    typeof element.src === "string" &&
+    (element.kind === "page" || element.kind === "figure")
+  );
+}
+
+function addSourceElements(state, elements) {
+  if (!Array.isArray(elements)) return state;
+  const accepted = elements.filter(isSourceElement);
+  return accepted.length === 0 ? state : { ...state, sourceElements: [...state.sourceElements, ...accepted] };
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
@@ -298,9 +336,65 @@ function boot() {
     return;
   }
 
+  // S-113: index.html is fixed, so the viewer owns a section it creates itself.
+  let viewer = document.getElementById("source-viewer");
+  if (viewer === null) {
+    viewer = document.createElement("section");
+    viewer.id = "source-viewer";
+    viewer.className = "viewer";
+    viewer.setAttribute("aria-label", "fonte");
+    document.querySelector("main")?.append(viewer);
+  }
+
   const setConnection = (text) => {
     connection.textContent = text;
   };
+
+  /** Every source URL carries the session token; none is an in-memory object URL. */
+  const sourceUrl = (path) => `${path}?t=${encodeURIComponent(token)}`;
+
+  const renderSources = () => {
+    if (viewer === null) return;
+    viewer.replaceChildren();
+    const elements = state.sourceVisibility === "visible" ? state.sourceElements : [];
+    viewer.hidden = elements.length === 0;
+    for (const source of elements) {
+      const image = document.createElement("img");
+      image.className = "source-element";
+      image.src = source.src;
+      image.alt = source.kind === "page" ? `página ${source.page} de ${source.sourceId}` : `figura ${source.assetId}`;
+      image.loading = "eager";
+      image.decoding = "sync";
+      image.addEventListener("error", () => {
+        // A 403 means the harness closed the source between the event and the load.
+        image.remove();
+      });
+      viewer.append(image);
+    }
+  };
+
+  // The viewer follows the page URL (`?source=<id>&page=<n>` or `?figure=<id>`).
+  const params = new URL(window.location.href).searchParams;
+  const requestedSources = [];
+  const requestedSource = params.get("source");
+  if (requestedSource !== null && requestedSource.length > 0) {
+    const requestedPage = Number(params.get("page") ?? "1");
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    requestedSources.push({
+      kind: "page",
+      sourceId: requestedSource,
+      page,
+      src: sourceUrl(`/api/source/${encodeURIComponent(requestedSource)}/page/${page}.png`),
+    });
+  }
+  const requestedFigure = params.get("figure");
+  if (requestedFigure !== null && requestedFigure.length > 0) {
+    requestedSources.push({
+      kind: "figure",
+      assetId: requestedFigure,
+      src: sourceUrl(`/api/figure/${encodeURIComponent(requestedFigure)}`),
+    });
+  }
 
   const messageElement = (message) => {
     const element = document.createElement("article");
@@ -373,6 +467,7 @@ function boot() {
     renderConversation();
     renderWidget();
     renderToasts();
+    renderSources();
   };
 
   const notifyLocally = (message, type) => {
@@ -437,6 +532,19 @@ function boot() {
     }
     state = reduce(state, record);
     render();
+  });
+  stream.addEventListener("visibility", (message) => {
+    let payload;
+    try {
+      payload = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    state = reduce(state, { type: "visibility", sourceVisibility: payload.sourceVisibility });
+    if (state.sourceVisibility === "visible" && requestedSources.length > 0 && state.sourceElements.length === 0) {
+      state = reduce(state, { type: "source", elements: requestedSources });
+    }
+    renderSources();
   });
   stream.addEventListener("pi_exit", () => {
     stream.close();

@@ -9,23 +9,39 @@
  *
  * Routes in this spec:
  * - POST /api/input  {text} -> RPC prompt, 202/503;
- * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`);
+ * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
+ *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
+ * - GET  /api/source/<sourceId>/page/<n>.png -> rendered page, only while visible (S-113);
+ * - GET  /api/figure/<assetId>               -> original figure, only while visible (S-113);
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * No runtime dependency: node builtins only.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, resolve, sep } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { resolveDataDir } from "../src/state/data-dir.ts";
+import { activeProfile, profilePaths } from "../src/state/profiles.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
+import { PageRenderCache } from "./render.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
 const DEFAULT_WORKSPACE = "examples/learner-workspace";
+
+/** S-113: the harness publishes its state here, inside the active profile. */
+export const WEB_STATE_FILE = ".web-state.json";
+/** A state file older than this is hidden, even if it says otherwise. */
+export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
+
+const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
+const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
@@ -38,6 +54,26 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".woff2": "font/woff2",
 };
 
+const FIGURE_TYPES: Readonly<Record<string, string>> = {
+  ".gif": "image/gif",
+  ".jpeg": "image/jpeg",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+};
+
+export type SourceVisibility = "visible" | "hidden";
+
+/** Shape of `.web-state.json` (S-113). Missing fields make the gate fail closed. */
+export interface WebState {
+  phase: string | null;
+  sourceVisibility: SourceVisibility;
+  sessionId: string | null;
+  targetId: string | null;
+  updatedAt: string;
+}
+
 export interface WebServerOptions {
   /** TCP port; 0 (the default) asks the kernel for a random free port. */
   port?: number | undefined;
@@ -45,6 +81,8 @@ export interface WebServerOptions {
   workspace?: string | undefined;
   /** Static root, defaults to `web/public/` next to this file. */
   publicDir?: string | undefined;
+  /** Profile directory holding `.web-state.json`; defaults to the active profile. */
+  profileDir?: string | undefined;
   /** Pi executable; defaults to `LEARNING_OS_PI_BIN` or `pi`. */
   piBin?: string | undefined;
   /** Environment for Pi; defaults to `process.env`, keys included. */
@@ -163,21 +201,152 @@ async function serveStatic(
   else res.end(content);
 }
 
+/** The profile directory when the caller does not pass one (`LEARNING_OS_PROFILE_DIR` wins). */
+export function activeProfileDir(env: NodeJS.ProcessEnv = process.env): string {
+  const pinned = env["LEARNING_OS_PROFILE_DIR"]?.trim();
+  if (pinned) return resolve(pinned);
+  const dataDir = resolveDataDir(env);
+  return profilePaths(dataDir, activeProfile(dataDir)).dir;
+}
+
+/** Parses `.web-state.json`; anything unexpected counts as absent (hidden). */
+export function parseWebState(text: string): WebState | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const visibility = record["sourceVisibility"];
+  const updatedAt = record["updatedAt"];
+  if (visibility !== "visible" && visibility !== "hidden") return null;
+  if (typeof updatedAt !== "string" || Number.isNaN(Date.parse(updatedAt))) return null;
+  return {
+    phase: typeof record["phase"] === "string" ? record["phase"] : null,
+    sourceVisibility: visibility,
+    sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : null,
+    targetId: typeof record["targetId"] === "string" ? record["targetId"] : null,
+    updatedAt,
+  };
+}
+
+/**
+ * The decision for one request. A missing state, no session, `hidden`, or a file
+ * older than ten minutes all answer `hidden`: the gate fails closed.
+ */
+export function visibilityOf(state: WebState | null, now: number = Date.now()): SourceVisibility {
+  if (state === null) return "hidden";
+  if (state.sourceVisibility !== "visible") return "hidden";
+  if (state.sessionId === null) return "hidden";
+  const updated = Date.parse(state.updatedAt);
+  if (!Number.isFinite(updated) || now - updated > WEB_STATE_STALE_MS) return "hidden";
+  return "visible";
+}
+
+/** One URL path segment after decoding; null for anything that could escape a folder. */
+function safeSegment(value: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+  if (decoded.length === 0 || decoded.includes("\0") || decoded.includes("/") || decoded.includes("\\")) return null;
+  if (decoded === "." || decoded === "..") return null;
+  return decoded;
+}
+
+/** The file of one asset from the profile's evidence database, if it is under `figuresDir`. */
+function figureFile(evidenceDb: string, figuresDir: string, assetId: string): string | null {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(evidenceDb, { readOnly: true });
+    const row = db.prepare("SELECT file FROM assets WHERE asset_id = ?").get(assetId) as
+      | Record<string, unknown>
+      | undefined;
+    const relative = row?.["file"];
+    if (typeof relative !== "string" || relative.length === 0) return null;
+    const candidate = resolve(figuresDir, relative);
+    if (candidate !== figuresDir && !candidate.startsWith(figuresDir + sep)) return null;
+    return candidate;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+async function sendFile(res: ServerResponse, path: string, contentType: string): Promise<void> {
+  let content: Buffer;
+  try {
+    content = await readFile(path);
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  res.writeHead(200, {
+    "Cache-Control": "no-store",
+    "Content-Length": content.length,
+    "Content-Type": contentType,
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(content);
+}
+
 export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
   const workspace = resolve(options.workspace ?? DEFAULT_WORKSPACE);
   const publicDir = resolve(options.publicDir ?? defaultPublicDir());
   const requestedPort = options.port ?? 0;
   const token = randomBytes(32).toString("hex");
   const sseClients = new Set<ServerResponse>();
+  const env = options.env ?? process.env;
+  const profileDir = resolve(options.profileDir ?? activeProfileDir(env));
+  const stateFile = join(profileDir, WEB_STATE_FILE);
+  const sourcesDir = join(profileDir, "sources");
+  const figuresDir = join(profileDir, "figures");
+  const evidenceDb = join(profileDir, "evidence.sqlite");
+  const renders = new PageRenderCache(token);
 
   const pi = new PiRpc({
     workspace,
     bin: options.piBin,
-    env: options.env,
+    env,
   });
 
   let boundPort = requestedPort;
   let closing = false;
+  let lastVisibility: SourceVisibility = "hidden";
+
+  const readState = async (): Promise<WebState | null> => {
+    try {
+      return parseWebState(await readFile(stateFile, "utf8"));
+    } catch {
+      return null;
+    }
+  };
+
+  /** Broadcaster for `event: visibility`; hidden revokes every rendered page. */
+  const announce = (visibility: SourceVisibility): void => {
+    if (visibility === lastVisibility) return;
+    lastVisibility = visibility;
+    if (visibility === "hidden") renders.wipe();
+    for (const client of sseClients) writeSse(client, "visibility", { sourceVisibility: visibility });
+  };
+
+  // The extension runs in another process; polling is how the server notices a
+  // flip even when the browser makes no request. The timestamp is unref'd so
+  // tests and the CLI can exit without waiting for it.
+  const poll = setInterval(() => {
+    if (closing) return;
+    void readState()
+      .then((state) => {
+        if (!closing) announce(visibilityOf(state));
+      })
+      .catch(() => undefined);
+  }, 500);
+  poll.unref();
   // S-111: the last widget panel and status line the extension pushed through
   // Pi's RPC extension-UI subprotocol. The browser asks for it when it opens or
   // reconnects, so it does not have to replay the event stream.
@@ -210,7 +379,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     sseClients.clear();
   });
 
-  const openEvents = (req: IncomingMessage, res: ServerResponse): void => {
+  const openEvents = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     res.writeHead(200, {
       "Cache-Control": "no-store",
       Connection: "keep-alive",
@@ -224,6 +393,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       return;
     }
     sseClients.add(res);
+    const visibility = visibilityOf(await readState());
+    writeSse(res, "visibility", { sourceVisibility: visibility });
+    announce(visibility);
     const remove = (): void => {
       sseClients.delete(res);
     };
@@ -266,6 +438,60 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     }
   };
 
+  /**
+   * S-113: every request for source material reads `.web-state.json` again.
+   * There is deliberately no remembered decision: a state file written a moment
+   * ago by the extension applies to the very next request.
+   */
+  const requireVisible = async (res: ServerResponse): Promise<boolean> => {
+    const visibility = visibilityOf(await readState());
+    announce(visibility);
+    if (visibility === "visible") return true;
+    renders.wipe();
+    sendJson(res, 403, { error: "source is hidden" });
+    return false;
+  };
+
+  const servePage = async (res: ServerResponse, sourceId: string, page: number): Promise<void> => {
+    if (!(await requireVisible(res))) return;
+    const pdfPath = join(sourcesDir, sourceId, "original.pdf");
+    if (!existsSync(pdfPath)) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    let rendered: string | null;
+    try {
+      rendered = renders.render(pdfPath, page);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "page rendering failed";
+      sendJson(res, 500, { error: message });
+      return;
+    }
+    if (rendered === null) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    await sendFile(res, rendered, "image/png");
+  };
+
+  const serveFigure = async (res: ServerResponse, assetId: string): Promise<void> => {
+    if (!(await requireVisible(res))) return;
+    const file = figureFile(evidenceDb, figuresDir, assetId);
+    if (file === null) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    const contentType = FIGURE_TYPES[extname(file).toLowerCase()];
+    if (contentType === undefined) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    await sendFile(res, file, contentType);
+  };
+
+  // Seed the SSE side with the state at startup; requests still re-read it.
+  lastVisibility = visibilityOf(await readState());
+
   const server = createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", `http://${LOOPBACK}:${boundPort}`);
@@ -279,11 +505,32 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
 
       if (req.method === "GET" && url.pathname === "/api/events") {
-        openEvents(req, res);
+        await openEvents(req, res);
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/widget") {
         sendJson(res, 200, { widget: widgetLines, status: statusText });
+        return;
+      }
+      const pageMatch = PAGE_ROUTE.exec(url.pathname);
+      if (req.method === "GET" && pageMatch !== null) {
+        const sourceId = safeSegment(pageMatch[1] ?? "");
+        const page = Number(pageMatch[2]);
+        if (sourceId === null || !Number.isSafeInteger(page) || page < 1) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        await servePage(res, sourceId, page);
+        return;
+      }
+      const figureMatch = FIGURE_ROUTE.exec(url.pathname);
+      if (req.method === "GET" && figureMatch !== null) {
+        const assetId = safeSegment(figureMatch[1] ?? "");
+        if (assetId === null) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        await serveFigure(res, assetId);
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/input") {
@@ -316,6 +563,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   } catch (error) {
     removeEvent();
     removeExit();
+    clearInterval(poll);
+    renders.wipe();
     await pi.dispose();
     throw error;
   }
@@ -328,8 +577,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const close = async (): Promise<void> => {
     if (closing) return;
     closing = true;
+    clearInterval(poll);
     removeEvent();
     removeExit();
+    renders.wipe();
     for (const client of sseClients) client.end();
     sseClients.clear();
     const closed = new Promise<void>((resolveClose) => {
