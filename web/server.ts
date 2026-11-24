@@ -10,6 +10,7 @@
  * Routes in this spec:
  * - POST /api/input  {text} -> RPC prompt, 202/503;
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`);
+ * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * No runtime dependency: node builtins only.
@@ -177,8 +178,28 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
   let boundPort = requestedPort;
   let closing = false;
+  // S-111: the last widget panel and status line the extension pushed through
+  // Pi's RPC extension-UI subprotocol. The browser asks for it when it opens or
+  // reconnects, so it does not have to replay the event stream.
+  let widgetLines: string[] = [];
+  let statusText: string | null = null;
+
+  const trackExtensionUi = (record: PiRecord): void => {
+    if (record["type"] !== "extension_ui_request") return;
+    const method = record["method"];
+    if (method === "setWidget") {
+      const lines = record["widgetLines"];
+      widgetLines = Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
+      return;
+    }
+    if (method === "setStatus") {
+      const text = record["statusText"];
+      statusText = typeof text === "string" && text.length > 0 ? text : null;
+    }
+  };
 
   const removeEvent = pi.onEvent((record: PiRecord) => {
+    trackExtensionUi(record);
     for (const client of sseClients) writeSse(client, "pi", record);
   });
   const removeExit = pi.onExit(() => {
@@ -259,6 +280,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
       if (req.method === "GET" && url.pathname === "/api/events") {
         openEvents(req, res);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/widget") {
+        sendJson(res, 200, { widget: widgetLines, status: statusText });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/input") {

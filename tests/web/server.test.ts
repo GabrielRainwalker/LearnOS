@@ -42,6 +42,24 @@ function handle(line) {
     );
     return;
   }
+  if (command.message === "widget") {
+    write({
+      type: "extension_ui_request",
+      id: "ui-widget",
+      method: "setWidget",
+      widgetKey: "learning-os",
+      widgetLines: ["NOW   Bragg", "GAP   —", "orçamento: US$ 0,00 / US$ 0,50 sessão"],
+    });
+    write({
+      type: "extension_ui_request",
+      id: "ui-status",
+      method: "setStatus",
+      statusKey: "learning-os",
+      statusText: "fase=explain · fonte=hidden · hint=none · slots=0/3",
+    });
+    write({ id: command.id, type: "response", command: "prompt", success: true, data: { disposition: "started" } });
+    return;
+  }
   write({ type: "fake_prompt", command });
   write({ id: command.id, type: "response", command: "prompt", success: true, data: { disposition: "started" } });
 }
@@ -277,6 +295,32 @@ describe("S-110 — local web server", () => {
       assert.equal(payload.command?.type, "prompt");
       assert.equal(payload.command?.message, "olá tutor /study bragg");
       assert.equal(typeof payload.command?.id, "string");
+    } finally {
+      stream.close();
+      await running.close();
+    }
+  });
+
+  it("/api/widget returns the last widget lines Pi reported", async () => {
+    const running = await start();
+    const stream = await openEvents(originOf(running), running.token);
+    try {
+      const accepted = await jsonRequest(originOf(running), "/api/input", {
+        method: "POST",
+        token: running.token,
+        body: { text: "widget" },
+      });
+      assert.equal(accepted.status, 202);
+
+      // Pi wrote both extension-UI records before the prompt response. Waiting
+      // for both `pi` frames proves the server has already seen them.
+      await stream.waitFor("pi");
+      await stream.waitFor("pi");
+
+      const snapshot = await jsonRequest(originOf(running), "/api/widget", { token: running.token });
+      assert.equal(snapshot.status, 200);
+      assert.deepEqual(snapshot.body["widget"], ["NOW   Bragg", "GAP   —", "orçamento: US$ 0,00 / US$ 0,50 sessão"]);
+      assert.equal(snapshot.body["status"], "fase=explain · fonte=hidden · hint=none · slots=0/3");
     } finally {
       stream.close();
       await running.close();

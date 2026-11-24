@@ -3,110 +3,48 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Learning_OS — web (placeholder)</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        font-family: ui-sans-serif, system-ui, sans-serif;
-      }
-      body {
-        margin: 0 auto;
-        max-width: 60rem;
-        padding: 1rem;
-      }
-      h1 {
-        font-size: 1.1rem;
-      }
-      form {
-        display: flex;
-        gap: 0.5rem;
-        margin: 1rem 0;
-      }
-      input {
-        flex: 1;
-        font: inherit;
-        padding: 0.5rem;
-      }
-      pre {
-        background: color-mix(in srgb, currentColor 8%, transparent);
-        border-radius: 0.4rem;
-        min-height: 12rem;
-        overflow: auto;
-        padding: 0.75rem;
-        white-space: pre-wrap;
-        word-break: break-word;
-      }
-      .muted {
-        opacity: 0.7;
-      }
-    </style>
+    <title>Learning_OS — web</title>
   </head>
   <body>
-    <h1>Learning_OS — placeholder (S-110)</h1>
-    <p class="muted">
-      This page only proves the bridge: events from Pi in RPC mode appear below, and the input sends
-      <code>POST /api/input</code>. The conversation UI arrives in S-111.
-    </p>
-    <form id="input-form">
-      <input id="text" autocomplete="off" placeholder="Mensagem ou comando (/study …)" />
-      <button type="submit">Enviar</button>
-    </form>
-    <p id="status" class="muted">connecting…</p>
-    <pre id="events"></pre>
-    <script>
+    <header>
+      <h1>Learning_OS</h1>
+      <span id="connection" aria-live="polite">conectando…</span>
+    </header>
+
+    <main>
+      <section id="conversation" aria-label="conversa" aria-live="polite"></section>
+      <aside>
+        <section class="widget" aria-label="estado do Learning_OS">
+          <h2>Learning_OS</h2>
+          <div id="widget"></div>
+        </section>
+        <div id="toasts" aria-live="assertive"></div>
+      </aside>
+    </main>
+
+    <footer>
+      <form id="input-form">
+        <textarea
+          id="text"
+          rows="3"
+          autocomplete="off"
+          placeholder="Mensagem ou comando (/study …)"
+        ></textarea>
+        <button type="submit">Enviar</button>
+      </form>
+      <p class="hint">Enter envia · Shift+Enter quebra a linha · comandos começam com /</p>
+    </footer>
+
+    <script type="module">
+      // Static assets need the same session token as the page (S-110).
       const token = new URL(window.location.href).searchParams.get("t") ?? "";
-      const events = document.getElementById("events");
-      const status = document.getElementById("status");
-
-      function print(label, payload) {
-        const line = document.createElement("div");
-        line.textContent = `${label} ${JSON.stringify(payload)}`;
-        events.append(line);
-      }
-
-      const stream = new EventSource(`/api/events?t=${encodeURIComponent(token)}`);
-      stream.addEventListener("open", () => {
-        status.textContent = "conectado";
-      });
-      stream.addEventListener("pi", (message) => {
-        let payload;
-        try {
-          payload = JSON.parse(message.data);
-        } catch {
-          payload = message.data;
-        }
-        print("pi", payload);
-      });
-      stream.addEventListener("pi_exit", () => {
-        status.textContent = "Pi encerrou";
-        print("pi_exit", {});
-        stream.close();
-      });
-      stream.addEventListener("error", () => {
-        status.textContent = "reconectando…";
-      });
-
-      document.getElementById("input-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const field = document.getElementById("text");
-        const text = field.value;
-        if (!text.trim()) return;
-        field.value = "";
-        try {
-          const response = await fetch("/api/input", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Learning-OS-Token": token,
-            },
-            body: JSON.stringify({ text }),
-          });
-          const body = await response.json();
-          print(`input ${response.status}`, body);
-          if (response.status === 503) stream.close();
-        } catch (error) {
-          print("input error", String(error));
-        }
+      const suffix = token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
+      const stylesheet = document.createElement("link");
+      stylesheet.rel = "stylesheet";
+      stylesheet.href = `./app.css${suffix}`;
+      document.head.append(stylesheet);
+      await import(`./app.js${suffix}`).catch((error) => {
+        document.getElementById("connection").textContent = `falha ao carregar a página: ${String(error)}`;
       });
     </script>
   </body>
