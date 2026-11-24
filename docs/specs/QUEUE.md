@@ -106,7 +106,7 @@
 | S-109 | V2.5 in `uat:auto`: scenarios 19.x and human item H10 | done | S-101, S-104, S-105, S-107, S-108 | false |
 | S-110 | Local web server: `127.0.0.1` only, a session token, and a bridge to Pi in RPC mode | done | S-109 | false |
 | S-111 | Web conversation and widget: messages, input, slash commands and the harness state | done | S-110 | true |
-| S-112 | Web menu and areas: disciplines, courses, library and progress | pending | S-111 | true |
+| S-112 | Web menu and areas: disciplines, courses, library and progress | running | S-111 | true |
 | S-113 | Web PDF page and figure viewer that obeys the harness; closure revokes | pending | S-111 | true |
 | S-114 | Visual map: the prerequisite tree as SVG | pending | S-112 | true |
 | S-115 | Scanner service (Windows, NAPS2 CLI): a scanned page enters the same `/scan` flow | pending | S-111 | true |
