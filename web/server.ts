@@ -18,6 +18,7 @@
  * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
  *                       closed attempt awaiting production (S-115);
  * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
+ * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * Only `POST /api/input` reaches Pi; every other non-GET method answers 405.
@@ -33,14 +34,17 @@ import { extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { buildMap, type MapMark, type MapNode } from "../src/core/map.ts";
 import { isProductionPhase } from "../src/core/policy.ts";
 import type { Phase } from "../src/core/types.ts";
+import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
-import { activeProfile, profilePaths } from "../src/state/profiles.ts";
+import { activeProfile, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import { layoutMap, type MapLayout } from "./map-layout.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
-import { isViewArea, loadView } from "./views.ts";
+import { type DisciplinesView, isViewArea, loadView, type ViewAction } from "./views.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
@@ -214,6 +218,52 @@ export function activeProfileDir(env: NodeJS.ProcessEnv = process.env): string {
   if (pinned) return resolve(pinned);
   const dataDir = resolveDataDir(env);
   return profilePaths(dataDir, activeProfile(dataDir)).dir;
+}
+
+/**
+ * S-114: the visual map of one course. `tree` is exactly `buildMap`'s output
+ * (S-71), so the drawing cannot disagree with `/map` in the TUI; `layout` only
+ * places those nodes and edges. Marks come from the same read-only view the
+ * Disciplinas area uses.
+ */
+export interface MapView {
+  area: "map";
+  courseId: string;
+  title: string;
+  discipline: string;
+  tree: MapNode[];
+  layout: MapLayout;
+  actions: ViewAction[];
+}
+
+/** The map of a course, or `null` when the catalog has no such course. */
+export function loadMapView(paths: ProfilePaths, courseId: string, catalog?: CatalogSet): MapView | null {
+  const set = catalog ?? loadCatalogSet(paths.catalogDir);
+  const course = set.courses.find((candidate) => candidate.courseId === courseId);
+  if (course === undefined) return null;
+
+  const disciplines = loadView(paths, "disciplines", { catalog: set }) as DisciplinesView;
+  const marks = new Map<string, MapMark>();
+  for (const group of disciplines.disciplines) {
+    for (const line of group.targets) marks.set(line.targetId, line.mark);
+  }
+
+  const byId = new Map(set.targets.map((target) => [target.targetId, target]));
+  const selection = course.targets.flatMap((targetId) => {
+    const target = byId.get(targetId);
+    return target === undefined ? [] : [target];
+  });
+  const tree = buildMap(selection, marks);
+
+  return {
+    area: "map",
+    courseId: course.courseId,
+    title: course.title,
+    discipline: course.discipline,
+    tree,
+    layout: layoutMap(tree),
+    actions: [{ label: "mapa textual", command: `/map --course ${course.courseId}` }],
+  };
 }
 
 /** Parses `.web-state.json`; anything unexpected counts as absent (hidden). */
@@ -622,6 +672,26 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "POST" && url.pathname === "/api/input") {
         await handleInput(req, res);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/view/map") {
+        const courseId = url.searchParams.get("course");
+        if (courseId === null || courseId.trim().length === 0) {
+          sendJson(res, 400, { error: "course is required" });
+          return;
+        }
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          const view = loadMapView(profile, courseId);
+          if (view === null) {
+            sendJson(res, 404, { error: `unknown course '${courseId}'` });
+            return;
+          }
+          sendJson(res, 200, view);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
         return;
       }
       if (req.method === "GET" && url.pathname.startsWith("/api/view/")) {
