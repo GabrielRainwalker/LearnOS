@@ -111,6 +111,7 @@
 | S-114 | Visual map: the prerequisite tree as SVG | done | S-112 | true |
 | S-115 | Scanner service (Windows, NAPS2 CLI): a scanned page enters the same `/scan` flow | done | S-111 | true |
 | S-116 | Trilha W in `uat:auto`: scenarios 20.x ("no route bypasses the harness") and human item H11 | done | S-109, S-113, S-114, S-115 | false |
+| S-118 | `npm run web` starts Pi on Windows | pending | — | true |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
