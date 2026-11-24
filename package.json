@@ -28,6 +28,7 @@
     "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
     "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
+    "web": "node --import tsx web/server.ts",
     "format": "biome format --write .",
     "lint": "biome ci .",
     "queue": "node --import tsx scripts/scheduler.ts",
