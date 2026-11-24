@@ -504,6 +504,54 @@ function boot() {
     }
   };
 
+  // S-115: scanning is optional. The server answers 404 while LEARNING_OS_NAPS2
+  // is unset, and the button stays hidden. A click is the only action that runs
+  // the scanner; the server still gates it on the harness awaiting a production.
+  const scanButton = document.createElement("button");
+  scanButton.type = "button";
+  scanButton.className = "scan";
+  scanButton.textContent = "Digitalizar";
+  scanButton.hidden = true;
+  form.append(scanButton);
+
+  const scan = async () => {
+    scanButton.disabled = true;
+    try {
+      const response = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        const detail =
+          body !== null && typeof body === "object" && typeof body.error === "string"
+            ? body.error
+            : `digitalização ${response.status}`;
+        if (response.status === 503) setConnection("Pi encerrou");
+        notifyLocally(detail, "error");
+        return;
+      }
+      notifyLocally("página digitalizada; confira a transcrição e confirme com /scan confirm", "info");
+    } catch (error) {
+      notifyLocally(`falha ao digitalizar: ${String(error)}`, "error");
+    } finally {
+      scanButton.disabled = false;
+    }
+  };
+
+  scanButton.addEventListener("click", () => {
+    void scan();
+  });
+
+  const loadScanner = async () => {
+    try {
+      const response = await fetch("/api/scan", { headers: { "X-Learning-OS-Token": token } });
+      scanButton.hidden = !response.ok;
+    } catch {
+      scanButton.hidden = true;
+    }
+  };
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = field.value;
@@ -579,6 +627,7 @@ function boot() {
   setConnection("conectando…");
   render();
   void loadWidget();
+  void loadScanner();
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
