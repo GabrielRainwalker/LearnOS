@@ -103,7 +103,7 @@
 | S-106 | Investigation (PBL): first solution recorded before any critique; four-state evaluation | done | S-102, S-117 | true |
 | S-107 | The AI-predicted solution never reaches the evaluating turn | done | S-106, S-117 | true |
 | S-108 | Portfolio and reasoning profile: counts of observed habits, nothing more | done | S-106, S-117 | true |
-| S-109 | V2.5 in `uat:auto`: scenarios 19.x and human item H10 | review | S-101, S-104, S-105, S-107, S-108 | false |
+| S-109 | V2.5 in `uat:auto`: scenarios 19.x and human item H10 | done | S-101, S-104, S-105, S-107, S-108 | false |
 | S-110 | Local web server: `127.0.0.1` only, a session token, and a bridge to Pi in RPC mode | pending | S-109 | false |
 | S-111 | Web conversation and widget: messages, input, slash commands and the harness state | pending | S-110 | true |
 | S-112 | Web menu and areas: disciplines, courses, library and progress | pending | S-111 | true |
