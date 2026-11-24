@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H9) keeps the
+ * invents a second assertion language. A `human` item (H1–H10) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H9. */
+  /** H1–H10. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H9 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H10 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The nine human items of the UAT report, scored 1–5. */
+/** The ten human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -74,6 +74,11 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H9",
     title: "Conectar o Google Agenda, sincronizar duas vezes sem duplicar, e um dia seguindo a rotina",
+    requiresLive: true,
+  },
+  {
+    id: "H10",
+    title: "Simulado real com um banco seu e uma investigação PBL completa",
     requiresLive: true,
   },
 ];
@@ -604,6 +609,70 @@ export const SCENARIOS: readonly UatScenario[] = [
       "a routine day: routine set, exception today, next slot shown, vocabulary item solved, rubric feedback formative, video refused while closed",
     ],
     human: "H9",
+  },
+  // S-109 — V2.5 checklist, section 19. The S-102, S-103, S-106 and S-108
+  // proofs live in `tests/core` and `tests/state`; `uat:auto` runs only
+  // `tests/runtime` and `tests/uat`, so their acceptance tests are re-asserted
+  // under the exact names of those specs in
+  // `tests/uat/exam-and-investigation-runtime.test.ts`, as S-86, S-93 and S-101
+  // did. The exam and the investigation are their own end-to-end scenarios; H10
+  // stays human.
+  {
+    id: "19.1",
+    title: "19.1 Simulado sem dica nem diagnóstico até a entrega",
+    tests: [
+      "exam_simulation refuses hint, reveal, diagnose and intervene before submission",
+      "during the simulation the tutor receives no answer content and gives no hint or diagnosis",
+    ],
+  },
+  {
+    id: "19.2",
+    title: "19.2 Treino diagnóstico registra a ajuda",
+    tests: ["diagnostic_training records every help and later attempts are aided"],
+  },
+  {
+    id: "19.3",
+    title: "19.3 Gabarito separado; questão gerada por IA marcada e à parte",
+    tests: [
+      "no answer key appears in study_status, tool results or the model context",
+      "AI-generated questions live in their own bank and are labelled",
+    ],
+  },
+  {
+    id: "19.4",
+    title: "19.4 Nota sem rubrica oficial sai formativa",
+    tests: ["a discursive answer graded with a non-official rubric is labelled formativa"],
+  },
+  {
+    id: "19.5",
+    title: "19.5 PBL grava a primeira solução antes da crítica; quatro estados",
+    tests: [
+      "a tutor critique before the first solution is refused and logged",
+      "the evaluation accepts exactly the four outcomes, inconclusiva included",
+    ],
+  },
+  {
+    id: "19.6",
+    title: "19.6 Solução prevista pela IA fora do contexto da avaliação",
+    tests: ["the model context of the evaluating turn contains no expected_solution block"],
+  },
+  {
+    id: "19.7",
+    title: "19.7 Portfólio só com contagens neutras e contestáveis",
+    tests: [
+      "/portfolio lists closed investigations with outcome and revisions",
+      "a contested count is hidden until decided and stays hidden when upheld",
+      "labels are neutral; personal judgments are refused",
+    ],
+  },
+  {
+    id: "19.8",
+    title: "19.8 Simulado e investigação de ponta a ponta",
+    tests: [
+      "exam: draw, answer without feedback, deadline, report, discursive formativa",
+      "investigation: question, first solution, critique, revision, evaluation inconclusiva, prediction hidden during evaluation",
+    ],
+    human: "H10",
   },
   {
     id: "X.cmd",
