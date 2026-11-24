@@ -108,7 +108,7 @@
 | S-111 | Web conversation and widget: messages, input, slash commands and the harness state | done | S-110 | true |
 | S-112 | Web menu and areas: disciplines, courses, library and progress | done | S-111 | true |
 | S-113 | Web PDF page and figure viewer that obeys the harness; closure revokes | done | S-111 | true |
-| S-114 | Visual map: the prerequisite tree as SVG | pending | S-112 | true |
+| S-114 | Visual map: the prerequisite tree as SVG | running | S-112 | true |
 | S-115 | Scanner service (Windows, NAPS2 CLI): a scanned page enters the same `/scan` flow | done | S-111 | true |
 | S-116 | Trilha W in `uat:auto`: scenarios 20.x ("no route bypasses the harness") and human item H11 | pending | S-109, S-113, S-114, S-115 | false |
 
