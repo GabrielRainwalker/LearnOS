@@ -7,7 +7,7 @@
  * action goes through Pi in RPC mode, so the same hooks, tools and refusals as
  * the TUI apply.
  *
- * Routes in this spec:
+ * Routes:
  * - POST /api/input  {text} -> RPC prompt, 202/503;
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
  *                              `event: visibility` while the harness state changes);
@@ -17,7 +17,11 @@
  * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
  * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
  *                       closed attempt awaiting production (S-115);
+ * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
  * - GET  static files under web/public with `Cache-Control: no-store`.
+ *
+ * Only `POST /api/input` reaches Pi; every other non-GET method answers 405.
+ * The views open SQLite with `readOnly`, so the web never writes state.
  *
  * No runtime dependency: node builtins only.
  */
@@ -36,6 +40,7 @@ import { activeProfile, profilePaths } from "../src/state/profiles.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
+import { isViewArea, loadView } from "./views.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
@@ -85,6 +90,8 @@ export interface WebServerOptions {
   port?: number | undefined;
   /** Folder Pi runs in; the extension loads as in the TUI. */
   workspace?: string | undefined;
+  /** Learner data root; defaults to `LEARNING_OS_DATA_DIR` or the platform default. */
+  dataDir?: string | undefined;
   /** Static root, defaults to `web/public/` next to this file. */
   publicDir?: string | undefined;
   /** Profile directory holding `.web-state.json`; defaults to the active profile. */
@@ -179,12 +186,7 @@ function staticFile(publicDir: string, pathname: string): StaticFile | null {
   return { path: file, contentType };
 }
 
-async function serveStatic(
-  req: IncomingMessage,
-  res: ServerResponse,
-  publicDir: string,
-  pathname: string,
-): Promise<void> {
+async function serveStatic(res: ServerResponse, publicDir: string, pathname: string): Promise<void> {
   const file = staticFile(publicDir, pathname);
   if (file === null) {
     sendJson(res, 404, { error: "not found" });
@@ -203,8 +205,7 @@ async function serveStatic(
     "Content-Type": file.contentType,
     "X-Content-Type-Options": "nosniff",
   });
-  if (req.method === "HEAD") res.end();
-  else res.end(content);
+  res.end(content);
 }
 
 /** The profile directory when the caller does not pass one (`LEARNING_OS_PROFILE_DIR` wins). */
@@ -319,6 +320,7 @@ async function sendFile(res: ServerResponse, path: string, contentType: string):
 export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
   const workspace = resolve(options.workspace ?? DEFAULT_WORKSPACE);
   const publicDir = resolve(options.publicDir ?? defaultPublicDir());
+  const dataDir = resolve(options.dataDir ?? resolveDataDir(options.env ?? process.env));
   const requestedPort = options.port ?? 0;
   const token = randomBytes(32).toString("hex");
   const sseClients = new Set<ServerResponse>();
@@ -622,8 +624,23 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         await handleInput(req, res);
         return;
       }
-      if (req.method === "GET" || req.method === "HEAD") {
-        await serveStatic(req, res, publicDir, url.pathname);
+      if (req.method === "GET" && url.pathname.startsWith("/api/view/")) {
+        const area = url.pathname.slice("/api/view/".length);
+        if (!isViewArea(area)) {
+          sendJson(res, 404, { error: "unknown area" });
+          return;
+        }
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          sendJson(res, 200, loadView(profile, area));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
+      if (req.method === "GET") {
+        await serveStatic(res, publicDir, url.pathname);
         return;
       }
       sendJson(res, 405, { error: "method not allowed" });

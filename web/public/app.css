@@ -76,8 +76,13 @@ header h1 {
 main {
   display: grid;
   gap: 1rem;
-  grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-template-columns: 11rem minmax(0, 1fr) 22rem;
   min-height: 0;
+}
+
+#conversation[hidden],
+.area-view[hidden] {
+  display: none;
 }
 
 @media (max-width: 52rem) {
@@ -89,6 +94,22 @@ main {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .areas,
+  #conversation,
+  .area-view,
+  aside {
+    grid-column: 1;
+  }
+
+  .areas {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .areas h2 {
+    width: 100%;
+  }
+
   #conversation {
     max-height: 60vh;
   }
@@ -98,6 +119,7 @@ main {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  grid-column: 2;
   overflow-y: auto;
   padding-right: 0.25rem;
 }
@@ -176,6 +198,7 @@ aside {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  grid-column: 3;
   min-height: 0;
   overflow-y: auto;
 }
@@ -282,4 +305,154 @@ aside {
   color: var(--muted);
   font-size: 0.75rem;
   margin: 0.25rem 0 0;
+}
+
+.areas {
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  grid-column: 1;
+}
+
+.areas h2 {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  margin: 0 0 0.2rem;
+  text-transform: uppercase;
+}
+
+.area-button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+}
+
+.area-button:hover {
+  background: var(--surface-muted);
+}
+
+.area-button.active {
+  background: var(--surface);
+  border-color: var(--border);
+  font-weight: 600;
+}
+
+.area-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  grid-column: 2;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+#area-title {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.area-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.area-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.75rem;
+}
+
+.area-group h3 {
+  font-size: 0.85rem;
+  margin: 0 0 0.4rem;
+}
+
+.area-list,
+.target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.area-list li {
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+}
+
+.target {
+  align-items: flex-start;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.target-line {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.target-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.3rem;
+}
+
+.area-action {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.45rem;
+}
+
+.area-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.area-note {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: 0.2rem 0;
+  white-space: pre-wrap;
+}
+
+.course,
+.library-source {
+  border-top: 1px solid var(--border);
+  padding: 0.45rem 0;
+}
+
+.course:first-of-type,
+.library-source:first-of-type {
+  border-top: 0;
+}
+
+.course-title,
+.library-source h3 {
+  font-size: 0.9rem;
+  margin: 0 0 0.2rem;
+}
+
+.area-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
