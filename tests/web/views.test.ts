@@ -363,23 +363,40 @@ describe("S-112 — web menu and areas", () => {
     });
     try {
       const origin = `http://127.0.0.1:${running.port}`;
-      const refused: Array<[string, string]> = [
-        ["PUT", "/api/input"],
-        ["PATCH", "/api/input"],
-        ["DELETE", "/api/input"],
-        ["HEAD", "/api/input"],
-        ["POST", "/api/view/disciplines"],
-        ["PUT", "/api/view/library"],
-        ["PATCH", "/api/view/progress"],
-        ["DELETE", "/api/view/reviews"],
-        ["POST", "/api/events"],
-        ["PUT", "/api/widget"],
-        ["POST", "/"],
-        ["HEAD", "/"],
+
+      const view = await request(origin, "/api/view/disciplines", "GET", running.token);
+      assert.equal(view.status, 200, "GET is the only method the views answer");
+      assert.equal(view.body["area"], "disciplines");
+      const unknown = await request(origin, "/api/view/no-such-area", "GET", running.token);
+      assert.equal(unknown.status, 404);
+
+      // Every route the server knows, hit with every method that could attempt
+      // a change. The only accepted write is POST /api/input.
+      const routes = [
+        "/",
+        "/index.html",
+        "/app.js",
+        "/app.css",
+        "/missing.png",
+        "/api/input",
+        "/api/events",
+        "/api/widget",
+        "/api/view/disciplines",
+        "/api/view/library",
+        "/api/view/progress",
+        "/api/view/reviews",
+        "/api/view/no-such-area",
       ];
-      for (const [method, path] of refused) {
-        const response = await request(origin, path, method, running.token);
-        assert.equal(response.status, 405, `${method} ${path} must not change state`);
+      for (const path of routes) {
+        for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+          if (method === "POST" && path === "/api/input") continue;
+          const response = await request(origin, path, method, running.token, method === "POST" ? {} : undefined);
+          assert.equal(response.status, 405, `${method} ${path} must not change state`);
+        }
+      }
+      for (const path of routes) {
+        const response = await request(origin, path, "HEAD", running.token);
+        assert.equal(response.status, 405, `HEAD ${path} must not change state`);
       }
 
       const accepted = await request(origin, "/api/input", "POST", running.token, { text: "/next" });

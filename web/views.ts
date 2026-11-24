@@ -6,6 +6,11 @@
  * hands plain JSON to `GET /api/view/<area>`. A write attempt on those handles
  * throws, so the web cannot change pedagogical state (invariant 6).
  *
+ * The stores in `src/state` are not used here on purpose: their constructors
+ * run `openDatabase`, which creates tables and applies migrations. The SELECTs
+ * below mirror the read shapes of `listSources`, `usageTotals` and friends and
+ * reuse the pure core helpers (`objectiveMet`, `recurring`, `openGaps`, …).
+ *
  * Biblioteca fails closed: `.web-state.json` is the harness state S-113 writes
  * on every state change. A missing, malformed or stale file counts as hidden,
  * and while hidden the view lists ids and counts only — no synthesis text, no
