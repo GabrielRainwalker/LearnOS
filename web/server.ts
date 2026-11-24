@@ -14,6 +14,9 @@
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
  * - GET  /api/source/<sourceId>/page/<n>.png -> rendered page, only while visible (S-113);
  * - GET  /api/figure/<assetId>               -> original figure, only while visible (S-113);
+ * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
+ * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
+ *                       closed attempt awaiting production (S-115);
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * No runtime dependency: node builtins only.
@@ -26,10 +29,13 @@ import { extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { isProductionPhase } from "../src/core/policy.ts";
+import type { Phase } from "../src/core/types.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
 import { activeProfile, profilePaths } from "../src/state/profiles.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
+import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
@@ -245,6 +251,21 @@ export function visibilityOf(state: WebState | null, now: number = Date.now()): 
   return "visible";
 }
 
+/**
+ * S-115: the scanner is allowed only while the harness awaits a production —
+ * a fresh state file, a session, the source hidden and a production phase. The
+ * phase string is validated against the core policy, never trusted as free text.
+ */
+export function awaitingProduction(state: WebState | null, now: number = Date.now()): boolean {
+  if (state === null) return false;
+  if (state.sourceVisibility !== "hidden") return false;
+  if (state.sessionId === null) return false;
+  if (state.phase === null || !isProductionPhase(state.phase as Phase)) return false;
+  const updated = Date.parse(state.updatedAt);
+  if (!Number.isFinite(updated) || now - updated > WEB_STATE_STALE_MS) return false;
+  return true;
+}
+
 /** One URL path segment after decoding; null for anything that could escape a folder. */
 function safeSegment(value: string): string | null {
   let decoded: string;
@@ -439,6 +460,52 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   };
 
   /**
+   * S-115: the browser asks the server for one scan. The server refuses unless
+   * `.web-state.json` says the harness awaits a production, then runs NAPS2 and
+   * sends `/scan <file>` through the ordinary prompt path: Pi still validates it,
+   * stores it (S-91) and asks for confirmation (S-92).
+   */
+  const handleScan = async (res: ServerResponse): Promise<void> => {
+    // The route does not exist without a configured scanner.
+    if (naps2Binary(env) === null) {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    if (!awaitingProduction(await readState())) {
+      sendJson(res, 409, { error: "O scanner só funciona numa tentativa fechada aguardando produção." });
+      return;
+    }
+    if (pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let outDir: string;
+    try {
+      outDir = scanOutputDir();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "temporary folder failed";
+      sendJson(res, 500, { error: `Não foi possível preparar a digitalização: ${message}` });
+      return;
+    }
+    const scanned = await scanPage(outDir, { env });
+    if (!scanned.ok) {
+      sendJson(res, 502, { error: scanned.error });
+      return;
+    }
+    try {
+      const result = await pi.prompt(`/scan ${scanned.file}`);
+      sendJson(res, 202, { ok: true, file: scanned.file, disposition: result.disposition ?? null });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the prompt";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
+  /**
    * S-113: every request for source material reads `.web-state.json` again.
    * There is deliberately no remembered decision: a state file written a moment
    * ago by the extension applies to the very next request.
@@ -510,6 +577,24 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "GET" && url.pathname === "/api/widget") {
         sendJson(res, 200, { widget: widgetLines, status: statusText });
+        return;
+      }
+      if (url.pathname === "/api/scan") {
+        // The capability probe lets the page hide the button; the POST below is
+        // the only thing that touches the scanner.
+        if (naps2Binary(env) === null) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        if (req.method === "GET") {
+          sendJson(res, 200, { available: true });
+          return;
+        }
+        if (req.method === "POST") {
+          await handleScan(res);
+          return;
+        }
+        sendJson(res, 405, { error: "method not allowed" });
         return;
       }
       const pageMatch = PAGE_ROUTE.exec(url.pathname);
