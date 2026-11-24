@@ -9,6 +9,14 @@
 
 const MAX_TOASTS = 5;
 
+/** The side menu (S-112). Each id is also the `/api/view/<area>` suffix. */
+export const AREAS = [
+  { id: "disciplines", label: "Disciplinas e percursos" },
+  { id: "library", label: "Biblioteca" },
+  { id: "progress", label: "Progresso" },
+  { id: "reviews", label: "Revisões" },
+];
+
 /**
  * @typedef {{ role: string, text: string, streaming: boolean }} ViewMessage
  * @typedef {{ id: number, message: string, type: string }} Toast
@@ -305,6 +313,213 @@ export function renderMarkdown(container, text, document) {
   }
 }
 
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function actionButton(action, onCommand) {
+  const button = element("button", "area-action", action.label);
+  button.type = "button";
+  button.addEventListener("click", () => onCommand(action.command));
+  return button;
+}
+
+function appendActions(container, actions, onCommand) {
+  for (const action of actions ?? []) {
+    if (action !== null && typeof action === "object" && typeof action.command === "string") {
+      container.append(actionButton(action, onCommand));
+    }
+  }
+}
+
+function appendList(title, lines) {
+  const section = element("section", "area-group");
+  section.append(element("h3", undefined, title));
+  if (lines.length === 0) {
+    section.append(element("p", "area-note", "nada registrado."));
+    return section;
+  }
+  const list = element("ul", "area-list");
+  for (const line of lines) {
+    list.append(element("li", undefined, line));
+  }
+  section.append(list);
+  return section;
+}
+
+function renderDisciplines(view, body, onCommand) {
+  for (const group of view.disciplines ?? []) {
+    const section = element("section", "area-group");
+    section.append(element("h3", undefined, group.name));
+    const list = element("ul", "target-list");
+    for (const target of group.targets ?? []) {
+      const item = element("li", "target");
+      item.append(element("span", "target-line", `${target.glyph} ${target.targetId} · ${target.statement}`));
+      const buttons = element("span", "target-actions");
+      appendActions(buttons, target.actions, onCommand);
+      item.append(buttons);
+      list.append(item);
+    }
+    section.append(list);
+    body.append(section);
+  }
+
+  if (Array.isArray(view.courses) && view.courses.length > 0) {
+    const section = element("section", "area-group");
+    section.append(element("h3", undefined, "Percursos"));
+    for (const course of view.courses) {
+      const card = element("article", "course");
+      card.append(element("div", "course-title", `${course.title} (${course.discipline})`));
+      card.append(element("div", "area-note", course.targets.map((target) => target.targetId).join(" · ")));
+      const buttons = element("span", "target-actions");
+      appendActions(buttons, course.actions, onCommand);
+      card.append(buttons);
+      section.append(card);
+    }
+    body.append(section);
+  }
+}
+
+function renderLibrary(view, body, onCommand) {
+  const closed = view.closed === true;
+  body.append(
+    element("p", "area-note", closed ? "fonte fechada: apenas ids e contagens." : "fonte visível: material completo."),
+  );
+
+  for (const source of view.sources ?? []) {
+    const card = element("article", "library-source");
+    const title = typeof source.title === "string" ? ` · ${source.title}` : "";
+    card.append(element("h3", undefined, `${source.sourceId}${title}`));
+    const pages = typeof source.pages === "number" ? `${source.pages} páginas · ` : "";
+    card.append(
+      element(
+        "p",
+        "area-note",
+        `${pages}${source.blocks} blocos · ${source.figureCount} figuras${typeof source.edition === "string" ? ` · ${source.edition}` : ""}`,
+      ),
+    );
+    if (Array.isArray(source.figureList) && source.figureList.length > 0) {
+      const list = element("ul", "area-list");
+      for (const figure of source.figureList) {
+        list.append(element("li", undefined, `${figure.assetId} · ${figure.figureClass} · ${figure.locator ?? "—"}`));
+      }
+      card.append(list);
+    }
+    const buttons = element("span", "target-actions");
+    appendActions(buttons, source.actions, onCommand);
+    card.append(buttons);
+    body.append(card);
+  }
+
+  const synthesisLines = (view.syntheses ?? []).map((synthesis) => {
+    const head = `${synthesis.synthesisId} · ${synthesis.targetId} · v${synthesis.version} · ${synthesis.status} · ${synthesis.statementCount} afirmações`;
+    if (!Array.isArray(synthesis.statementList)) return head;
+    return `${head}\n${synthesis.statementList.map((statement) => `— ${statement.text}`).join("\n")}`;
+  });
+  body.append(appendList("Sínteses", synthesisLines));
+
+  if (view.videoCount > 0) {
+    const lines = Array.isArray(view.videos)
+      ? view.videos.map((video) => `${video.segmentId} · ${video.title} · ${video.startSec}-${video.endSec}s`)
+      : [`${view.videoCount} vídeos (fonte fechada)`];
+    body.append(appendList("Vídeos", lines));
+  }
+}
+
+function renderProgress(view, body) {
+  body.append(
+    appendList(
+      "Recorrências",
+      (view.recurrences ?? []).map(
+        (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · ${entry.sessions} sessões`,
+      ),
+    ),
+  );
+  body.append(
+    appendList(
+      "Lacunas",
+      (view.gaps ?? []).map(
+        (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · aberta em ${entry.openedAt}`,
+      ),
+    ),
+  );
+
+  const portfolio = view.portfolio ?? {};
+  const counts = (portfolio.counts ?? []).map((count) => `${count.label}: ${count.value}`);
+  const closed = (portfolio.closed ?? []).map(
+    (investigation) =>
+      `${investigation.investigationId} · ${investigation.question} · ${investigation.outcome ?? "sem avaliação"}`,
+  );
+  body.append(appendList("Portfólio", [...counts, ...closed]));
+
+  const usage = view.usage ?? {};
+  const money = (totals) => `US$ ${Number(totals?.costUsd ?? 0).toFixed(2)} · ${totals?.requests ?? 0} requisições`;
+  body.append(
+    appendList("Uso", [`sessão: ${money(usage.session)}`, `hoje: ${money(usage.day)}`, `mês: ${money(usage.month)}`]),
+  );
+}
+
+function renderReviews(view, body, onCommand) {
+  const due = view.due ?? [];
+  const section = element("section", "area-group");
+  section.append(element("h3", undefined, "Revisões devidas"));
+  if (due.length === 0) {
+    section.append(element("p", "area-note", "nenhuma recuperação devida."));
+  } else {
+    const list = element("ul", "target-list");
+    for (const entry of due) {
+      const item = element("li", "target");
+      item.append(element("span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
+      const buttons = element("span", "target-actions");
+      appendActions(buttons, entry.actions, onCommand);
+      item.append(buttons);
+      list.append(item);
+    }
+    section.append(list);
+  }
+  body.append(section);
+
+  const routine = view.routine;
+  const routineSection = element("section", "area-group");
+  routineSection.append(element("h3", undefined, "Rotina"));
+  if (routine === null || routine === undefined) {
+    routineSection.append(element("p", "area-note", "nenhuma rotina definida."));
+  } else {
+    const next = routine.next;
+    routineSection.append(
+      element(
+        "p",
+        "area-note",
+        next
+          ? `próximo bloco: ${next.date} · ${next.slot.start}-${next.slot.end} (${routine.timeZone})`
+          : `sem bloco nas próximas duas semanas (${routine.timeZone}).`,
+      ),
+    );
+  }
+  body.append(routineSection);
+}
+
+/** Draws one `/api/view/<area>` payload with `textContent` only. */
+export function renderAreaView(view, body, actions, onCommand) {
+  body.replaceChildren();
+  actions.replaceChildren();
+  if (view === null || typeof view !== "object") {
+    body.append(element("p", "area-note", "vista indisponível."));
+    return;
+  }
+
+  if (view.area === "disciplines") renderDisciplines(view, body, onCommand);
+  else if (view.area === "library") renderLibrary(view, body, onCommand);
+  else if (view.area === "progress") renderProgress(view, body);
+  else if (view.area === "reviews") renderReviews(view, body, onCommand);
+  else body.append(element("p", "area-note", "vista desconhecida."));
+
+  appendActions(actions, view.actions, onCommand);
+}
+
 function roleLabel(role) {
   if (role === "learner") return "você";
   if (role === "tutor") return "tutor";
@@ -551,6 +766,81 @@ function boot() {
       scanButton.hidden = true;
     }
   };
+
+  const areasNav = document.createElement("nav");
+  areasNav.id = "areas";
+  areasNav.className = "areas";
+  areasNav.setAttribute("aria-label", "áreas do Learning_OS");
+  const areasHeading = document.createElement("h2");
+  areasHeading.textContent = "Áreas";
+  areasNav.append(areasHeading);
+
+  const areaPanel = document.createElement("section");
+  areaPanel.id = "area-view";
+  areaPanel.className = "area-view";
+  areaPanel.hidden = true;
+  const areaHeading = document.createElement("h2");
+  areaHeading.id = "area-title";
+  const areaBody = document.createElement("div");
+  areaBody.className = "area-body";
+  const areaActions = document.createElement("div");
+  areaActions.className = "area-actions";
+  areaPanel.append(areaHeading, areaBody, areaActions);
+
+  const main = document.querySelector("main");
+  if (main !== null) {
+    main.insertBefore(areasNav, main.firstChild);
+    main.insertBefore(areaPanel, conversation);
+  }
+
+  const menuButtons = [];
+  const activate = (id) => {
+    for (const entry of menuButtons) entry.button.classList.toggle("active", entry.id === id);
+  };
+
+  const showConversation = () => {
+    areaPanel.hidden = true;
+    conversation.hidden = false;
+    activate("conversation");
+    setConnection("conectado");
+  };
+
+  const showArea = async (area) => {
+    const label = AREAS.find((entry) => entry.id === area)?.label ?? area;
+    conversation.hidden = true;
+    areaPanel.hidden = false;
+    areaHeading.textContent = label;
+    areaBody.replaceChildren(element("p", "area-note", "carregando…"));
+    areaActions.replaceChildren();
+    activate(area);
+    try {
+      const response = await fetch(`/api/view/${encodeURIComponent(area)}`, {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) throw new Error(`vista ${response.status}`);
+      const view = await response.json();
+      renderAreaView(view, areaBody, areaActions, (command) => void send(command));
+    } catch (error) {
+      areaBody.replaceChildren(element("p", "toast error", `falha ao carregar a área: ${String(error)}`));
+    }
+  };
+
+  const addMenuButton = (id, label) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "area-button";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      if (id === "conversation") showConversation();
+      else void showArea(id);
+    });
+    menuButtons.push({ id, button });
+    areasNav.append(button);
+  };
+
+  addMenuButton("conversation", "Conversa");
+  for (const area of AREAS) addMenuButton(area.id, area.label);
+  activate("conversation");
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
