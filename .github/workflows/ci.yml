@@ -52,7 +52,18 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils
       - run: npm ci --no-audit --no-fund --ignore-scripts
       # Pi is an optional peer: install it for this job only, never into package.json / package-lock.json.
-      - run: npm install --no-save --ignore-scripts @earendil-works/pi-coding-agent@1.5.2 typebox
+      # The registry has twice served an incomplete Pi install ("added 1 package", no dist/index.js), failing
+      # every runtime test on an unrelated commit. Verify the entry point and retry once from the network.
+      - name: install Pi 1.5.2 (verified)
+        run: |
+          install() { npm install --no-save --ignore-scripts "$@" @earendil-works/pi-coding-agent@1.5.2 typebox; }
+          install
+          if [ ! -f node_modules/@earendil-works/pi-coding-agent/dist/index.js ]; then
+            echo "::warning::Pi install incomplete; retrying with --prefer-online"
+            rm -rf node_modules/@earendil-works/pi-coding-agent
+            install --prefer-online
+          fi
+          test -f node_modules/@earendil-works/pi-coding-agent/dist/index.js || { echo "::error::Pi 1.5.2 is not installed (dist/index.js missing)"; exit 1; }
       # With Pi resolvable, `npm run check` also type-checks extensions/ through tsconfig.ext.json.
       - name: type-check core and extensions (tsconfig.ext.json)
         run: npm run check
