@@ -123,7 +123,7 @@
 | S-127 | Bank builder 2: `/bank build` (gabarito, padrão, skills) and `/concurso from-edital` | pending | S-126, S-125 | true |
 | S-128 | Bank builder 3: crop figures from the exam pages | pending | S-127, S-124 | true |
 | S-129 | `/bank generate`: new questions in the board's style, never copies | pending | S-127 | true |
-| S-130 | `npm run study` and a web server that always load the extension | running | — | false |
+| S-130 | `npm run study` and a web server that always load the extension | review | — | false |
 | S-131 | Web config backend: model catalog, default model, API keys in Pi's auth.json, optional features | pending | S-130 | false |
 | S-132 | Web Configuração area, model picker, provider errors in the chat | pending | S-131 | true |
 | S-133 | Web "Provas e concursos" area: Perfis, Bancos, Simulados, Desempenho | pending | S-120, S-125, S-128, S-132 | true |
