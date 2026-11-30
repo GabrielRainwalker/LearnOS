@@ -96,6 +96,26 @@ export function writeRubricModel(learnerDb: string, value: string): void {
 }
 
 /**
+ * The rubric model: `helper.rubric` when it names an available model, otherwise
+ * the session's current model (`ctx.model`) with `usedDefault` set. Null only
+ * when neither exists (S-122).
+ */
+export function resolveHelperModel(
+  ctx: ExtensionContext,
+  settingValue: string | null,
+): { model: NonNullable<ExtensionContext["model"]>; usedDefault: boolean } | null {
+  if (settingValue !== null) {
+    const configured = parseHelperModel(settingValue);
+    if (configured !== null) {
+      const found = ctx.modelRegistry.find(configured.provider, configured.modelId);
+      if (found !== undefined) return { model: found, usedDefault: false };
+    }
+  }
+  if (ctx.model !== undefined) return { model: ctx.model, usedDefault: true };
+  return null;
+}
+
+/**
  * A rubric shipped with a pack or imported with a bank (S-105), or null when the
  * id names none. The id is matched against a strict pattern, so a command
  * argument can never read a file outside the rubrics directory.
@@ -181,17 +201,9 @@ export async function gradeAnswer(
   }
 
   const setting = readRubricModel(rt.paths.learnerDb);
-  if (setting === null) return outcome("no_model", noModelMessage());
-  const configured = parseHelperModel(setting);
-  if (!configured) return outcome("no_model", noModelMessage());
-
-  const model = ctx.modelRegistry.find(configured.provider, configured.modelId);
-  if (!model) {
-    return outcome(
-      "unknown_model",
-      `modelo '${setting}' não está disponível; configure outro com /rubric --model <provedor/modelo>.`,
-    );
-  }
+  const resolved = resolveHelperModel(ctx, setting);
+  if (resolved === null) return outcome("no_model", noModelMessage());
+  const { model, usedDefault } = resolved;
 
   // The budget is decided before the call, as for every helper (S-80).
   const decision = checkBudget(rt, "other");
@@ -258,7 +270,7 @@ export async function gradeAnswer(
     total: result.total,
     max: result.max,
     answer: request.answer,
-    model: `${configured.provider}/${configured.modelId}`,
+    model: `${model.provider}/${model.id}`,
     createdAt: new Date().toISOString(),
   };
   try {
@@ -275,11 +287,21 @@ export async function gradeAnswer(
 
   return {
     kind: "ok",
-    message: formatRubricReport(rubric, result),
+    message: defaultModelNotice(formatRubricReport(rubric, result), model, usedDefault),
     feedbackId,
     result,
     costUsd,
   };
+}
+
+/** S-122: when the fallback model graded, the report says so and how to change it. */
+function defaultModelNotice(
+  report: string,
+  model: NonNullable<ExtensionContext["model"]>,
+  usedDefault: boolean,
+): string {
+  if (!usedDefault) return report;
+  return `${report}\ncorrigido com o modelo atual (${model.provider}/${model.id}); defina outro com /rubric --model`;
 }
 
 /** Each criterion with its score and justification, then the explicitly unofficial total. */

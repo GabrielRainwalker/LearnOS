@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { drawQuestions, type QuestionMeta, scoreExam } from "../../src/core/exam.ts";
+import { drawQuestions, normalizeChoice, type QuestionMeta, scoreExam } from "../../src/core/exam.ts";
 
 function question(index: number, origin: QuestionMeta["origin"], skills: string[] = []): QuestionMeta {
   return {
@@ -65,6 +65,41 @@ describe("S-104 — pure exam draw", () => {
     assert.deepEqual(second, first, "the same seed and filters draw the same questions");
     assert.equal(first.length, 7);
     assert.equal(new Set(first).size, first.length, "a question is never drawn twice");
+  });
+
+  it("normalizeChoice accepts c, C, c), (c), letra c and rejects f for five options", () => {
+    for (const raw of ["c", "C", "c)", "(c)", "letra c", "(C)", "C."]) {
+      assert.equal(normalizeChoice(raw, 5), "C", `${raw} records the letter C`);
+    }
+    assert.equal(normalizeChoice("e", 5), "E", "the last option of five is valid");
+    assert.equal(normalizeChoice("f", 5), null, "F is beyond the five options");
+    assert.equal(normalizeChoice("a)", 1), "A", "the only option is valid");
+    assert.equal(normalizeChoice("b", 1), null, "a letter past the option count is not recorded");
+    assert.equal(normalizeChoice("resposta c", 5), null, "prose is kept verbatim, never read as a letter");
+    assert.equal(normalizeChoice("1", 5), null, "a digit is not a letter choice");
+  });
+
+  it("drawQuestions with kind multiple_choice never draws a discursive question", () => {
+    const kinds: readonly QuestionMeta[] = [
+      { questionId: "mc-1", origin: "official", kind: "multiple_choice", statement: "MC 1" },
+      { questionId: "disc-1", origin: "official", kind: "discursive", statement: "Discursiva 1" },
+      { questionId: "mc-2", origin: "official", kind: "multiple_choice", statement: "MC 2" },
+      { questionId: "disc-2", origin: "official", kind: "discursive", statement: "Discursiva 2" },
+      { questionId: "short-1", origin: "official", kind: "short_answer", statement: "Curta 1" },
+    ];
+
+    const objective = drawQuestions(kinds, 10, 7, { allowGenerated: true, kind: "multiple_choice" });
+    assert.deepEqual([...objective].sort(), ["mc-1", "mc-2"], "only multiple-choice questions are eligible");
+    for (const questionId of objective) {
+      const question = kinds.find((entry) => entry.questionId === questionId);
+      assert.equal(question?.kind, "multiple_choice", `${questionId} is objective`);
+    }
+
+    const discursive = drawQuestions(kinds, 10, 7, { allowGenerated: true, kind: "discursive" });
+    assert.deepEqual([...discursive].sort(), ["disc-1", "disc-2"], "only discursive questions are eligible");
+
+    const all = drawQuestions(kinds, 10, 7, { allowGenerated: true });
+    assert.equal(all.length, kinds.length, "without a kind every question is eligible");
   });
 
   it("scoreExam counts correct, wrong and pending answers apart", () => {

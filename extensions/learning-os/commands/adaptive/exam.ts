@@ -24,6 +24,7 @@ import {
   examProgressText,
   examRemainingMs,
   formatExamClock,
+  normalizeChoice,
   readExamParameters,
   scoreExam,
 } from "../../../../src/core/exam.ts";
@@ -40,15 +41,19 @@ const DEFAULT_N = 10;
 const DEFAULT_MINUTES = 30;
 const ANSWER_RECORDED = "[resposta registrada]";
 const USAGE =
-  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] — /exam durante o simulado mostra o progresso; " +
-  "/exam submit entrega; /exam history [--bank <id>] [--n 20] lista os simulados; " +
+  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] — " +
+  "/exam durante o simulado mostra o progresso; /exam submit entrega; /exam regrade [<examId>|last] " +
+  "corrige as discursivas pendentes; /exam history [--bank <id>] [--n 20] lista os simulados; " +
   "/exam report <examId|prefix|last> repete um relatório.";
+
+type ExamKind = "multiple_choice" | "discursive";
 
 interface ParsedExam {
   bankId: string | null;
   n: number;
   minutes: number;
   skills: string[] | null;
+  kind: ExamKind | undefined;
 }
 
 interface ExamView {
@@ -98,6 +103,11 @@ export function register(rt: LearningOsRuntime): void {
           showStoredReport(rt, ctx, (report[1] ?? "").trim());
           return;
         }
+        const regrade = /^regrade(?:\s+([\s\S]*))?$/.exec(raw);
+        if (regrade) {
+          await regradeExam(rt, ctx, (regrade[1] ?? "").trim());
+          return;
+        }
         if (raw === "") {
           // A bare `/exam` after a restart rebuilds the interrupted simulation
           // before falling back to progress/report.
@@ -126,6 +136,7 @@ function parseExamArgs(args: string): ParsedExam {
   let n = DEFAULT_N;
   let minutes = DEFAULT_MINUTES;
   let skills: string[] | null = null;
+  let kind: ExamKind | undefined;
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index] ?? "";
@@ -144,6 +155,10 @@ function parseExamArgs(args: string): ParsedExam {
         .filter((skill) => skill !== "");
       continue;
     }
+    if (token === "--kind") {
+      kind = parseExamKind(tokens[++index]);
+      continue;
+    }
     if (token === "--bank") {
       bankId = (tokens[++index] ?? "").trim();
       continue;
@@ -153,7 +168,16 @@ function parseExamArgs(args: string): ParsedExam {
 
   if (bankId === null && words.length > 0) bankId = words.join(" ");
   if (bankId === "") bankId = null;
-  return { bankId, n, minutes, skills };
+  return { bankId, n, minutes, skills, kind };
+}
+
+/** `objetiva` draws only multiple choice, `discursiva` only discursive; `todas` is the default. */
+function parseExamKind(value: string | undefined): ExamKind | undefined {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (normalized === "objetiva") return "multiple_choice";
+  if (normalized === "discursiva") return "discursive";
+  if (normalized === "todas") return undefined;
+  throw new Error("--kind exige objetiva, discursiva ou todas");
 }
 
 function positiveInteger(value: string | undefined, flag: string): number {
@@ -193,7 +217,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const allowGenerated = bank.origin === "ai_generated";
   const seed = Date.now();
   const all = rt.evidence.listQuestions(bankId);
-  const drawnIds = drawQuestions(all, parsed.n, seed, drawOptions(parsed.skills, allowGenerated));
+  const drawnIds = drawQuestions(all, parsed.n, seed, drawOptions(parsed.skills, allowGenerated, parsed.kind));
   const byId = new Map(all.map((question) => [question.questionId, question]));
   const drawn = drawnIds.flatMap((questionId) => {
     const question = byId.get(questionId);
@@ -221,6 +245,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
       allowGenerated,
       startedAt,
       ...(parsed.skills === null ? {} : { skills: parsed.skills }),
+      ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
     },
   };
 
@@ -416,6 +441,85 @@ function resolveExamId(rt: LearningOsRuntime, selector: string): string | null {
   return match?.examId ?? null;
 }
 
+/**
+ * `/exam regrade [<examId>|last]` (S-122): grades the pending discursive items
+ * of a submitted simulation and updates its stored result. Each call passes the
+ * budget gate; a refusal leaves that item pending with the reason.
+ */
+async function regradeExam(rt: LearningOsRuntime, ctx: ExtensionContext, selector: string): Promise<void> {
+  if (examBeforeSubmission(rt)) {
+    ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit antes de corrigir.", "error");
+    return;
+  }
+
+  const name = selector === "" ? "last" : selector;
+  const examId =
+    name === "last" ? (rt.store.listExamResults({ limit: 1 })[0]?.examId ?? null) : resolveExamId(rt, name);
+  const result = examId === null ? null : rt.store.getExamResult(examId);
+  if (result === null) {
+    ctx.ui.notify(`Learning_OS: simulado '${name}' não encontrado.`, "error");
+    return;
+  }
+
+  const pending = result.items.filter((item) => item.kind === "discursive" && item.outcome === "pending");
+  if (pending.length === 0) {
+    ctx.ui.notify("Learning_OS: nenhuma resposta discursiva pendente neste simulado.", "info");
+    return;
+  }
+
+  const byId = new Map(rt.evidence.listQuestions(result.bankId).map((question) => [question.questionId, question]));
+  const previous = rt.session;
+  const session = examSessionFor(rt, result.examId);
+  if (session === null) {
+    ctx.ui.notify("Learning_OS: não foi possível reabrir este simulado para corrigir.", "error");
+    return;
+  }
+
+  rt.session = session;
+  const lines: string[] = [];
+  let graded = 0;
+  try {
+    for (const item of pending) {
+      const rubricId = byId.get(item.questionId)?.rubricId;
+      if (rubricId === undefined) {
+        lines.push(`${item.questionId}: sem rubrica — pendente.`);
+        continue;
+      }
+      const outcome = await gradeAnswer(rt, ctx, { rubricId, answer: item.answer, attemptId: null });
+      if (outcome.kind !== "ok" || outcome.result === null) {
+        lines.push(`${item.questionId}: ${outcome.message}`);
+        continue;
+      }
+      item.outcome = "graded";
+      item.rubricScore = outcome.result.total;
+      item.rubricMax = outcome.result.max;
+      result.pending = Math.max(0, result.pending - 1);
+      graded += 1;
+      lines.push(`${item.questionId}: ${outcome.result.total}/${outcome.result.max} (${outcome.result.label})`);
+    }
+  } finally {
+    rt.session = previous;
+  }
+
+  rt.store.updateExamResult(result);
+  const summary = `avaliadas: ${graded} · pendentes: ${result.pending}`;
+  ctx.ui.notify(
+    [`Learning_OS: correção — ${result.examId}`, ...lines, summary].join("\n"),
+    graded > 0 ? "info" : "error",
+  );
+}
+
+/** The attached submitted simulation, or the one rebuilt from the store. */
+function examSessionFor(rt: LearningOsRuntime, examId: string): { harness: Harness; target: Target } | null {
+  if (rt.session !== null) {
+    const snapshot = rt.session.harness.snapshot();
+    if (snapshot.sessionId === examId && snapshot.mode === "exam_simulation") return rt.session;
+  }
+  const stored = rt.store.load(examId);
+  if (stored === null || (stored.mode ?? "study") !== "exam_simulation") return null;
+  return { harness: Harness.resume(examSimulationPack, rt.store, examId), target: stored.target };
+}
+
 /** A grade written after submission (S-122) is appended, never spliced into the stored text. */
 function withRegradeFooter(result: ExamResult): string {
   const footer = result.items
@@ -539,6 +643,7 @@ async function buildReport(
         answer: attempt.production,
         ok,
         answeredAt: attempt.createdAt,
+        ...(question.kind === "multiple_choice" ? { optionCount: (question.options ?? []).length } : {}),
       });
       status = ok ? "acerto ✓" : "erro ✗";
     }
@@ -671,7 +776,7 @@ function examView(rt: LearningOsRuntime): ExamView | null {
     all,
     parameters.n,
     parameters.seed,
-    drawOptions(parameters.skills ?? null, parameters.allowGenerated),
+    drawOptions(parameters.skills ?? null, parameters.allowGenerated, parameters.kind),
   );
   const byId = new Map(all.map((question) => [question.questionId, question]));
   const questions = ids.flatMap((questionId) => {
@@ -681,8 +786,15 @@ function examView(rt: LearningOsRuntime): ExamView | null {
   return { parameters, bank, questions };
 }
 
-function drawOptions(skills: string[] | null, allowGenerated: boolean): { skills?: string[]; allowGenerated: boolean } {
-  return skills === null ? { allowGenerated } : { skills, allowGenerated };
+function drawOptions(
+  skills: string[] | null,
+  allowGenerated: boolean,
+  kind?: ExamKind,
+): { skills?: string[]; allowGenerated: boolean; kind?: ExamKind } {
+  const options: { skills?: string[]; allowGenerated: boolean; kind?: ExamKind } = { allowGenerated };
+  if (skills !== null) options.skills = skills;
+  if (kind !== undefined) options.kind = kind;
+  return options;
 }
 
 function ensureHooks(rt: LearningOsRuntime): void {
@@ -756,14 +868,15 @@ async function handleInput(
     return { action: "handled" };
   }
 
+  const echo = recordedAnswerEcho(view.questions[answered], text);
   const next = session.harness.snapshot();
   const nextQuestion = view.questions[next.attempts.length];
   const progress = `resposta ${next.attempts.length}/${view.questions.length} registrada`;
   if (nextQuestion === undefined) {
-    ctx.ui.notify(`Learning_OS: ${progress}. /exam submit para ver o resultado.`, "info");
+    ctx.ui.notify(`Learning_OS: ${echo} (${progress}). /exam submit para ver o resultado.`, "info");
   } else {
     ctx.ui.notify(
-      `Learning_OS: ${progress}.\n${questionPrompt(nextQuestion, next.attempts.length, view.questions.length)}`,
+      `Learning_OS: ${echo} (${progress}).\n${questionPrompt(nextQuestion, next.attempts.length, view.questions.length)}`,
       "info",
     );
   }
@@ -829,6 +942,14 @@ function examTitle(bank: QuestionBankSummary): string {
   const year = bank.year === undefined ? "" : ` ${bank.year}`;
   const notice = bank.notice === undefined ? "" : ` · ${bank.notice.title}`;
   return `${origin} · ${bank.bankId} · ${board}${year}${notice}`;
+}
+
+function recordedAnswerEcho(question: ExamQuestionMeta | undefined, answer: string): string {
+  if (question?.kind === "multiple_choice") {
+    const letter = normalizeChoice(answer, (question.options ?? []).length);
+    if (letter !== null) return `[resposta registrada: ${letter}]`;
+  }
+  return ANSWER_RECORDED;
 }
 
 function questionPrompt(question: ExamQuestionMeta, index: number, total: number): string {
