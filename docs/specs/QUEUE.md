@@ -124,7 +124,7 @@
 | S-128 | Bank builder 3: crop figures from the exam pages | pending | S-127, S-124 | true |
 | S-129 | `/bank generate`: new questions in the board's style, never copies | pending | S-127 | true |
 | S-130 | `npm run study` and a web server that always load the extension | done | — | false |
-| S-131 | Web config backend: model catalog, default model, API keys in Pi's auth.json, optional features | pending | S-130 | false |
+| S-131 | Web config backend: model catalog, default model, API keys in Pi's auth.json, optional features | running | S-130 | false |
 | S-132 | Web Configuração area, model picker, provider errors in the chat | pending | S-131 | true |
 | S-133 | Web "Provas e concursos" area: Perfis, Bancos, Simulados, Desempenho | pending | S-120, S-125, S-128, S-132 | true |
 | S-134 | Simulation in the web: question card, options, figures, clock, submit, report | pending | S-133, S-122 | true |
