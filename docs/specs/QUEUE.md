@@ -130,6 +130,10 @@
 | S-134 | Simulation in the web: question card, options, figures, clock, submit, report | done | S-133, S-122 | true |
 | S-136 | A book figure approved as stimulus may accompany a tutor question while the source is closed | done | S-124, S-127 | false |
 | S-135 | UAT V3.1 in `uat:auto` and human item H12 | done | S-121, S-122, S-129, S-134, S-136 | false |
+| S-137 | Chapters of a source: proposed from the table of contents, or set by hand | pending | — | true |
+| S-138 | Reading pack `reading.generic`: deterministic verifier over harness-held keys (ADR-016) | pending | S-137 | true |
+| S-139 | `/library items <fonte> --chapter n`: generate validated reading items and chapter targets | pending | S-138 | true |
+| S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | pending | S-139 | true |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -154,3 +158,5 @@ V2.3.1 (2026-11-22, `docs/plans/learning-os-v2.3.1.md`): S-87…S-93 in two lane
 V2.4, V2.5 and trilha W (2026-11-22, `docs/plans/learning-os-v2.4-v2.5-w.md`): S-94…S-116, plus S-117, which goes first and splits the pinned registration list per lane so command specs stop colliding on one test file. Reserved migrations: learner 0012 = S-94, 0013 = S-102, 0014 = S-106; evidence 0006 = S-100, 0007 = S-103. The `scenarios.ts` chain is S-93 → S-101 → S-109 → S-116. Trilha W starts after V2.5 (S-110 depends on S-109). Human merge: S-96, S-101, S-109, S-110, S-116.
 
 V3.1 (2026-11-29, `docs/plans/learning-os-v3.1.md`): S-119…S-136, from the ENADE week. Lanes: simulations (S-119→S-122), banks (S-123→S-125), builder (S-126→S-129), models/keys (S-130→S-132), screens (S-133→S-134), then S-136 and the UAT S-135. Reserved migrations: learner 0015 = S-119; evidence 0008 = S-124, 0009 = S-125, 0010 = S-127, 0011 = S-136. ADR-014 (stimulus figures) and ADR-015 (keys in Pi's auth.json). Human merge: S-130, S-131, S-136, S-135. Wave 0 (S-119, S-123, S-130) shares no file.
+
+V3.2 wave A (2026-11-30, `docs/plans/learning-os-v3.2.md`): S-137→S-138→S-139→S-140, the backend for studying a real book by chapter (ADR-016). Reserved migrations: evidence 0012 = S-137, 0013 = S-138. Wave B (redesigned web screens) is written after Gabriel approves the design canvas.
