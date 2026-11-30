@@ -14,6 +14,8 @@
  */
 import { join } from "node:path";
 
+import { resolveDataDir } from "../src/state/data-dir.ts";
+
 export interface LocalConfig {
   dataDir?: string;
   popplerDir?: string;
@@ -44,13 +46,17 @@ export function readLocalConfig(repoRoot: string, readFile: (path: string) => st
   return config;
 }
 
-/** `%LOCALAPPDATA%\LearnOS` on Windows, `~/.local/share/learnos` elsewhere. */
+/**
+ * The same default `resolveDataDir` uses, including `XDG_DATA_HOME`. The
+ * injected `home` keeps the launcher testable without touching the real home;
+ * the stores and the launcher can never choose different folders.
+ */
 function defaultDataDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): string {
-  if (platform === "win32") {
-    const localAppData = nonEmpty(env["LOCALAPPDATA"]);
-    return localAppData === undefined ? join(home, "AppData", "Local", "LearnOS") : join(localAppData, "LearnOS");
+  const effective: NodeJS.ProcessEnv = { ...env };
+  if (platform !== "win32" && nonEmpty(effective["XDG_DATA_HOME"]) === undefined) {
+    effective["XDG_DATA_HOME"] = join(home, ".local", "share");
   }
-  return join(home, ".local", "share", "learnos");
+  return resolveDataDir(effective, platform);
 }
 
 /**

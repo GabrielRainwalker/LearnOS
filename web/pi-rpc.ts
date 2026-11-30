@@ -151,19 +151,45 @@ export class PiRpc {
 
   /** Sends the RPC `prompt` command and waits for its matching response. */
   async prompt(text: string): Promise<PromptResult> {
-    if (this.#exited) throw new PiProcessExitedError();
+    return (await this.#command({ type: "prompt", message: text })) as PromptResult;
+  }
+
+  /**
+   * S-131: switches the running Pi through the documented `set_model` command
+   * (docs/rpc-commands.md). The caller still writes the default separately.
+   */
+  async setModel(provider: string, modelId: string): Promise<Record<string, unknown> | undefined> {
+    return this.#command({ type: "set_model", provider, modelId });
+  }
+
+  /**
+   * S-131: `get_available_models` lists the models whose providers already have
+   * credentials. `models.json` is merged on top by the web config catalog.
+   */
+  async getAvailableModels(): Promise<unknown[]> {
+    const data = await this.#command({ type: "get_available_models" });
+    const models = data?.["models"];
+    return Array.isArray(models) ? models : [];
+  }
+
+  /** S-131: the model the session is actually using, when Pi reports one. */
+  async getState(): Promise<Record<string, unknown> | undefined> {
+    return this.#command({ type: "get_state" });
+  }
+
+  #command(payload: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+    if (this.#exited) return Promise.reject(new PiProcessExitedError());
     this.#nextId += 1;
     const id = `web-${this.#nextId}`;
     const accepted = new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
     });
-    try {
-      await this.#write(`${JSON.stringify({ id, type: "prompt", message: text })}\n`);
-    } catch (error) {
-      this.#pending.delete(id);
-      throw error;
-    }
-    return (await accepted) as PromptResult;
+    return this.#write(`${JSON.stringify({ id, ...payload })}\n`)
+      .then(() => accepted)
+      .catch((error: unknown) => {
+        this.#pending.delete(id);
+        throw error;
+      });
   }
 
   /** Closes stdin for an orderly shutdown, and kills Pi only if it does not exit. */

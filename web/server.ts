@@ -19,9 +19,14 @@
  *                       closed attempt awaiting production (S-115);
  * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
  * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
+ * - /api/config/*            -> S-131 configuration routes: Pi's model catalog,
+ *                              the live/default model, API keys in Pi's auth.json
+ *                              and the known optional feature toggles;
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
- * Only `POST /api/input` reaches Pi; every other non-GET method answers 405.
+ * `POST /api/input` and `POST /api/scan` reach Pi; the `config` routes only edit
+ * Pi's own configuration files and the learner `settings` table. Every other
+ * non-GET method answers 405.
  * The views open SQLite with `readOnly`, so the web never writes state.
  *
  * No runtime dependency: node builtins only.
@@ -39,7 +44,22 @@ import { isProductionPhase } from "../src/core/policy.ts";
 import type { Phase } from "../src/core/types.ts";
 import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
+import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { activeProfile, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import {
+  authFilePath,
+  type CatalogView,
+  keyHint,
+  knownProvider,
+  knownProviderIds,
+  type ModelRef,
+  mergeAuth,
+  mergeCatalog,
+  mergeDefaultModel,
+  modelsFilePath,
+  settingsFilePath,
+  writeJsonAtomic,
+} from "./config.ts";
 import { layoutMap, type MapLayout } from "./map-layout.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
@@ -71,12 +91,17 @@ const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
  *
  * This table is descriptive: the dispatcher below keeps its ordering and
  * answers exactly as before. `tests/uat/web-routes.test.ts` probes every row.
+ *
+ * S-131 adds the `config` access class: loopback-only, token-gated routes under
+ * `/api/config/` that edit Pi's `auth.json`/`settings.json` and the learner
+ * `settings` table, never the pedagogical tables. They are the single documented
+ * exception to "every non-GET route answers 405".
  */
-export type WebRouteAccess = "read" | "pi";
+export type WebRouteAccess = "read" | "pi" | "config";
 export type WebRouteClosure = "gated" | "view" | "none";
 
 export interface WebRoute {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "DELETE";
   /** Path template; `:name` is one URL segment. `/*` is the static fallback. */
   pattern: string;
   access: WebRouteAccess;
@@ -91,6 +116,12 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
   { method: "GET", pattern: "/api/figure/:assetId", access: "read", closure: "gated" },
+  { method: "GET", pattern: "/api/config/models", access: "config", closure: "none" },
+  { method: "POST", pattern: "/api/config/model", access: "config", closure: "none" },
+  { method: "POST", pattern: "/api/config/key", access: "config", closure: "none" },
+  { method: "DELETE", pattern: "/api/config/key", access: "config", closure: "none" },
+  { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
+  { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/view/map", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/:area", access: "read", closure: "view" },
@@ -211,6 +242,19 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
   const text = Buffer.concat(chunks).toString("utf8");
   return JSON.parse(text);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Reads a JSON file that may legitimately be missing; malformed counts as missing. */
+async function readOptionalJson(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 function staticFile(publicDir: string, pathname: string): StaticFile | null {
@@ -596,6 +640,231 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     }
   };
 
+  const configAuthPath = authFilePath(env);
+  const configSettingsPath = settingsFilePath(env);
+  const configModelsPath = modelsFilePath(env);
+  const learnerDbPath = join(profileDir, "learner.sqlite");
+
+  /**
+   * S-131: the catalog is the authenticated RPC list plus every provider and
+   * model in the user's `models.json`. Pi 1.5.2 has no unauthenticated full
+   * listing (`pi --list-models` and `get_available_models` filter by
+   * credentials), so a provider/model pair can also be typed by hand.
+   */
+  const loadCatalogView = async (): Promise<CatalogView> => {
+    let rpcModels: unknown[] = [];
+    try {
+      rpcModels = await pi.getAvailableModels();
+    } catch {
+      rpcModels = [];
+    }
+    const view = mergeCatalog(rpcModels, [], await readOptionalJson(configModelsPath));
+    const known = new Set(view.providers.map((provider) => provider.id));
+    for (const provider of knownProviderIds()) {
+      if (!known.has(provider)) view.providers.push(knownProvider(provider));
+    }
+    view.providers.sort((a, b) => a.id.localeCompare(b.id));
+    const auth = await readOptionalJson(configAuthPath);
+    view.providers = view.providers.map((provider) => {
+      const credential = isRecord(auth) ? auth[provider.id] : undefined;
+      let keyConfigured = false;
+      let hint: string | null = null;
+      if (isRecord(credential)) {
+        const stored = credential["key"];
+        if (credential["type"] === "api_key" && typeof stored === "string" && stored.trim().length > 0) {
+          keyConfigured = true;
+          hint = keyHint(stored);
+        } else if (typeof credential["type"] === "string") {
+          keyConfigured = true;
+        }
+      }
+      if (!keyConfigured && provider.env !== null) {
+        const value = env[provider.env];
+        if (typeof value === "string" && value.trim().length > 0) keyConfigured = true;
+      }
+      return { ...provider, keyConfigured, keyHint: hint };
+    });
+
+    try {
+      const state = await pi.getState();
+      const model = state?.["model"];
+      if (isRecord(model)) {
+        const provider = model["provider"];
+        const id = model["id"];
+        if (typeof provider === "string" && typeof id === "string") {
+          view.current = { provider, id } satisfies ModelRef;
+        }
+      }
+    } catch {
+      // Pi may be starting or gone; the catalog still answers.
+    }
+
+    const settings = await readOptionalJson(configSettingsPath);
+    if (isRecord(settings)) {
+      const provider = settings["defaultProvider"];
+      const id = settings["defaultModel"];
+      if (typeof provider === "string" && typeof id === "string") view.default = { provider, id };
+    }
+    return view;
+  };
+
+  const readConfigBody = async (req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | null> => {
+    let body: unknown;
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      sendJson(res, 400, { error: "expected a JSON object" });
+      return null;
+    }
+    if (!isRecord(body)) {
+      sendJson(res, 400, { error: "expected a JSON object" });
+      return null;
+    }
+    return body;
+  };
+
+  const handleConfig = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
+    const pathname = url.pathname;
+
+    if (pathname === "/api/config/models") {
+      if (req.method !== "GET") {
+        sendJson(res, 405, { error: "method not allowed" });
+        return;
+      }
+      try {
+        sendJson(res, 200, await loadCatalogView());
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "catalog failed";
+        sendJson(res, 502, { error: message });
+      }
+      return;
+    }
+
+    if (pathname === "/api/config/model") {
+      if (req.method !== "POST") {
+        sendJson(res, 405, { error: "method not allowed" });
+        return;
+      }
+      const body = await readConfigBody(req, res);
+      if (body === null) return;
+      const provider = typeof body["provider"] === "string" ? body["provider"].trim() : "";
+      const modelId = typeof body["modelId"] === "string" ? body["modelId"].trim() : "";
+      const makeDefault = body["makeDefault"];
+      if (provider.length === 0 || modelId.length === 0) {
+        sendJson(res, 400, { error: "provider and modelId are required" });
+        return;
+      }
+      if (makeDefault !== undefined && typeof makeDefault !== "boolean") {
+        sendJson(res, 400, { error: "makeDefault must be a boolean" });
+        return;
+      }
+      try {
+        await pi.setModel(provider, modelId);
+        if (makeDefault === true) {
+          const settings = await readOptionalJson(configSettingsPath);
+          writeJsonAtomic(configSettingsPath, mergeDefaultModel(settings, provider, modelId));
+        }
+        sendJson(res, 200, { ok: true });
+      } catch (error) {
+        if (error instanceof PiProcessExitedError || pi.exited) {
+          sendJson(res, 503, { error: "pi process has exited" });
+          return;
+        }
+        const message = error instanceof Error ? error.message : "pi rejected the model";
+        sendJson(res, 502, { error: message });
+      }
+      return;
+    }
+
+    if (pathname === "/api/config/key") {
+      if (req.method === "POST") {
+        const body = await readConfigBody(req, res);
+        if (body === null) return;
+        const provider = typeof body["provider"] === "string" ? body["provider"].trim() : "";
+        const provided = typeof body["key"] === "string" ? body["key"].trim() : "";
+        if (provider.length === 0 || provided.length === 0) {
+          sendJson(res, 400, { error: "provider and key are required" });
+          return;
+        }
+        const view = await loadCatalogView();
+        if (!view.providers.some((candidate) => candidate.id === provider)) {
+          sendJson(res, 400, { error: `unknown provider '${provider}'` });
+          return;
+        }
+        try {
+          const existing = await readOptionalJson(configAuthPath);
+          writeJsonAtomic(configAuthPath, mergeAuth(existing, provider, provided));
+          sendJson(res, 200, { ok: true, keyHint: keyHint(provided) });
+        } catch {
+          sendJson(res, 500, { error: "could not write auth.json" });
+        }
+        return;
+      }
+      if (req.method === "DELETE") {
+        const body = await readConfigBody(req, res);
+        if (body === null) return;
+        const provider = typeof body["provider"] === "string" ? body["provider"].trim() : "";
+        if (provider.length === 0) {
+          sendJson(res, 400, { error: "provider is required" });
+          return;
+        }
+        const existing = await readOptionalJson(configAuthPath);
+        const view = await loadCatalogView();
+        const stored = isRecord(existing) && Object.hasOwn(existing, provider);
+        if (!stored && !view.providers.some((candidate) => candidate.id === provider)) {
+          sendJson(res, 400, { error: `unknown provider '${provider}'` });
+          return;
+        }
+        try {
+          writeJsonAtomic(configAuthPath, mergeAuth(existing, provider, null));
+          sendJson(res, 200, { ok: true });
+        } catch {
+          sendJson(res, 500, { error: "could not write auth.json" });
+        }
+        return;
+      }
+      sendJson(res, 405, { error: "method not allowed" });
+      return;
+    }
+
+    if (pathname === "/api/config/features") {
+      if (req.method === "GET") {
+        const store = new SqliteLearnerStore(learnerDbPath);
+        try {
+          sendJson(res, 200, { features: store.listFeatureToggles() });
+        } finally {
+          store.close();
+        }
+        return;
+      }
+      if (req.method === "POST") {
+        const body = await readConfigBody(req, res);
+        if (body === null) return;
+        const feature = body["key"];
+        const enabled = body["enabled"];
+        if (typeof feature !== "string" || feature.trim().length === 0 || typeof enabled !== "boolean") {
+          sendJson(res, 400, { error: "key and enabled are required" });
+          return;
+        }
+        const store = new SqliteLearnerStore(learnerDbPath);
+        try {
+          if (!store.setFeatureToggle(feature, enabled)) {
+            sendJson(res, 400, { error: `unknown feature '${feature}'` });
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+        } finally {
+          store.close();
+        }
+        return;
+      }
+      sendJson(res, 405, { error: "method not allowed" });
+      return;
+    }
+
+    sendJson(res, 404, { error: "not found" });
+  };
+
   /**
    * S-113: every request for source material reads `.web-state.json` again.
    * There is deliberately no remembered decision: a state file written a moment
@@ -668,6 +937,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "GET" && url.pathname === "/api/widget") {
         sendJson(res, 200, { widget: widgetLines, status: statusText });
+        return;
+      }
+      if (url.pathname.startsWith("/api/config/")) {
+        await handleConfig(req, res, url);
         return;
       }
       if (url.pathname === "/api/scan") {
