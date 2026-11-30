@@ -113,7 +113,7 @@
 | S-116 | Trilha W in `uat:auto`: scenarios 20.x ("no route bypasses the harness") and human item H11 | done | S-109, S-113, S-114, S-115 | false |
 | S-118 | `npm run web` starts Pi on Windows | done | — | true |
 | S-119 | Exam results are stored; `/exam history` and `/exam report <id>` | done | — | true |
-| S-120 | `/progress` shows simulation performance per skill and per bank | running | S-119 | true |
+| S-120 | `/progress` shows simulation performance per skill and per bank | done | S-119 | true |
 | S-121 | An interrupted simulation resumes after a restart | running | S-119 | true |
 | S-122 | `/exam` options: kind filter, tolerant letter answers, regrade, default helper model | pending | S-121 | true |
 | S-123 | Bank management: `/bank show`, `/bank remove`, `/bank import --replace` | blocked | — | true |
