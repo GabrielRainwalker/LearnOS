@@ -31,7 +31,8 @@ import {
 import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import type { ExerciseState, Target } from "../../../../src/core/types.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
-import type { QuestionBankSummary, QuestionMeta } from "../../../../src/state/evidence-store.ts";
+import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
+import { cleanupExports } from "../../figure-exports.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
@@ -263,7 +264,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const first = drawn[0];
   ctx.ui.notify(
     `Learning_OS: ${examTitle(bank)} · ${drawn.length} questão(ões) · ${parsed.minutes} min.` +
-      (first === undefined ? "" : `\n${questionPrompt(first, 0, drawn.length)}`),
+      (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
     "info",
   );
 }
@@ -296,6 +297,7 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
     clearDeadline(rt);
     const deadline = snapshot.deadlineAt;
     harness.submitExam(deadline === null || deadline === undefined ? undefined : new Date(deadline));
+    cleanupExamExports(rt);
     ctx.ui.notify("Learning_OS: o tempo do simulado esgotou enquanto o Pi estava fechado — simulado entregue.", "info");
     void showReport(rt, ctx);
     rt.refreshUi(ctx);
@@ -338,7 +340,7 @@ function notifyResumed(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: E
   const line = `simulado retomado: q ${index}/${total} · ${clock} restantes`;
   const current = view?.questions[answered];
   if (current !== undefined) {
-    ctx.ui.notify(`Learning_OS: ${line}\n${questionPrompt(current, answered, total)}`, "info");
+    ctx.ui.notify(`Learning_OS: ${line}\n${promptWithFigures(rt, current, answered, total)}`, "info");
     return;
   }
   const tail =
@@ -376,7 +378,7 @@ async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext
     return;
   }
   ctx.ui.notify(
-    `Learning_OS: ${line}\n${questionPrompt(current, snapshot.attempts.length, view.questions.length)}`,
+    `Learning_OS: ${line}\n${promptWithFigures(rt, current, snapshot.attempts.length, view.questions.length)}`,
     "info",
   );
 }
@@ -547,7 +549,15 @@ function finishExam(rt: LearningOsRuntime): void {
   const snapshot = session.harness.snapshot();
   if (snapshot.mode !== "exam_simulation") return;
   if (snapshot.submittedAt === null) session.harness.submitExam();
+  // S-124: the exported copies of the stimulus figures are disposable (ADR-014
+  // §4); handing the simulation in deletes them, as `/close` does.
+  cleanupExamExports(rt);
   clearDeadline(rt);
+}
+
+/** `/close` and submission share the disposable `.open/` folder; originals stay. */
+function cleanupExamExports(rt: LearningOsRuntime): void {
+  if (rt.paths?.figuresDir) cleanupExports(rt.paths.figuresDir);
 }
 
 async function showReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
@@ -786,6 +796,19 @@ function examView(rt: LearningOsRuntime): ExamView | null {
   return { parameters, bank, questions };
 }
 
+/**
+ * S-124 — the question in front of the learner while a simulation is running,
+ * or null outside a simulation and after submission (review follows the phase
+ * rule again). `/figure` uses it to ask `figureVisible` about the right item.
+ */
+export function currentQuestionId(rt: LearningOsRuntime): string | null {
+  const session = rt.session;
+  if (!session) return null;
+  const snapshot = session.harness.snapshot();
+  if (snapshot.mode !== "exam_simulation" || snapshot.submittedAt !== null) return null;
+  return examView(rt)?.questions[snapshot.attempts.length]?.questionId ?? null;
+}
+
 function drawOptions(
   skills: string[] | null,
   allowGenerated: boolean,
@@ -876,7 +899,7 @@ async function handleInput(
     ctx.ui.notify(`Learning_OS: ${echo} (${progress}). /exam submit para ver o resultado.`, "info");
   } else {
     ctx.ui.notify(
-      `Learning_OS: ${echo} (${progress}).\n${questionPrompt(nextQuestion, next.attempts.length, view.questions.length)}`,
+      `Learning_OS: ${echo} (${progress}).\n${promptWithFigures(rt, nextQuestion, next.attempts.length, view.questions.length)}`,
       "info",
     );
   }
@@ -952,7 +975,16 @@ function recordedAnswerEcho(question: ExamQuestionMeta | undefined, answer: stri
   return ANSWER_RECORDED;
 }
 
-function questionPrompt(question: ExamQuestionMeta, index: number, total: number): string {
+function promptWithFigures(rt: LearningOsRuntime, question: ExamQuestionMeta, index: number, total: number): string {
+  return questionPrompt(question, index, total, rt.evidence.questionFigures(question.questionId));
+}
+
+function questionPrompt(
+  question: ExamQuestionMeta,
+  index: number,
+  total: number,
+  figures: readonly QuestionFigure[] = [],
+): string {
   const kind =
     question.kind === "multiple_choice"
       ? "múltipla escolha"
@@ -960,7 +992,13 @@ function questionPrompt(question: ExamQuestionMeta, index: number, total: number
         ? "resposta curta"
         : "discursiva";
   const options = (question.options ?? []).map((option, position) => `${optionLetter(position)}) ${option}`).join("\n");
-  return `Questão ${index + 1}/${total} (${kind}) — ${question.statement}${options === "" ? "" : `\n${options}`}`;
+  // S-124: a stimulus figure is part of the item (ADR-014); the prompt names it
+  // and `/figure` opens only the current question's figures during the exam.
+  const figureLines = figures.map((figure) => `Figura: /figure ${figure.assetId}`);
+  return [
+    `Questão ${index + 1}/${total} (${kind}) — ${question.statement}${options === "" ? "" : `\n${options}`}`,
+    ...figureLines,
+  ].join("\n");
 }
 
 function optionLetter(index: number): string {

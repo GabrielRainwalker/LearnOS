@@ -288,7 +288,7 @@ describe("S-59 pdf-import", () => {
             .prepare("SELECT version FROM evidence_migrations ORDER BY version")
             .all()
             .map((row) => Number(row["version"])),
-          [1, 2, 3, 4, 5, 6, 7],
+          [1, 2, 3, 4, 5, 6, 7, 8],
         );
       } finally {
         check.close();

@@ -1,0 +1,25 @@
+{
+  "bankId": "banco-figuras",
+  "origin": "official",
+  "board": "ENADE",
+  "year": 2023,
+  "notice": { "title": "ENADE 2023 — Engenharia" },
+  "questions": [
+    {
+      "questionId": "q-circuito",
+      "statement": "No circuito da figura, qual é a corrente no resistor de 10 Ω?",
+      "kind": "short_answer",
+      "key": "2 A",
+      "skills": ["circuitos"],
+      "figures": [{ "file": "fig/q1-circuito.png", "caption": "Circuito da questão 1", "page": 14 }]
+    },
+    {
+      "questionId": "q-grafico",
+      "statement": "No gráfico da figura, qual é o espaçamento interplanar do pico?",
+      "kind": "short_answer",
+      "key": "0,2087 nm",
+      "skills": ["dhkl-cubic"],
+      "figures": [{ "file": "fig/q2-grafico.png", "caption": "Difratograma da questão 2", "page": 15 }]
+    }
+  ]
+}
