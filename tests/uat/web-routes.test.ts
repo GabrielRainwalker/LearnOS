@@ -10,10 +10,11 @@
  * small fake executables; no model and no network are involved.
  */
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { get as httpGet, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, it } from "node:test";
 
 import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
@@ -181,14 +182,35 @@ function response(command) {
   return {
     id: command.id,
     type: "response",
-    command: "prompt",
+    command: command.type,
     success: true,
-    data: { disposition: "started" },
+    data: command.type === "prompt" ? { disposition: "started" } : {},
   };
+}
+
+function model(provider, id, name) {
+  return { provider, id, name, reasoning: true, input: ["text", "image"] };
 }
 
 function handle(line) {
   const command = JSON.parse(line);
+  if (command.type === "get_available_models") {
+    write({
+      ...response(command),
+      data: {
+        models: [model("moonshot", "kimi-k3", "Kimi K3"), model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")],
+      },
+    });
+    return;
+  }
+  if (command.type === "get_state") {
+    write({ ...response(command), data: { model: model("moonshot", "kimi-k3", "Kimi K3") } });
+    return;
+  }
+  if (command.type === "set_model") {
+    write({ ...response(command), data: model(command.provider, command.modelId, command.modelId) });
+    return;
+  }
   if (command.type !== "prompt") return;
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ message: command.message }) + "\\n");
   if (command.message === "die") {
@@ -370,6 +392,29 @@ function promptLog(paths: ProfilePaths): { message: string }[] {
       .map((line) => JSON.parse(line) as { message: string });
   } catch {
     return [];
+  }
+}
+
+/** Row counts of the pedagogical tables, for the S-131 audit that config never writes them. */
+function pedagogicalCounts(path: string): Record<string, number> {
+  if (!existsSync(path)) return {};
+  const tables = ["exercises", "attempts", "slots", "violations", "schedule"];
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const names = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
+        (row) => row.name,
+      ),
+    );
+    const counts: Record<string, number> = {};
+    for (const table of tables) {
+      if (!names.has(table)) continue;
+      const row = db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
+      counts[table] = Number(row.n);
+    }
+    return counts;
+  } finally {
+    db.close();
   }
 }
 
@@ -558,6 +603,26 @@ describe("S-116 — trilha W routes", () => {
       assert.equal(accepted.status, 202);
       assert.equal(accepted.body["ok"], true);
       assert.deepEqual(promptLog(fixture.paths), [{ message: "/next" }]);
+
+      // S-131 adds exactly one documented exception: `config` routes under
+      // /api/config/. They require the token, so without it they answer 401 and
+      // never reach the 405 fallback above.
+      const configRoutes = WEB_ROUTES.filter((route) => route.access === "config");
+      assert.deepEqual(configRoutes.map((route) => `${route.method} ${route.pattern}`).sort(), [
+        "DELETE /api/config/key",
+        "GET /api/config/features",
+        "GET /api/config/models",
+        "POST /api/config/features",
+        "POST /api/config/key",
+        "POST /api/config/model",
+      ]);
+      for (const route of configRoutes) {
+        const refused = await jsonRequest(origin, concretize(route.pattern), {
+          method: route.method,
+          ...(route.method === "GET" ? {} : { body: {} }),
+        });
+        assert.equal(refused.status, 401, `${route.method} ${route.pattern} requires the token`);
+      }
     } finally {
       await running.close();
       fixture.cleanup();
@@ -565,13 +630,19 @@ describe("S-116 — trilha W routes", () => {
   });
 
   it("every registered route is a closure-obeying GET or goes through Pi", async () => {
-    // The table is the audit surface: every row is either read-only or one of
-    // the two actions that reach Pi, and no read carries hidden source bytes.
+    // The table is the audit surface: every row is either read-only, one of the
+    // two actions that reach Pi, or — since S-131 — a `config` route under
+    // /api/config/ that edits only Pi's configuration and the settings table.
     const seen = new Set<string>();
     for (const route of WEB_ROUTES) {
       const key = `${route.method} ${route.pattern}`;
       assert.ok(!seen.has(key), `${key} is registered once`);
       seen.add(key);
+      if (route.access === "config") {
+        assert.ok(route.pattern.startsWith("/api/config/"), `${key} is the documented config exception`);
+        assert.equal(route.closure, "none", `${key} carries no source material`);
+        continue;
+      }
       if (route.method === "GET") {
         assert.equal(route.access, "read", `${key} is read-only`);
         assert.notEqual(route.closure, undefined);
@@ -585,12 +656,19 @@ describe("S-116 — trilha W routes", () => {
       }
     }
     assert.equal(
-      WEB_ROUTES.filter((route) => route.method === "POST")
+      WEB_ROUTES.filter((route) => route.method === "POST" && route.access !== "config")
         .map((route) => route.pattern)
         .sort()
         .join(","),
       "/api/input,/api/scan",
-      "the only actions are POST /api/input and POST /api/scan",
+      "the only actions outside the config exception are POST /api/input and POST /api/scan",
+    );
+    assert.deepEqual(
+      WEB_ROUTES.filter((route) => route.access === "config" && route.method !== "GET")
+        .map((route) => `${route.method} ${route.pattern}`)
+        .sort(),
+      ["DELETE /api/config/key", "POST /api/config/features", "POST /api/config/key", "POST /api/config/model"],
+      "the config exception is exactly the routes S-131 names",
     );
     assert.deepEqual(
       WEB_ROUTES.filter((route) => route.closure === "gated")
@@ -606,6 +684,20 @@ describe("S-116 — trilha W routes", () => {
     try {
       const origin = originOf(running);
 
+      // S-131's config exception still requires the session token.
+      for (const route of WEB_ROUTES.filter((candidate) => candidate.access === "config")) {
+        const refused = await jsonRequest(origin, concretize(route.pattern), {
+          method: route.method,
+          ...(route.method === "GET" ? {} : { body: {} }),
+        });
+        assert.equal(refused.status, 401, `${route.method} ${route.pattern} requires the token`);
+      }
+
+      // Opening the feature list creates the learner settings tables; from then
+      // on the config routes may change settings, never pedagogical rows.
+      await jsonRequest(origin, "/api/config/features", { token: running.token });
+      const pedagogicalBefore = pedagogicalCounts(fixture.paths.learnerDb);
+
       // Every GET row answers from its own handler, never from the 405 fallback.
       for (const route of WEB_ROUTES.filter((candidate) => candidate.method === "GET")) {
         const path = concretize(route.pattern);
@@ -617,6 +709,18 @@ describe("S-116 — trilha W routes", () => {
         const response = await jsonRequest(origin, path, { token: running.token });
         assert.equal(response.status, 200, `GET ${path} answers (${route.pattern})`);
       }
+
+      const toggle = await jsonRequest(origin, "/api/config/features", {
+        method: "POST",
+        token: running.token,
+        body: { key: "feature.routing", enabled: true },
+      });
+      assert.equal(toggle.status, 200);
+      assert.deepEqual(
+        pedagogicalCounts(fixture.paths.learnerDb),
+        pedagogicalBefore,
+        "the config routes never write a pedagogical table",
+      );
 
       const input = await jsonRequest(origin, "/api/input", {
         method: "POST",
@@ -649,8 +753,10 @@ describe("S-116 — trilha W routes", () => {
       assert.ok(/^\/scan .+scan-\d+\.png$/.test(scanPrompt.message));
 
       // Methods the table does not list are refused; no extra write route exists.
+      const registered = new Set(WEB_ROUTES.map((route) => `${route.method} ${route.pattern}`));
       for (const route of WEB_ROUTES) {
         for (const method of ["PUT", "PATCH", "DELETE"]) {
+          if (registered.has(`${method} ${route.pattern}`)) continue;
           const response = await jsonRequest(origin, concretize(route.pattern), {
             method,
             token: running.token,

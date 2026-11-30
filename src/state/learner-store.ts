@@ -138,6 +138,30 @@ const CHOSEN_COURSE_KEY = "chosen_course";
 const BUDGET_SESSION_KEY = "budget.sessionUsd";
 const BUDGET_MONTH_KEY = "budget.monthUsd";
 
+/** One optional feature exposed by S-131; unknown keys are refused by the web. */
+export interface FeatureToggle {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+interface FeatureToggleDefinition {
+  key: string;
+  label: string;
+  defaultEnabled: boolean;
+}
+
+/**
+ * The optional features the web may toggle. These are the only keys
+ * `setFeatureToggle` accepts; everything else stays out of the settings table.
+ */
+const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
+  { key: "feature.scanner", label: "Serviço de digitalização", defaultEnabled: false },
+  { key: "feature.calendarSync", label: "Lembrete de sincronização do calendário", defaultEnabled: false },
+  { key: "feature.routing", label: "Roteamento por fase", defaultEnabled: false },
+  { key: "feature.budgetMonthlyWarning", label: "Aviso do limite mensal de orçamento", defaultEnabled: false },
+];
+
 export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {
   private readonly db: DatabaseSync;
 
@@ -578,6 +602,34 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(CHOSEN_COURSE_KEY, courseId);
+  }
+
+  /** S-131: the known optional features and whether the learner enabled each. */
+  listFeatureToggles(): FeatureToggle[] {
+    const rows = this.db.prepare("SELECT key, value FROM settings WHERE key LIKE 'feature.%'").all() as Row[];
+    const stored = new Map<string, string>();
+    for (const row of rows) stored.set(String(row["key"]), String(row["value"]));
+    return FEATURE_TOGGLES.map((feature) => {
+      const value = stored.get(feature.key);
+      return {
+        key: feature.key,
+        label: feature.label,
+        enabled: value === undefined ? feature.defaultEnabled : value === "true" || value === "1",
+      };
+    });
+  }
+
+  /** S-131: writes one known optional feature; false means the key is not known. */
+  setFeatureToggle(key: string, enabled: boolean): boolean {
+    const known = FEATURE_TOGGLES.some((feature) => feature.key === key);
+    if (!known) return false;
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, enabled ? "true" : "false");
+    return true;
   }
 
   /**

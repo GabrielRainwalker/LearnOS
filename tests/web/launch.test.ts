@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-
+import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { extensionArgs, launchEnv, readLocalConfig } from "../../web/launch.ts";
 import { type PiRecord, PiRpc } from "../../web/pi-rpc.ts";
 
@@ -107,6 +107,19 @@ describe("launchEnv", () => {
     for (const key of introduced) assert.doesNotMatch(key, /key|token|secret|password/i);
 
     assert.deepEqual(Object.keys(input), ["PATH", "KIMI_API_KEY"], "the caller's environment is not mutated");
+  });
+
+  it("the default data dir equals resolveDataDir, including XDG_DATA_HOME", () => {
+    const home = join(tmpdir(), "learning-os-launch-home");
+    const xdg = join(tmpdir(), "learning-os-xdg-data");
+    const withXdg = { PATH: "/bin", XDG_DATA_HOME: xdg };
+
+    assert.equal(launchEnv(withXdg, {}, "linux", home)["LEARNING_OS_DATA_DIR"], resolveDataDir(withXdg, "linux"));
+    assert.equal(launchEnv(withXdg, {}, "linux", home)["LEARNING_OS_DATA_DIR"], join(xdg, "learnos"));
+    assert.equal(
+      launchEnv({}, {}, "linux", home)["LEARNING_OS_DATA_DIR"],
+      resolveDataDir({ XDG_DATA_HOME: join(home, ".local", "share") }, "linux"),
+    );
   });
 });
 
