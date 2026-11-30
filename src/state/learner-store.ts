@@ -10,6 +10,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
+import type { ExamItemResult, ExamResult, ExamResultSummary } from "../core/exam.ts";
 import type { GapEvent } from "../core/gaps.ts";
 import {
   type InvestigationAction,
@@ -448,6 +449,114 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       });
     }
     return due;
+  }
+
+  // ---- exam results (S-119) ------------------------------------------------
+
+  /**
+   * Inserts one submitted simulation. Idempotent on `examId`: a repeated report
+   * (submit, deadline, reattached session) keeps the first durable row.
+   */
+  recordExamResult(result: ExamResult): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO exam_results
+           (exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
+            correct, total, pending, items_json, report_text, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(exam_id) DO NOTHING`,
+      )
+      .run(
+        result.examId,
+        result.bankId,
+        result.profileId,
+        result.startedAt,
+        result.submittedAt,
+        result.minutes,
+        result.n,
+        result.skillsFilter === null ? null : JSON.stringify(result.skillsFilter),
+        result.correct,
+        result.total,
+        result.pending,
+        JSON.stringify(result.items),
+        result.reportText,
+        now,
+        now,
+      );
+  }
+
+  /** Replaces an already stored row; S-122 uses it after a regrade. */
+  updateExamResult(result: ExamResult): void {
+    this.db
+      .prepare(
+        `UPDATE exam_results
+            SET bank_id = ?, profile_id = ?, started_at = ?, submitted_at = ?, minutes = ?, n = ?,
+                skills_filter_json = ?, correct = ?, total = ?, pending = ?, items_json = ?,
+                report_text = ?, updated_at = ?
+          WHERE exam_id = ?`,
+      )
+      .run(
+        result.bankId,
+        result.profileId,
+        result.startedAt,
+        result.submittedAt,
+        result.minutes,
+        result.n,
+        result.skillsFilter === null ? null : JSON.stringify(result.skillsFilter),
+        result.correct,
+        result.total,
+        result.pending,
+        JSON.stringify(result.items),
+        result.reportText,
+        new Date().toISOString(),
+        result.examId,
+      );
+  }
+
+  /** Submitted simulations, newest first; `limit` and `bankId` narrow the list. */
+  listExamResults(opts: { limit?: number; bankId?: string } = {}): ExamResultSummary[] {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (opts.bankId !== undefined) {
+      clauses.push("bank_id = ?");
+      params.push(opts.bankId);
+    }
+    const where = clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`;
+    const limit = opts.limit === undefined ? -1 : Math.max(0, Math.floor(opts.limit));
+    const rows = this.db
+      .prepare(
+        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending
+           FROM exam_results${where}
+          ORDER BY submitted_at DESC, rowid DESC
+          LIMIT ?`,
+      )
+      .all(...params, limit) as Row[];
+    return rows.map((row) => ({
+      examId: String(row["exam_id"]),
+      bankId: String(row["bank_id"]),
+      profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
+      startedAt: String(row["started_at"]),
+      submittedAt: String(row["submitted_at"]),
+      minutes: Number(row["minutes"]),
+      n: Number(row["n"]),
+      correct: Number(row["correct"]),
+      total: Number(row["total"]),
+      pending: Number(row["pending"]),
+    }));
+  }
+
+  /** One stored simulation with its per-question items and report, or null. */
+  getExamResult(examId: string): ExamResult | null {
+    const row = this.db
+      .prepare(
+        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
+                correct, total, pending, items_json, report_text
+           FROM exam_results
+          WHERE exam_id = ?`,
+      )
+      .get(examId);
+    return row ? hydrateExamResult(row) : null;
   }
 
   close(): void {
@@ -1357,6 +1466,25 @@ function hydrateRubricFeedback(row: Row): RubricFeedback {
     answer: String(row["answer"]),
     model: String(row["model"]),
     createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateExamResult(row: Row): ExamResult {
+  const skillsFilter = row["skills_filter_json"];
+  return {
+    examId: String(row["exam_id"]),
+    bankId: String(row["bank_id"]),
+    profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
+    startedAt: String(row["started_at"]),
+    submittedAt: String(row["submitted_at"]),
+    minutes: Number(row["minutes"]),
+    n: Number(row["n"]),
+    skillsFilter: skillsFilter === null ? null : (JSON.parse(String(skillsFilter)) as string[]),
+    correct: Number(row["correct"]),
+    total: Number(row["total"]),
+    pending: Number(row["pending"]),
+    items: JSON.parse(String(row["items_json"])) as ExamItemResult[],
+    reportText: String(row["report_text"]),
   };
 }
 
