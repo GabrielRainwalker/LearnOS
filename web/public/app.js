@@ -853,6 +853,170 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   return { element: form, source, id, n, minutes, kind, skills, start };
 }
 
+/** S-134 — the ENADE line limit on a discursive answer. */
+const EXAM_LINE_LIMIT = 15;
+
+/** Milliseconds until `deadlineAt`, or zero when absent/invalid/passed. */
+export function examRemainingMs(deadlineAt, now = Date.now()) {
+  if (typeof deadlineAt !== "string" || deadlineAt.length === 0) return 0;
+  const deadline = Date.parse(deadlineAt);
+  if (!Number.isFinite(deadline)) return 0;
+  return Math.max(0, deadline - now);
+}
+
+/** `mm:ss`; invalid or negative values become `00:00`. */
+export function examClockText(milliseconds) {
+  const totalSeconds = Math.max(0, Math.floor((Number.isFinite(milliseconds) ? milliseconds : 0) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Header of the card: `questão i/n · mm:ss restantes`, or the timeout notice. */
+export function examHeaderText(view, now = Date.now()) {
+  const remaining = examRemainingMs(view?.deadlineAt, now);
+  const clock = examClockText(remaining);
+  if (remaining <= 0) return `questão ${view.index}/${view.total} · tempo esgotado`;
+  return `questão ${view.index}/${view.total} · ${clock} restantes`;
+}
+
+/** Updates only the clock line, so typing in the answer area is never lost. */
+export function updateExamHeader(record, view, now = Date.now()) {
+  if (record !== null && typeof record === "object" && record.header !== null && record.header !== undefined) {
+    record.header.textContent = examHeaderText(view, now);
+  }
+}
+
+/** Line counter for the discursive answer; above 15 lines follows the ENADE warning. */
+export function examLineCount(text) {
+  const value = typeof text === "string" ? text : "";
+  return value.length === 0 ? 0 : value.split("\n").length;
+}
+
+function askConfirmation(handlers, text) {
+  if (typeof handlers?.confirm === "function") return handlers.confirm(text) === true;
+  const confirmFn = typeof globalThis === "object" ? globalThis.confirm : undefined;
+  return typeof confirmFn === "function" ? confirmFn(text) === true : false;
+}
+
+/**
+ * S-134 — the question card shown in the conversation area while a simulation
+ * runs. Every answer goes through the same `POST /api/input` as typing:
+ * an option button sends its letter, the discursive button sends the text and
+ * "Entregar simulado" sends `/exam submit` after a confirmation.
+ */
+export function renderExamCard(container, view, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const card = domElement(documentRef, "section", "exam-card");
+  const header = domElement(documentRef, "div", "exam-card-header", examHeaderText(view));
+  card.append(header);
+
+  if (typeof view?.statement === "string" && view.statement.length > 0) {
+    card.append(domElement(documentRef, "p", "question-statement", view.statement));
+  }
+
+  const figures = Array.isArray(view?.figureIds) ? view.figureIds : [];
+  for (const assetId of figures) {
+    const image = domElement(documentRef, "img", "question-figure");
+    image.src =
+      typeof handlers.figureUrl === "function"
+        ? handlers.figureUrl(assetId)
+        : `/api/figure/${encodeURIComponent(assetId)}`;
+    image.alt = `figura ${assetId}`;
+    card.append(image);
+  }
+
+  const options = Array.isArray(view?.options) ? view.options : [];
+  if (view?.kind === "multiple_choice" && options.length > 0) {
+    const list = domElement(documentRef, "div", "exam-options");
+    options.forEach((option, index) => {
+      const letter = String.fromCharCode(65 + index);
+      const button = domElement(documentRef, "button", "area-action exam-option", `${letter}) ${option}`);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        if (typeof handlers.onInput === "function") handlers.onInput(letter);
+      });
+      list.append(button);
+    });
+    card.append(list);
+  } else if (view?.statement !== null && view?.statement !== undefined) {
+    const answer = domElement(documentRef, "textarea", "exam-answer");
+    answer.rows = 8;
+    answer.placeholder = "resposta discursiva";
+    const counter = domElement(documentRef, "div", "exam-line-counter");
+    const update = () => {
+      const lines = examLineCount(answer.value);
+      counter.textContent =
+        lines > EXAM_LINE_LIMIT
+          ? `${lines} linhas · acima de ${EXAM_LINE_LIMIT} linhas (limite ENADE)`
+          : `${lines} linha(s)`;
+      counter.className = lines > EXAM_LINE_LIMIT ? "exam-line-counter warning" : "exam-line-counter";
+    };
+    answer.addEventListener("input", update);
+    update();
+    const send = domElement(documentRef, "button", "area-action exam-answer-submit", "registrar resposta");
+    send.type = "button";
+    send.addEventListener("click", () => {
+      if (answer.value.trim().length === 0) return;
+      if (typeof handlers.onInput === "function") handlers.onInput(answer.value);
+    });
+    card.append(answer, counter, send);
+  }
+
+  const footer = domElement(documentRef, "div", "exam-card-footer");
+  const submit = domElement(documentRef, "button", "area-action exam-submit", "Entregar simulado");
+  submit.type = "button";
+  submit.addEventListener("click", () => {
+    if (!askConfirmation(handlers, "Entregar o simulado agora?")) return;
+    if (typeof handlers.onInput === "function") handlers.onInput("/exam submit");
+  });
+  footer.append(submit);
+  card.append(footer);
+
+  container.append(card);
+  return { element: card, header, submit };
+}
+
+/** The natural review prompt the "Explicar a questão X" buttons send. */
+export function reviewPrompt(index) {
+  return `Explique a questão ${index} do simulado.`;
+}
+
+/**
+ * S-134 — after submission the same card area shows the stored report, a link
+ * to Provas › Simulados and one review button per question.
+ */
+export function renderExamReport(container, report, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const card = domElement(documentRef, "section", "exam-card exam-report");
+  card.append(domElement(documentRef, "h3", undefined, `Relatório · ${report.examId}`));
+  const text = domElement(documentRef, "pre", "report-text");
+  text.textContent = typeof report.reportText === "string" ? report.reportText : "";
+  card.append(text);
+
+  const actions = domElement(documentRef, "div", "exam-report-actions");
+  const items = Array.isArray(report.items) ? report.items : [];
+  items.forEach((_item, index) => {
+    const button = domElement(documentRef, "button", "area-action exam-explain", `Explicar a questão ${index + 1}`);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (typeof handlers.onInput === "function") handlers.onInput(reviewPrompt(index + 1));
+    });
+    actions.append(button);
+  });
+
+  const open = domElement(documentRef, "button", "area-action exam-report-link", "Provas › Simulados");
+  open.type = "button";
+  open.addEventListener("click", () => {
+    if (typeof handlers.open === "function") handlers.open("provas.simulados");
+  });
+  actions.append(open);
+  card.append(actions);
+
+  container.append(card);
+  return { element: card };
+}
+
 function percentBar(documentRef, label, value, detail) {
   const row = domElement(documentRef, "div", "performance-row");
   row.append(domElement(documentRef, "span", "performance-label", label));
@@ -1512,6 +1676,14 @@ function boot() {
     document.querySelector("main")?.append(viewer);
   }
 
+  // S-134: the exam card lives in the conversation area; while a simulation
+  // runs it replaces the free chat (`.exam-active` hides the messages).
+  const examHost = document.createElement("section");
+  examHost.id = "exam-card";
+  examHost.className = "exam-card-host";
+  examHost.hidden = true;
+  conversation.append(examHost);
+
   const setConnection = (text) => {
     connection.textContent = text;
   };
@@ -1579,6 +1751,7 @@ function boot() {
   const renderConversation = () => {
     if (state.messages.length < renderedMessages) {
       conversation.replaceChildren();
+      conversation.append(examHost);
       renderedMessages = 0;
       lastElement = null;
       lastBody = null;
@@ -1753,6 +1926,7 @@ function boot() {
   const showConversation = () => {
     areaPanel.hidden = true;
     conversation.hidden = false;
+    form.hidden = conversation.classList.contains("exam-active");
     activate("conversation");
     setConnection("conectado");
   };
@@ -1874,6 +2048,111 @@ function boot() {
     }
   };
 
+  /**
+   * S-134 — the conversation area follows the live exam. Every SSE update and
+   * the local clock refresh from `/api/view/exam.current`; after submission the
+   * route answers 409 and the same host shows the stored report.
+   */
+  let lastExamId = null;
+  let examQuestionIndex = 0;
+  let examClockTimer = null;
+  let examRecord = null;
+  let examReportShown = false;
+
+  const clearExamClock = () => {
+    if (examClockTimer !== null) clearInterval(examClockTimer);
+    examClockTimer = null;
+  };
+
+  const hideExamCard = () => {
+    clearExamClock();
+    examRecord = null;
+    examHost.replaceChildren();
+    examHost.hidden = true;
+    conversation.classList.remove("exam-active");
+    form.hidden = false;
+  };
+
+  const showExamCard = (view) => {
+    // A refresh for the same question must not replace the card: the learner
+    // may be halfway through a discursive answer.
+    if (examRecord !== null && lastExamId === view.examId && examQuestionIndex === view.index) {
+      updateExamHeader(examRecord, view);
+      return;
+    }
+    lastExamId = view.examId;
+    examQuestionIndex = view.index;
+    examReportShown = false;
+    examHost.hidden = false;
+    conversation.classList.add("exam-active");
+    form.hidden = true;
+    examRecord = renderExamCard(examHost, view, document, {
+      onInput: (text) => {
+        void send(text);
+        // The harness records the answer asynchronously; one delayed refresh
+        // moves the card to the next question even if no SSE frame arrives.
+        setTimeout(() => void refreshExam(), 400);
+      },
+      confirm: (text) => window.confirm(text),
+      figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+    });
+    clearExamClock();
+    const tick = () => updateExamHeader(examRecord, view);
+    examClockTimer = setInterval(tick, 1000);
+    tick();
+  };
+
+  const showExamReport = (report) => {
+    clearExamClock();
+    examRecord = null;
+    examReportShown = true;
+    examHost.hidden = false;
+    conversation.classList.remove("exam-active");
+    form.hidden = false;
+    renderExamReport(examHost, report, document, {
+      onInput: (text) => void send(text),
+      open: (viewId) => void showProvasArea(viewId),
+    });
+  };
+
+  const refreshExam = async () => {
+    try {
+      const response = await fetch("/api/view/exam.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (response.ok) {
+        const view = await response.json();
+        if (view !== null && typeof view === "object" && typeof view.examId === "string") {
+          showExamCard(view);
+          return;
+        }
+        hideExamCard();
+        return;
+      }
+      if (response.status === 409 && lastExamId !== null) {
+        if (examReportShown) return;
+        const stored = await fetch(`/api/view/provas.simulado?id=${encodeURIComponent(lastExamId)}`, {
+          headers: { "X-Learning-OS-Token": token },
+        });
+        if (stored.ok) {
+          const payload = await stored.json();
+          if (
+            payload !== null &&
+            typeof payload === "object" &&
+            payload.result !== null &&
+            payload.result !== undefined
+          ) {
+            showExamReport(payload.result);
+            return;
+          }
+        }
+      }
+      hideExamCard();
+    } catch {
+      hideExamCard();
+    }
+  };
+
   const showArea = async (area) => {
     const label = AREAS.find((entry) => entry.id === area)?.label ?? area;
     conversation.hidden = true;
@@ -1947,6 +2226,7 @@ function boot() {
     }
     state = reduce(state, record);
     render();
+    void refreshExam();
   });
   stream.addEventListener("visibility", (message) => {
     let payload;
@@ -1960,6 +2240,7 @@ function boot() {
       state = reduce(state, { type: "source", elements: requestedSources });
     }
     renderSources();
+    void refreshExam();
   });
   stream.addEventListener("pi_exit", () => {
     stream.close();
@@ -1996,6 +2277,7 @@ function boot() {
   void loadWidget();
   void loadScanner();
   void refreshCatalog();
+  void refreshExam();
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {

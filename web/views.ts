@@ -96,10 +96,19 @@ export function isProvasView(value: string): value is ProvasView {
   return (PROVAS_VIEWS as readonly string[]).includes(value);
 }
 
-export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView;
+/** S-134 — the simulation view the conversation card reads while an exam runs. */
+export const EXAM_VIEWS = ["exam.current"] as const;
+
+export type ExamView = (typeof EXAM_VIEWS)[number];
+
+export function isExamView(value: string): value is ExamView {
+  return (EXAM_VIEWS as readonly string[]).includes(value);
+}
+
+export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView | ExamView;
 
 export function isViewArea(value: string): value is ViewArea {
-  return (VIEW_AREAS as readonly string[]).includes(value) || isProvasView(value);
+  return (VIEW_AREAS as readonly string[]).includes(value) || isProvasView(value) || isExamView(value);
 }
 
 /** One button; the browser sends `command` through `POST /api/input`. */
@@ -363,6 +372,37 @@ export interface ProvasDesempenhoView {
   actions: ViewAction[];
 }
 
+/**
+ * S-134 — the question in front of the learner during a simulation. It carries
+ * only the item being answered: no key, no rubric and nothing about the
+ * correctness of earlier answers (the exam is scored after submission).
+ */
+export interface ExamCurrentView {
+  area: "exam.current";
+  /** Null only when the state names no known session yet (nothing to show). */
+  examId: string | null;
+  /** 1-based position of the current question; 0 when there is no known session. */
+  index: number;
+  total: number;
+  /** Null only when every question was answered and the learner is about to submit. */
+  kind: "multiple_choice" | "discursive" | "short_answer" | null;
+  statement: string | null;
+  options: string[];
+  /** Figure ids of the current question only; the client asks `/api/figure/<id>`. */
+  figureIds: string[];
+  deadlineAt: string | null;
+}
+
+/** Raised by `loadView("exam.current")` when no simulation is running. */
+export class ExamNotActiveError extends Error {
+  readonly status = 409;
+
+  constructor(message = "nenhum simulado em andamento") {
+    super(message);
+    this.name = "ExamNotActiveError";
+  }
+}
+
 export type View =
   | DisciplinesView
   | LibraryView
@@ -373,7 +413,8 @@ export type View =
   | ProvasBancoView
   | ProvasSimuladosView
   | ProvasSimuladoView
-  | ProvasDesempenhoView;
+  | ProvasDesempenhoView
+  | ExamCurrentView;
 
 export interface HarnessState {
   phase: string | null;
@@ -494,6 +535,8 @@ export function loadView(paths: ProfilePaths, area: ViewArea, options: LoadViewO
         return provasSimuladoView(databases.learner, options.id);
       case "provas.desempenho":
         return provasDesempenhoView(databases.learner);
+      case "exam.current":
+        return examCurrentView(databases.learner, databases.evidence, harness.sessionId);
     }
   } finally {
     databases.close();
@@ -744,6 +787,33 @@ function readQuestions(evidence: DatabaseSync, bankId: string): QuestionMeta[] {
   });
 }
 
+/**
+ * S-134 — one question by id, with the same safe columns as the bank browser:
+ * never `question_keys` and never `rubric_id`.
+ */
+function readQuestionById(evidence: DatabaseSync, questionId: string): QuestionMeta | null {
+  const row = evidence
+    .prepare(
+      `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement, q.options_json, q.skills_json
+         FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id
+        WHERE q.question_id = ?`,
+    )
+    .get(questionId) as Row | undefined;
+  if (row === undefined) return null;
+
+  const options = row["options_json"];
+  const skills = row["skills_json"];
+  return {
+    questionId: String(row["question_id"]),
+    bankId: String(row["bank_id"]),
+    origin: String(row["origin"]) as QuestionBankOrigin,
+    kind: String(row["kind"]) as QuestionKind,
+    statement: String(row["statement"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+    ...(skills === null || skills === undefined ? {} : { skills: JSON.parse(String(skills)) as string[] }),
+  };
+}
+
 function readQuestionFigures(evidence: DatabaseSync, questionId: string): QuestionFigureLine[] {
   if (!hasTable(evidence, "question_figures")) return [];
   const rows = evidence
@@ -852,17 +922,62 @@ function simulationState(
   evidence: DatabaseSync | null,
   sessionId: string | null,
 ): SimulationViewState {
-  const idle: SimulationViewState = { active: false, phase: "Gate", currentQuestionId: null, questionFigureIds: [] };
+  const snapshot = examSnapshot(learner, evidence, sessionId);
+  return {
+    active: snapshot.active,
+    phase: snapshot.phase,
+    currentQuestionId: snapshot.currentQuestionId,
+    questionFigureIds: snapshot.questionFigureIds,
+  };
+}
+
+interface ExamSnapshot {
+  active: boolean;
+  /** True when `.web-state.json` names a session row that exists in the store. */
+  sessionKnown: boolean;
+  phase: Phase;
+  examId: string | null;
+  index: number;
+  total: number;
+  deadlineAt: string | null;
+  currentQuestionId: string | null;
+  questionFigureIds: string[];
+}
+
+/**
+ * S-134 — reads the live exam row without touching keys, attempts' verdicts or
+ * rubrics. `index` is the question being answered (1-based); when every item was
+ * answered it stays at `total` and `currentQuestionId` is null so the card can
+ * offer submission.
+ */
+function examSnapshot(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  sessionId: string | null,
+): ExamSnapshot {
+  const idle: ExamSnapshot = {
+    active: false,
+    sessionKnown: false,
+    phase: "Gate",
+    examId: null,
+    index: 0,
+    total: 0,
+    deadlineAt: null,
+    currentQuestionId: null,
+    questionFigureIds: [],
+  };
   if (learner === null || sessionId === null) return idle;
 
   const row = learner
-    .prepare("SELECT phase, target_json, mode, submitted_at FROM exercises WHERE session_id = ?")
+    .prepare("SELECT phase, target_json, mode, deadline_at, submitted_at FROM exercises WHERE session_id = ?")
     .get(sessionId) as Row | undefined;
   if (row === undefined) return idle;
 
   const phase = String(row["phase"] ?? "Gate") as Phase;
+  const deadlineAt =
+    row["deadline_at"] === null || row["deadline_at"] === undefined ? null : String(row["deadline_at"]);
   if (String(row["mode"] ?? "study") !== "exam_simulation" || row["submitted_at"] !== null) {
-    return { ...idle, phase };
+    return { ...idle, sessionKnown: true, phase, deadlineAt };
   }
 
   const target = JSON.parse(String(row["target_json"])) as Target;
@@ -871,18 +986,82 @@ function simulationState(
     | Row
     | undefined;
   const answered = Number(answeredRow?.["n"] ?? 0);
-  if (parameters === null) return { active: true, phase, currentQuestionId: null, questionFigureIds: [] };
+  if (parameters === null) {
+    return {
+      active: true,
+      sessionKnown: true,
+      phase,
+      examId: sessionId,
+      index: Math.max(1, answered + 1),
+      total: Math.max(1, answered + 1),
+      deadlineAt,
+      currentQuestionId: null,
+      questionFigureIds: [],
+    };
+  }
 
   const drawn =
     parameters.questionIds === undefined ? drawExamQuestionIds(parameters, evidence) : parameters.questionIds;
   const existing = evidence === null ? drawn : existingQuestionIds(evidence, drawn);
+  const total = existing.length > 0 ? existing.length : parameters.n;
   const currentQuestionId = existing[answered] ?? null;
   const questionFigureIds =
     currentQuestionId === null || evidence === null
       ? []
       : readQuestionFigures(evidence, currentQuestionId).map((figure) => figure.assetId);
 
-  return { active: true, phase, currentQuestionId, questionFigureIds };
+  return {
+    active: true,
+    sessionKnown: true,
+    phase,
+    examId: sessionId,
+    index: Math.max(1, Math.min(answered + 1, total)),
+    total,
+    deadlineAt,
+    currentQuestionId,
+    questionFigureIds,
+  };
+}
+
+/** S-134 — the current question alone, as the web card renders it. */
+function examCurrentView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  sessionId: string | null,
+): ExamCurrentView {
+  const snapshot = examSnapshot(learner, evidence, sessionId);
+  const empty: ExamCurrentView = {
+    area: "exam.current",
+    examId: null,
+    index: 0,
+    total: 0,
+    kind: null,
+    statement: null,
+    options: [],
+    figureIds: [],
+    deadlineAt: null,
+  };
+  // A state file that names no stored session yet has nothing to inspect; the
+  // server answers 200 with this empty payload so a fresh page opens quietly.
+  if (!snapshot.sessionKnown) return empty;
+  if (!snapshot.active || snapshot.examId === null) throw new ExamNotActiveError();
+
+  const question =
+    snapshot.currentQuestionId === null || evidence === null
+      ? null
+      : readQuestionById(evidence, snapshot.currentQuestionId);
+
+  return {
+    area: "exam.current",
+    examId: snapshot.examId,
+    index: snapshot.index,
+    total: snapshot.total,
+    kind: question?.kind ?? null,
+    statement: question?.statement ?? null,
+    options: question?.options === undefined ? [] : [...question.options],
+    figureIds: [...snapshot.questionFigureIds],
+    deadlineAt: snapshot.deadlineAt,
+  };
 }
 
 /** Same draw as `/exam`; a bank exam stores no explicit id list (S-118/S-125). */

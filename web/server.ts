@@ -21,6 +21,9 @@
  * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
  * - GET  /api/view/provas.<tab> -> "Provas e concursos" (S-133); `provas.banco`
  *                              and `provas.simulado` take `?id=<bank|exam>`;
+ * - GET  /api/view/exam.current -> the question card while a simulation runs
+ *                              (S-134); 409 when the named session is not an
+ *                              active simulation;
  * - /api/config/*            -> S-131 configuration routes: Pi's model catalog,
  *                              the live/default model, API keys in Pi's auth.json
  *                              and the known optional feature toggles;
@@ -66,7 +69,15 @@ import { layoutMap, type MapLayout } from "./map-layout.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
-import { type DisciplinesView, isProvasView, isViewArea, loadView, readSimulation, type ViewAction } from "./views.ts";
+import {
+  type DisciplinesView,
+  ExamNotActiveError,
+  isProvasView,
+  isViewArea,
+  loadView,
+  readSimulation,
+  type ViewAction,
+} from "./views.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
@@ -125,6 +136,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.perfis", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.bancos", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.banco", access: "read", closure: "view" },
@@ -1042,6 +1054,20 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           }
           sendJson(res, 200, view);
         } catch (error) {
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/view/exam.current") {
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          sendJson(res, 200, loadView(profile, "exam.current"));
+        } catch (error) {
+          if (error instanceof ExamNotActiveError) {
+            sendJson(res, error.status, { error: error.message });
+            return;
+          }
           const message = error instanceof Error ? error.message : "view failed";
           sendJson(res, 500, { error: message });
         }
