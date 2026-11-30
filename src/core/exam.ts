@@ -45,6 +45,8 @@ export interface ExamItemInput {
   /** Discursive only: the rubric total and its maximum, when the item was graded. */
   rubricScore?: number | null;
   rubricMax?: number | null;
+  /** Multiple-choice only: how many options the learner saw. */
+  optionCount?: number;
 }
 
 /** The snapshot pieces, scored answers and feedback the builder folds into one result. */
@@ -151,7 +153,10 @@ export function buildExamResult(input: ExamResultInput): ExamResult {
       questionId: question.questionId,
       kind: question.kind === "discursive" ? "discursive" : "multiple_choice",
       skills: [...(question.skills ?? [])],
-      answer: question.kind === "multiple_choice" && answered ? normalizeChoice(raw) : raw,
+      answer:
+        question.kind === "multiple_choice" && answered
+          ? (normalizeChoice(raw, question.optionCount ?? 26) ?? raw)
+          : raw,
       outcome,
       rubricScore: question.kind === "discursive" ? (question.rubricScore ?? null) : null,
       rubricMax: question.kind === "discursive" ? (question.rubricMax ?? null) : null,
@@ -176,28 +181,41 @@ export function buildExamResult(input: ExamResultInput): ExamResult {
   };
 }
 
-/** `b)`, `B.` and `b` all become `B`; any other answer is only trimmed. */
-function normalizeChoice(value: string): string {
-  const match = /^([A-Za-z])(?:[).\s-]|$)/.exec(value.trim());
-  return match?.[1]?.toUpperCase() ?? value.trim();
+/**
+ * "c", "C", "c)", "(c)", "letra c", "C." → "C"; anything else → null (kept
+ * verbatim as the answer). Letters are limited to the item's option count.
+ */
+export function normalizeChoice(raw: string, optionCount: number): string | null {
+  const withoutPrefix = raw
+    .trim()
+    .replace(/^letra\s+/i, "")
+    .trim();
+  const match = /^\(?\s*([A-Za-z])\s*[).]?$/.exec(withoutPrefix);
+  if (!match) return null;
+  const letter = match[1]?.toUpperCase();
+  if (letter === undefined) return null;
+  const index = letter.charCodeAt(0) - 65;
+  if (!Number.isInteger(optionCount) || index < 0 || index >= optionCount) return null;
+  return letter;
 }
 
 /**
  * Deterministic draw. Only an official simulation is guaranteed to be free of
  * generated questions: `allowGenerated` is true only when the learner named an
  * `ai_generated` bank explicitly. `skills`, when given, keeps the questions that
- * exercise at least one of them.
+ * exercise at least one of them; `kind`, when given, keeps only that format.
  */
 export function drawQuestions(
   questions: readonly QuestionMeta[],
   n: number,
   seed: number,
-  opts: { skills?: string[]; allowGenerated: boolean },
+  opts: { skills?: string[]; allowGenerated: boolean; kind?: "multiple_choice" | "discursive" },
 ): string[] {
   const skills = (opts.skills ?? []).filter((skill) => skill.trim() !== "");
   const seen = new Set<string>();
   const pool = questions.filter((question) => {
     if (!opts.allowGenerated && question.origin !== "official") return false;
+    if (opts.kind !== undefined && question.kind !== opts.kind) return false;
     if (seen.has(question.questionId)) return false;
     seen.add(question.questionId);
     if (skills.length === 0) return true;
@@ -241,6 +259,7 @@ export interface ExamParameters {
   allowGenerated: boolean;
   startedAt: string;
   skills?: string[];
+  kind?: "multiple_choice" | "discursive";
 }
 
 /** Reads and validates exam parameters; null when the target is not an exam. */
@@ -263,6 +282,11 @@ export function readExamParameters(parameters: Readonly<Record<string, unknown>>
       return null;
     }
     result.skills = [...skills];
+  }
+  const kind = parameters.kind;
+  if (kind !== undefined) {
+    if (kind !== "multiple_choice" && kind !== "discursive") return null;
+    result.kind = kind;
   }
   return result;
 }
