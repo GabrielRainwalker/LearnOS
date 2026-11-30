@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import type { Box } from "./figure-box.ts";
 import { splitPages } from "./pdf-text.ts";
 
 export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo" | "pdftoppm";
@@ -158,6 +159,81 @@ export function pdfPageToPng(pdfPath: string, page: number, pngPath: string, dpi
     throw new Error(`pdftoppm não gerou a imagem da página ${page} de '${pdfPath}'`);
   }
   if (target !== pngPath) renameSync(target, pngPath);
+}
+
+/**
+ * Renders one page as a PNG cropped to `box`, in pixels at `dpi`, with
+ * `pdftoppm -png -r <dpi> -x -y -W -H -f <page> -l <page> -singlefile`. Used by
+ * the S-128 bank builder to keep only the figure of a `needsFigure` question.
+ * The box comes from `cropBox`, which already clamped it to the page.
+ */
+export function pdfCropToPng(pdfPath: string, page: number, box: Box, pngPath: string, dpi: number): void {
+  if (!Number.isInteger(page) || page < 1) {
+    throw new Error(`número de página inválido: ${page}`);
+  }
+  if (!Number.isFinite(dpi) || dpi <= 0) {
+    throw new Error(`dpi inválido: ${dpi}`);
+  }
+  if (![box.x, box.y, box.w, box.h].every((value) => Number.isFinite(value)) || box.w < 1 || box.h < 1) {
+    throw new Error(`caixa inválida: ${JSON.stringify(box)}`);
+  }
+
+  const target = pngPath.endsWith(".png") ? pngPath : `${pngPath}.png`;
+  const prefix = target.slice(0, -".png".length);
+  const tool = popplerTool("pdftoppm");
+  const result = spawnSync(
+    tool,
+    [
+      "-png",
+      "-r",
+      String(Math.round(dpi)),
+      "-f",
+      String(page),
+      "-l",
+      String(page),
+      "-x",
+      String(Math.max(0, Math.round(box.x))),
+      "-y",
+      String(Math.max(0, Math.round(box.y))),
+      "-W",
+      String(Math.max(1, Math.round(box.w))),
+      "-H",
+      String(Math.max(1, Math.round(box.h))),
+      "-singlefile",
+      pdfPath,
+      prefix,
+    ],
+    { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES },
+  );
+  throwOnFailure(result, "pdftoppm", pdfPath);
+  if (!existsSync(target)) {
+    throw new Error(`pdftoppm não gerou o recorte da página ${page} de '${pdfPath}'`);
+  }
+  if (target !== pngPath) renameSync(target, pngPath);
+}
+
+/**
+ * Size of one page in PDF points from `pdfinfo -f <page> -l <page>`:
+ * `Page 2 size: 612 x 792 pts (letter)` (or `Page size:` on page 1). The S-128
+ * figure geometry converts this to the pixels of the locating render.
+ */
+export function pdfPageSize(pdfPath: string, page: number): { w: number; h: number } {
+  if (!Number.isInteger(page) || page < 1) {
+    throw new Error(`número de página inválido: ${page}`);
+  }
+  const tool = popplerTool("pdfinfo");
+  const result = spawnSync(tool, ["-f", String(page), "-l", String(page), pdfPath], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+  throwOnFailure(result, "pdfinfo", pdfPath);
+  const match = /^Page(?:\s+\d+)?\s+size:\s*([\d.]+)\s+x\s+([\d.]+)\s+pts\b/m.exec(result.stdout);
+  const width = Number(match?.[1]);
+  const height = Number(match?.[2]);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error(`pdfinfo não informou o tamanho da página ${page} de '${pdfPath}'`);
+  }
+  return { w: width, h: height };
 }
 
 /** One raster image listed by `pdfimages -list`. */

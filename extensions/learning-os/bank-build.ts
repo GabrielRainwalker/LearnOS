@@ -9,10 +9,15 @@
  * the S-126 vision transcription for an image-only gabarito). A model may
  * structure a question, build a skill proposal or draft a profile, but it never
  * supplies a key. Every paid call is checked by the S-80 budget gate and stops
- * at `--max-usd`, leaving the draft saved.
+ * at `--max-usd` (US$ 2 by default), leaving the draft saved.
+ *
+ * S-128 adds the `figures` stage between `structure` and `keys`: one vision
+ * call per page locates the figure of each `needsFigure` question, Poppler
+ * crops it at 150 dpi, and the S-124 import copies it into the profile. When no
+ * region is found the whole page is attached and the report names the problem.
  */
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 
@@ -31,17 +36,25 @@ import {
 } from "../../src/ingestion/bank-builder.ts";
 import { chunkQuestions, type DraftQuestion, pageQuality, type QuestionChunk } from "../../src/ingestion/exam-pdf.ts";
 import { parseProfileFile } from "../../src/ingestion/exam-profile.ts";
-import { pdfPageCount, pdfPageToPng, pdfToTextPages } from "../../src/ingestion/poppler.ts";
-import type { BankFile } from "../../src/ingestion/question-bank.ts";
+import { type Box, cropBox } from "../../src/ingestion/figure-box.ts";
+import { pdfCropToPng, pdfPageCount, pdfPageSize, pdfPageToPng, pdfToTextPages } from "../../src/ingestion/poppler.ts";
+import { type BankFile, type BankQuestionFigure, captionProblem } from "../../src/ingestion/question-bank.ts";
 import { openDatabase } from "../../src/state/db.ts";
-import type { QuestionBankInput } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { readExtractModel, structureChunk, transcribePage, writeExtractModel } from "./extract-helper.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+import { locateFigures } from "./vision-helper.ts";
 
 type Model = NonNullable<ExtensionCommandContext["model"]>;
-type Stage = "extract" | "structure" | "keys" | "rubrics" | "skills" | "write" | "import" | "done";
+type Stage = "extract" | "structure" | "figures" | "keys" | "rubrics" | "skills" | "write" | "import" | "done";
+
+/** Pages are located once at 110 dpi; the crop that is kept is rendered at 150 dpi (S-128). */
+const LOCATE_DPI = 110;
+const CROP_DPI = 150;
+
+/** US$ 2 is the default cap of `/bank build` when `--max-usd` is absent (S-127 plan). */
+export const DEFAULT_MAX_USD = 2;
 
 export const BANK_BUILD_USAGE =
   "Uso: /bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] " +
@@ -73,6 +86,8 @@ interface SavedBuild {
   keyProblems: string[];
   rubrics: [number, Rubric][];
   skills: [string, string[]][];
+  /** S-128: figure links by `bankQuestionId`; the file paths are relative to the bank JSON. */
+  figures: [string, BankQuestionFigure[]][];
   problems: BuildProblem[];
   costUsd: number;
   argsJson?: string;
@@ -126,6 +141,9 @@ export function parseBankBuildArgs(tokens: readonly string[]): { args: BankBuild
     const parsed = Number(maxUsd.replace(",", "."));
     if (!Number.isFinite(parsed) || parsed < 0) return { args, invalid: "--max-usd" };
     args.maxUsd = parsed;
+  } else {
+    // S-128 note: the plan's default cap, so a build never runs unbounded by accident.
+    args.maxUsd = DEFAULT_MAX_USD;
   }
   return { args };
 }
@@ -181,6 +199,8 @@ export async function runBankBuild(
     const saved = row === null || row.draft_path === null ? null : readSavedBuild(row.draft_path);
     const state = saved ?? newSavedBuild(bankId, provaPath);
     state.provaPath = provaPath;
+    // S-127 drafts predate the figures stage; an old draft resumes with none.
+    state.figures ??= [];
     state.argsJson = JSON.stringify(args);
 
     if (state.stage === "done") {
@@ -238,6 +258,15 @@ async function runStages(
         state.drafts.push(draft);
         persist(db, state);
       }
+      stage = state.stage = "figures";
+      persist(db, state);
+      continue;
+    }
+
+    if (stage === "figures") {
+      const result = await runFiguresStage(db, rt, ctx, args, state);
+      if ("stop" in result) return stopped(ctx, db, state, args, "figuras");
+      if ("refused" in result) return refuse(ctx, result.refused);
       stage = state.stage = "keys";
       persist(db, state);
       continue;
@@ -325,6 +354,7 @@ async function runStages(
         rubrics: new Map(state.rubrics),
         skills: new Map(state.skills),
       });
+      attachFigures(assembled.bank, state);
       assembled.report.problems.unshift(...state.problems);
       assembled.report.costUsd = state.costUsd;
       const bankPath = join(dirname(resolve(state.provaPath)), `${state.bankId}.json`);
@@ -340,10 +370,32 @@ async function runStages(
     if (stage === "import") {
       const bank = state.bank;
       if (bank === undefined) return refuse(ctx, "o banco ainda não foi escrito");
-      const input = bankForImport(bank);
+      const bankPath = state.bankPath ?? join(dirname(resolve(state.provaPath)), `${state.bankId}.json`);
+      // S-128: the build uses the same S-124 figure import as `/bank import`, so
+      // the crops are copied into the profile and linked as assets.
+      const { bankFiguresDir, planBankFigures } = await import("./commands/sources/bank.ts");
+      const plan = planBankFigures(bank, bankPath, rt.paths.figuresDir);
+      if (plan.problems.length > 0) {
+        const report = state.report;
+        for (const problem of plan.problems) {
+          const entry = { question: state.bankId, problem: `figura: ${problem}` };
+          state.problems.push(entry);
+          report?.problems.push(entry);
+        }
+      }
+
+      const replacing = rt.evidence.getBank(state.bankId) !== null;
       try {
-        if (rt.evidence.getBank(state.bankId) === null) rt.evidence.addBank(input);
-        else rt.evidence.replaceBank(input);
+        if (replacing) rt.evidence.replaceBank(plan.bank);
+        else rt.evidence.addBank(plan.bank);
+        if (plan.source !== null) {
+          rt.evidence.addSource(plan.source);
+          for (const asset of plan.assets) rt.evidence.addAsset(asset);
+          writeFigureCopies(plan.files);
+        } else if (replacing) {
+          // A replacement without figures drops the copies of the old version.
+          rmSync(bankFiguresDir(rt.paths.figuresDir, state.bankId), { recursive: true, force: true });
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         state.problems.push({ question: state.bankId, problem: `importação recusada (${message})` });
@@ -370,6 +422,7 @@ function newSavedBuild(bankId: string, provaPath: string): SavedBuild {
     keyProblems: [],
     rubrics: [],
     skills: [],
+    figures: [],
     problems: [],
     costUsd: 0,
   };
@@ -453,11 +506,15 @@ async function confirmEstimate(
   const calls = Math.max(1, pages) * 3;
   const model = resolveHelperModel(ctx, readExtractModel(rt.paths.learnerDb))?.model ?? ctx.model;
   const price = model?.cost;
-  const estimate = price === undefined ? 0 : (calls * 1500 * ((price.input ?? 0) + (price.output ?? 0))) / 1_000_000;
+  const priced =
+    price !== undefined &&
+    [price.input, price.output, price.cacheRead, price.cacheWrite].some((rate) => rate !== undefined);
+  const estimate = priced && price ? (calls * 1500 * ((price.input ?? 0) + (price.output ?? 0))) / 1_000_000 : 0;
   const cap = args.maxUsd === undefined ? "" : ` · limite US$ ${args.maxUsd.toFixed(2)}`;
+  const unpriced = priced ? "" : " · modelo sem preço: o limite não pode ser aplicado";
   const notice =
     `Learning_OS: estimativa de ${calls} chamada(s) em ${Math.max(1, pages)} página(s) · ` +
-    `US$ ${estimate.toFixed(3)}${cap}. Continuar?`;
+    `US$ ${estimate.toFixed(3)}${cap}${unpriced}. Continuar?`;
   ctx.ui.notify(notice, "info");
   return ctx.ui.confirm("Construir o banco a partir da prova?", notice);
 }
@@ -499,12 +556,163 @@ function spentUsd(rt: LearningOsRuntime): number {
   return rt.store.usageTotals({}, learnerTimeZone()).costUsd;
 }
 
-/** The bank file has no figure links yet (S-128); the store's input carries them. */
-function bankForImport(bank: BankFile): QuestionBankInput {
-  return {
-    ...bank,
-    questions: bank.questions.map(({ figures: _figures, ...question }) => question),
-  };
+type FiguresStageResult = { ok: true } | { stop: true } | { refused: string };
+
+/**
+ * S-128 — one vision call per page that holds at least one pending `needsFigure`
+ * question. The locator returns boxes in reading order; the n-th pending
+ * question of the page takes the n-th box (extra boxes stay with the last
+ * question). A page with no usable box attaches the whole page and reports it.
+ * The stage persists after each page, so a stopped build never repeats a call.
+ */
+async function runFiguresStage(
+  db: ReturnType<typeof openBuildDb>,
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  args: BankBuildArgs,
+  state: SavedBuild,
+): Promise<FiguresStageResult> {
+  const known = new Set(state.figures.map(([questionId]) => questionId));
+  const pending = state.drafts.filter((draft) => draft.needsFigure && !known.has(bankQuestionId(state.bankId, draft)));
+  if (pending.length === 0) return { ok: true };
+
+  if (extname(state.provaPath).toLowerCase() === ".txt") {
+    for (const draft of pending) {
+      const questionId = bankQuestionId(state.bankId, draft);
+      state.figures.push([questionId, []]);
+      state.problems.push({ question: questionId, problem: "prova em texto não tem páginas para recortar figuras" });
+    }
+    persist(db, state);
+    return { ok: true };
+  }
+
+  const exportDir = join(dirname(resolve(state.provaPath)), `${safeSegment(state.bankId)}-fig`);
+  const temporary = mkdtempSync(join(tmpdir(), "learning-os-figures-"));
+  try {
+    const byPage = new Map<number, DraftQuestion[]>();
+    for (const draft of pending) {
+      const page = byPage.get(draft.page) ?? [];
+      page.push(draft);
+      byPage.set(draft.page, page);
+    }
+
+    for (const [page, drafts] of [...byPage].sort(([left], [right]) => left - right)) {
+      if (overBudget(state, args.maxUsd)) return { stop: true };
+
+      const pagePng = join(temporary, `page-${page}.png`);
+      pdfPageToPng(resolve(state.provaPath), page, pagePng, LOCATE_DPI);
+      const before = spentUsd(rt);
+      const located = await locateFigures(rt, ctx, pagePng, drafts[0]?.number ?? 0);
+      state.costUsd += spentUsd(rt) - before;
+      if ("refused" in located) return { refused: located.refused };
+
+      const pagePoints = pdfPageSize(resolve(state.provaPath), page);
+      const crops = located
+        .map((box) => cropBox(box, pagePoints, LOCATE_DPI, CROP_DPI))
+        .filter((box): box is Box => box !== null);
+
+      mkdirSync(exportDir, { recursive: true });
+      for (const [index, draft] of drafts.entries()) {
+        const assigned =
+          crops.length === 0 ? [] : index === drafts.length - 1 ? crops.slice(index) : crops.slice(index, index + 1);
+        const sourceText = state.chunks.find(
+          (chunk) => chunk.number === draft.number && chunk.discursive === draft.discursive,
+        )?.text;
+        const figures = writeQuestionFigures(state, draft, page, assigned, sourceText ?? draft.statement);
+        state.figures.push([bankQuestionId(state.bankId, draft), figures]);
+        if (assigned.length === 0) {
+          state.problems.push({
+            question: bankQuestionId(state.bankId, draft),
+            problem: `figura não localizada na página ${page}: a página inteira foi anexada`,
+          });
+        }
+      }
+      persist(db, state);
+    }
+    return { ok: true };
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Writes the crops (or the whole page when `assigned` is empty) into
+ * `<prova dir>/<bankId>-fig/` and returns the `figures` entries for the bank
+ * JSON, whose paths are relative to the bank file next to it.
+ */
+function writeQuestionFigures(
+  state: SavedBuild,
+  draft: DraftQuestion,
+  page: number,
+  assigned: readonly Box[],
+  sourceText: string,
+): BankQuestionFigure[] {
+  const prefix = draft.discursive ? "d" : "q";
+  const base = `${prefix}${String(draft.number).padStart(2, "0")}`;
+  const directoryName = `${safeSegment(state.bankId)}-fig`;
+  const exportDir = join(dirname(resolve(state.provaPath)), directoryName);
+  const figures: BankQuestionFigure[] = [];
+  const caption = captionFor(draft, sourceText);
+
+  if (assigned.length === 0) {
+    const file = `${directoryName}/${base}-1.png`;
+    pdfPageToPng(resolve(state.provaPath), page, join(exportDir, `${base}-1.png`), CROP_DPI);
+    return [{ file, caption, page }];
+  }
+
+  assigned.forEach((box, index) => {
+    const file = `${directoryName}/${base}-${index + 1}.png`;
+    pdfCropToPng(resolve(state.provaPath), page, box, join(exportDir, `${base}-${index + 1}.png`), CROP_DPI);
+    figures.push({ file, caption, page });
+  });
+  return figures;
+}
+
+/** The figure's own caption line on the page, else `Figura da questão NN`. */
+function captionFor(draft: DraftQuestion, sourceText: string): string {
+  const pattern = /^\s*(?:Figura|Tabela|Gr[áa]fico|Quadro)\s+\d+\s*[–—-]\s*\S.*$/imu;
+  const match = pattern.exec(sourceText) ?? pattern.exec(draft.statement);
+  const caption = match?.[0]?.trim().replace(/\s+/gu, " ");
+  if (caption !== undefined && caption !== "") return caption.length <= 200 ? caption : `${caption.slice(0, 199)}…`;
+  return `Figura da questão ${draft.number}`;
+}
+
+/** Links the collected figures to the assembled questions; a caption never repeats a key. */
+function attachFigures(bank: BankFile, state: SavedBuild): void {
+  const byId = new Map(state.figures);
+  for (const question of bank.questions) {
+    const collected = byId.get(question.questionId);
+    if (collected === undefined || collected.length === 0) continue;
+    question.figures = collected.map((figure) => {
+      const caption = figure.caption;
+      if (caption === undefined || captionProblem(caption, question.key) !== null) {
+        return { ...figure, caption: defaultCaption(question.questionId) };
+      }
+      return figure;
+    });
+  }
+}
+
+function defaultCaption(questionId: string): string {
+  const match = /-([qd])(\d+)$/u.exec(questionId);
+  return match?.[2] === undefined ? "Figura da questão" : `Figura da questão ${Number(match[2])}`;
+}
+
+/** Writes the S-124 copies and drops the files a replacement no longer names. */
+function writeFigureCopies(files: readonly { path: string; bytes: Buffer }[]): void {
+  if (files.length === 0) return;
+  const directory = dirname(files[0]?.path ?? "");
+  mkdirSync(directory, { recursive: true });
+  const keep = new Set(files.map((file) => basename(file.path)));
+  for (const entry of readdirSync(directory)) {
+    if (!keep.has(entry)) rmSync(join(directory, entry), { recursive: true, force: true });
+  }
+  for (const file of files) writeFileSync(file.path, file.bytes);
+}
+
+/** Bank ids may carry spaces; the figure folder and file names stay plain. */
+function safeSegment(value: string): string {
+  return value.replaceAll(/[^A-Za-z0-9._-]+/g, "-") || "bank";
 }
 
 async function readExamPages(
