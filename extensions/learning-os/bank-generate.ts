@@ -23,7 +23,6 @@ import type { Rubric } from "../../src/core/rubric.ts";
 import { costOf } from "../../src/core/usage.ts";
 import { bankQuestionId, buildDiscursiveRubric } from "../../src/ingestion/bank-builder.ts";
 import type { DraftItem, DraftQuestion } from "../../src/ingestion/exam-pdf.ts";
-import type { BankQuestion, QuestionBankInput } from "../../src/ingestion/question-bank.ts";
 import { tooSimilar } from "../../src/ingestion/similarity.ts";
 import {
   ASSERTION_REASON_OPTIONS,
@@ -31,7 +30,12 @@ import {
   type QuestionFormat,
   type StyleProfile,
 } from "../../src/ingestion/style-profile.ts";
-import type { QuestionBankSummary, QuestionMeta } from "../../src/state/evidence-store.ts";
+import type {
+  BankQuestionInput,
+  QuestionBankInput,
+  QuestionBankSummary,
+  QuestionMeta,
+} from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { readExtractModel } from "./extract-helper.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
@@ -193,7 +197,7 @@ export async function runBankGenerate(
   const skills = planSkills(style, args, reference.profile, args.n);
   const formats = kind === "objetiva" ? planFormats(style, args.n) : [];
 
-  const questions: BankQuestion[] = [];
+  const questions: BankQuestionInput[] = [];
   const rubrics: Rubric[] = [];
   const discarded = { solver: 0, similar: 0, invalid: 0 };
   let costUsd = 0;
@@ -245,7 +249,7 @@ export async function runBankGenerate(
         }
         proposal.draft.number = slot + 1;
         const built = buildDiscursiveRubric(bankId, proposal.draft, proposal.standard);
-        const question: BankQuestion = {
+        const question: BankQuestionInput = {
           questionId: bankQuestionId(bankId, proposal.draft),
           statement: proposal.draft.statement,
           kind: "discursive",
@@ -290,7 +294,7 @@ export async function runBankGenerate(
         continue;
       }
 
-      const question: BankQuestion = {
+      const question: BankQuestionInput = {
         questionId: `${bankId}-q${slot + 1}`,
         statement: proposal.statement,
         kind: "multiple_choice",
@@ -608,7 +612,7 @@ function validOptionCount(length: number, format: QuestionFormat, expected: 4 | 
   return format === "assertion_reason" ? length === 5 : length === expected;
 }
 
-function addSkill(question: BankQuestion, skill: string | null): void {
+function addSkill(question: BankQuestionInput, skill: string | null): void {
   if (skill !== null && skill.trim() !== "") question.skills = [skill];
 }
 
