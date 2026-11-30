@@ -31,6 +31,157 @@ export interface ExamScore {
   pending: number;
 }
 
+/** One question as the pure result builder needs it: the learner's answer, verdict and time. */
+export interface ExamItemInput {
+  questionId: string;
+  kind: "multiple_choice" | "short_answer" | "discursive";
+  skills?: string[] | undefined;
+  /** Null or absent when the learner left the question unanswered. */
+  answer?: string | null;
+  /** Objective verdict; ignored for a discursive item. */
+  ok?: boolean | null;
+  /** When the attempt was recorded; deltas become the item's `seconds`. */
+  answeredAt?: string | null;
+  /** Discursive only: the rubric total and its maximum, when the item was graded. */
+  rubricScore?: number | null;
+  rubricMax?: number | null;
+}
+
+/** The snapshot pieces, scored answers and feedback the builder folds into one result. */
+export interface ExamResultInput {
+  examId: string;
+  bankId: string;
+  profileId?: string | null;
+  startedAt: string;
+  submittedAt: string;
+  minutes: number;
+  skills?: string[] | null;
+  questions: readonly ExamItemInput[];
+  /** The exact text the learner saw; the store keeps it verbatim. */
+  reportText?: string;
+}
+
+/** One scored question, as persisted. It never carries the expected answer. */
+export interface ExamItemResult {
+  questionId: string;
+  kind: "multiple_choice" | "discursive";
+  skills: string[];
+  answer: string; // what the learner typed (normalized letter for MC when available)
+  outcome: "correct" | "wrong" | "unanswered" | "pending" | "graded";
+  rubricScore: number | null;
+  rubricMax: number | null; // discursive only
+  seconds: number; // time spent on the question
+}
+
+/** A submitted simulation, durable in the LearnerStore (invariant 6). */
+export interface ExamResult {
+  examId: string; // = the exam session id
+  bankId: string;
+  profileId: string | null;
+  startedAt: string;
+  submittedAt: string;
+  minutes: number;
+  n: number;
+  skillsFilter: string[] | null;
+  correct: number;
+  total: number;
+  pending: number;
+  items: ExamItemResult[];
+  reportText: string; // the exact report shown at submission
+}
+
+/** The listing shape of `/exam history`; it never parses the per-question items. */
+export interface ExamResultSummary {
+  examId: string;
+  bankId: string;
+  profileId: string | null;
+  startedAt: string;
+  submittedAt: string;
+  minutes: number;
+  n: number;
+  correct: number;
+  total: number;
+  pending: number;
+}
+
+/**
+ * Folds a submitted simulation into its durable result. Pure: it only counts,
+ * normalizes the stored answer and derives per-question time from the attempt
+ * timestamps (the first question counts from the exam start). A discursive
+ * answer is `graded` only when a rubric score exists; otherwise it is
+ * `pending`, never wrong. No key crosses this boundary.
+ */
+export function buildExamResult(input: ExamResultInput): ExamResult {
+  let correct = 0;
+  let total = 0;
+  let pending = 0;
+  let previousAt = input.startedAt;
+
+  const items = input.questions.map((question): ExamItemResult => {
+    const raw = (question.answer ?? "").trim();
+    const answered = raw !== "";
+    const at = answered && question.answeredAt ? Date.parse(question.answeredAt) : Number.NaN;
+    let seconds = 0;
+    if (answered && Number.isFinite(at)) {
+      const previous = Date.parse(previousAt);
+      if (Number.isFinite(previous)) seconds = Math.max(0, Math.round((at - previous) / 1000));
+      previousAt = question.answeredAt ?? previousAt;
+    }
+
+    let outcome: ExamItemResult["outcome"];
+    if (!answered) {
+      outcome = "unanswered";
+    } else if (question.kind === "discursive") {
+      outcome =
+        question.rubricScore !== null &&
+        question.rubricScore !== undefined &&
+        question.rubricMax !== null &&
+        question.rubricMax !== undefined
+          ? "graded"
+          : "pending";
+    } else {
+      outcome = question.ok === true ? "correct" : "wrong";
+    }
+
+    if (outcome === "correct") correct += 1;
+    if (outcome === "pending") pending += 1;
+    if (outcome !== "unanswered") total += 1;
+
+    return {
+      questionId: question.questionId,
+      kind: question.kind === "discursive" ? "discursive" : "multiple_choice",
+      skills: [...(question.skills ?? [])],
+      answer: question.kind === "multiple_choice" && answered ? normalizeChoice(raw) : raw,
+      outcome,
+      rubricScore: question.kind === "discursive" ? (question.rubricScore ?? null) : null,
+      rubricMax: question.kind === "discursive" ? (question.rubricMax ?? null) : null,
+      seconds,
+    };
+  });
+
+  return {
+    examId: input.examId,
+    bankId: input.bankId,
+    profileId: input.profileId ?? null,
+    startedAt: input.startedAt,
+    submittedAt: input.submittedAt,
+    minutes: input.minutes,
+    n: input.questions.length,
+    skillsFilter: input.skills === undefined || input.skills === null ? null : [...input.skills],
+    correct,
+    total,
+    pending,
+    items,
+    reportText: input.reportText ?? "",
+  };
+}
+
+/** `b)`, `B.` and `b` all become `B`; any other answer is only trimmed. */
+function normalizeChoice(value: string): string {
+  const match = /^([A-Za-z])(?:[).\s-]|$)/.exec(value.trim());
+  return match?.[1]?.toUpperCase() ?? value.trim();
+}
+
 /**
  * Deterministic draw. Only an official simulation is guaranteed to be free of
  * generated questions: `allowGenerated` is true only when the learner named an

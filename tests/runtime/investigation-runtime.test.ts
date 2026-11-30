@@ -331,7 +331,7 @@ describe("S-106 runtime — investigation", () => {
     });
   });
 
-  it("a learner database at version 13 migrates to 14", () => {
+  it("a learner database at version 13 migrates to 15", () => {
     const dir = mkdtempSync(join(tmpdir(), "learnos-investigation-v13-"));
     try {
       const path = join(dir, "learner.sqlite");
@@ -343,7 +343,7 @@ describe("S-106 runtime — investigation", () => {
           .prepare("SELECT version FROM migrations ORDER BY version")
           .all()
           .map((row) => Number(row["version"]));
-        assert.equal(versions.at(-1), 14);
+        assert.equal(versions.at(-1), 15);
 
         for (const table of ["investigations", "investigation_entries", "investigation_refusals"]) {
           assert.ok(
