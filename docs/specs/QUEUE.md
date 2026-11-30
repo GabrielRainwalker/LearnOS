@@ -122,7 +122,7 @@
 | S-126 | Bank builder 1: exam PDF pages → draft questions | done | S-122 | true |
 | S-127 | Bank builder 2: `/bank build` (gabarito, padrão, skills) and `/concurso from-edital` | done | S-126, S-125 | true |
 | S-128 | Bank builder 3: crop figures from the exam pages | done | S-127, S-124 | true |
-| S-129 | `/bank generate`: new questions in the board's style, never copies | running | S-127 | true |
+| S-129 | `/bank generate`: new questions in the board's style, never copies | done | S-127 | true |
 | S-130 | `npm run study` and a web server that always load the extension | done | — | false |
 | S-131 | Web config backend: model catalog, default model, API keys in Pi's auth.json, optional features | done | S-130 | false |
 | S-132 | Web Configuração area, model picker, provider errors in the chat | done | S-131 | true |
