@@ -769,6 +769,75 @@ aside {
   width: 4.5rem;
 }
 
+/* S-134 — the simulation question card replaces free chat while it runs. */
+#conversation.exam-active .message {
+  display: none;
+}
+
+.exam-card-host:not([hidden]) {
+  display: block;
+}
+
+.exam-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem;
+}
+
+.exam-card-header {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.exam-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.exam-option {
+  text-align: left;
+}
+
+.exam-answer {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  color: var(--text);
+  font: inherit;
+  min-height: 9rem;
+  padding: 0.45rem 0.6rem;
+  resize: vertical;
+  width: 100%;
+}
+
+.exam-line-counter {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.exam-line-counter.warning {
+  color: var(--warning);
+  font-weight: 650;
+}
+
+.exam-card-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+
+.exam-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 .performance-row {
   align-items: center;
   display: flex;
