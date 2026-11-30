@@ -658,3 +658,157 @@ aside {
   gap: 0.45rem;
   padding: 0.25rem 0;
 }
+
+/* S-133 — Provas e concursos */
+.provas-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.8rem;
+}
+
+.provas-tab {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.3rem 0.7rem;
+}
+
+.provas-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.provas-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--background);
+}
+
+.profile-card,
+.bank-card,
+.question,
+.simulado {
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  margin-bottom: 0.7rem;
+  padding: 0.7rem 0.85rem;
+}
+
+.profile-card h3,
+.bank-card h3,
+.question h3,
+.simulado h3 {
+  font-size: 0.95rem;
+  margin: 0 0 0.35rem;
+}
+
+.profile-banks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.question-statement {
+  margin: 0 0 0.45rem;
+}
+
+.question-options {
+  margin: 0 0 0.5rem 1.1rem;
+  padding: 0;
+}
+
+.question-figure {
+  border-radius: 0.35rem;
+  display: block;
+  margin: 0.45rem 0;
+  max-width: 100%;
+}
+
+.area-note.blocked {
+  border: 1px solid var(--warning);
+  border-radius: 0.45rem;
+  color: var(--warning);
+  padding: 0.5rem 0.7rem;
+}
+
+.exam-form {
+  align-items: center;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+  padding-top: 0.55rem;
+}
+
+.exam-form input,
+.exam-form select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.45rem;
+}
+
+.exam-id,
+.exam-skills {
+  flex: 1;
+  min-width: 9rem;
+}
+
+.exam-n,
+.exam-minutes {
+  width: 4.5rem;
+}
+
+.performance-row {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+}
+
+.performance-label {
+  flex: 0 0 12rem;
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.performance-bar {
+  background: var(--surface-muted);
+  border-radius: 999px;
+  flex: 1;
+  height: 0.55rem;
+  overflow: hidden;
+}
+
+.performance-fill {
+  background: var(--accent);
+  display: block;
+  height: 100%;
+}
+
+.performance-value {
+  color: var(--muted);
+  flex: 0 0 auto;
+  font-size: 0.76rem;
+}
+
+.report-text {
+  background: var(--surface-muted);
+  border-radius: 0.45rem;
+  font-size: 0.82rem;
+  overflow-x: auto;
+  padding: 0.7rem;
+  white-space: pre-wrap;
+}

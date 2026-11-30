@@ -19,6 +19,8 @@
  *                       closed attempt awaiting production (S-115);
  * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
  * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
+ * - GET  /api/view/provas.<tab> -> "Provas e concursos" (S-133); `provas.banco`
+ *                              and `provas.simulado` take `?id=<bank|exam>`;
  * - /api/config/*            -> S-131 configuration routes: Pi's model catalog,
  *                              the live/default model, API keys in Pi's auth.json
  *                              and the known optional feature toggles;
@@ -40,7 +42,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildMap, type MapMark, type MapNode } from "../src/core/map.ts";
-import { isProductionPhase } from "../src/core/policy.ts";
+import { figureVisible, isProductionPhase } from "../src/core/policy.ts";
 import type { Phase } from "../src/core/types.ts";
 import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
@@ -64,7 +66,7 @@ import { layoutMap, type MapLayout } from "./map-layout.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
-import { type DisciplinesView, isViewArea, loadView, type ViewAction } from "./views.ts";
+import { type DisciplinesView, isProvasView, isViewArea, loadView, readSimulation, type ViewAction } from "./views.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
@@ -123,6 +125,12 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/view/provas.perfis", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/provas.bancos", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/provas.banco", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/provas.simulados", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/provas.simulado", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/provas.desempenho", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/map", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/:area", access: "read", closure: "view" },
   { method: "GET", pattern: "/*", access: "read", closure: "none" },
@@ -413,19 +421,26 @@ function safeSegment(value: string): string | null {
   return decoded;
 }
 
-/** The file of one asset from the profile's evidence database, if it is under `figuresDir`. */
-function figureFile(evidenceDb: string, figuresDir: string, assetId: string): string | null {
+/** One asset row: the file under `figuresDir` and its source (`bank:<id>` for a bank). */
+interface FigureAssetFile {
+  file: string;
+  sourceId: string | null;
+}
+
+/** The file and source of one asset from the profile's evidence database. */
+function figureAsset(evidenceDb: string, figuresDir: string, assetId: string): FigureAssetFile | null {
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(evidenceDb, { readOnly: true });
-    const row = db.prepare("SELECT file FROM assets WHERE asset_id = ?").get(assetId) as
+    const row = db.prepare("SELECT file, source_id FROM assets WHERE asset_id = ?").get(assetId) as
       | Record<string, unknown>
       | undefined;
     const relative = row?.["file"];
     if (typeof relative !== "string" || relative.length === 0) return null;
     const candidate = resolve(figuresDir, relative);
     if (candidate !== figuresDir && !candidate.startsWith(figuresDir + sep)) return null;
-    return candidate;
+    const sourceId = row?.["source_id"];
+    return { file: candidate, sourceId: typeof sourceId === "string" ? sourceId : null };
   } catch {
     return null;
   } finally {
@@ -902,18 +917,44 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   };
 
   const serveFigure = async (res: ServerResponse, assetId: string): Promise<void> => {
-    if (!(await requireVisible(res))) return;
-    const file = figureFile(evidenceDb, figuresDir, assetId);
-    if (file === null) {
+    const asset = figureAsset(evidenceDb, figuresDir, assetId);
+    if (asset === null) {
       sendJson(res, 404, { error: "not found" });
       return;
     }
-    const contentType = FIGURE_TYPES[extname(file).toLowerCase()];
+
+    // S-133 / ADR-014: a running simulation hands out only the current
+    // question's figures (`figureVisible`). Outside one, a bank figure is item
+    // stimulus and the browser shows it; every other figure still follows the
+    // S-113 source gate, which fails closed.
+    const state = await readState();
+    const simulation = readSimulation(
+      { learnerDb: learnerDbPath, evidenceDb },
+      { sessionId: state?.sessionId ?? null },
+    );
+    if (simulation.active) {
+      const visible = figureVisible({
+        phase: simulation.phase,
+        mode: "exam_simulation",
+        assetId,
+        currentQuestionId: simulation.currentQuestionId,
+        questionFigureIds: simulation.questionFigureIds,
+        approvedStimulus: false,
+      });
+      if (!visible) {
+        sendJson(res, 403, { error: "figure is hidden during the simulation" });
+        return;
+      }
+    } else if (asset.sourceId === null || !asset.sourceId.startsWith("bank:")) {
+      if (!(await requireVisible(res))) return;
+    }
+
+    const contentType = FIGURE_TYPES[extname(asset.file).toLowerCase()];
     if (contentType === undefined) {
       sendJson(res, 404, { error: "not found" });
       return;
     }
-    await sendFile(res, file, contentType);
+    await sendFile(res, asset.file, contentType);
   };
 
   // Seed the SSE side with the state at startup; requests still re-read it.
@@ -1000,6 +1041,22 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
             return;
           }
           sendJson(res, 200, view);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith("/api/view/provas.")) {
+        const area = url.pathname.slice("/api/view/".length);
+        if (!isProvasView(area)) {
+          sendJson(res, 404, { error: "unknown area" });
+          return;
+        }
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          const id = url.searchParams.get("id") ?? undefined;
+          sendJson(res, 200, loadView(profile, area, { id }));
         } catch (error) {
           const message = error instanceof Error ? error.message : "view failed";
           sendJson(res, 500, { error: message });
