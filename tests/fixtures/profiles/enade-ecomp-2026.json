@@ -1,0 +1,43 @@
+{
+  "profileId": "enade-ecomp-2026",
+  "title": "ENADE 2026 — Engenharia de Computação",
+  "board": "INEP/ENADE",
+  "year": 2026,
+  "durationMinutes": 240,
+  "optionsPerQuestion": 5,
+  "sections": [
+    {
+      "id": "fg",
+      "label": "Formação Geral — objetivas",
+      "kind": "multiple_choice",
+      "count": 15,
+      "skills": ["fg_formacao_geral"]
+    },
+    { "id": "ce-obj", "label": "Componente Específico — objetivas", "kind": "multiple_choice", "count": 30 },
+    { "id": "ce-disc", "label": "Componente Específico — discursiva", "kind": "discursive", "count": 1 }
+  ],
+  "knowledge": [
+    { "skill": "fg_formacao_geral", "label": "Formação Geral" },
+    { "skill": "ce_matematica_estatistica", "label": "Matemática e estatística" },
+    { "skill": "ce_fisica_materiais", "label": "Física e ciência dos materiais" },
+    { "skill": "ce_matematica_discreta_grafos", "label": "Matemática discreta e teoria dos grafos" },
+    { "skill": "ce_pesquisa_operacional", "label": "Pesquisa operacional" },
+    { "skill": "ce_algoritmos_programacao_ed", "label": "Algoritmos, programação e estruturas de dados" },
+    { "skill": "ce_linguagens_formais_automatos", "label": "Linguagens formais e autômatos" },
+    { "skill": "ce_engenharia_software", "label": "Engenharia de software" },
+    { "skill": "ce_ihc", "label": "Interação humano-computador" },
+    { "skill": "ce_banco_dados", "label": "Banco de dados" },
+    { "skill": "ce_circuitos_eletricos_eletronicos", "label": "Circuitos elétricos e eletrônicos" },
+    { "skill": "ce_sistemas_digitais_embarcados", "label": "Sistemas digitais e embarcados" },
+    { "skill": "ce_organizacao_arquitetura", "label": "Organização e arquitetura de computadores" },
+    { "skill": "ce_sistemas_operacionais", "label": "Sistemas operacionais" },
+    { "skill": "ce_ciencia_dados", "label": "Ciência de dados" },
+    { "skill": "ce_processamento_sinais", "label": "Processamento de sinais" },
+    { "skill": "ce_inteligencia_artificial", "label": "Inteligência artificial" },
+    { "skill": "ce_automacao_controle", "label": "Automação e controle" },
+    { "skill": "ce_redes", "label": "Redes de computadores" },
+    { "skill": "ce_seguranca", "label": "Segurança da informação" },
+    { "skill": "ce_sistemas_distribuidos_paralelos", "label": "Sistemas distribuídos e paralelos" }
+  ],
+  "scoringNotes": "Nota final = 80% objetivas (FG e CE juntas) + 20% discursiva (Nota Técnica Inep nº 15/2026). Questão em branco não desconta."
+}

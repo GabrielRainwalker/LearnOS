@@ -9,6 +9,39 @@
  */
 import type { ExerciseState } from "./types.ts";
 
+/** One section of an exam profile: its kind, its size and an optional skill filter. */
+export interface ExamProfileSection {
+  id: string;
+  label: string;
+  kind: "multiple_choice" | "discursive";
+  count: number;
+  skills?: string[];
+}
+
+/** One knowledge object the edital names, with the label the learner sees. */
+export interface ExamProfileKnowledge {
+  skill: string;
+  label: string;
+  description?: string;
+}
+
+/**
+ * S-125 — an edital's rules for one exam: sections, time, options and the
+ * knowledge objects. The profile is data; the draw is `drawProfileExam`.
+ */
+export interface ExamProfile {
+  profileId: string;
+  title: string;
+  board: string;
+  year: number;
+  examDate?: string;
+  durationMinutes: number;
+  optionsPerQuestion: 4 | 5;
+  sections: ExamProfileSection[];
+  knowledge: ExamProfileKnowledge[];
+  scoringNotes?: string;
+}
+
 /** What a draw needs from a question; `src/state`'s `QuestionMeta` is structurally assignable. */
 export interface QuestionMeta {
   questionId: string;
@@ -47,6 +80,8 @@ export interface ExamItemInput {
   rubricMax?: number | null;
   /** Multiple-choice only: how many options the learner saw. */
   optionCount?: number;
+  /** S-125: the profile section this item belongs to, when the exam has one. */
+  section?: string | null;
 }
 
 /** The snapshot pieces, scored answers and feedback the builder folds into one result. */
@@ -73,6 +108,8 @@ export interface ExamItemResult {
   rubricScore: number | null;
   rubricMax: number | null; // discursive only
   seconds: number; // time spent on the question
+  /** S-125: the profile section this item belongs to; null outside a profile exam. */
+  section: string | null;
 }
 
 /** A submitted simulation, durable in the LearnerStore (invariant 6). */
@@ -161,6 +198,7 @@ export function buildExamResult(input: ExamResultInput): ExamResult {
       rubricScore: question.kind === "discursive" ? (question.rubricScore ?? null) : null,
       rubricMax: question.kind === "discursive" ? (question.rubricMax ?? null) : null,
       seconds,
+      section: question.section ?? null,
     };
   });
 
@@ -236,6 +274,83 @@ export function drawQuestions(
   return pool.slice(0, count).map((question) => question.questionId);
 }
 
+/**
+ * S-125 — draws one simulation in the profile's official format.
+ *
+ * Each section takes `count` questions of its `kind` from the pool of linked
+ * banks. A section with `skills` keeps only those skills; a section without
+ * them draws from any skill not claimed by another section of the same kind.
+ * Official questions come before generated ones, and a section that cannot be
+ * filled reports its `missing` count instead of failing the whole draw. One
+ * question never appears twice. The result is deterministic for `seed`.
+ */
+export function drawProfileExam(
+  profile: ExamProfile,
+  questions: readonly QuestionMeta[],
+  seed: number,
+  opts: { allowGenerated: boolean },
+): { questionIds: string[]; shortfalls: { sectionId: string; missing: number }[] } {
+  const random = seeded(seed);
+  const unique: QuestionMeta[] = [];
+  const ids = new Set<string>();
+  for (const question of questions) {
+    if (ids.has(question.questionId)) continue;
+    ids.add(question.questionId);
+    if (opts.allowGenerated || question.origin === "official") unique.push(question);
+  }
+
+  const used = new Set<string>();
+  const questionIds: string[] = [];
+  const shortfalls: { sectionId: string; missing: number }[] = [];
+
+  for (const section of profile.sections) {
+    const claimedSkills = skillsClaimedByOtherSections(profile, section);
+    const pool = unique.filter((question) => {
+      if (used.has(question.questionId)) return false;
+      if (question.kind !== section.kind) return false;
+      const skills = question.skills ?? [];
+      const filter = section.skills ?? [];
+      if (filter.length > 0) return skills.some((skill) => filter.includes(skill));
+      return !skills.some((skill) => claimedSkills.has(skill));
+    });
+
+    const shuffled = [...pool];
+    for (let index = shuffled.length - 1; index > 0; index--) {
+      const swap = Math.floor(random() * (index + 1));
+      const held = shuffled[index];
+      const other = shuffled[swap];
+      if (held === undefined || other === undefined) continue;
+      shuffled[index] = other;
+      shuffled[swap] = held;
+    }
+
+    const preferred = [
+      ...shuffled.filter((question) => question.origin === "official"),
+      ...shuffled.filter((question) => question.origin !== "official"),
+    ];
+    const count = Math.max(0, Math.floor(Number.isFinite(section.count) ? section.count : 0));
+    const drawn = preferred.slice(0, count);
+    for (const question of drawn) {
+      used.add(question.questionId);
+      questionIds.push(question.questionId);
+    }
+    if (drawn.length < count) shortfalls.push({ sectionId: section.id, missing: count - drawn.length });
+  }
+
+  return { questionIds, shortfalls };
+}
+
+/** Skills an unfiltered section may not take because another same-kind section owns them. */
+function skillsClaimedByOtherSections(profile: ExamProfile, section: ExamProfileSection): Set<string> {
+  const claimed = new Set<string>();
+  if ((section.skills ?? []).length > 0) return claimed;
+  for (const other of profile.sections) {
+    if (other.id === section.id || other.kind !== section.kind) continue;
+    for (const skill of other.skills ?? []) claimed.add(skill);
+  }
+  return claimed;
+}
+
 /** The report's score: only answers present; `null` is pending, never wrong. */
 export function scoreExam(answers: readonly ExamAnswer[]): ExamScore {
   let correct = 0;
@@ -260,6 +375,12 @@ export interface ExamParameters {
   startedAt: string;
   skills?: string[];
   kind?: "multiple_choice" | "discursive";
+  /** S-125: the profile this simulation follows, when it is a profile exam. */
+  profileId?: string;
+  /** S-125: the exact draw of a profile exam, in presentation order. */
+  questionIds?: string[];
+  /** S-125: the profile section of each drawn question. */
+  sections?: Record<string, string>;
 }
 
 /** Reads and validates exam parameters; null when the target is not an exam. */
@@ -288,6 +409,33 @@ export function readExamParameters(parameters: Readonly<Record<string, unknown>>
     if (kind !== "multiple_choice" && kind !== "discursive") return null;
     result.kind = kind;
   }
+
+  const profileId = parameters.profileId;
+  if (profileId !== undefined) {
+    if (typeof profileId !== "string" || profileId.trim() === "") return null;
+    result.profileId = profileId;
+  }
+
+  const questionIds = parameters.questionIds;
+  if (questionIds !== undefined) {
+    if (
+      !Array.isArray(questionIds) ||
+      questionIds.length === 0 ||
+      questionIds.some((questionId) => typeof questionId !== "string" || questionId.trim() === "")
+    ) {
+      return null;
+    }
+    result.questionIds = [...questionIds];
+  }
+
+  const sections = parameters.sections;
+  if (sections !== undefined) {
+    if (typeof sections !== "object" || sections === null || Array.isArray(sections)) return null;
+    const entries = Object.entries(sections as Record<string, unknown>);
+    if (entries.some(([, section]) => typeof section !== "string" || section.trim() === "")) return null;
+    result.sections = Object.fromEntries(entries) as Record<string, string>;
+  }
+
   return result;
 }
 

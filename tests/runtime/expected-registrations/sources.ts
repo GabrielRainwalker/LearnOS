@@ -13,4 +13,5 @@ export const SOURCES_COMMANDS: readonly string[] = [
   "synthesis",
   "video",
   "bank",
+  "concurso",
 ];
