@@ -14,19 +14,27 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { Harness, HarnessError } from "../../../../src/core/controller.ts";
 import {
+  buildExamResult,
+  drawProfileExam,
   drawQuestions,
   type ExamAnswer,
+  type ExamItemInput,
   type ExamParameters,
+  type ExamProfile,
   type QuestionMeta as ExamQuestionMeta,
+  type ExamResult,
   examProgressText,
+  examRemainingMs,
   formatExamClock,
+  normalizeChoice,
   readExamParameters,
   scoreExam,
 } from "../../../../src/core/exam.ts";
-import type { DomainPack } from "../../../../src/core/pack.ts";
 import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import type { ExerciseState, Target } from "../../../../src/core/types.ts";
-import type { QuestionBankSummary, QuestionMeta } from "../../../../src/state/evidence-store.ts";
+import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
+import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
+import { cleanupExports } from "../../figure-exports.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
@@ -36,43 +44,28 @@ const DEFAULT_N = 10;
 const DEFAULT_MINUTES = 30;
 const ANSWER_RECORDED = "[resposta registrada]";
 const USAGE =
-  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] — /exam durante o simulado mostra o progresso; /exam submit entrega.";
+  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] — " +
+  "/exam --profile <perfil> [--min <minutos>] monta o simulado no formato do edital — " +
+  "/exam durante o simulado mostra o progresso; /exam submit entrega; /exam regrade [<examId>|last] " +
+  "corrige as discursivas pendentes; /exam history [--bank <id>] [--n 20] lista os simulados; " +
+  "/exam report <examId|prefix|last> repete um relatório.";
 
-/**
- * The exam is not a domain exercise: this pack only lets the harness record the
- * raw answer as an attempt. Correctness is decided later, with the bank key.
- */
-const examPack: DomainPack = {
-  id: "exam.simulation",
-  version: "1.0.0",
-  label: "Simulado cronometrado",
-  parseSubmission(raw: string) {
-    return { production: raw, values: { answer: raw }, formatError: null };
-  },
-  verify() {
-    return { ok: false, fields: [], failedFields: [] };
-  },
-  defaultSlots() {
-    return [];
-  },
-  canonicalInstruction() {
-    return "Registre a resposta da questão atual.";
-  },
-  varyItem(base) {
-    return { publicParameters: { ...base }, summary: "" };
-  },
-};
+type ExamKind = "multiple_choice" | "discursive";
 
 interface ParsedExam {
   bankId: string | null;
+  profileId: string | null;
   n: number;
   minutes: number;
+  minutesGiven: boolean;
   skills: string[] | null;
+  kind: ExamKind | undefined;
 }
 
 interface ExamView {
   parameters: ExamParameters;
-  bank: QuestionBankSummary;
+  bank: QuestionBankSummary | null;
+  profile: ExamProfile | null;
   questions: QuestionMeta[];
 }
 
@@ -80,8 +73,22 @@ type InputResult = { action: "handled" } | { action: "transform"; text: string }
 
 const registeredHooks = new WeakSet<LearningOsRuntime>();
 const deadlineTimers = new WeakMap<LearningOsRuntime, ReturnType<typeof setTimeout>>();
+/** A harness whose hooks and deadline this runtime already owns. */
+const wiredExams = new WeakSet<Harness>();
 
 export function register(rt: LearningOsRuntime): void {
+  // `/study-resume` reattaches an exercise and then calls `rt.refreshUi`; wrapping
+  // the refresh lets the exam restore its hooks, clock and question there without
+  // editing that command (S-121).
+  const refresh = rt.refreshUi;
+  rt.refreshUi = (ctx) => {
+    refresh(ctx);
+    // Only an attached session can be a resume here. A null session belongs to
+    // `/explore` or `/profile`, which detach on purpose; `session_start` and a
+    // bare `/exam` restore from the store themselves.
+    if (rt.session !== null) restoreExam(rt, ctx);
+  };
+
   rt.pi.registerCommand("exam", {
     description:
       "Inicia um simulado cronometrado a partir de um banco de questões (sem dica nem diagnóstico até a entrega) " +
@@ -93,11 +100,33 @@ export function register(rt: LearningOsRuntime): void {
           await submitAndReport(rt, ctx);
           return;
         }
+        const history = /^history(?:\s+([\s\S]*))?$/.exec(raw);
+        if (history) {
+          showHistory(rt, ctx, history[1] ?? "");
+          return;
+        }
+        const report = /^report(?:\s+([\s\S]*))?$/.exec(raw);
+        if (report) {
+          showStoredReport(rt, ctx, (report[1] ?? "").trim());
+          return;
+        }
+        const regrade = /^regrade(?:\s+([\s\S]*))?$/.exec(raw);
+        if (regrade) {
+          await regradeExam(rt, ctx, (regrade[1] ?? "").trim());
+          return;
+        }
         if (raw === "") {
+          // A bare `/exam` after a restart rebuilds the interrupted simulation
+          // before falling back to progress/report.
+          if (restoreExam(rt, ctx) !== "none") return;
           await showProgressOrReport(rt, ctx);
           return;
         }
         const parsed = parseExamArgs(raw);
+        if (parsed.profileId !== null) {
+          startProfileExam(rt, ctx, parsed);
+          return;
+        }
         if (parsed.bankId === null) {
           ctx.ui.notify(USAGE, "error");
           return;
@@ -115,9 +144,12 @@ function parseExamArgs(args: string): ParsedExam {
   const tokens = args.split(/\s+/).filter((token) => token !== "");
   const words: string[] = [];
   let bankId: string | null = null;
+  let profileId: string | null = null;
   let n = DEFAULT_N;
   let minutes = DEFAULT_MINUTES;
+  let minutesGiven = false;
   let skills: string[] | null = null;
+  let kind: ExamKind | undefined;
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index] ?? "";
@@ -127,6 +159,7 @@ function parseExamArgs(args: string): ParsedExam {
     }
     if (token === "--min") {
       minutes = positiveNumber(tokens[++index], "--min");
+      minutesGiven = true;
       continue;
     }
     if (token === "--skills") {
@@ -136,8 +169,16 @@ function parseExamArgs(args: string): ParsedExam {
         .filter((skill) => skill !== "");
       continue;
     }
+    if (token === "--kind") {
+      kind = parseExamKind(tokens[++index]);
+      continue;
+    }
     if (token === "--bank") {
       bankId = (tokens[++index] ?? "").trim();
+      continue;
+    }
+    if (token === "--profile") {
+      profileId = (tokens[++index] ?? "").trim();
       continue;
     }
     words.push(token);
@@ -145,7 +186,17 @@ function parseExamArgs(args: string): ParsedExam {
 
   if (bankId === null && words.length > 0) bankId = words.join(" ");
   if (bankId === "") bankId = null;
-  return { bankId, n, minutes, skills };
+  if (profileId === "") profileId = null;
+  return { bankId, profileId, n, minutes, minutesGiven, skills, kind };
+}
+
+/** `objetiva` draws only multiple choice, `discursiva` only discursive; `todas` is the default. */
+function parseExamKind(value: string | undefined): ExamKind | undefined {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (normalized === "objetiva") return "multiple_choice";
+  if (normalized === "discursiva") return "discursive";
+  if (normalized === "todas") return undefined;
+  throw new Error("--kind exige objetiva, discursiva ou todas");
 }
 
 function positiveInteger(value: string | undefined, flag: string): number {
@@ -185,7 +236,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const allowGenerated = bank.origin === "ai_generated";
   const seed = Date.now();
   const all = rt.evidence.listQuestions(bankId);
-  const drawnIds = drawQuestions(all, parsed.n, seed, drawOptions(parsed.skills, allowGenerated));
+  const drawnIds = drawQuestions(all, parsed.n, seed, drawOptions(parsed.skills, allowGenerated, parsed.kind));
   const byId = new Map(all.map((question) => [question.questionId, question]));
   const drawn = drawnIds.flatMap((questionId) => {
     const question = byId.get(questionId);
@@ -201,8 +252,8 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const target: Target = {
     targetId: `exam:${bankId}:${seed}`,
     statement: `${examTitle(bank)} — ${drawn.length} questão(ões) · ${parsed.minutes} min`,
-    domainId: examPack.id,
-    domainVersion: examPack.version,
+    domainId: examSimulationPack.id,
+    domainVersion: examSimulationPack.version,
     retention: "descartar",
     requiredSlots: [],
     hiddenCues: [],
@@ -213,15 +264,17 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
       allowGenerated,
       startedAt,
       ...(parsed.skills === null ? {} : { skills: parsed.skills }),
+      ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
     },
   };
 
   const sessionId = `exam-${seed.toString(36)}`;
-  const harness = Harness.begin(examPack, rt.store, sessionId, target, undefined, {
+  const harness = Harness.begin(examSimulationPack, rt.store, sessionId, target, undefined, {
     mode: "exam_simulation",
     deadlineAt: new Date(deadlineAt).toISOString(),
   });
   rt.session = { harness, target };
+  wiredExams.add(harness);
 
   ensureHooks(rt);
   armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
@@ -229,9 +282,208 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const first = drawn[0];
   ctx.ui.notify(
     `Learning_OS: ${examTitle(bank)} · ${drawn.length} questão(ões) · ${parsed.minutes} min.` +
-      (first === undefined ? "" : `\n${questionPrompt(first, 0, drawn.length)}`),
+      (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
     "info",
   );
+}
+
+/**
+ * S-125 — `/exam --profile <id>`: one simulation in the edital's official
+ * format. Each section draws from the linked banks; shortfalls are warnings,
+ * not failures, so a lean bank still starts a simulation.
+ */
+function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedExam): void {
+  const profileId = parsed.profileId;
+  if (profileId === null) return;
+  const profile = rt.evidence.getProfile(profileId);
+  if (profile === null) {
+    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    return;
+  }
+
+  const active = rt.session;
+  if (active && active.harness.snapshot().mode === "exam_simulation") {
+    const snapshot = active.harness.snapshot();
+    if (snapshot.submittedAt === null) {
+      ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit para entregar.", "error");
+      return;
+    }
+  }
+
+  const linked = rt.evidence.listBanks().filter((bank) => bank.profileId === profileId);
+  if (linked.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: o perfil '${profileId}' não tem bancos ligados. Use /concurso link <perfil> <banco>.`,
+      "error",
+    );
+    return;
+  }
+
+  const all = linked.flatMap((bank) => rt.evidence.listQuestions(bank.bankId));
+  const allowGenerated = linked.some((bank) => bank.origin === "ai_generated");
+  const seed = Date.now();
+  const drawn = drawProfileExam(profile, all, seed, { allowGenerated });
+  if (drawn.questionIds.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: os bancos ligados ao perfil '${profileId}' não têm questões compatíveis com o formato.`,
+      "error",
+    );
+    return;
+  }
+
+  const minutes = parsed.minutesGiven ? parsed.minutes : profile.durationMinutes;
+  const sections = sectionByQuestion(profile, drawn.questionIds, drawn.shortfalls);
+  const warnings = shortfallWarnings(profile, drawn.shortfalls);
+  const startedAt = new Date().toISOString();
+  const deadlineAt = new Date(startedAt).getTime() + minutes * 60_000;
+  const target: Target = {
+    targetId: `exam:profile:${profileId}:${seed}`,
+    statement: `${profile.title} — ${drawn.questionIds.length} questão(ões) · ${minutes} min`,
+    domainId: examSimulationPack.id,
+    domainVersion: examSimulationPack.version,
+    retention: "descartar",
+    requiredSlots: [],
+    hiddenCues: [],
+    publicParameters: {
+      bankId: `profile:${profileId}`,
+      seed,
+      n: drawn.questionIds.length,
+      allowGenerated,
+      startedAt,
+      profileId,
+      questionIds: drawn.questionIds,
+      sections,
+    },
+  };
+
+  const sessionId = `exam-${seed.toString(36)}`;
+  const harness = Harness.begin(examSimulationPack, rt.store, sessionId, target, undefined, {
+    mode: "exam_simulation",
+    deadlineAt: new Date(deadlineAt).toISOString(),
+  });
+  rt.session = { harness, target };
+  wiredExams.add(harness);
+
+  ensureHooks(rt);
+  armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
+  rt.refreshUi(ctx);
+  const first = rt.evidence.getQuestion(drawn.questionIds[0] ?? "");
+  const lines = [
+    `Learning_OS: ${profile.title} · ${drawn.questionIds.length} questão(ões) · ${minutes} min.`,
+    ...warnings,
+  ];
+  if (first !== null) lines.push(promptWithFigures(rt, first, 0, drawn.questionIds.length));
+  ctx.ui.notify(lines.join("\n"), warnings.length === 0 ? "info" : "error");
+}
+
+/** The drawn items are contiguous per section in profile order (S-125). */
+function sectionByQuestion(
+  profile: ExamProfile,
+  questionIds: readonly string[],
+  shortfalls: readonly { sectionId: string; missing: number }[],
+): Record<string, string> {
+  const byQuestion: Record<string, string> = {};
+  let offset = 0;
+  for (const section of profile.sections) {
+    const missing = shortfalls.find((shortfall) => shortfall.sectionId === section.id)?.missing ?? 0;
+    const count = Math.max(0, section.count - missing);
+    for (let index = 0; index < count; index++) {
+      const questionId = questionIds[offset++];
+      if (questionId !== undefined) byQuestion[questionId] = section.id;
+    }
+  }
+  return byQuestion;
+}
+
+function shortfallWarnings(
+  profile: ExamProfile,
+  shortfalls: readonly { sectionId: string; missing: number }[],
+): string[] {
+  return shortfalls.map((shortfall) => {
+    const section = profile.sections.find((item) => item.id === shortfall.sectionId);
+    const label = section?.label ?? shortfall.sectionId;
+    const noun = section?.kind === "discursive" ? "discursivas" : "objetivas";
+    return `Learning_OS: atenção — seção ${label}: faltam ${shortfall.missing} ${noun} nos bancos ligados.`;
+  });
+}
+
+/**
+ * S-121 — reattach the interrupted simulation after a restart.
+ *
+ * The stored target carries the bank, the seed and the start time, so the same
+ * questions come back (S-104). The harness owns the attempts and the deadline;
+ * this module re-installs the answer-capture hooks, the clock and — when the
+ * deadline passed while Pi was closed — hands the simulation in with
+ * `submittedAt` set to that deadline, so the result stored by S-119 keeps the
+ * real closing time.
+ */
+export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none" | "resumed" | "submitted" {
+  const session = examSessionToRestore(rt);
+  if (session === null) return "none";
+  const snapshot = session.harness.snapshot();
+  if (snapshot.submittedAt !== null) return "none";
+
+  rt.session = session;
+  const harness = session.harness;
+  // The refresh wrapper calls this function; marking before any refresh keeps
+  // that second call a no-op.
+  if (wiredExams.has(harness)) return "none";
+  wiredExams.add(harness);
+  ensureHooks(rt);
+
+  if (deadlinePassed(snapshot)) {
+    clearDeadline(rt);
+    const deadline = snapshot.deadlineAt;
+    harness.submitExam(deadline === null || deadline === undefined ? undefined : new Date(deadline));
+    cleanupExamExports(rt);
+    ctx.ui.notify("Learning_OS: o tempo do simulado esgotou enquanto o Pi estava fechado — simulado entregue.", "info");
+    void showReport(rt, ctx);
+    rt.refreshUi(ctx);
+    return "submitted";
+  }
+
+  if (snapshot.deadlineAt !== null && snapshot.deadlineAt !== undefined) {
+    armDeadline(rt, ctx, snapshot.deadlineAt);
+  }
+  rt.refreshUi(ctx);
+  notifyResumed(rt, ctx, snapshot);
+  return "resumed";
+}
+
+/**
+ * The exam to rebuild: the attached one when it is a simulation, otherwise the
+ * newest stored exercise when it is one. A new Pi process starts with no
+ * `rt.session`, so the store is the only way back (invariant 6).
+ */
+function examSessionToRestore(rt: LearningOsRuntime): { harness: Harness; target: Target } | null {
+  if (rt.session !== null) {
+    return rt.session.harness.snapshot().mode === "exam_simulation" ? rt.session : null;
+  }
+  const latest = rt.store.listExercises(1)[0];
+  if (!latest || latest.domainId !== examSimulationPack.id) return null;
+  const stored = rt.store.load(latest.sessionId);
+  if (stored === null || (stored.mode ?? "study") !== "exam_simulation") return null;
+  const harness = Harness.resume(examSimulationPack, rt.store, latest.sessionId);
+  return { harness, target: stored.target };
+}
+
+/** `simulado retomado: q <i>/<n> · <mm:ss> restantes`, then the current question. */
+function notifyResumed(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: ExerciseState): void {
+  const parameters = readExamParameters(snapshot.target.publicParameters);
+  const view = examView(rt);
+  const total = view?.questions.length ?? parameters?.n ?? 0;
+  const answered = snapshot.attempts.length;
+  const index = Math.min(answered + 1, total);
+  const clock = formatExamClock(examRemainingMs(snapshot.deadlineAt));
+  const line = `simulado retomado: q ${index}/${total} · ${clock} restantes`;
+  const current = view?.questions[answered];
+  if (current !== undefined) {
+    ctx.ui.notify(`Learning_OS: ${line}\n${promptWithFigures(rt, current, answered, total)}`, "info");
+    return;
+  }
+  const tail =
+    total > 0 && answered >= total ? "\nTodas as questões respondidas — /exam submit para ver o resultado." : "";
+  ctx.ui.notify(`Learning_OS: ${line}${tail}`, "info");
 }
 
 async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
@@ -264,9 +516,159 @@ async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext
     return;
   }
   ctx.ui.notify(
-    `Learning_OS: ${line}\n${questionPrompt(current, snapshot.attempts.length, view.questions.length)}`,
+    `Learning_OS: ${line}\n${promptWithFigures(rt, current, snapshot.attempts.length, view.questions.length)}`,
     "info",
   );
+}
+
+/** `/exam history [--bank <id>] [--n 20]`: one durable line per simulation. */
+function showHistory(rt: LearningOsRuntime, ctx: ExtensionContext, args: string): void {
+  const { bankId, limit } = parseHistoryArgs(args);
+  const results = rt.store.listExamResults(bankId === undefined ? { limit } : { limit, bankId });
+  if (results.length === 0) {
+    ctx.ui.notify("Learning_OS: nenhum simulado registrado.", "info");
+    return;
+  }
+  const lines = results.map((result) => {
+    const elapsed = Date.parse(result.submittedAt) - Date.parse(result.startedAt);
+    return (
+      `${result.submittedAt.slice(0, 10)} · ${result.bankId} · ${result.correct}/${result.total} · ` +
+      `pendentes: ${result.pending} · ${formatExamClock(elapsed)} · ${result.examId.slice(0, 8)}`
+    );
+  });
+  ctx.ui.notify(`Learning_OS: simulados\n${lines.join("\n")}`, "info");
+}
+
+function parseHistoryArgs(args: string): { bankId?: string; limit: number } {
+  const tokens = args.split(/\s+/).filter((token) => token !== "");
+  let bankId: string | undefined;
+  let limit = 20;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index] ?? "";
+    if (token === "--bank") {
+      const value = (tokens[++index] ?? "").trim();
+      if (value === "") throw new Error("--bank exige um banco");
+      bankId = value;
+      continue;
+    }
+    if (token === "--n") {
+      limit = positiveInteger(tokens[++index], "--n");
+    }
+  }
+  return bankId === undefined ? { limit } : { bankId, limit };
+}
+
+/** `/exam report <examId|prefix|last>`: the stored text, no model call. */
+function showStoredReport(rt: LearningOsRuntime, ctx: ExtensionContext, selector: string): void {
+  if (selector === "") {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+  const examId =
+    selector === "last" ? (rt.store.listExamResults({ limit: 1 })[0]?.examId ?? null) : resolveExamId(rt, selector);
+  const result = examId === null ? null : rt.store.getExamResult(examId);
+  if (result === null) {
+    ctx.ui.notify(`Learning_OS: simulado '${selector}' não encontrado.`, "error");
+    return;
+  }
+  ctx.ui.notify(withRegradeFooter(result), "info");
+}
+
+/** Exact id first, then a unique-enough newest prefix. */
+function resolveExamId(rt: LearningOsRuntime, selector: string): string | null {
+  if (rt.store.getExamResult(selector) !== null) return selector;
+  const match = rt.store.listExamResults().find((result) => result.examId.startsWith(selector));
+  return match?.examId ?? null;
+}
+
+/**
+ * `/exam regrade [<examId>|last]` (S-122): grades the pending discursive items
+ * of a submitted simulation and updates its stored result. Each call passes the
+ * budget gate; a refusal leaves that item pending with the reason.
+ */
+async function regradeExam(rt: LearningOsRuntime, ctx: ExtensionContext, selector: string): Promise<void> {
+  if (examBeforeSubmission(rt)) {
+    ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit antes de corrigir.", "error");
+    return;
+  }
+
+  const name = selector === "" ? "last" : selector;
+  const examId =
+    name === "last" ? (rt.store.listExamResults({ limit: 1 })[0]?.examId ?? null) : resolveExamId(rt, name);
+  const result = examId === null ? null : rt.store.getExamResult(examId);
+  if (result === null) {
+    ctx.ui.notify(`Learning_OS: simulado '${name}' não encontrado.`, "error");
+    return;
+  }
+
+  const pending = result.items.filter((item) => item.kind === "discursive" && item.outcome === "pending");
+  if (pending.length === 0) {
+    ctx.ui.notify("Learning_OS: nenhuma resposta discursiva pendente neste simulado.", "info");
+    return;
+  }
+
+  const byId = new Map(rt.evidence.listQuestions(result.bankId).map((question) => [question.questionId, question]));
+  const previous = rt.session;
+  const session = examSessionFor(rt, result.examId);
+  if (session === null) {
+    ctx.ui.notify("Learning_OS: não foi possível reabrir este simulado para corrigir.", "error");
+    return;
+  }
+
+  rt.session = session;
+  const lines: string[] = [];
+  let graded = 0;
+  try {
+    for (const item of pending) {
+      const rubricId = byId.get(item.questionId)?.rubricId;
+      if (rubricId === undefined) {
+        lines.push(`${item.questionId}: sem rubrica — pendente.`);
+        continue;
+      }
+      const outcome = await gradeAnswer(rt, ctx, { rubricId, answer: item.answer, attemptId: null });
+      if (outcome.kind !== "ok" || outcome.result === null) {
+        lines.push(`${item.questionId}: ${outcome.message}`);
+        continue;
+      }
+      item.outcome = "graded";
+      item.rubricScore = outcome.result.total;
+      item.rubricMax = outcome.result.max;
+      result.pending = Math.max(0, result.pending - 1);
+      graded += 1;
+      lines.push(`${item.questionId}: ${outcome.result.total}/${outcome.result.max} (${outcome.result.label})`);
+    }
+  } finally {
+    rt.session = previous;
+  }
+
+  rt.store.updateExamResult(result);
+  const summary = `avaliadas: ${graded} · pendentes: ${result.pending}`;
+  ctx.ui.notify(
+    [`Learning_OS: correção — ${result.examId}`, ...lines, summary].join("\n"),
+    graded > 0 ? "info" : "error",
+  );
+}
+
+/** The attached submitted simulation, or the one rebuilt from the store. */
+function examSessionFor(rt: LearningOsRuntime, examId: string): { harness: Harness; target: Target } | null {
+  if (rt.session !== null) {
+    const snapshot = rt.session.harness.snapshot();
+    if (snapshot.sessionId === examId && snapshot.mode === "exam_simulation") return rt.session;
+  }
+  const stored = rt.store.load(examId);
+  if (stored === null || (stored.mode ?? "study") !== "exam_simulation") return null;
+  return { harness: Harness.resume(examSimulationPack, rt.store, examId), target: stored.target };
+}
+
+/** A grade written after submission (S-122) is appended, never spliced into the stored text. */
+function withRegradeFooter(result: ExamResult): string {
+  const footer = result.items
+    .filter(
+      (item) =>
+        item.kind === "discursive" && item.outcome === "graded" && item.rubricScore !== null && item.rubricMax !== null,
+    )
+    .map((item) => `Rubrica: ${item.questionId} — ${item.rubricScore}/${item.rubricMax}`);
+  return [result.reportText, ...footer].join("\n");
 }
 
 async function submitAndReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
@@ -285,28 +687,58 @@ function finishExam(rt: LearningOsRuntime): void {
   const snapshot = session.harness.snapshot();
   if (snapshot.mode !== "exam_simulation") return;
   if (snapshot.submittedAt === null) session.harness.submitExam();
+  // S-124: the exported copies of the stimulus figures are disposable (ADR-014
+  // §4); handing the simulation in deletes them, as `/close` does.
+  cleanupExamExports(rt);
   clearDeadline(rt);
+}
+
+/** `/close` and submission share the disposable `.open/` folder; originals stay. */
+function cleanupExamExports(rt: LearningOsRuntime): void {
+  if (rt.paths?.figuresDir) cleanupExports(rt.paths.figuresDir);
 }
 
 async function showReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
   if (!session || session.harness.snapshot().mode !== "exam_simulation") return;
   const snapshot = session.harness.snapshot();
-  ctx.ui.notify(await buildReport(rt, ctx, snapshot), "info");
+  const report = await buildReport(rt, ctx, snapshot);
+  // The row is written on every report path (submit, deadline, reattach); the
+  // store keeps the first one because recording is idempotent on examId.
+  if (report.result !== null) rt.store.recordExamResult(report.result);
+  ctx.ui.notify(report.text, "info");
   rt.refreshUi(ctx);
 }
 
 interface DiscursiveGrade {
   graded: boolean;
   label: RubricResult["label"] | null;
+  score: number | null;
+  max: number | null;
   message: string;
 }
 
-async function buildReport(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: ExerciseState): Promise<string> {
+interface BuiltReport {
+  text: string;
+  result: ExamResult | null;
+}
+
+async function buildReport(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  snapshot: ExerciseState,
+): Promise<BuiltReport> {
   const view = examView(rt);
-  if (view === null) return "Learning_OS: resultado indisponível — o banco deste simulado não está mais disponível.";
-  const { bank, parameters, questions } = view;
+  if (view === null) {
+    return {
+      text: "Learning_OS: resultado indisponível — o banco deste simulado não está mais disponível.",
+      result: null,
+    };
+  }
+  const { bank, parameters, questions, profile } = view;
+  const sectionOf = (questionId: string): string | null => parameters.sections?.[questionId] ?? null;
   const answers: ExamAnswer[] = [];
+  const items: ExamItemInput[] = [];
   const rows: string[] = [];
   const gradeLines: string[] = [];
   const feedback = feedbackByAttempt(rt, snapshot.sessionId);
@@ -318,6 +750,13 @@ async function buildReport(rt: LearningOsRuntime, ctx: ExtensionContext, snapsho
     const attempt = snapshot.attempts[index];
     if (attempt === undefined) {
       unanswered += 1;
+      items.push({
+        questionId: question.questionId,
+        kind: question.kind,
+        skills: question.skills,
+        answer: null,
+        section: sectionOf(question.questionId),
+      });
       rows.push(`${index + 1}. ${question.questionId} · não respondida`);
       continue;
     }
@@ -339,10 +778,30 @@ async function buildReport(rt: LearningOsRuntime, ctx: ExtensionContext, snapsho
         pending += 1;
         status = "pendente";
       }
+      items.push({
+        questionId: question.questionId,
+        kind: question.kind,
+        skills: question.skills,
+        answer: attempt.production,
+        answeredAt: attempt.createdAt,
+        rubricScore: grade.score,
+        rubricMax: grade.max,
+        section: sectionOf(question.questionId),
+      });
       gradeLines.push(...grade.message.split("\n").map((line) => `    ${line}`));
     } else {
       const ok = rt.evidence.verifyAnswer(question.questionId, attempt.production).ok;
       answers.push({ questionId: question.questionId, ok });
+      items.push({
+        questionId: question.questionId,
+        kind: question.kind,
+        skills: question.skills,
+        answer: attempt.production,
+        ok,
+        answeredAt: attempt.createdAt,
+        ...(question.kind === "multiple_choice" ? { optionCount: (question.options ?? []).length } : {}),
+        section: sectionOf(question.questionId),
+      });
       status = ok ? "acerto ✓" : "erro ✗";
     }
 
@@ -352,16 +811,36 @@ async function buildReport(rt: LearningOsRuntime, ctx: ExtensionContext, snapsho
   }
 
   const score = scoreExam(answers);
-  const submittedAt = typeof snapshot.submittedAt === "string" ? Date.parse(snapshot.submittedAt) : Date.now();
-  const totalElapsed = submittedAt - Date.parse(parameters.startedAt);
-  return [
-    `Learning_OS: resultado do simulado — ${examTitle(bank)}`,
+  const submittedAtIso = typeof snapshot.submittedAt === "string" ? snapshot.submittedAt : new Date().toISOString();
+  const submittedAt = Date.parse(submittedAtIso);
+  const totalElapsed = (Number.isFinite(submittedAt) ? submittedAt : Date.now()) - Date.parse(parameters.startedAt);
+  const text = [
+    `Learning_OS: resultado do simulado — ${examTitle(bank, profile)}`,
     ...rows,
     ...gradeLines,
     `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
       `não respondidas: ${unanswered} · tempo total: ${formatExamClock(totalElapsed)}` +
       (graded === 0 ? "" : ` · avaliadas por rubrica: ${graded}`),
   ].join("\n");
+  const result = buildExamResult({
+    examId: snapshot.sessionId,
+    bankId: parameters.bankId,
+    profileId: parameters.profileId ?? null,
+    startedAt: parameters.startedAt,
+    submittedAt: submittedAtIso,
+    minutes: examMinutes(parameters.startedAt, snapshot.deadlineAt),
+    skills: parameters.skills ?? null,
+    questions: items,
+    reportText: text,
+  });
+  return { text, result };
+}
+
+/** The configured duration; the deadline is the only place the exam carries it. */
+function examMinutes(startedAt: string, deadlineAt: string | null | undefined): number {
+  if (deadlineAt === null || deadlineAt === undefined) return 0;
+  const elapsed = Date.parse(deadlineAt) - Date.parse(startedAt);
+  return Number.isFinite(elapsed) ? Math.round(elapsed / 60_000) : 0;
 }
 
 /** The rubric feedback already stored for this simulation, by attempt id. */
@@ -387,13 +866,21 @@ async function gradeDiscursive(
 ): Promise<DiscursiveGrade> {
   const rubricId = question.rubricId;
   if (rubricId === undefined) {
-    return { graded: false, label: null, message: `${question.questionId}: sem rubrica — pendente.` };
+    return {
+      graded: false,
+      label: null,
+      score: null,
+      max: null,
+      message: `${question.questionId}: sem rubrica — pendente.`,
+    };
   }
   const rubric = loadRubric(rubricId, rt.evidence);
   if (rubric === null) {
     return {
       graded: false,
       label: null,
+      score: null,
+      max: null,
       message: `${question.questionId}: rubrica '${rubricId}' não encontrada — pendente.`,
     };
   }
@@ -402,14 +889,26 @@ async function gradeDiscursive(
   if (previous !== undefined) {
     // A repeated report (or a resumed session) shows the grade once; it never
     // pays for the same answer twice.
-    return { graded: true, label: previous.label, message: formatRubricReport(rubric, resultOf(previous)) };
+    return {
+      graded: true,
+      label: previous.label,
+      score: previous.total,
+      max: previous.max,
+      message: formatRubricReport(rubric, resultOf(previous)),
+    };
   }
 
   const outcome = await gradeAnswer(rt, ctx, { rubricId, answer, attemptId });
   if (outcome.kind === "ok" && outcome.result !== null) {
-    return { graded: true, label: outcome.result.label, message: outcome.message };
+    return {
+      graded: true,
+      label: outcome.result.label,
+      score: outcome.result.total,
+      max: outcome.result.max,
+      message: outcome.message,
+    };
   }
-  return { graded: false, label: null, message: `${question.questionId}: ${outcome.message}` };
+  return { graded: false, label: null, score: null, max: null, message: `${question.questionId}: ${outcome.message}` };
 }
 
 function resultOf(feedback: RubricFeedback): RubricResult {
@@ -427,6 +926,18 @@ function examView(rt: LearningOsRuntime): ExamView | null {
   if (!session) return null;
   const parameters = readExamParameters(session.target.publicParameters);
   if (parameters === null) return null;
+
+  // S-125: a profile exam carries its exact draw, so the same items come back
+  // even if a linked bank is replaced while the simulation is open.
+  if (parameters.profileId !== undefined && parameters.questionIds !== undefined) {
+    const profile = rt.evidence.getProfile(parameters.profileId);
+    const questions = parameters.questionIds.flatMap((questionId) => {
+      const question = rt.evidence.getQuestion(questionId);
+      return question === null ? [] : [question];
+    });
+    return { parameters, bank: null, profile, questions };
+  }
+
   const bank = rt.evidence.getBank(parameters.bankId);
   if (bank === null) return null;
   const all = rt.evidence.listQuestions(parameters.bankId);
@@ -434,18 +945,38 @@ function examView(rt: LearningOsRuntime): ExamView | null {
     all,
     parameters.n,
     parameters.seed,
-    drawOptions(parameters.skills ?? null, parameters.allowGenerated),
+    drawOptions(parameters.skills ?? null, parameters.allowGenerated, parameters.kind),
   );
   const byId = new Map(all.map((question) => [question.questionId, question]));
   const questions = ids.flatMap((questionId) => {
     const question = byId.get(questionId);
     return question === undefined ? [] : [question];
   });
-  return { parameters, bank, questions };
+  return { parameters, bank, profile: null, questions };
 }
 
-function drawOptions(skills: string[] | null, allowGenerated: boolean): { skills?: string[]; allowGenerated: boolean } {
-  return skills === null ? { allowGenerated } : { skills, allowGenerated };
+/**
+ * S-124 — the question in front of the learner while a simulation is running,
+ * or null outside a simulation and after submission (review follows the phase
+ * rule again). `/figure` uses it to ask `figureVisible` about the right item.
+ */
+export function currentQuestionId(rt: LearningOsRuntime): string | null {
+  const session = rt.session;
+  if (!session) return null;
+  const snapshot = session.harness.snapshot();
+  if (snapshot.mode !== "exam_simulation" || snapshot.submittedAt !== null) return null;
+  return examView(rt)?.questions[snapshot.attempts.length]?.questionId ?? null;
+}
+
+function drawOptions(
+  skills: string[] | null,
+  allowGenerated: boolean,
+  kind?: ExamKind,
+): { skills?: string[]; allowGenerated: boolean; kind?: ExamKind } {
+  const options: { skills?: string[]; allowGenerated: boolean; kind?: ExamKind } = { allowGenerated };
+  if (skills !== null) options.skills = skills;
+  if (kind !== undefined) options.kind = kind;
+  return options;
 }
 
 function ensureHooks(rt: LearningOsRuntime): void {
@@ -519,14 +1050,15 @@ async function handleInput(
     return { action: "handled" };
   }
 
+  const echo = recordedAnswerEcho(view.questions[answered], text);
   const next = session.harness.snapshot();
   const nextQuestion = view.questions[next.attempts.length];
   const progress = `resposta ${next.attempts.length}/${view.questions.length} registrada`;
   if (nextQuestion === undefined) {
-    ctx.ui.notify(`Learning_OS: ${progress}. /exam submit para ver o resultado.`, "info");
+    ctx.ui.notify(`Learning_OS: ${echo} (${progress}). /exam submit para ver o resultado.`, "info");
   } else {
     ctx.ui.notify(
-      `Learning_OS: ${progress}.\n${questionPrompt(nextQuestion, next.attempts.length, view.questions.length)}`,
+      `Learning_OS: ${echo} (${progress}).\n${promptWithFigures(rt, nextQuestion, next.attempts.length, view.questions.length)}`,
       "info",
     );
   }
@@ -586,7 +1118,11 @@ function deadlinePassed(snapshot: ExerciseState): boolean {
   return Number.isFinite(deadline) && Date.now() > deadline;
 }
 
-function examTitle(bank: QuestionBankSummary): string {
+function examTitle(bank: QuestionBankSummary | null, profile?: ExamProfile | null): string {
+  if (profile !== null && profile !== undefined) {
+    return `${profile.title} · ${profile.board} ${profile.year}`;
+  }
+  if (bank === null) return "simulado";
   const origin = bank.origin === "official" ? "simulado oficial" : "simulado gerado por IA";
   const board = bank.board === undefined ? "banca não informada" : bank.board;
   const year = bank.year === undefined ? "" : ` ${bank.year}`;
@@ -594,7 +1130,24 @@ function examTitle(bank: QuestionBankSummary): string {
   return `${origin} · ${bank.bankId} · ${board}${year}${notice}`;
 }
 
-function questionPrompt(question: ExamQuestionMeta, index: number, total: number): string {
+function recordedAnswerEcho(question: ExamQuestionMeta | undefined, answer: string): string {
+  if (question?.kind === "multiple_choice") {
+    const letter = normalizeChoice(answer, (question.options ?? []).length);
+    if (letter !== null) return `[resposta registrada: ${letter}]`;
+  }
+  return ANSWER_RECORDED;
+}
+
+function promptWithFigures(rt: LearningOsRuntime, question: ExamQuestionMeta, index: number, total: number): string {
+  return questionPrompt(question, index, total, rt.evidence.questionFigures(question.questionId));
+}
+
+function questionPrompt(
+  question: ExamQuestionMeta,
+  index: number,
+  total: number,
+  figures: readonly QuestionFigure[] = [],
+): string {
   const kind =
     question.kind === "multiple_choice"
       ? "múltipla escolha"
@@ -602,7 +1155,13 @@ function questionPrompt(question: ExamQuestionMeta, index: number, total: number
         ? "resposta curta"
         : "discursiva";
   const options = (question.options ?? []).map((option, position) => `${optionLetter(position)}) ${option}`).join("\n");
-  return `Questão ${index + 1}/${total} (${kind}) — ${question.statement}${options === "" ? "" : `\n${options}`}`;
+  // S-124: a stimulus figure is part of the item (ADR-014); the prompt names it
+  // and `/figure` opens only the current question's figures during the exam.
+  const figureLines = figures.map((figure) => `Figura: /figure ${figure.assetId}`);
+  return [
+    `Questão ${index + 1}/${total} (${kind}) — ${question.statement}${options === "" ? "" : `\n${options}`}`,
+    ...figureLines,
+  ].join("\n");
 }
 
 function optionLetter(index: number): string {

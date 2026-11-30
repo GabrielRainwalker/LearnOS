@@ -28,6 +28,15 @@ export interface BankNotice {
   rubricIds?: string[];
 }
 
+export interface BankQuestionFigure {
+  /** Path to the image, relative to the bank file's directory; `..` is refused. */
+  file: string;
+  /** Statement text; it may not repeat the key or a hidden cue (invariant 4). */
+  caption?: string;
+  /** Page of the exam the figure was printed on, when the bank file knows it. */
+  page?: number;
+}
+
 export interface BankQuestion {
   questionId: string;
   statement: string;
@@ -43,6 +52,8 @@ export interface BankQuestion {
    * official bank cannot contain a generated question (S-103).
    */
   origin?: BankOrigin;
+  /** S-124: images the statement needs, resolved relative to the bank file. */
+  figures?: BankQuestionFigure[];
 }
 
 export interface BankFile {
@@ -54,6 +65,8 @@ export interface BankFile {
   questions: BankQuestion[];
   /** Rubrics the discursive questions name (S-105), in S-99's schema. */
   rubrics?: Rubric[];
+  /** S-125: optional exam profile this bank belongs to; linked on import. */
+  profileId?: string;
 }
 
 /**
@@ -83,6 +96,7 @@ export function parseBankFile(json: string): { bank: BankFile; problems: string[
   const year = readYear(raw["year"], problems);
   const notice = readNotice(raw["notice"], problems);
   const rubrics = readRubrics(raw["rubrics"], bankOrigin, notice, problems);
+  const profileId = optionalString(raw["profileId"], "profileId", problems);
 
   const questions: BankQuestion[] = [];
   const seen = new Set<string>();
@@ -101,6 +115,7 @@ export function parseBankFile(json: string): { bank: BankFile; problems: string[
   if (year !== undefined) bank.year = year;
   if (notice !== undefined) bank.notice = notice;
   if (rubrics !== undefined) bank.rubrics = rubrics;
+  if (profileId !== undefined) bank.profileId = profileId;
   return { bank, problems };
 }
 
@@ -159,6 +174,9 @@ function readQuestion(
   const skills = readStringArray(raw["skills"], `${label}.skills`, problems);
   if (skills !== undefined) question.skills = skills;
 
+  const figures = readFigures(raw["figures"], `${label}.figures`, question.key, problems);
+  if (figures !== undefined) question.figures = figures;
+
   const origin = raw["origin"] === undefined ? undefined : readOrigin(raw["origin"], `${label}.origin`, problems);
   if (origin !== undefined && origin !== null) {
     question.origin = origin;
@@ -197,6 +215,99 @@ function readYear(value: unknown, problems: string[]): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 9999) return value;
   problems.push("year must be a positive integer when present");
+  return undefined;
+}
+
+/**
+ * S-124 — the figures a question needs. `file` must stay inside the bank
+ * file's directory: an absolute path or a `..` segment is refused here, before
+ * any file is read. A caption is statement text, so it may not equal (or, for a
+ * key long enough to be meaningful, contain) the question's key nor any hidden
+ * cue passed by the caller (invariant 4).
+ */
+function readFigures(
+  value: unknown,
+  field: string,
+  key: string | undefined,
+  problems: string[],
+): BankQuestionFigure[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    problems.push(`${field} must be an array when present`);
+    return undefined;
+  }
+
+  const figures: BankQuestionFigure[] = [];
+  value.forEach((raw, index) => {
+    const where = `${field}[${index}]`;
+    if (!isRecord(raw)) {
+      problems.push(`${where} must be an object`);
+      return;
+    }
+
+    const file = nonEmptyString(raw["file"]);
+    if (file === null) {
+      problems.push(`${where}.file must be a non-empty string`);
+    } else if (escapesBankDirectory(file)) {
+      problems.push(`${where}.file '${file}' must stay inside the bank file's directory`);
+    }
+
+    const caption = optionalString(raw["caption"], `${where}.caption`, problems);
+    if (caption !== undefined) {
+      const problem = captionProblem(caption, key);
+      if (problem !== null) problems.push(`${where}.caption ${problem}`);
+    }
+
+    const page = readPage(raw["page"], `${where}.page`, problems);
+    if (file === null || escapesBankDirectory(file)) return;
+
+    const figure: BankQuestionFigure = { file };
+    if (caption !== undefined) figure.caption = caption;
+    if (page !== undefined) figure.page = page;
+    figures.push(figure);
+  });
+  return figures;
+}
+
+/**
+ * The caption rule of invariant 4: statement text never repeats the expected
+ * value or a hidden cue. A one-character multiple-choice key is only compared
+ * for equality, so an option letter does not reject every caption.
+ */
+export function captionProblem(
+  caption: string,
+  key: string | undefined,
+  hiddenCues: readonly string[] = [],
+): string | null {
+  const text = normalizeCaption(caption);
+  if (key !== undefined) {
+    const expected = normalizeCaption(key);
+    if (expected !== "" && (text === expected || (expected.length >= 3 && text.includes(expected)))) {
+      return "repeats the question's key";
+    }
+  }
+  for (const cue of hiddenCues) {
+    const hidden = normalizeCaption(cue);
+    if (hidden !== "" && text.includes(hidden)) return "repeats a hidden cue";
+  }
+  return null;
+}
+
+function normalizeCaption(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Absolute paths, drive letters and `..` segments never leave the bank directory. */
+function escapesBankDirectory(file: string): boolean {
+  const normalized = file.replaceAll("\\", "/");
+  if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) return true;
+  return normalized.split("/").includes("..");
+}
+
+function readPage(value: unknown, field: string, problems: string[]): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return value;
+  problems.push(`${field} must be a positive integer when present`);
   return undefined;
 }
 

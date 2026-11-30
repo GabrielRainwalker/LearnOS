@@ -11,6 +11,7 @@ import {
   register as registerApproveSynthesisCommand,
 } from "./approve-synthesis.ts";
 import { BANK_COMMAND, register as registerBankCommand } from "./bank.ts";
+import { CONCURSO_COMMAND, register as registerConcursoCommand } from "./concurso.ts";
 import { COVERAGE_COMMAND, register as registerCoverageCommand } from "./coverage.ts";
 import { FIGURE_COMMAND, register as registerFigureCommand } from "./figure.ts";
 import { LIBRARY_COMMAND, register as registerLibraryCommand } from "./library.ts";
@@ -28,6 +29,7 @@ export const SOURCES_COMMANDS: readonly string[] = [
   SYNTHESIS_COMMAND,
   VIDEO_COMMAND,
   BANK_COMMAND,
+  CONCURSO_COMMAND,
 ];
 
 export function registerSourcesCommands(rt: LearningOsRuntime): void {
@@ -39,4 +41,5 @@ export function registerSourcesCommands(rt: LearningOsRuntime): void {
   registerSynthesisCommand(rt);
   registerVideoCommand(rt);
   registerBankCommand(rt);
+  registerConcursoCommand(rt);
 }

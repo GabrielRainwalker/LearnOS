@@ -1,0 +1,17 @@
+O texto a seguir foi extraído de uma página de duas colunas no modo de leitura padrão do pdftotext.
+
+QUESTÃO 1
+A difração de raios X permite identificar as fases presentes na amostra.
+A) A lei de Bragg relaciona o ângulo de difração com o espaçamento entre planos.
+B) O difratograma mostra picos em posições características de cada fase.
+C) A largura do pico depende do tamanho do cristalito.
+D) O fundo da medida vem da fluorescência da amostra.
+E) A intensidade relativa depende dos fatores de estrutura.
+
+QUESTÃO 2
+Qual é a relação entre o ângulo de difração e o espaçamento interplanar?
+A) d = λ / (2 sen θ)
+B) d = 2 λ sen θ
+C) d = λ sen θ
+D) d = 2 λ / sen θ
+E) d = λ / sen θ

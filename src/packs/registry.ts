@@ -1,13 +1,28 @@
 import { arithmeticPack } from "./arithmetic/index.ts";
 import { crystallographyPack } from "./crystallography/index.ts";
 import { derivationPack } from "./derivation/index.ts";
+import { examSimulationPack } from "./exam-simulation.ts";
 import { languageEnPack } from "./language-en/index.ts";
 import type { DomainPack } from "./pack.ts";
 
 const packs = new Map<string, DomainPack>();
 
-export function registerPack(pack: DomainPack): void {
-  packs.set(`${pack.id}@${pack.version}`, pack);
+/**
+ * Packs with no `catalog.json`: `registeredPacks` is the catalog enumeration
+ * (src/packs/catalog.ts), so a runtime-only pack such as `exam.simulation`
+ * stays reachable through `getPack` without demanding catalog data.
+ */
+const withoutCatalog = new Set<string>();
+
+export interface RegisterPackOptions {
+  /** False for a pack that has no catalog and must not be enumerated as one. */
+  catalog?: boolean;
+}
+
+export function registerPack(pack: DomainPack, options: RegisterPackOptions = {}): void {
+  const key = `${pack.id}@${pack.version}`;
+  packs.set(key, pack);
+  if (options.catalog === false) withoutCatalog.add(key);
 }
 
 export function getPack(id: string, version?: string): DomainPack {
@@ -21,10 +36,11 @@ export function getPack(id: string, version?: string): DomainPack {
 }
 
 export function registeredPacks(): readonly DomainPack[] {
-  return [...packs.values()];
+  return [...packs.entries()].filter(([key]) => !withoutCatalog.has(key)).map(([, pack]) => pack);
 }
 
 registerPack(crystallographyPack);
 registerPack(arithmeticPack);
 registerPack(derivationPack);
 registerPack(languageEnPack);
+registerPack(examSimulationPack, { catalog: false });

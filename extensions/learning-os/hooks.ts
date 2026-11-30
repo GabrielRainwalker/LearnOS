@@ -12,10 +12,13 @@ import { hiddenKinds, shouldDrop } from "../../src/core/context.ts";
 import { type Harness, HarnessError } from "../../src/core/controller.ts";
 import type { InvestigationPhase } from "../../src/core/investigation.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
+import { stimulusFigureRefusal } from "../../src/core/tutor-turn.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { restoreExam } from "./commands/adaptive/exam.ts";
 import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
+import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sources/figure.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
@@ -146,6 +149,82 @@ function explorationNote(rt: LearningOsRuntime): string {
   ].join("\n");
 }
 
+/**
+ * S-136: a turn that names a stimulus figure is refused before the tool runs
+ * unless the learner approved that figure and it comes from the exercise's
+ * source. The refusal is the tool-call result Pi logs; the harness sees no turn.
+ */
+function stimulusTurnRefusal(rt: LearningOsRuntime, input: unknown): string | null {
+  if (!rt.session) return null;
+  if (typeof input !== "object" || input === null) return null;
+  const raw = (input as Record<string, unknown>)["stimulusFigureId"];
+  if (raw === undefined) return null;
+  if (typeof raw !== "string" || raw.trim() === "") {
+    return "stimulus_not_approved — stimulusFigureId must be a non-empty string";
+  }
+  const assetId = raw.trim();
+  const snapshot = rt.session.harness.snapshot();
+  const refused = stimulusFigureRefusal({
+    stimulusFigureId: assetId,
+    approved: rt.evidence.isApprovedStimulus(assetId),
+    figureSourceId: rt.evidence.sourceOfAsset(assetId),
+    exerciseSourceIds: snapshot.target.sourceIds ?? [],
+  });
+  if (refused === null) return null;
+  return (
+    `${refused} — '${assetId}' is not an approved stimulus figure of this exercise's source ` +
+    `(${(snapshot.target.sourceIds ?? []).join(", ") || "no source"})`
+  );
+}
+
+/** The OpenAI-style model capability Pi exposes on `ctx.model`. */
+function modelAcceptsImages(ctx: unknown): boolean {
+  const model = (ctx as { model?: { input?: readonly string[] } } | undefined)?.model;
+  return Array.isArray(model?.input) && model.input.includes("image");
+}
+
+function messageText(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block): block is { type?: unknown; text?: unknown } => typeof block === "object" && block !== null)
+    .map((block) => (typeof block.text === "string" ? block.text : ""))
+    .join("\n");
+}
+
+/** A tool result accepted by the harness names the figure of the item it posed. */
+function trackStimulusTurn(rt: LearningOsRuntime, event: { input?: unknown; content?: unknown }): void {
+  if (!messageText(event.content).includes("ACCEPTED")) return;
+  if (typeof event.input !== "object" || event.input === null) return;
+  const raw = (event.input as Record<string, unknown>)["stimulusFigureId"];
+  if (typeof raw !== "string" || raw.trim() === "") return;
+  rememberStimulusFigure(rt, raw.trim());
+}
+
+/**
+ * S-136: the approved figure the current item names travels to the tutor only
+ * when the model accepts images (ADR-014 §6). Text of the source stays stripped.
+ */
+function stimulusFigureMessage(rt: LearningOsRuntime, assetId: string): string | null {
+  const asset = rt.evidence.getAsset(assetId);
+  if (!asset) return null;
+  return (
+    `<learning_os_stimulus_figure asset="${assetId}" locator="${asset.locator ?? "—"}">` +
+    "Figura aprovada pelo aprendiz como estímulo da questão atual; ela é parte do enunciado." +
+    "</learning_os_stimulus_figure>"
+  );
+}
+
+/** S-136: tells the tutor which approved figure the current item may name. */
+function stimulusFigureLines(rt: LearningOsRuntime): string[] {
+  const assetId = currentStimulusFigureId(rt);
+  if (assetId === null) return [];
+  const asset = rt.evidence.getAsset(assetId);
+  return [
+    `stimulus_figure: ${assetId} (${asset?.locator ?? "—"}) — approved by the learner; ` +
+      "a turn that poses an item may name it with stimulusFigureId",
+  ];
+}
+
 export function register(rt: LearningOsRuntime): void {
   // S-82: exploration is memory-only; a fresh runtime starts outside it.
   if (rt.exploring === undefined) rt.exploring = null;
@@ -173,6 +252,10 @@ export function register(rt: LearningOsRuntime): void {
           "Learning_OS: not_in_exercise — exploration has no exercise, attempt or slot; answer the learner freely.",
       };
     }
+    if (event.toolName === "tutor_turn") {
+      const refusal = stimulusTurnRefusal(rt, event.input);
+      if (refusal !== null) return { block: true, reason: `Learning_OS: ${refusal}` };
+    }
     if (!rt.session) return undefined;
     const s = rt.session.harness.snapshot();
     if (s.sourceVisibility === "hidden" && !TOOLS_ALLOWED_WHILE_HIDDEN.has(event.toolName)) {
@@ -187,6 +270,7 @@ export function register(rt: LearningOsRuntime): void {
   // S-61: an accepted tutor_turn may close the source; the copy goes with it.
   rt.pi.on("tool_result", async (event) => {
     cleanupHiddenExports(rt);
+    if (event.toolName === "tutor_turn") trackStimulusTurn(rt, event);
     // S-82: in exploration `study_status` reports the mode, not an exercise
     // (there is none); the tool itself keeps its read-only contract.
     if (isExploring(rt) && event.toolName === "study_status") {
@@ -215,6 +299,7 @@ export function register(rt: LearningOsRuntime): void {
       `target: ${s.target.statement}`,
       `current_item: ${s.currentItem.kind} ${JSON.stringify(s.currentItem.publicParameters)}`,
       ...nextItemLines(s, rt.session.harness),
+      ...stimulusFigureLines(rt),
       `retention: ${s.target.retention}`,
       `phase: ${s.phase}`,
       `source_visibility: ${s.sourceVisibility}`,
@@ -233,15 +318,30 @@ export function register(rt: LearningOsRuntime): void {
   });
 
   // Close the source in the model's context too: drop blocks whose kind is hidden now.
-  rt.pi.on("context", async (event) => {
+  rt.pi.on("context", async (event, ctx) => {
     const phase = investigationPhaseOf(rt);
     if (!rt.session && phase === null) return undefined;
-    const visibility = rt.session ? rt.session.harness.snapshot().sourceVisibility : "visible";
+    const snapshot = rt.session?.harness.snapshot();
+    const visibility = snapshot?.sourceVisibility ?? "visible";
     const kinds = hiddenKinds({ sourceVisibility: visibility, investigationPhase: phase });
     // AgentMessage is a union without a common `details`; the filter only reads that field.
     const candidate = event.messages as Array<(typeof event.messages)[number] & { details?: unknown }>;
     const messages = candidate.filter((message) => !shouldDrop(message.details, kinds));
-    return messages.length === event.messages.length ? undefined : { messages };
+
+    // S-136: the approved figure of the current item keeps a reference in the
+    // model context while the source is closed, and only when the model accepts
+    // images (ADR-014 §6). The source text above stays stripped.
+    const stimulusId = visibility === "hidden" ? currentStimulusFigureId(rt) : null;
+    const reference = stimulusId === null || !modelAcceptsImages(ctx) ? null : stimulusFigureMessage(rt, stimulusId);
+
+    if (messages.length === event.messages.length && reference === null) return undefined;
+    if (reference === null) return { messages };
+    const injected = {
+      role: "user" as const,
+      content: [{ type: "text" as const, text: reference }],
+      timestamp: Date.now(),
+    };
+    return { messages: [...messages, injected] as unknown as typeof event.messages };
   });
 
   // While the source is closed and an attempt is awaited, the learner's message IS the attempt.
@@ -269,6 +369,8 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.on("session_start", async (_event, ctx) => {
     // A restart must not leave yesterday's temporary copies behind.
     cleanupExports(rt.paths.figuresDir);
+    // S-121: an interrupted simulation comes back before the generic notice.
+    if (restoreExam(rt, ctx) !== "none") return;
     refreshUi(rt, ctx);
     if (rt.session) return;
     const latest = rt.store.listExercises(1)[0];

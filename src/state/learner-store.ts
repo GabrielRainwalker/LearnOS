@@ -10,6 +10,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
+import type { ExamItemResult, ExamResult, ExamResultSummary } from "../core/exam.ts";
 import type { GapEvent } from "../core/gaps.ts";
 import {
   type InvestigationAction,
@@ -136,6 +137,30 @@ const CHOSEN_COURSE_KEY = "chosen_course";
 /** Budget settings (S-80); a missing key means the default of that period. */
 const BUDGET_SESSION_KEY = "budget.sessionUsd";
 const BUDGET_MONTH_KEY = "budget.monthUsd";
+
+/** One optional feature exposed by S-131; unknown keys are refused by the web. */
+export interface FeatureToggle {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+interface FeatureToggleDefinition {
+  key: string;
+  label: string;
+  defaultEnabled: boolean;
+}
+
+/**
+ * The optional features the web may toggle. These are the only keys
+ * `setFeatureToggle` accepts; everything else stays out of the settings table.
+ */
+const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
+  { key: "feature.scanner", label: "Serviço de digitalização", defaultEnabled: false },
+  { key: "feature.calendarSync", label: "Lembrete de sincronização do calendário", defaultEnabled: false },
+  { key: "feature.routing", label: "Roteamento por fase", defaultEnabled: false },
+  { key: "feature.budgetMonthlyWarning", label: "Aviso do limite mensal de orçamento", defaultEnabled: false },
+];
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {
   private readonly db: DatabaseSync;
@@ -450,6 +475,114 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     return due;
   }
 
+  // ---- exam results (S-119) ------------------------------------------------
+
+  /**
+   * Inserts one submitted simulation. Idempotent on `examId`: a repeated report
+   * (submit, deadline, reattached session) keeps the first durable row.
+   */
+  recordExamResult(result: ExamResult): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO exam_results
+           (exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
+            correct, total, pending, items_json, report_text, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(exam_id) DO NOTHING`,
+      )
+      .run(
+        result.examId,
+        result.bankId,
+        result.profileId,
+        result.startedAt,
+        result.submittedAt,
+        result.minutes,
+        result.n,
+        result.skillsFilter === null ? null : JSON.stringify(result.skillsFilter),
+        result.correct,
+        result.total,
+        result.pending,
+        JSON.stringify(result.items),
+        result.reportText,
+        now,
+        now,
+      );
+  }
+
+  /** Replaces an already stored row; S-122 uses it after a regrade. */
+  updateExamResult(result: ExamResult): void {
+    this.db
+      .prepare(
+        `UPDATE exam_results
+            SET bank_id = ?, profile_id = ?, started_at = ?, submitted_at = ?, minutes = ?, n = ?,
+                skills_filter_json = ?, correct = ?, total = ?, pending = ?, items_json = ?,
+                report_text = ?, updated_at = ?
+          WHERE exam_id = ?`,
+      )
+      .run(
+        result.bankId,
+        result.profileId,
+        result.startedAt,
+        result.submittedAt,
+        result.minutes,
+        result.n,
+        result.skillsFilter === null ? null : JSON.stringify(result.skillsFilter),
+        result.correct,
+        result.total,
+        result.pending,
+        JSON.stringify(result.items),
+        result.reportText,
+        new Date().toISOString(),
+        result.examId,
+      );
+  }
+
+  /** Submitted simulations, newest first; `limit` and `bankId` narrow the list. */
+  listExamResults(opts: { limit?: number; bankId?: string } = {}): ExamResultSummary[] {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (opts.bankId !== undefined) {
+      clauses.push("bank_id = ?");
+      params.push(opts.bankId);
+    }
+    const where = clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`;
+    const limit = opts.limit === undefined ? -1 : Math.max(0, Math.floor(opts.limit));
+    const rows = this.db
+      .prepare(
+        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending
+           FROM exam_results${where}
+          ORDER BY submitted_at DESC, rowid DESC
+          LIMIT ?`,
+      )
+      .all(...params, limit) as Row[];
+    return rows.map((row) => ({
+      examId: String(row["exam_id"]),
+      bankId: String(row["bank_id"]),
+      profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
+      startedAt: String(row["started_at"]),
+      submittedAt: String(row["submitted_at"]),
+      minutes: Number(row["minutes"]),
+      n: Number(row["n"]),
+      correct: Number(row["correct"]),
+      total: Number(row["total"]),
+      pending: Number(row["pending"]),
+    }));
+  }
+
+  /** One stored simulation with its per-question items and report, or null. */
+  getExamResult(examId: string): ExamResult | null {
+    const row = this.db
+      .prepare(
+        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
+                correct, total, pending, items_json, report_text
+           FROM exam_results
+          WHERE exam_id = ?`,
+      )
+      .get(examId);
+    return row ? hydrateExamResult(row) : null;
+  }
+
   close(): void {
     this.db.close();
   }
@@ -469,6 +602,34 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(CHOSEN_COURSE_KEY, courseId);
+  }
+
+  /** S-131: the known optional features and whether the learner enabled each. */
+  listFeatureToggles(): FeatureToggle[] {
+    const rows = this.db.prepare("SELECT key, value FROM settings WHERE key LIKE 'feature.%'").all() as Row[];
+    const stored = new Map<string, string>();
+    for (const row of rows) stored.set(String(row["key"]), String(row["value"]));
+    return FEATURE_TOGGLES.map((feature) => {
+      const value = stored.get(feature.key);
+      return {
+        key: feature.key,
+        label: feature.label,
+        enabled: value === undefined ? feature.defaultEnabled : value === "true" || value === "1",
+      };
+    });
+  }
+
+  /** S-131: writes one known optional feature; false means the key is not known. */
+  setFeatureToggle(key: string, enabled: boolean): boolean {
+    const known = FEATURE_TOGGLES.some((feature) => feature.key === key);
+    if (!known) return false;
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, enabled ? "true" : "false");
+    return true;
   }
 
   /**
@@ -1357,6 +1518,25 @@ function hydrateRubricFeedback(row: Row): RubricFeedback {
     answer: String(row["answer"]),
     model: String(row["model"]),
     createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateExamResult(row: Row): ExamResult {
+  const skillsFilter = row["skills_filter_json"];
+  return {
+    examId: String(row["exam_id"]),
+    bankId: String(row["bank_id"]),
+    profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
+    startedAt: String(row["started_at"]),
+    submittedAt: String(row["submitted_at"]),
+    minutes: Number(row["minutes"]),
+    n: Number(row["n"]),
+    skillsFilter: skillsFilter === null ? null : (JSON.parse(String(skillsFilter)) as string[]),
+    correct: Number(row["correct"]),
+    total: Number(row["total"]),
+    pending: Number(row["pending"]),
+    items: JSON.parse(String(row["items_json"])) as ExamItemResult[],
+    reportText: String(row["report_text"]),
   };
 }
 

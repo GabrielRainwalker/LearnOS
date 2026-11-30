@@ -36,3 +36,6 @@ Pointers to docs/architecture sections, Pi API docs, V1 behaviour to preserve.
 ## Delivery contract (checked by the scheduler)
 
 After the gate passes, the scheduler compares the delivery with this file before the reviewer runs: every path marked `(new…)` under **Files touched** must exist, at least one listed path must change, and every `it("…")` named under **Acceptance tests** must be declared in `tests/` and must not fail. A mismatch goes back to the coder as feedback. `npm run queue -- audit [--run-tests]` runs the same check over every spec in the queue.
+
+## Test sentinels (secrets scan)
+CI runs gitleaks on every PR. A test constant whose **name** contains any gitleaks keyword (`key`, `api`, `auth`, `access`, `credential`, `creds`, `secret`, `token`, `passwd`, `password`) is flagged as a leak even when the value is fake (S-103, S-123). Name sentinels after their meaning (`SENTINEL_ANSWER`, `SENTINELA_FICTICIA`) — S-131 showed that even `CREDENTIAL` trips the rule and keep the values readable, not random-looking.

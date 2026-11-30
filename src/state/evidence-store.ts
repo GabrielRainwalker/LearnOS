@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import type { ExamProfile } from "../core/exam.ts";
 import { parseRubric, type Rubric } from "../core/rubric.ts";
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
@@ -206,6 +207,23 @@ export interface BankQuestionInput {
   skills?: string[];
   /** Optional marker; an official bank refuses an `ai_generated` question. */
   origin?: QuestionBankOrigin;
+  /** S-124: figures the statement needs; `ord` defaults to the position. */
+  figures?: BankQuestionFigureInput[];
+}
+
+/** One figure a question needs, already copied and registered as an asset. */
+export interface BankQuestionFigureInput {
+  assetId: string;
+  caption?: string;
+  /** Display order inside the question; defaults to the array position. */
+  ord?: number;
+}
+
+/** A question→figure link as `questionFigures` returns it. */
+export interface QuestionFigure {
+  assetId: string;
+  caption: string | null;
+  ord: number;
 }
 
 export interface QuestionBankInput {
@@ -217,6 +235,8 @@ export interface QuestionBankInput {
   questions: BankQuestionInput[];
   /** Rubrics the discursive questions name (S-105); `official` needs an official notice. */
   rubrics?: Rubric[];
+  /** S-125: the exam profile this bank belongs to, when it was linked on import. */
+  profileId?: string;
 }
 
 /** A bank as listings see it: metadata and counts, never a key. */
@@ -227,6 +247,17 @@ export interface QuestionBankSummary {
   year?: number;
   notice?: BankNotice;
   questionCount: number;
+  /** S-125: the exam profile this bank is linked to, if any. */
+  profileId?: string;
+}
+
+/** Counts `/bank show` prints; never a key or a rubric descriptor. */
+export interface BankStats {
+  total: number;
+  byKind: Record<string, number>;
+  bySkill: Record<string, number>;
+  withoutKey: number;
+  withFigures: number;
 }
 
 /**
@@ -380,7 +411,7 @@ const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "
 const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
   FROM video_segments`;
 
-const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json,
+const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json, b.profile_id,
          COUNT(q.question_id) AS question_count
   FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.bank_id`;
 
@@ -605,6 +636,11 @@ export class SqliteEvidenceStore {
    */
   addAsset(input: FigureAssetInput): FigureAsset {
     this.validateAsset(input);
+    // S-136: an approval belongs to the bytes the learner looked at. Reusing an
+    // asset id for a different file drops the old approval instead of lending it
+    // to a figure nobody saw.
+    const previous = this.getAsset(input.assetId);
+    if (previous !== null && previous.sha256 !== input.sha256) this.revokeStimulus(input.assetId);
 
     this.db
       .prepare(
@@ -668,6 +704,69 @@ export class SqliteEvidenceStore {
             .all(sourceId)
     ) as Row[];
     return rows.map(hydrateAsset);
+  }
+
+  /**
+   * S-136 — records the learner's approval of one figure as a stimulus. Only a
+   * figure extracted from the source (original) or derived from one
+   * (reconstruction) may be approved; an `ai_generated_figure` is refused with
+   * `invalid_approval`, because it never carries the visual credential of the
+   * source (ADR-009). Re-approving an asset refreshes the moment and the note.
+   */
+  approveStimulus(assetId: string, note?: string): void {
+    const asset = this.getAsset(assetId);
+    if (!asset) {
+      throw new EvidenceError("unknown_asset", `asset '${assetId}' does not exist`);
+    }
+    if (asset.figureClass !== "original_source_figure" && asset.figureClass !== "reconstructed_figure") {
+      throw new EvidenceError(
+        "invalid_approval",
+        `asset '${assetId}' is ${asset.figureClass}; only an original or a reconstructed figure can be a stimulus`,
+      );
+    }
+    const trimmed = note?.trim();
+    if (note !== undefined && trimmed === "") {
+      throw new EvidenceError("invalid_approval", "note must be a non-empty string when present");
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO stimulus_approvals (asset_id, approved_at, note) VALUES (?, ?, ?)
+         ON CONFLICT(asset_id) DO UPDATE SET
+           approved_at = excluded.approved_at,
+           note = excluded.note`,
+      )
+      .run(assetId, new Date().toISOString(), trimmed ?? null);
+  }
+
+  /** S-136 — drops the learner's approval, if any. Revoking is idempotent. */
+  revokeStimulus(assetId: string): void {
+    this.db.prepare("DELETE FROM stimulus_approvals WHERE asset_id = ?").run(assetId);
+  }
+
+  /** S-136 — whether the learner approved this figure as a stimulus. */
+  isApprovedStimulus(assetId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM stimulus_approvals WHERE asset_id = ?").get(assetId) !== undefined;
+  }
+
+  /**
+   * S-136 — the source a figure came from: its own for an original, the
+   * original's for a reconstruction, and null for anything else (a generated
+   * figure or an unknown asset). A stimulus must come from the exercise's
+   * source, so the turn check compares this value with `Target.sourceIds`.
+   */
+  sourceOfAsset(assetId: string): string | null {
+    const seen = new Set<string>();
+    let current = this.getAsset(assetId);
+    while (current) {
+      if (current.figureClass === "original_source_figure") return current.sourceId ?? null;
+      if (current.figureClass !== "reconstructed_figure") return null;
+      const derivedFrom = current.derivedFrom;
+      if (!derivedFrom || seen.has(derivedFrom)) return null;
+      seen.add(derivedFrom);
+      current = this.getAsset(derivedFrom);
+    }
+    return null;
   }
 
   /**
@@ -1061,6 +1160,61 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-125 — stores one exam profile. The id must be new: a re-import is refused
+   * instead of silently replacing a profile a simulation may cite.
+   */
+  addProfile(profile: ExamProfile): ExamProfile {
+    validateProfile(profile);
+    if (this.getProfile(profile.profileId) !== null) {
+      throw new EvidenceError("profile_exists", `profile '${profile.profileId}' already exists`);
+    }
+    const now = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO exam_profiles (profile_id, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?)")
+      .run(profile.profileId, JSON.stringify(profile), now, now);
+    return profile;
+  }
+
+  /** S-125 — replaces (or inserts) a profile with the same `profileId`. */
+  replaceProfile(profile: ExamProfile): ExamProfile {
+    validateProfile(profile);
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO exam_profiles (profile_id, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(profile_id) DO UPDATE SET
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(profile.profileId, JSON.stringify(profile), now, now);
+    return profile;
+  }
+
+  /** One exam profile, or null. */
+  getProfile(profileId: string): ExamProfile | null {
+    const row = this.db.prepare("SELECT payload_json FROM exam_profiles WHERE profile_id = ?").get(profileId);
+    return row ? (JSON.parse(String(row["payload_json"])) as ExamProfile) : null;
+  }
+
+  /** Every exam profile, ordered by id. */
+  listProfiles(): ExamProfile[] {
+    return (this.db.prepare("SELECT payload_json FROM exam_profiles ORDER BY profile_id").all() as Row[]).map(
+      (row) => JSON.parse(String(row["payload_json"])) as ExamProfile,
+    );
+  }
+
+  /** S-125 — links one bank to one profile; both must exist. */
+  linkBank(profileId: string, bankId: string): void {
+    if (this.getProfile(profileId) === null) {
+      throw new EvidenceError("unknown_profile", `profile '${profileId}' does not exist`);
+    }
+    if (this.getBank(bankId) === null) {
+      throw new EvidenceError("unknown_bank", `bank '${bankId}' does not exist`);
+    }
+    this.db.prepare("UPDATE question_banks SET profile_id = ? WHERE bank_id = ?").run(profileId, bankId);
+  }
+
+  /**
    * Stores one imported question bank (S-103). The bank id must be new: a
    * re-import is refused instead of replacing a bank that an exam may cite.
    *
@@ -1070,65 +1224,89 @@ export class SqliteEvidenceStore {
    * their own bank and are labelled by the bank's origin.
    */
   addBank(bank: QuestionBankInput): QuestionBankSummary {
-    requireBankString(bank.bankId, "bankId");
-    assertBankOneOf(bank.origin, QUESTION_BANK_ORIGINS, "origin");
-    if (bank.board !== undefined) requireBankString(bank.board, "board");
-    if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
-      throw invalidBank("year must be a positive integer when present");
-    }
-    const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
-    const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
-
-    if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
-      throw invalidBank("a bank needs at least one question");
-    }
+    const validated = this.validateBankMeta(bank);
     if (this.getBank(bank.bankId)) {
       throw new EvidenceError("bank_exists", `bank '${bank.bankId}' already exists`);
     }
+    this.validateBankQuestions(bank);
 
-    const seen = new Set<string>();
-    for (const question of bank.questions) {
-      validateBankQuestion(question, bank.origin, seen);
-      if (this.getQuestion(question.questionId)) {
-        throw new EvidenceError("question_exists", `question '${question.questionId}' already belongs to another bank`);
-      }
-    }
-
-    withTransaction(this.db, () => {
-      this.db
-        .prepare("INSERT INTO question_banks (bank_id, origin, board, year, notice_json) VALUES (?, ?, ?, ?, ?)")
-        .run(
-          bank.bankId,
-          bank.origin,
-          bank.board?.trim() ?? null,
-          bank.year ?? null,
-          notice === undefined ? null : JSON.stringify(notice),
-        );
-
-      const insertQuestion = this.db.prepare(
-        `INSERT INTO questions
-           (question_id, bank_id, kind, statement, options_json, rubric_id, skills_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      );
-      const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
-      for (const question of bank.questions) {
-        insertQuestion.run(
-          question.questionId,
-          bank.bankId,
-          question.kind,
-          question.statement,
-          question.options === undefined ? null : JSON.stringify(question.options),
-          question.rubricId?.trim() ?? null,
-          question.skills === undefined ? null : JSON.stringify(question.skills),
-        );
-        if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
-      }
-      for (const rubric of rubrics) this.writeRubric(rubric);
-    });
+    withTransaction(this.db, () => this.writeBank(bank, validated));
 
     const stored = this.getBank(bank.bankId);
     if (!stored) throw invalidBank(`bank '${bank.bankId}' was not stored`);
     return stored;
+  }
+
+  /**
+   * S-123 — deletes every question and key of one bank and, when no remaining
+   * question or notice uses it, its rubrics. Everything happens in one
+   * transaction. Stored simulations (S-119) are self-contained and stay
+   * readable: nothing here touches them.
+   */
+  removeBank(bankId: string): { questions: number } {
+    if (!this.getBank(bankId)) {
+      throw new EvidenceError("unknown_bank", `bank '${bankId}' does not exist`);
+    }
+    let questions = 0;
+    withTransaction(this.db, () => {
+      questions = this.deleteBankRows(bankId, new Set());
+    });
+    return { questions };
+  }
+
+  /**
+   * S-123 — replaces a bank with the same `bankId`. Validation runs before the
+   * transaction and the delete + insert share one transaction, so an invalid
+   * bank leaves the old one untouched. Question ids may be reused because the
+   * old rows are gone before the new ones are written.
+   */
+  replaceBank(bank: QuestionBankInput): QuestionBankSummary {
+    const previous = this.getBank(bank.bankId);
+    const effective =
+      bank.profileId === undefined && previous?.profileId !== undefined
+        ? { ...bank, profileId: previous.profileId }
+        : bank;
+    const validated = this.validateBankMeta(effective);
+    this.validateBankQuestions(effective);
+    const keepRubrics = new Set(validated.rubrics.map((rubric) => rubric.rubricId));
+
+    withTransaction(this.db, () => {
+      this.deleteBankRows(effective.bankId, keepRubrics);
+      this.writeBank(effective, validated);
+    });
+
+    const stored = this.getBank(effective.bankId);
+    if (!stored) throw invalidBank(`bank '${effective.bankId}' was not stored`);
+    return stored;
+  }
+
+  /** Counts for `/bank show` and the web bank browser; never a key. */
+  bankStats(bankId: string): BankStats {
+    const questions = this.listQuestions(bankId);
+    const byKind: Record<string, number> = {};
+    const bySkill: Record<string, number> = {};
+    for (const question of questions) {
+      byKind[question.kind] = (byKind[question.kind] ?? 0) + 1;
+      for (const skill of question.skills ?? []) {
+        bySkill[skill] = (bySkill[skill] ?? 0) + 1;
+      }
+    }
+
+    const missingKey = this.db
+      .prepare(
+        `SELECT COUNT(*) AS missing FROM questions q
+         LEFT JOIN question_keys k ON k.question_id = q.question_id
+         WHERE q.bank_id = ? AND q.kind IN ('multiple_choice', 'short_answer') AND k.question_id IS NULL`,
+      )
+      .get(bankId) as Row | undefined;
+
+    return {
+      total: questions.length,
+      byKind,
+      bySkill,
+      withoutKey: Number(missingKey?.["missing"] ?? 0),
+      withFigures: this.countQuestionsWithFigures(bankId),
+    };
   }
 
   /** Metadata of one bank with its question count, or null. Never a key. */
@@ -1158,6 +1336,25 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-124 — the figures linked to one question, in display order. Before the
+   * `question_figures` migration exists there is no link and the list is empty.
+   */
+  questionFigures(questionId: string): QuestionFigure[] {
+    if (!this.hasTable("question_figures")) return [];
+    const rows = this.db
+      .prepare("SELECT asset_id, caption, ord FROM question_figures WHERE question_id = ? ORDER BY ord, rowid")
+      .all(questionId) as Row[];
+    return rows.map((row) => {
+      const caption = row["caption"];
+      return {
+        assetId: String(row["asset_id"]),
+        caption: caption === null || caption === undefined ? null : String(caption),
+        ord: Number(row["ord"]),
+      };
+    });
+  }
+
+  /**
    * Checks one answer against the key of `questionId`. This is the only method
    * that reads `question_keys`; an unknown or keyless question is `ok: false`.
    * Comparison ignores surrounding and repeated spaces and letter case; a
@@ -1179,6 +1376,156 @@ export class SqliteEvidenceStore {
 
   close(): void {
     this.db.close();
+  }
+
+  private validateBankMeta(bank: QuestionBankInput): { notice?: BankNotice; rubrics: Rubric[] } {
+    requireBankString(bank.bankId, "bankId");
+    assertBankOneOf(bank.origin, QUESTION_BANK_ORIGINS, "origin");
+    if (bank.board !== undefined) requireBankString(bank.board, "board");
+    if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
+      throw invalidBank("year must be a positive integer when present");
+    }
+    if (bank.profileId !== undefined) {
+      requireBankString(bank.profileId, "profileId");
+      if (this.getProfile(bank.profileId) === null) {
+        throw new EvidenceError("unknown_profile", `profile '${bank.profileId}' does not exist`);
+      }
+    }
+    const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
+    const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
+
+    if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
+      throw invalidBank("a bank needs at least one question");
+    }
+    return notice === undefined ? { rubrics } : { notice, rubrics };
+  }
+
+  /** A question may keep an id the bank being replaced already owns. */
+  private validateBankQuestions(bank: QuestionBankInput): void {
+    const seen = new Set<string>();
+    for (const question of bank.questions) {
+      validateBankQuestion(question, bank.origin, seen);
+      const existing = this.getQuestion(question.questionId);
+      if (existing !== null && existing.bankId !== bank.bankId) {
+        throw new EvidenceError("question_exists", `question '${question.questionId}' already belongs to another bank`);
+      }
+    }
+  }
+
+  private writeBank(bank: QuestionBankInput, validated: { notice?: BankNotice; rubrics: Rubric[] }): void {
+    this.db
+      .prepare(
+        "INSERT INTO question_banks (bank_id, origin, board, year, notice_json, profile_id) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        bank.bankId,
+        bank.origin,
+        bank.board?.trim() ?? null,
+        bank.year ?? null,
+        validated.notice === undefined ? null : JSON.stringify(validated.notice),
+        bank.profileId?.trim() ?? null,
+      );
+
+    const insertQuestion = this.db.prepare(
+      `INSERT INTO questions
+         (question_id, bank_id, kind, statement, options_json, rubric_id, skills_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
+    const insertFigure = this.db.prepare(
+      "INSERT INTO question_figures (question_id, asset_id, ord, caption) VALUES (?, ?, ?, ?)",
+    );
+    for (const question of bank.questions) {
+      insertQuestion.run(
+        question.questionId,
+        bank.bankId,
+        question.kind,
+        question.statement,
+        question.options === undefined ? null : JSON.stringify(question.options),
+        question.rubricId?.trim() ?? null,
+        question.skills === undefined ? null : JSON.stringify(question.skills),
+      );
+      if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
+      (question.figures ?? []).forEach((figure, index) => {
+        insertFigure.run(question.questionId, figure.assetId, figure.ord ?? index, figure.caption ?? null);
+      });
+    }
+    for (const rubric of validated.rubrics) this.writeRubric(rubric);
+  }
+
+  /**
+   * Deletes one bank's questions and keys, then every rubric only it used and
+   * `keepRubrics` does not preserve. Returns the number of removed questions.
+   */
+  private deleteBankRows(bankId: string, keepRubrics: ReadonlySet<string>): number {
+    const bank = this.getBank(bankId);
+    if (bank === null) return 0;
+
+    const questions = this.listQuestions(bankId);
+    const candidates = new Set<string>(bank.notice?.rubricIds ?? []);
+    for (const question of questions) {
+      if (question.rubricId !== undefined) candidates.add(question.rubricId);
+    }
+
+    this.db
+      .prepare("DELETE FROM question_keys WHERE question_id IN (SELECT question_id FROM questions WHERE bank_id = ?)")
+      .run(bankId);
+    if (this.hasTable("question_figures")) {
+      this.db
+        .prepare(
+          "DELETE FROM question_figures WHERE question_id IN (SELECT question_id FROM questions WHERE bank_id = ?)",
+        )
+        .run(bankId);
+    }
+    this.db.prepare("DELETE FROM questions WHERE bank_id = ?").run(bankId);
+    this.db.prepare("DELETE FROM question_banks WHERE bank_id = ?").run(bankId);
+    // S-124: the copied figures belonged to this bank; the command deletes the
+    // files under figures/banks/<bankId>/, the store unlinks the assets.
+    // S-136: their approvals go with them, so a re-import cannot inherit one.
+    this.db
+      .prepare("DELETE FROM stimulus_approvals WHERE asset_id IN (SELECT asset_id FROM assets WHERE source_id = ?)")
+      .run(`bank:${bankId}`);
+    this.db.prepare("DELETE FROM assets WHERE source_id = ?").run(`bank:${bankId}`);
+
+    if (this.hasRubricTable() && candidates.size > 0) {
+      const stillUsed = this.rubricIdsInUse();
+      const remove = this.db.prepare("DELETE FROM rubrics WHERE rubric_id = ?");
+      for (const rubricId of candidates) {
+        if (!keepRubrics.has(rubricId) && !stillUsed.has(rubricId)) remove.run(rubricId);
+      }
+    }
+    return questions.length;
+  }
+
+  /** Rubric ids a remaining question or another bank's notice still names. */
+  private rubricIdsInUse(): Set<string> {
+    const used = new Set<string>();
+    const rows = this.db.prepare("SELECT DISTINCT rubric_id FROM questions WHERE rubric_id IS NOT NULL").all() as Row[];
+    for (const row of rows) used.add(String(row.rubric_id));
+    for (const bank of this.listBanks()) {
+      for (const rubricId of bank.notice?.rubricIds ?? []) used.add(rubricId);
+    }
+    return used;
+  }
+
+  /**
+   * S-124 adds `question_figures`; before it exists a bank has no figure
+   * linkage and the count is zero.
+   */
+  private countQuestionsWithFigures(bankId: string): number {
+    if (!this.hasTable("question_figures")) return 0;
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(DISTINCT q.question_id) AS with_figures
+         FROM questions q JOIN question_figures f ON f.question_id = q.question_id
+         WHERE q.bank_id = ?`,
+      )
+      .get(bankId) as Row | undefined;
+    return Number(row?.with_figures ?? 0);
+  }
+
+  private hasTable(name: string): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
   }
 
   private hydrateSynthesis(row: Row): SynthesisVersion {
@@ -1416,6 +1763,7 @@ function hydrateQuestionBank(row: Row): QuestionBankSummary {
   const board = row["board"];
   const year = row["year"];
   const notice = row["notice_json"];
+  const profileId = row["profile_id"];
   return {
     bankId: String(row["bank_id"]),
     origin: String(row["origin"]) as QuestionBankOrigin,
@@ -1423,6 +1771,7 @@ function hydrateQuestionBank(row: Row): QuestionBankSummary {
     ...(year === null || year === undefined ? {} : { year: Number(year) }),
     ...(notice === null || notice === undefined ? {} : { notice: JSON.parse(String(notice)) as BankNotice }),
     questionCount: Number(row["question_count"]),
+    ...(profileId === null || profileId === undefined ? {} : { profileId: String(profileId) }),
   };
 }
 
@@ -1524,6 +1873,24 @@ function validateBankQuestion(question: BankQuestionInput, bankOrigin: QuestionB
 
   if (question.skills !== undefined) requireBankStringArray(question.skills, "questions[].skills");
 
+  if (question.figures !== undefined) {
+    if (!Array.isArray(question.figures)) {
+      throw invalidBank(`question '${question.questionId}' figures must be an array when present`);
+    }
+    const assetIds = new Set<string>();
+    question.figures.forEach((figure, index) => {
+      requireBankString(figure.assetId, `questions[].figures[${index}].assetId`);
+      if (assetIds.has(figure.assetId)) {
+        throw invalidBank(`question '${question.questionId}' links figure '${figure.assetId}' more than once`);
+      }
+      assetIds.add(figure.assetId);
+      if (figure.ord !== undefined && (!Number.isInteger(figure.ord) || figure.ord < 0)) {
+        throw invalidBank(`questions[].figures[${index}].ord must be a non-negative integer when present`);
+      }
+      if (figure.caption !== undefined) requireBankString(figure.caption, `questions[].figures[${index}].caption`);
+    });
+  }
+
   if (question.origin !== undefined) {
     assertBankOneOf(question.origin, QUESTION_BANK_ORIGINS, "questions[].origin");
     if (question.origin !== bankOrigin) {
@@ -1562,6 +1929,56 @@ function invalidBank(message: string): EvidenceError {
 
 function invalidRubric(message: string): EvidenceError {
   return new EvidenceError("invalid_rubric", message);
+}
+
+/** S-125 — the store refuses a profile the parser would have rejected. */
+function validateProfile(profile: ExamProfile): void {
+  requireBankString(profile.profileId, "profileId");
+  requireBankString(profile.title, "title");
+  requireBankString(profile.board, "board");
+  if (!Number.isInteger(profile.year) || profile.year <= 0 || profile.year > 9999) {
+    throw invalidProfile("year must be a positive integer");
+  }
+  if (profile.examDate !== undefined) requireBankString(profile.examDate, "examDate");
+  if (!Number.isInteger(profile.durationMinutes) || profile.durationMinutes <= 0) {
+    throw invalidProfile("durationMinutes must be a positive integer");
+  }
+  if (profile.optionsPerQuestion !== 4 && profile.optionsPerQuestion !== 5) {
+    throw invalidProfile("optionsPerQuestion must be 4 or 5");
+  }
+  if (!Array.isArray(profile.sections) || profile.sections.length === 0) {
+    throw invalidProfile("sections must be a non-empty array");
+  }
+  const seen = new Set<string>();
+  for (const section of profile.sections) {
+    requireBankString(section.id, "sections[].id");
+    if (seen.has(section.id)) throw invalidProfile(`section '${section.id}' appears twice in the same profile`);
+    seen.add(section.id);
+    requireBankString(section.label, "sections[].label");
+    assertProfileOneOf(section.kind, ["multiple_choice", "discursive"], "sections[].kind");
+    if (!Number.isInteger(section.count) || section.count <= 0) {
+      throw invalidProfile(`section '${section.id}' count must be a positive integer`);
+    }
+    if (section.skills !== undefined) requireBankStringArray(section.skills, "sections[].skills");
+  }
+  if (!Array.isArray(profile.knowledge)) throw invalidProfile("knowledge must be an array");
+  const skills = new Set<string>();
+  for (const item of profile.knowledge) {
+    requireBankString(item.skill, "knowledge[].skill");
+    if (skills.has(item.skill)) throw invalidProfile(`knowledge skill '${item.skill}' appears twice`);
+    skills.add(item.skill);
+    requireBankString(item.label, "knowledge[].label");
+    if (item.description !== undefined) requireBankString(item.description, "knowledge[].description");
+  }
+  if (profile.scoringNotes !== undefined) requireBankString(profile.scoringNotes, "scoringNotes");
+}
+
+function assertProfileOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {
+  if (!allowed.includes(value)) throw invalidProfile(`${field} must be one of: ${allowed.join(", ")}`);
+}
+
+function invalidProfile(message: string): EvidenceError {
+  return new EvidenceError("invalid_profile", message);
 }
 
 function normalizeAnswer(value: string): string {

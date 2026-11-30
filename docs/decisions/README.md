@@ -62,3 +62,5 @@ O índice anterior não tinha arquivos. Números que mudaram:
 - Antigo ADR-012 (fonte é dado) → permanece na arquitetura, sem arquivo nesta leva.
 - Corte harness versus modelo e o fixture Ponder não tinham número. São [ADR-010](ADR-010-harness-e-julgamento.md) e [ADR-011](ADR-011-acerto-sob-hint-nao-e-maestria.md).
 - [ADR-013](ADR-013-pipeline-recovery.md) — Pipeline: CI obrigatório, recuperação automática/assistida/humana, retomada persistente, shipper confiável. Accepted.
+- [ADR-014](ADR-014-figuras-de-estimulo-em-questoes.md) — Figuras de estímulo: a figura ligada à questão atual é parte do item e pode ser vista com a fonte fechada. Uma figura de livro só vira estímulo com a aprovação do aprendiz. Accepted.
+- [ADR-015](ADR-015-chaves-de-api-pela-interface.md) — Chaves de API no `auth.json` do Pi, gravadas pela rota `config` do site local. A chave nunca é devolvida. O modelo é escolhido no catálogo completo do Pi. Accepted.

@@ -9,16 +9,34 @@
 
 const MAX_TOASTS = 5;
 
-/** The side menu (S-112). Each id is also the `/api/view/<area>` suffix. */
+/**
+ * The side menu (S-112). Each id is also the `/api/view/<area>` suffix, except
+ * `config` (S-132): it is loaded client-side from the `/api/config/*` routes,
+ * because it edits Pi's configuration and the learner settings, not a view.
+ */
 export const AREAS = [
   { id: "disciplines", label: "Disciplinas e percursos" },
   { id: "library", label: "Biblioteca" },
+  { id: "provas", label: "Provas e concursos" },
   { id: "progress", label: "Progresso" },
   { id: "reviews", label: "Revisões" },
+  { id: "config", label: "Configuração" },
 ];
 
 /**
- * @typedef {{ role: string, text: string, streaming: boolean }} ViewMessage
+ * S-133 — the four sub-tabs of "Provas e concursos". Each id is also the
+ * `/api/view/provas.<id>` suffix; `banco` and `simulado` open one row.
+ */
+export const PROVAS_TABS = [
+  { id: "perfis", label: "Perfis", view: "provas.perfis" },
+  { id: "bancos", label: "Bancos", view: "provas.bancos" },
+  { id: "simulados", label: "Simulados", view: "provas.simulados" },
+  { id: "desempenho", label: "Desempenho", view: "provas.desempenho" },
+];
+
+/**
+ * @typedef {{ message: string, hint: string | null }} ProviderError
+ * @typedef {{ role: string, text: string, streaming: boolean, error: ProviderError | null }} ViewMessage
  * @typedef {{ id: number, message: string, type: string }} Toast
  * @typedef {{ kind: "page", sourceId: string, page: number, src: string }
  *   | { kind: "figure", assetId: string, src: string }} SourceElement
@@ -112,12 +130,38 @@ function roleOf(message) {
   return typeof role === "string" ? role : "system";
 }
 
+/**
+ * The provider failure carried by an assistant message, if any.
+ *
+ * Pi 1.5.2 `docs/message-types.md`: `AssistantMessage.stopReason` is
+ * `"pending" | "stop" | "length" | "toolUse" | "error" | "aborted" | "deferred"`
+ * and the message may carry `errorMessage?: string`. An error with no text is
+ * still an error: the bubble says so instead of staying empty.
+ */
+export function assistantError(message) {
+  if (message === null || typeof message !== "object" || message.role !== "assistant") return null;
+  const text = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
+  if (message.stopReason !== "error" && text.length === 0) return null;
+  const providerMessage = text.length > 0 ? text : "o provedor retornou um erro sem mensagem.";
+  return { message: providerMessage, hint: errorHint(providerMessage) };
+}
+
+/** The actionable hint for a provider error; only the cases we can name. */
+export function errorHint(text) {
+  const value = typeof text === "string" ? text : "";
+  if (/\b401\b|\bunauthori[sz]ed\b|\binvalid[ _-]?api[ _-]?key\b|\bauthentication\b/i.test(value)) {
+    return "verifique a chave em Configuração";
+  }
+  return null;
+}
+
 function startMessage(state, message) {
   const role = roleOf(message);
   const text = messageText(message);
+  const error = assistantError(message);
   return {
     ...state,
-    messages: [...state.messages, { role, text, streaming: role === "tutor" }],
+    messages: [...state.messages, { role, text, streaming: role === "tutor" && error === null, error }],
   };
 }
 
@@ -140,7 +184,7 @@ function updateMessage(state, event) {
   if (streaming && last !== undefined) {
     messages[messages.length - 1] = { ...last, text: next };
   } else {
-    messages.push({ role: "tutor", text: next, streaming: true });
+    messages.push({ role: "tutor", text: next, streaming: true, error: null });
   }
   return { ...state, messages };
 }
@@ -148,6 +192,7 @@ function updateMessage(state, event) {
 function endMessage(state, message) {
   const role = roleOf(message);
   const text = messageText(message);
+  const error = assistantError(message);
   const messages = [...state.messages];
   const last = messages[messages.length - 1];
 
@@ -156,11 +201,12 @@ function endMessage(state, message) {
       ...last,
       text: text.length > 0 ? text : last.text,
       streaming: false,
+      error,
     };
     return { ...state, messages };
   }
-  if (text.length === 0) return state;
-  messages.push({ role, text, streaming: false });
+  if (text.length === 0 && error === null) return state;
+  messages.push({ role, text, streaming: false, error });
   return { ...state, messages };
 }
 
@@ -318,6 +364,41 @@ function element(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/** The same, against an injected document, so the DOM-level tests need no browser. */
+function domElement(documentRef, tag, className, text) {
+  const node = documentRef.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** Fills a message body: markdown for prose, a red block for a provider error. */
+export function renderMessageBody(body, message, documentRef) {
+  body.replaceChildren();
+  if (message !== null && typeof message === "object" && message.error !== null && message.error !== undefined) {
+    const box = domElement(documentRef, "div", "message-error");
+    box.append(domElement(documentRef, "p", "error-text", message.error.message));
+    if (typeof message.error.hint === "string" && message.error.hint.length > 0) {
+      box.append(domElement(documentRef, "p", "error-hint", message.error.hint));
+    }
+    body.append(box);
+    return;
+  }
+  renderMarkdown(body, message !== null && typeof message === "object" ? message.text : "", documentRef);
+}
+
+/** One view message as an article; the error variant carries the red bubble. */
+export function renderMessage(message, documentRef) {
+  const role = message !== null && typeof message === "object" ? message.role : "system";
+  const error = message !== null && typeof message === "object" ? message.error : null;
+  const article = domElement(documentRef, "article", `message ${role}${error ? " error" : ""}`);
+  const who = domElement(documentRef, "div", "who", roleLabel(role));
+  const body = domElement(documentRef, "div", "body");
+  article.append(who, body);
+  renderMessageBody(body, message, documentRef);
+  return { element: article, body };
 }
 
 function actionButton(action, onCommand) {
@@ -661,6 +742,899 @@ export function renderAreaView(view, body, actions, onCommand, loadMap) {
   appendActions(actions, view.actions, onCommand);
 }
 
+/** The sub-tab a detail view belongs to; the tab bar stays highlighted. */
+export function provasTabFor(area) {
+  if (area === "provas.banco") return "bancos";
+  if (area === "provas.simulado") return "simulados";
+  return typeof area === "string" && area.startsWith("provas.") ? area.slice("provas.".length) : "perfis";
+}
+
+/**
+ * S-133 — builds the `/exam` text from the form. It only assembles the command:
+ * the server sends it through `POST /api/input`, exactly as if typed.
+ */
+export function examCommand(choice = {}) {
+  const parts = ["/exam"];
+  const id = typeof choice.id === "string" ? choice.id.trim() : "";
+  if (choice.source === "profile") {
+    if (id.length > 0) parts.push("--profile", id);
+  } else if (id.length > 0) {
+    parts.push(id);
+  }
+
+  const n = choice.n === undefined || choice.n === null ? "" : String(choice.n).trim();
+  if (/^\d+$/.test(n) && Number(n) > 0) parts.push("--n", n);
+  const minutes = choice.minutes === undefined || choice.minutes === null ? "" : String(choice.minutes).trim();
+  if (/^\d+$/.test(minutes) && Number(minutes) > 0) parts.push("--min", minutes);
+  if (choice.kind === "objetiva" || choice.kind === "discursiva") parts.push("--kind", choice.kind);
+
+  const raw = Array.isArray(choice.skills) ? choice.skills : String(choice.skills ?? "").split(",");
+  const skills = raw.map((skill) => String(skill).trim()).filter((skill) => skill.length > 0);
+  if (skills.length > 0) parts.push("--skills", skills.join(","));
+  return parts.join(" ");
+}
+
+function commandButton(documentRef, label, command, onCommand, className = "area-action") {
+  const button = domElement(documentRef, "button", className, label);
+  button.type = "button";
+  button.addEventListener("click", () => {
+    if (typeof onCommand === "function") onCommand(command);
+  });
+  return button;
+}
+
+/** The "iniciar simulado" form: bank or profile, N, minutes, kind and skills. */
+export function renderExamForm(container, documentRef, onCommand, preset = {}) {
+  const form = domElement(documentRef, "div", "exam-form");
+  const source = domElement(documentRef, "select", "exam-source");
+  for (const [value, label] of [
+    ["bank", "banco"],
+    ["profile", "perfil"],
+  ]) {
+    const option = domElement(documentRef, "option", undefined, label);
+    option.value = value;
+    source.append(option);
+  }
+  source.value = preset.source === "profile" ? "profile" : "bank";
+
+  const id = domElement(documentRef, "input", "exam-id");
+  id.type = "text";
+  id.placeholder = "id do banco ou perfil";
+  id.value = typeof preset.id === "string" ? preset.id : "";
+  id.autocomplete = "off";
+
+  const n = domElement(documentRef, "input", "exam-n");
+  n.type = "number";
+  n.min = "1";
+  n.placeholder = "N";
+  if (preset.n !== undefined) n.value = String(preset.n);
+
+  const minutes = domElement(documentRef, "input", "exam-minutes");
+  minutes.type = "number";
+  minutes.min = "1";
+  minutes.placeholder = "minutos";
+  if (preset.minutes !== undefined) minutes.value = String(preset.minutes);
+
+  const kind = domElement(documentRef, "select", "exam-kind");
+  for (const [value, label] of [
+    ["todas", "todas"],
+    ["objetiva", "objetiva"],
+    ["discursiva", "discursiva"],
+  ]) {
+    const option = domElement(documentRef, "option", undefined, label);
+    option.value = value;
+    kind.append(option);
+  }
+  kind.value = "todas";
+
+  const skills = domElement(documentRef, "input", "exam-skills");
+  skills.type = "text";
+  skills.placeholder = "habilidades (separadas por vírgula)";
+  skills.autocomplete = "off";
+
+  const start = domElement(documentRef, "button", "area-action exam-start", "iniciar simulado");
+  start.type = "button";
+  start.addEventListener("click", () => {
+    if (typeof onCommand !== "function") return;
+    onCommand(
+      examCommand({
+        source: source.value,
+        id: id.value,
+        n: n.value,
+        minutes: minutes.value,
+        kind: kind.value,
+        skills: skills.value,
+      }),
+    );
+  });
+
+  form.append(source, id, n, minutes, kind, skills, start);
+  container.append(form);
+  return { element: form, source, id, n, minutes, kind, skills, start };
+}
+
+/** S-134 — the ENADE line limit on a discursive answer. */
+const EXAM_LINE_LIMIT = 15;
+
+/** Milliseconds until `deadlineAt`, or zero when absent/invalid/passed. */
+export function examRemainingMs(deadlineAt, now = Date.now()) {
+  if (typeof deadlineAt !== "string" || deadlineAt.length === 0) return 0;
+  const deadline = Date.parse(deadlineAt);
+  if (!Number.isFinite(deadline)) return 0;
+  return Math.max(0, deadline - now);
+}
+
+/** `mm:ss`; invalid or negative values become `00:00`. */
+export function examClockText(milliseconds) {
+  const totalSeconds = Math.max(0, Math.floor((Number.isFinite(milliseconds) ? milliseconds : 0) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** Header of the card: `questão i/n · mm:ss restantes`, or the timeout notice. */
+export function examHeaderText(view, now = Date.now()) {
+  const remaining = examRemainingMs(view?.deadlineAt, now);
+  const clock = examClockText(remaining);
+  if (remaining <= 0) return `questão ${view.index}/${view.total} · tempo esgotado`;
+  return `questão ${view.index}/${view.total} · ${clock} restantes`;
+}
+
+/** Updates only the clock line, so typing in the answer area is never lost. */
+export function updateExamHeader(record, view, now = Date.now()) {
+  if (record !== null && typeof record === "object" && record.header !== null && record.header !== undefined) {
+    record.header.textContent = examHeaderText(view, now);
+  }
+}
+
+/** Line counter for the discursive answer; above 15 lines follows the ENADE warning. */
+export function examLineCount(text) {
+  const value = typeof text === "string" ? text : "";
+  return value.length === 0 ? 0 : value.split("\n").length;
+}
+
+function askConfirmation(handlers, text) {
+  if (typeof handlers?.confirm === "function") return handlers.confirm(text) === true;
+  const confirmFn = typeof globalThis === "object" ? globalThis.confirm : undefined;
+  return typeof confirmFn === "function" ? confirmFn(text) === true : false;
+}
+
+/**
+ * S-134 — the question card shown in the conversation area while a simulation
+ * runs. Every answer goes through the same `POST /api/input` as typing:
+ * an option button sends its letter, the discursive button sends the text and
+ * "Entregar simulado" sends `/exam submit` after a confirmation.
+ */
+export function renderExamCard(container, view, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const card = domElement(documentRef, "section", "exam-card");
+  const header = domElement(documentRef, "div", "exam-card-header", examHeaderText(view));
+  card.append(header);
+
+  if (typeof view?.statement === "string" && view.statement.length > 0) {
+    card.append(domElement(documentRef, "p", "question-statement", view.statement));
+  }
+
+  const figures = Array.isArray(view?.figureIds) ? view.figureIds : [];
+  for (const assetId of figures) {
+    const image = domElement(documentRef, "img", "question-figure");
+    image.src =
+      typeof handlers.figureUrl === "function"
+        ? handlers.figureUrl(assetId)
+        : `/api/figure/${encodeURIComponent(assetId)}`;
+    image.alt = `figura ${assetId}`;
+    card.append(image);
+  }
+
+  const options = Array.isArray(view?.options) ? view.options : [];
+  if (view?.kind === "multiple_choice" && options.length > 0) {
+    const list = domElement(documentRef, "div", "exam-options");
+    options.forEach((option, index) => {
+      const letter = String.fromCharCode(65 + index);
+      const button = domElement(documentRef, "button", "area-action exam-option", `${letter}) ${option}`);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        if (typeof handlers.onInput === "function") handlers.onInput(letter);
+      });
+      list.append(button);
+    });
+    card.append(list);
+  } else if (view?.statement !== null && view?.statement !== undefined) {
+    const answer = domElement(documentRef, "textarea", "exam-answer");
+    answer.rows = 8;
+    answer.placeholder = "resposta discursiva";
+    const counter = domElement(documentRef, "div", "exam-line-counter");
+    const update = () => {
+      const lines = examLineCount(answer.value);
+      counter.textContent =
+        lines > EXAM_LINE_LIMIT
+          ? `${lines} linhas · acima de ${EXAM_LINE_LIMIT} linhas (limite ENADE)`
+          : `${lines} linha(s)`;
+      counter.className = lines > EXAM_LINE_LIMIT ? "exam-line-counter warning" : "exam-line-counter";
+    };
+    answer.addEventListener("input", update);
+    update();
+    const send = domElement(documentRef, "button", "area-action exam-answer-submit", "registrar resposta");
+    send.type = "button";
+    send.addEventListener("click", () => {
+      if (answer.value.trim().length === 0) return;
+      if (typeof handlers.onInput === "function") handlers.onInput(answer.value);
+    });
+    card.append(answer, counter, send);
+  }
+
+  const footer = domElement(documentRef, "div", "exam-card-footer");
+  const submit = domElement(documentRef, "button", "area-action exam-submit", "Entregar simulado");
+  submit.type = "button";
+  submit.addEventListener("click", () => {
+    if (!askConfirmation(handlers, "Entregar o simulado agora?")) return;
+    if (typeof handlers.onInput === "function") handlers.onInput("/exam submit");
+  });
+  footer.append(submit);
+  card.append(footer);
+
+  container.append(card);
+  return { element: card, header, submit };
+}
+
+/** The natural review prompt the "Explicar a questão X" buttons send. */
+export function reviewPrompt(index) {
+  return `Explique a questão ${index} do simulado.`;
+}
+
+/**
+ * S-134 — after submission the same card area shows the stored report, a link
+ * to Provas › Simulados and one review button per question.
+ */
+export function renderExamReport(container, report, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const card = domElement(documentRef, "section", "exam-card exam-report");
+  card.append(domElement(documentRef, "h3", undefined, `Relatório · ${report.examId}`));
+  const text = domElement(documentRef, "pre", "report-text");
+  text.textContent = typeof report.reportText === "string" ? report.reportText : "";
+  card.append(text);
+
+  const actions = domElement(documentRef, "div", "exam-report-actions");
+  const items = Array.isArray(report.items) ? report.items : [];
+  items.forEach((_item, index) => {
+    const button = domElement(documentRef, "button", "area-action exam-explain", `Explicar a questão ${index + 1}`);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (typeof handlers.onInput === "function") handlers.onInput(reviewPrompt(index + 1));
+    });
+    actions.append(button);
+  });
+
+  const open = domElement(documentRef, "button", "area-action exam-report-link", "Provas › Simulados");
+  open.type = "button";
+  open.addEventListener("click", () => {
+    if (typeof handlers.open === "function") handlers.open("provas.simulados");
+  });
+  actions.append(open);
+  card.append(actions);
+
+  container.append(card);
+  return { element: card };
+}
+
+function percentBar(documentRef, label, value, detail) {
+  const row = domElement(documentRef, "div", "performance-row");
+  row.append(domElement(documentRef, "span", "performance-label", label));
+  const bar = domElement(documentRef, "div", "performance-bar");
+  const bounded = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  const fill = domElement(documentRef, "span", "performance-fill");
+  fill.style.width = `${Math.round(bounded * 100)}%`;
+  bar.append(fill);
+  row.append(bar, domElement(documentRef, "span", "performance-value", detail));
+  return row;
+}
+
+function renderProvasPerfis(view, body, documentRef, handlers) {
+  for (const profile of view.profiles ?? []) {
+    const card = domElement(documentRef, "article", "profile-card");
+    card.append(
+      domElement(documentRef, "h3", undefined, `${profile.title} · ${profile.profileId}`),
+      domElement(
+        documentRef,
+        "p",
+        "area-note",
+        `${profile.board} · ${profile.year} · ${profile.durationMinutes} min · ${profile.optionsPerQuestion} alternativas`,
+      ),
+    );
+    const sectionList = domElement(documentRef, "ul", "area-list");
+    for (const section of profile.sections ?? []) {
+      sectionList.append(
+        domElement(
+          documentRef,
+          "li",
+          undefined,
+          `${section.label} · ${section.kind} · ${section.count} questão(ões)` +
+            (Array.isArray(section.skills) && section.skills.length > 0 ? ` · ${section.skills.join(", ")}` : ""),
+        ),
+      );
+    }
+    card.append(sectionList);
+    if (Array.isArray(profile.knowledge) && profile.knowledge.length > 0) {
+      card.append(
+        domElement(
+          documentRef,
+          "p",
+          "area-note",
+          `objetos de conhecimento: ${profile.knowledge.map((entry) => entry.label ?? entry.skill).join(" · ")}`,
+        ),
+      );
+    }
+    if (typeof profile.scoringNotes === "string" && profile.scoringNotes.length > 0) {
+      card.append(domElement(documentRef, "p", "area-note", profile.scoringNotes));
+    }
+    const banks = domElement(documentRef, "div", "profile-banks");
+    banks.append(domElement(documentRef, "span", "area-note", "bancos ligados:"));
+    for (const bank of profile.banks ?? []) {
+      banks.append(
+        commandButton(
+          documentRef,
+          `${bank.bankId} (${bank.questionCount})`,
+          `/bank show ${bank.bankId}`,
+          handlers.onCommand,
+        ),
+      );
+    }
+    if ((profile.banks ?? []).length === 0) banks.append(domElement(documentRef, "span", "area-note", "nenhum."));
+    card.append(banks);
+    const buttons = domElement(documentRef, "span", "target-actions");
+    appendActions(buttons, profile.actions ?? [], handlers.onCommand);
+    card.append(buttons);
+    renderExamForm(card, documentRef, handlers.onCommand, { source: "profile", id: profile.profileId });
+    body.append(card);
+  }
+}
+
+function renderProvasBancos(view, body, documentRef, handlers) {
+  for (const bank of view.banks ?? []) {
+    const card = domElement(documentRef, "article", "bank-card");
+    card.append(domElement(documentRef, "h3", undefined, `${bank.bankId} · ${bank.origin}`));
+    const stats = bank.stats ?? {};
+    const kinds = Object.entries(stats.byKind ?? {})
+      .map(([kind, count]) => `${kind}: ${count}`)
+      .join(" · ");
+    const skills = Object.entries(stats.bySkill ?? {})
+      .map(([skill, count]) => `${skill}: ${count}`)
+      .join(" · ");
+    card.append(
+      domElement(
+        documentRef,
+        "p",
+        "area-note",
+        `${stats.total ?? bank.questionCount} questões · ${stats.withFigures ?? 0} com figura` +
+          (kinds.length > 0 ? ` · ${kinds}` : "") +
+          (skills.length > 0 ? ` · ${skills}` : ""),
+      ),
+    );
+    const buttons = domElement(documentRef, "span", "target-actions");
+    const open = domElement(documentRef, "button", "area-action", "abrir questões");
+    open.type = "button";
+    open.addEventListener("click", () => handlers.open?.("provas.banco", bank.bankId));
+    buttons.append(open);
+    appendActions(buttons, [{ label: "simulado", command: `/exam ${bank.bankId}` }], handlers.onCommand);
+    card.append(buttons);
+    renderExamForm(card, documentRef, handlers.onCommand, { source: "bank", id: bank.bankId });
+    body.append(card);
+  }
+}
+
+function renderProvasBanco(view, body, documentRef, handlers) {
+  if (view.blocked === true) {
+    body.append(domElement(documentRef, "p", "area-note blocked", view.message ?? "simulado em andamento"));
+    return;
+  }
+  if (view.bank === null || view.bank === undefined) {
+    body.append(domElement(documentRef, "p", "area-note", "banco não encontrado."));
+    return;
+  }
+  body.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      `${view.bank.bankId} · ${view.bank.origin} · ${view.questions?.length ?? 0} questões`,
+    ),
+  );
+  for (const question of view.questions ?? []) {
+    const card = domElement(documentRef, "article", "question");
+    card.append(domElement(documentRef, "h3", undefined, `${question.questionId} · ${question.kind}`));
+    card.append(domElement(documentRef, "p", "question-statement", question.statement));
+    if (Array.isArray(question.options) && question.options.length > 0) {
+      const list = domElement(documentRef, "ol", "question-options");
+      question.options.forEach((option, index) => {
+        const letter = String.fromCharCode(65 + index);
+        list.append(domElement(documentRef, "li", undefined, `${letter}) ${option}`));
+      });
+      card.append(list);
+    }
+    for (const figure of question.figures ?? []) {
+      const image = domElement(documentRef, "img", "question-figure");
+      image.src = typeof handlers.figureUrl === "function" ? handlers.figureUrl(figure.assetId) : "";
+      image.alt = figure.caption ?? `figura ${figure.assetId}`;
+      card.append(image);
+      if (typeof figure.caption === "string" && figure.caption.length > 0) {
+        card.append(domElement(documentRef, "p", "area-note", figure.caption));
+      }
+    }
+    body.append(card);
+  }
+}
+
+function renderProvasSimulados(view, body, documentRef, handlers) {
+  const results = view.results ?? [];
+  if (results.length === 0) {
+    body.append(domElement(documentRef, "p", "area-note", "nenhum simulado registrado."));
+    return;
+  }
+  for (const result of results) {
+    const card = domElement(documentRef, "article", "simulado");
+    card.append(
+      domElement(
+        documentRef,
+        "h3",
+        undefined,
+        `${String(result.submittedAt ?? "").slice(0, 10)} · ${result.bankId} · ${result.correct}/${result.total}`,
+      ),
+    );
+    card.append(
+      domElement(
+        documentRef,
+        "p",
+        "area-note",
+        `${result.minutes} min · pendentes: ${result.pending} · ${result.examId}`,
+      ),
+    );
+    const buttons = domElement(documentRef, "span", "target-actions");
+    const open = domElement(documentRef, "button", "area-action", "abrir relatório");
+    open.type = "button";
+    open.addEventListener("click", () => handlers.open?.("provas.simulado", result.examId));
+    buttons.append(open);
+    appendActions(buttons, result.actions ?? [], handlers.onCommand);
+    card.append(buttons);
+    body.append(card);
+  }
+}
+
+function renderProvasSimulado(view, body, documentRef, handlers) {
+  if (view.result === null || view.result === undefined) {
+    body.append(domElement(documentRef, "p", "area-note", "relatório não encontrado."));
+    return;
+  }
+  body.append(domElement(documentRef, "h3", undefined, `Relatório · ${view.result.examId}`));
+  const report = domElement(documentRef, "pre", "report-text");
+  report.textContent = view.result.reportText;
+  body.append(report);
+  const buttons = domElement(documentRef, "span", "target-actions");
+  appendActions(buttons, view.actions ?? [], handlers.onCommand);
+  body.append(buttons);
+}
+
+function renderProvasDesempenho(view, body, documentRef) {
+  const skills = domElement(documentRef, "section", "area-group");
+  skills.append(domElement(documentRef, "h3", undefined, "Por habilidade"));
+  if ((view.skills ?? []).length === 0) {
+    skills.append(domElement(documentRef, "p", "area-note", "sem questões de simulado respondidas."));
+  }
+  for (const skill of view.skills ?? []) {
+    skills.append(
+      percentBar(
+        documentRef,
+        skill.skill,
+        skill.accuracy,
+        `${Math.round(skill.accuracy * 100)}% · ${skill.answered} questão(ões)`,
+      ),
+    );
+  }
+  body.append(skills);
+
+  const banks = domElement(documentRef, "section", "area-group");
+  banks.append(domElement(documentRef, "h3", undefined, "Por banco"));
+  if ((view.banks ?? []).length === 0) {
+    banks.append(domElement(documentRef, "p", "area-note", "sem simulados registrados."));
+  }
+  for (const bank of view.banks ?? []) {
+    const accuracy = bank.last.total > 0 ? bank.last.correct / bank.last.total : 0;
+    banks.append(
+      percentBar(
+        documentRef,
+        bank.bankId,
+        accuracy,
+        `último ${bank.last.correct}/${bank.last.total} · melhor ${bank.best.correct}/${bank.best.total}`,
+      ),
+    );
+  }
+  body.append(banks);
+}
+
+/**
+ * The "Provas e concursos" area: the four sub-tabs plus the current payload.
+ * Reading is the server's job; every button only sends an existing command.
+ */
+export function renderProvasView(view, body, actions, documentRef, handlers = {}) {
+  body.replaceChildren();
+  actions.replaceChildren();
+  const active = provasTabFor(view !== null && typeof view === "object" ? view.area : "");
+
+  const tabs = domElement(documentRef, "nav", "provas-tabs");
+  tabs.setAttribute("aria-label", "Provas e concursos");
+  for (const tab of PROVAS_TABS) {
+    const button = domElement(documentRef, "button", `provas-tab${tab.id === active ? " active" : ""}`, tab.label);
+    button.type = "button";
+    button.addEventListener("click", () => handlers.open?.(tab.view));
+    tabs.append(button);
+  }
+  body.append(tabs);
+
+  if (view === null || typeof view !== "object") {
+    body.append(domElement(documentRef, "p", "area-note", "vista indisponível."));
+    return;
+  }
+
+  if (view.area === "provas.perfis") renderProvasPerfis(view, body, documentRef, handlers);
+  else if (view.area === "provas.bancos") renderProvasBancos(view, body, documentRef, handlers);
+  else if (view.area === "provas.banco") renderProvasBanco(view, body, documentRef, handlers);
+  else if (view.area === "provas.simulados") renderProvasSimulados(view, body, documentRef, handlers);
+  else if (view.area === "provas.simulado") renderProvasSimulado(view, body, documentRef, handlers);
+  else if (view.area === "provas.desempenho") renderProvasDesempenho(view, body, documentRef);
+  else body.append(domElement(documentRef, "p", "area-note", "vista desconhecida."));
+
+  appendActions(actions, view.actions, handlers.onCommand);
+}
+
+const IMAGE_INPUT = "image";
+
+/**
+ * S-132 — groups catalog entries by model id. The same id offered by two
+ * providers is one group with two provider choices (S-131 returns one entry
+ * per provider). A group reads images when any of its entries does.
+ *
+ * @returns {{ id: string, label: string, image: boolean, reasoning: boolean,
+ *   providers: { provider: string, label: string }[] }[]}
+ */
+export function modelGroups(models, providers = []) {
+  const providerLabels = new Map();
+  for (const entry of Array.isArray(providers) ? providers : []) {
+    if (entry !== null && typeof entry === "object" && typeof entry.id === "string") {
+      providerLabels.set(entry.id, typeof entry.label === "string" && entry.label.length > 0 ? entry.label : entry.id);
+    }
+  }
+
+  const groups = new Map();
+  for (const model of Array.isArray(models) ? models : []) {
+    if (model === null || typeof model !== "object") continue;
+    if (typeof model.id !== "string" || typeof model.provider !== "string") continue;
+    const label = typeof model.label === "string" && model.label.length > 0 ? model.label : model.id;
+    const group = groups.get(model.id) ?? { id: model.id, label, image: false, reasoning: false, providers: [] };
+    if (Array.isArray(model.input) && model.input.includes(IMAGE_INPUT)) group.image = true;
+    if (model.reasoning === true) group.reasoning = true;
+    if (!group.providers.some((entry) => entry.provider === model.provider)) {
+      group.providers.push({ provider: model.provider, label: providerLabels.get(model.provider) ?? model.provider });
+    }
+    groups.set(model.id, group);
+  }
+
+  const grouped = [...groups.values()];
+  for (const group of grouped) {
+    group.providers.sort((left, right) => left.provider.localeCompare(right.provider));
+  }
+  grouped.sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
+  return grouped;
+}
+
+/** Pure client-side filtering of the catalog: no request per keystroke. */
+export function filterModelGroups(groups, query) {
+  const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+  if (needle.length === 0) return groups;
+  return groups.filter((group) => {
+    const haystack = [group.id, group.label, ...group.providers.map((entry) => `${entry.provider} ${entry.label}`)]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+function chosenModel(catalog) {
+  if (catalog === null || typeof catalog !== "object") return null;
+  const chosen = catalog.current ?? catalog.default;
+  return chosen !== null && typeof chosen === "object" && typeof chosen.id === "string" ? chosen : null;
+}
+
+function initialModelId(groups, catalog) {
+  const chosen = chosenModel(catalog);
+  if (chosen !== null) {
+    const match = groups.find(
+      (group) => group.id === chosen.id && group.providers.some((entry) => entry.provider === chosen.provider),
+    );
+    if (match !== undefined) return match.id;
+  }
+  return groups[0]?.id ?? null;
+}
+
+/**
+ * The searchable model list: grouped rows, a provider `<select>` only when the
+ * id has several providers, the "usar como padrão" checkbox and "Aplicar".
+ * Returns the groups and an `apply()` that hands the choice to the page.
+ */
+export function renderModelPicker(container, catalog, documentRef, handlers = {}) {
+  const models = catalog !== null && typeof catalog === "object" && Array.isArray(catalog.models) ? catalog.models : [];
+  const providers =
+    catalog !== null && typeof catalog === "object" && Array.isArray(catalog.providers) ? catalog.providers : [];
+  const groups = modelGroups(models, providers);
+  const chosen = chosenModel(catalog);
+  const radios = new Map();
+  const selects = new Map();
+  let selectedId = initialModelId(groups, catalog);
+
+  container.replaceChildren();
+  const search = domElement(documentRef, "input", "model-search");
+  search.type = "search";
+  search.placeholder = "buscar modelo";
+  search.autocomplete = "off";
+  const list = domElement(documentRef, "div", "model-list");
+  const note = domElement(documentRef, "p", "area-note", "");
+  const defaultToggle = domElement(documentRef, "input", "model-default");
+  defaultToggle.type = "checkbox";
+  const defaultLabel = domElement(documentRef, "label", "model-default-label");
+  defaultLabel.append(defaultToggle, domElement(documentRef, "span", undefined, "usar como padrão"));
+  const applyButton = domElement(documentRef, "button", "model-apply", "Aplicar");
+  applyButton.type = "button";
+  const footer = domElement(documentRef, "div", "model-footer");
+  footer.append(defaultLabel, applyButton);
+
+  const renderList = () => {
+    list.replaceChildren();
+    radios.clear();
+    selects.clear();
+    const visible = filterModelGroups(groups, search.value);
+    for (const group of visible) {
+      const row = domElement(documentRef, "div", "model-row");
+      const radio = domElement(documentRef, "input", "model-radio");
+      radio.type = "radio";
+      radio.name = "model-choice";
+      radio.value = group.id;
+      radio.checked = group.id === selectedId;
+      radio.addEventListener("change", () => {
+        selectedId = group.id;
+        note.textContent = "";
+      });
+      radios.set(group.id, radio);
+      row.append(radio, domElement(documentRef, "span", "model-name", `${group.label} · ${group.id}`));
+      if (group.image) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
+
+      if (group.providers.length > 1) {
+        const select = domElement(documentRef, "select", "model-provider");
+        for (const entry of group.providers) {
+          const option = domElement(documentRef, "option", undefined, `${entry.label} (${entry.provider})`);
+          option.value = entry.provider;
+          select.append(option);
+        }
+        if (chosen !== null && chosen.id === group.id && typeof chosen.provider === "string") {
+          select.value = chosen.provider;
+        }
+        selects.set(group.id, select);
+        row.append(select);
+      } else {
+        row.append(domElement(documentRef, "span", "model-provider-name", group.providers[0]?.provider ?? "—"));
+      }
+      list.append(row);
+    }
+    if (visible.length === 0) list.append(domElement(documentRef, "p", "area-note", "nenhum modelo encontrado."));
+  };
+
+  const select = (id) => {
+    if (!groups.some((group) => group.id === id)) return false;
+    selectedId = id;
+    const radio = radios.get(id);
+    if (radio !== undefined) radio.checked = true;
+    note.textContent = "";
+    return true;
+  };
+
+  const apply = async () => {
+    const group = groups.find((entry) => entry.id === selectedId) ?? groups[0];
+    if (group === undefined) {
+      note.textContent = "escolha um modelo.";
+      return null;
+    }
+    const providerSelect = selects.get(group.id);
+    const provider = providerSelect !== undefined ? providerSelect.value : group.providers[0]?.provider;
+    if (typeof provider !== "string" || provider.length === 0) {
+      note.textContent = "escolha um provedor.";
+      return null;
+    }
+    const choice = { provider, modelId: group.id, makeDefault: defaultToggle.checked === true };
+    note.textContent = "aplicando…";
+    try {
+      const result = typeof handlers.apply === "function" ? await handlers.apply(choice) : undefined;
+      note.textContent = `modelo ${choice.provider}/${choice.modelId} aplicado${choice.makeDefault ? " e salvo como padrão" : ""}.`;
+      return result ?? choice;
+    } catch (error) {
+      note.textContent = `falha ao aplicar: ${String(error)}`;
+      return null;
+    }
+  };
+
+  search.addEventListener("input", renderList);
+  applyButton.addEventListener("click", () => {
+    void apply();
+  });
+  renderList();
+  container.append(search, list, footer, note);
+
+  return { groups, select, apply };
+}
+
+/** "configurada · …1234" or "não configurada"; the full value is never available. */
+export function keyStatus(provider) {
+  if (provider !== null && typeof provider === "object" && provider.keyConfigured === true) {
+    const hint = typeof provider.keyHint === "string" && provider.keyHint.length > 0 ? provider.keyHint : "…";
+    return `configurada · ${hint}`;
+  }
+  return "não configurada";
+}
+
+/**
+ * One provider row: status, password field and Salvar/Remover. After Salvar
+ * the field is cleared and only the masked hint from the server is shown.
+ */
+export function renderKeyRow(provider, handlers = {}, documentRef) {
+  let current =
+    provider !== null && typeof provider === "object"
+      ? provider
+      : { id: "", label: "", keyConfigured: false, keyHint: null, env: null };
+  const element = domElement(documentRef, "div", "key-row");
+  const head = domElement(documentRef, "div", "key-head");
+  const label =
+    typeof current.label === "string" && current.label.length > 0 ? current.label : String(current.id ?? "");
+  head.append(domElement(documentRef, "span", "key-provider", label));
+  const status = domElement(documentRef, "span", "key-status", keyStatus(current));
+  head.append(status);
+
+  const input = domElement(documentRef, "input", "key-input");
+  input.type = "password";
+  input.autocomplete = "off";
+  input.placeholder =
+    typeof current.env === "string" && current.env.length > 0 ? `nova chave (${current.env})` : "nova chave";
+  const save = domElement(documentRef, "button", "key-save", "Salvar");
+  save.type = "button";
+  const remove = domElement(documentRef, "button", "key-remove", "Remover");
+  remove.type = "button";
+  const note = domElement(documentRef, "p", "area-note", "");
+  element.append(head, input, save, remove, note);
+
+  const saveValue = async () => {
+    const value = typeof input.value === "string" ? input.value : "";
+    if (value.trim().length === 0) return null;
+    save.disabled = true;
+    note.textContent = "";
+    try {
+      const result = typeof handlers.save === "function" ? await handlers.save(String(current.id), value) : null;
+      input.value = "";
+      const hint =
+        result !== null && typeof result === "object" && typeof result.keyHint === "string" ? result.keyHint : "…";
+      current = { ...current, keyConfigured: true, keyHint: hint };
+      status.textContent = keyStatus(current);
+      return result;
+    } catch (error) {
+      note.textContent = `falha ao salvar: ${String(error)}`;
+      return null;
+    } finally {
+      save.disabled = false;
+    }
+  };
+
+  const removeValue = async () => {
+    remove.disabled = true;
+    note.textContent = "";
+    try {
+      const result = typeof handlers.remove === "function" ? await handlers.remove(String(current.id)) : null;
+      input.value = "";
+      current = { ...current, keyConfigured: false, keyHint: null };
+      status.textContent = keyStatus(current);
+      return result;
+    } catch (error) {
+      note.textContent = `falha ao remover: ${String(error)}`;
+      return null;
+    } finally {
+      remove.disabled = false;
+    }
+  };
+
+  save.addEventListener("click", () => {
+    void saveValue();
+  });
+  remove.addEventListener("click", () => {
+    void removeValue();
+  });
+
+  return { element, input, status, note, save: saveValue, remove: removeValue };
+}
+
+/**
+ * The Configuração area: model picker, one key row per provider and the
+ * optional feature toggles. Pure rendering; `boot()` supplies the fetch-backed
+ * handlers. The key value only travels from the field to the handler.
+ */
+export function renderConfigArea(config, body, documentRef, handlers = {}) {
+  body.replaceChildren();
+  const providerList =
+    config !== null && typeof config === "object" && Array.isArray(config.providers) ? config.providers : [];
+  const featureList =
+    config !== null && typeof config === "object" && Array.isArray(config.features) ? config.features : [];
+
+  const modelSection = domElement(documentRef, "section", "area-group config-block");
+  modelSection.append(domElement(documentRef, "h3", undefined, "Modelo do tutor"));
+  const model = renderModelPicker(modelSection, config, documentRef, handlers.model ?? {});
+  body.append(modelSection);
+
+  const keySection = domElement(documentRef, "section", "area-group config-block");
+  keySection.append(domElement(documentRef, "h3", undefined, "Chaves de API"));
+  const keys = new Map();
+  if (providerList.length === 0)
+    keySection.append(domElement(documentRef, "p", "area-note", "nenhum provedor conhecido."));
+  for (const provider of providerList) {
+    const row = renderKeyRow(provider, handlers.key ?? {}, documentRef);
+    keys.set(String(provider.id), row);
+    keySection.append(row.element);
+  }
+  keySection.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "a chave é gravada apenas no auth.json local e nunca é exibida de volta.",
+    ),
+  );
+  body.append(keySection);
+
+  const featureSection = domElement(documentRef, "section", "area-group config-block");
+  featureSection.append(domElement(documentRef, "h3", undefined, "Opcionais"));
+  const toggles = new Map();
+  if (featureList.length === 0) {
+    featureSection.append(domElement(documentRef, "p", "area-note", "nenhum opcional disponível."));
+  }
+  for (const feature of featureList) {
+    const row = domElement(documentRef, "label", "toggle");
+    const checkbox = domElement(documentRef, "input", "toggle-input");
+    checkbox.type = "checkbox";
+    checkbox.checked = feature !== null && typeof feature === "object" && feature.enabled === true;
+    checkbox.addEventListener("change", () => {
+      const set = handlers.feature?.set;
+      if (typeof set !== "function") return;
+      Promise.resolve(set(String(feature.key), checkbox.checked === true)).catch(() => {
+        checkbox.checked = !checkbox.checked;
+      });
+    });
+    row.append(
+      checkbox,
+      domElement(
+        documentRef,
+        "span",
+        "toggle-label",
+        feature !== null && typeof feature === "object" && typeof feature.label === "string"
+          ? feature.label
+          : String(feature?.key ?? ""),
+      ),
+    );
+    if (feature !== null && typeof feature === "object") toggles.set(String(feature.key), checkbox);
+    featureSection.append(row);
+  }
+  body.append(featureSection);
+
+  return { model, keys, toggles };
+}
+
+/** "modelo: provider/id" for the header chip, or "modelo: —" before the catalog arrives. */
+export function modelChipLabel(catalog) {
+  const chosen = chosenModel(catalog);
+  if (chosen === null || typeof chosen.provider !== "string") return "modelo: —";
+  return `modelo: ${chosen.provider}/${chosen.id}`;
+}
+
 function roleLabel(role) {
   if (role === "learner") return "você";
   if (role === "tutor") return "tutor";
@@ -702,9 +1676,31 @@ function boot() {
     document.querySelector("main")?.append(viewer);
   }
 
+  // S-134: the exam card lives in the conversation area; while a simulation
+  // runs it replaces the free chat (`.exam-active` hides the messages).
+  const examHost = document.createElement("section");
+  examHost.id = "exam-card";
+  examHost.className = "exam-card-host";
+  examHost.hidden = true;
+  conversation.append(examHost);
+
   const setConnection = (text) => {
     connection.textContent = text;
   };
+
+  // S-132: the header shows the current model; clicking it opens the same
+  // picker as the Configuração area.
+  const modelChip = document.createElement("button");
+  modelChip.type = "button";
+  modelChip.id = "model-chip";
+  modelChip.className = "model-chip";
+  modelChip.textContent = "modelo: —";
+  modelChip.title = "escolher modelo";
+  modelChip.addEventListener("click", () => {
+    void showArea("config");
+  });
+  const headerElement = document.querySelector("header");
+  if (headerElement !== null) headerElement.insertBefore(modelChip, connection);
 
   /** Every source URL carries the session token; none is an in-memory object URL. */
   const sourceUrl = (path) => `${path}?t=${encodeURIComponent(token)}`;
@@ -752,27 +1748,16 @@ function boot() {
     });
   }
 
-  const messageElement = (message) => {
-    const element = document.createElement("article");
-    element.className = `message ${message.role}`;
-    const who = document.createElement("div");
-    who.className = "who";
-    who.textContent = roleLabel(message.role);
-    const body = document.createElement("div");
-    body.className = "body";
-    element.append(who, body);
-    return { element, body };
-  };
-
   const renderConversation = () => {
     if (state.messages.length < renderedMessages) {
       conversation.replaceChildren();
+      conversation.append(examHost);
       renderedMessages = 0;
       lastElement = null;
       lastBody = null;
     }
     for (let index = renderedMessages; index < state.messages.length; index += 1) {
-      const rendered = messageElement(state.messages[index]);
+      const rendered = renderMessage(state.messages[index], document);
       conversation.append(rendered.element);
       lastElement = rendered.element;
       lastBody = rendered.body;
@@ -781,8 +1766,7 @@ function boot() {
 
     const last = state.messages[state.messages.length - 1];
     if (last !== undefined && lastBody !== null && lastElement !== null) {
-      lastBody.replaceChildren();
-      renderMarkdown(lastBody, last.text, document);
+      renderMessageBody(lastBody, last, document);
       lastElement.classList.toggle("streaming", last.streaming);
     }
     conversation.scrollTop = conversation.scrollHeight;
@@ -942,6 +1926,7 @@ function boot() {
   const showConversation = () => {
     areaPanel.hidden = true;
     conversation.hidden = false;
+    form.hidden = conversation.classList.contains("exam-active");
     activate("conversation");
     setConnection("conectado");
   };
@@ -959,6 +1944,215 @@ function boot() {
     }
   };
 
+  let catalog = null;
+
+  const updateModelChip = () => {
+    modelChip.textContent = modelChipLabel(catalog);
+  };
+
+  const configRequest = async (path, method, payload) => {
+    const response = await fetch(path, {
+      method,
+      headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail =
+        result !== null && typeof result === "object" && typeof result.error === "string"
+          ? result.error
+          : `configuração ${response.status}`;
+      throw new Error(detail);
+    }
+    return result;
+  };
+
+  const loadCatalog = async () => {
+    const response = await fetch("/api/config/models", { headers: { "X-Learning-OS-Token": token } });
+    if (!response.ok) throw new Error(`catálogo ${response.status}`);
+    return response.json();
+  };
+
+  const loadFeatures = async () => {
+    const response = await fetch("/api/config/features", { headers: { "X-Learning-OS-Token": token } });
+    if (!response.ok) throw new Error(`opcionais ${response.status}`);
+    return response.json();
+  };
+
+  const refreshCatalog = async () => {
+    try {
+      catalog = await loadCatalog();
+    } catch {
+      catalog = null;
+    }
+    updateModelChip();
+  };
+
+  /** S-132: the Configuração area is client-side; `/api/view` has no `config`. */
+  const showConfigArea = async () => {
+    try {
+      const [catalogView, featuresView] = await Promise.all([loadCatalog(), loadFeatures()]);
+      catalog = catalogView;
+      updateModelChip();
+      renderConfigArea(
+        {
+          ...catalogView,
+          features: Array.isArray(featuresView.features) ? featuresView.features : [],
+        },
+        areaBody,
+        document,
+        {
+          model: {
+            apply: async (choice) => {
+              const result = await configRequest("/api/config/model", "POST", choice);
+              await refreshCatalog();
+              return result;
+            },
+          },
+          key: {
+            save: (provider, value) => configRequest("/api/config/key", "POST", { provider, key: value }),
+            remove: (provider) => configRequest("/api/config/key", "DELETE", { provider }),
+          },
+          feature: {
+            set: (feature, enabled) => configRequest("/api/config/features", "POST", { key: feature, enabled }),
+          },
+        },
+      );
+    } catch (error) {
+      areaBody.replaceChildren(element("p", "toast error", `falha ao carregar a configuração: ${String(error)}`));
+    }
+  };
+
+  /** S-133: the tab bar and every payload come from `/api/view/provas.<tab>`. */
+  const showProvasArea = async (viewId, id) => {
+    conversation.hidden = true;
+    areaPanel.hidden = false;
+    areaHeading.textContent = AREAS.find((entry) => entry.id === "provas")?.label ?? "Provas e concursos";
+    areaBody.replaceChildren(element("p", "area-note", "carregando…"));
+    areaActions.replaceChildren();
+    activate("provas");
+    const query = typeof id === "string" && id.length > 0 ? `?id=${encodeURIComponent(id)}` : "";
+    try {
+      const response = await fetch(`/api/view/${encodeURIComponent(viewId)}${query}`, {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) throw new Error(`vista ${response.status}`);
+      const view = await response.json();
+      renderProvasView(view, areaBody, areaActions, document, {
+        open: (nextView, nextId) => void showProvasArea(nextView, nextId),
+        onCommand: (command) => void send(command),
+        figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+      });
+    } catch (error) {
+      areaBody.replaceChildren(element("p", "toast error", `falha ao carregar a área: ${String(error)}`));
+    }
+  };
+
+  /**
+   * S-134 — the conversation area follows the live exam. Every SSE update and
+   * the local clock refresh from `/api/view/exam.current`; after submission the
+   * route answers 409 and the same host shows the stored report.
+   */
+  let lastExamId = null;
+  let examQuestionIndex = 0;
+  let examClockTimer = null;
+  let examRecord = null;
+  let examReportShown = false;
+
+  const clearExamClock = () => {
+    if (examClockTimer !== null) clearInterval(examClockTimer);
+    examClockTimer = null;
+  };
+
+  const hideExamCard = () => {
+    clearExamClock();
+    examRecord = null;
+    examHost.replaceChildren();
+    examHost.hidden = true;
+    conversation.classList.remove("exam-active");
+    form.hidden = false;
+  };
+
+  const showExamCard = (view) => {
+    // A refresh for the same question must not replace the card: the learner
+    // may be halfway through a discursive answer.
+    if (examRecord !== null && lastExamId === view.examId && examQuestionIndex === view.index) {
+      updateExamHeader(examRecord, view);
+      return;
+    }
+    lastExamId = view.examId;
+    examQuestionIndex = view.index;
+    examReportShown = false;
+    examHost.hidden = false;
+    conversation.classList.add("exam-active");
+    form.hidden = true;
+    examRecord = renderExamCard(examHost, view, document, {
+      onInput: (text) => {
+        void send(text);
+        // The harness records the answer asynchronously; one delayed refresh
+        // moves the card to the next question even if no SSE frame arrives.
+        setTimeout(() => void refreshExam(), 400);
+      },
+      confirm: (text) => window.confirm(text),
+      figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+    });
+    clearExamClock();
+    const tick = () => updateExamHeader(examRecord, view);
+    examClockTimer = setInterval(tick, 1000);
+    tick();
+  };
+
+  const showExamReport = (report) => {
+    clearExamClock();
+    examRecord = null;
+    examReportShown = true;
+    examHost.hidden = false;
+    conversation.classList.remove("exam-active");
+    form.hidden = false;
+    renderExamReport(examHost, report, document, {
+      onInput: (text) => void send(text),
+      open: (viewId) => void showProvasArea(viewId),
+    });
+  };
+
+  const refreshExam = async () => {
+    try {
+      const response = await fetch("/api/view/exam.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (response.ok) {
+        const view = await response.json();
+        if (view !== null && typeof view === "object" && typeof view.examId === "string") {
+          showExamCard(view);
+          return;
+        }
+        hideExamCard();
+        return;
+      }
+      if (response.status === 409 && lastExamId !== null) {
+        if (examReportShown) return;
+        const stored = await fetch(`/api/view/provas.simulado?id=${encodeURIComponent(lastExamId)}`, {
+          headers: { "X-Learning-OS-Token": token },
+        });
+        if (stored.ok) {
+          const payload = await stored.json();
+          if (
+            payload !== null &&
+            typeof payload === "object" &&
+            payload.result !== null &&
+            payload.result !== undefined
+          ) {
+            showExamReport(payload.result);
+            return;
+          }
+        }
+      }
+      hideExamCard();
+    } catch {
+      hideExamCard();
+    }
+  };
+
   const showArea = async (area) => {
     const label = AREAS.find((entry) => entry.id === area)?.label ?? area;
     conversation.hidden = true;
@@ -967,6 +2161,14 @@ function boot() {
     areaBody.replaceChildren(element("p", "area-note", "carregando…"));
     areaActions.replaceChildren();
     activate(area);
+    if (area === "config") {
+      await showConfigArea();
+      return;
+    }
+    if (area === "provas") {
+      await showProvasArea("provas.perfis");
+      return;
+    }
     try {
       const response = await fetch(`/api/view/${encodeURIComponent(area)}`, {
         headers: { "X-Learning-OS-Token": token },
@@ -1024,6 +2226,7 @@ function boot() {
     }
     state = reduce(state, record);
     render();
+    void refreshExam();
   });
   stream.addEventListener("visibility", (message) => {
     let payload;
@@ -1037,6 +2240,7 @@ function boot() {
       state = reduce(state, { type: "source", elements: requestedSources });
     }
     renderSources();
+    void refreshExam();
   });
   stream.addEventListener("pi_exit", () => {
     stream.close();
@@ -1072,6 +2276,8 @@ function boot() {
   render();
   void loadWidget();
   void loadScanner();
+  void refreshCatalog();
+  void refreshExam();
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
