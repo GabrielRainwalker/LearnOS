@@ -127,7 +127,7 @@
 | S-131 | Web config backend: model catalog, default model, API keys in Pi's auth.json, optional features | done | S-130 | false |
 | S-132 | Web Configuração area, model picker, provider errors in the chat | done | S-131 | true |
 | S-133 | Web "Provas e concursos" area: Perfis, Bancos, Simulados, Desempenho | done | S-120, S-125, S-128, S-132 | true |
-| S-134 | Simulation in the web: question card, options, figures, clock, submit, report | running | S-133, S-122 | true |
+| S-134 | Simulation in the web: question card, options, figures, clock, submit, report | done | S-133, S-122 | true |
 | S-136 | A book figure approved as stimulus may accompany a tutor question while the source is closed | review | S-124, S-127 | false |
 | S-135 | UAT V3.1 in `uat:auto` and human item H12 | pending | S-121, S-122, S-129, S-134, S-136 | false |
 
