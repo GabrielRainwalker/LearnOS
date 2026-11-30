@@ -206,6 +206,23 @@ export interface BankQuestionInput {
   skills?: string[];
   /** Optional marker; an official bank refuses an `ai_generated` question. */
   origin?: QuestionBankOrigin;
+  /** S-124: figures the statement needs; `ord` defaults to the position. */
+  figures?: BankQuestionFigureInput[];
+}
+
+/** One figure a question needs, already copied and registered as an asset. */
+export interface BankQuestionFigureInput {
+  assetId: string;
+  caption?: string;
+  /** Display order inside the question; defaults to the array position. */
+  ord?: number;
+}
+
+/** A question→figure link as `questionFigures` returns it. */
+export interface QuestionFigure {
+  assetId: string;
+  caption: string | null;
+  ord: number;
 }
 
 export interface QuestionBankInput {
@@ -1186,6 +1203,25 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-124 — the figures linked to one question, in display order. Before the
+   * `question_figures` migration exists there is no link and the list is empty.
+   */
+  questionFigures(questionId: string): QuestionFigure[] {
+    if (!this.hasTable("question_figures")) return [];
+    const rows = this.db
+      .prepare("SELECT asset_id, caption, ord FROM question_figures WHERE question_id = ? ORDER BY ord, rowid")
+      .all(questionId) as Row[];
+    return rows.map((row) => {
+      const caption = row["caption"];
+      return {
+        assetId: String(row["asset_id"]),
+        caption: caption === null || caption === undefined ? null : String(caption),
+        ord: Number(row["ord"]),
+      };
+    });
+  }
+
+  /**
    * Checks one answer against the key of `questionId`. This is the only method
    * that reads `question_keys`; an unknown or keyless question is `ok: false`.
    * Comparison ignores surrounding and repeated spaces and letter case; a
@@ -1254,6 +1290,9 @@ export class SqliteEvidenceStore {
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
+    const insertFigure = this.db.prepare(
+      "INSERT INTO question_figures (question_id, asset_id, ord, caption) VALUES (?, ?, ?, ?)",
+    );
     for (const question of bank.questions) {
       insertQuestion.run(
         question.questionId,
@@ -1265,6 +1304,9 @@ export class SqliteEvidenceStore {
         question.skills === undefined ? null : JSON.stringify(question.skills),
       );
       if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
+      (question.figures ?? []).forEach((figure, index) => {
+        insertFigure.run(question.questionId, figure.assetId, figure.ord ?? index, figure.caption ?? null);
+      });
     }
     for (const rubric of validated.rubrics) this.writeRubric(rubric);
   }
@@ -1286,8 +1328,18 @@ export class SqliteEvidenceStore {
     this.db
       .prepare("DELETE FROM question_keys WHERE question_id IN (SELECT question_id FROM questions WHERE bank_id = ?)")
       .run(bankId);
+    if (this.hasTable("question_figures")) {
+      this.db
+        .prepare(
+          "DELETE FROM question_figures WHERE question_id IN (SELECT question_id FROM questions WHERE bank_id = ?)",
+        )
+        .run(bankId);
+    }
     this.db.prepare("DELETE FROM questions WHERE bank_id = ?").run(bankId);
     this.db.prepare("DELETE FROM question_banks WHERE bank_id = ?").run(bankId);
+    // S-124: the copied figures belonged to this bank; the command deletes the
+    // files under figures/banks/<bankId>/, the store unlinks the assets.
+    this.db.prepare("DELETE FROM assets WHERE source_id = ?").run(`bank:${bankId}`);
 
     if (this.hasRubricTable() && candidates.size > 0) {
       const stillUsed = this.rubricIdsInUse();
@@ -1672,6 +1724,24 @@ function validateBankQuestion(question: BankQuestionInput, bankOrigin: QuestionB
   }
 
   if (question.skills !== undefined) requireBankStringArray(question.skills, "questions[].skills");
+
+  if (question.figures !== undefined) {
+    if (!Array.isArray(question.figures)) {
+      throw invalidBank(`question '${question.questionId}' figures must be an array when present`);
+    }
+    const assetIds = new Set<string>();
+    question.figures.forEach((figure, index) => {
+      requireBankString(figure.assetId, `questions[].figures[${index}].assetId`);
+      if (assetIds.has(figure.assetId)) {
+        throw invalidBank(`question '${question.questionId}' links figure '${figure.assetId}' more than once`);
+      }
+      assetIds.add(figure.assetId);
+      if (figure.ord !== undefined && (!Number.isInteger(figure.ord) || figure.ord < 0)) {
+        throw invalidBank(`questions[].figures[${index}].ord must be a non-negative integer when present`);
+      }
+      if (figure.caption !== undefined) requireBankString(figure.caption, `questions[].figures[${index}].caption`);
+    });
+  }
 
   if (question.origin !== undefined) {
     assertBankOneOf(question.origin, QUESTION_BANK_ORIGINS, "questions[].origin");

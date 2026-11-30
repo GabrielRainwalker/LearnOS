@@ -1,5 +1,5 @@
 /**
- * `/bank` (S-103, S-123): import, inspect and manage question banks.
+ * `/bank` (S-103, S-123, S-124): import, inspect and manage question banks.
  *
  * A bank carries its origin (official or AI-generated), the board, the year and
  * the notice (edital). Import stores the answer keys in their own table; the
@@ -10,15 +10,29 @@
  * --replace`. The show view never prints a key or a rubric descriptor; removal
  * asks for confirmation and is refused while a simulation uses the bank; a
  * duplicate import without `--replace` explains the flag.
+ *
+ * S-124 copies the figures a question needs (ADR-014) into
+ * `<figuresDir>/banks/<bankId>/`, registers them as `original_source_figure`
+ * assets of `bank:<bankId>` and links them to the question. Replace and remove
+ * unlink them and delete the copied files of that bank.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import { readExamParameters } from "../../../../src/core/exam.ts";
-import { parseBankFile } from "../../../../src/ingestion/question-bank.ts";
-import { EvidenceError, type QuestionBankSummary, type QuestionKind } from "../../../../src/state/evidence-store.ts";
+import { type BankFile, parseBankFile } from "../../../../src/ingestion/question-bank.ts";
+import {
+  type BankQuestionFigureInput,
+  EvidenceError,
+  type FigureAssetInput,
+  type QuestionBankInput,
+  type QuestionBankSummary,
+  type QuestionKind,
+  type SourceInput,
+} from "../../../../src/state/evidence-store.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
@@ -116,9 +130,10 @@ function listBanks(rt: LearningOsRuntime, ctx: ExtensionCommandContext): void {
 }
 
 function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: string, replace: boolean): void {
+  const bankPath = resolve(path);
   let json: string;
   try {
-    json = readFileSync(resolve(path), "utf8");
+    json = readFileSync(bankPath, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     ctx.ui.notify(`Learning_OS: não foi possível ler '${path}' (${message}).`, "error");
@@ -135,11 +150,37 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     return;
   }
 
+  // S-124: figures are resolved, validated and copied only after the schema
+  // accepted the whole bank; a bad path or caption therefore never imports half
+  // a bank.
+  const plan = planBankFigures(bank, bankPath, rt.paths?.figuresDir ?? "");
+  if (plan.problems.length > 0) {
+    ctx.ui.notify(
+      `Learning_OS: banco recusado — ${plan.problems.length} problema(s) nas figuras:\n- ${plan.problems.join("\n- ")}`,
+      "error",
+    );
+    return;
+  }
+
   try {
-    const stored = replace ? rt.evidence.replaceBank(bank) : rt.evidence.addBank(bank);
+    const stored = replace ? rt.evidence.replaceBank(plan.bank) : rt.evidence.addBank(plan.bank);
+    if (plan.source !== null) {
+      // Replace has already unlinked the old assets; the new ones are registered
+      // and their copies written only after the bank itself is accepted.
+      rt.evidence.addSource(plan.source);
+      for (const asset of plan.assets) rt.evidence.addAsset(asset);
+      writeBankFigureFiles(plan.files);
+    } else if (replace && rt.paths?.figuresDir) {
+      // A replacement without figures drops the copies of the old version.
+      rmSync(bankFiguresDir(rt.paths.figuresDir, stored.bankId), { recursive: true, force: true });
+    }
     const questions = stored.questionCount === 1 ? "1 questão" : `${stored.questionCount} questões`;
+    const figures = plan.assets.length === 0 ? "" : ` · ${plan.assets.length} figura(s)`;
     const verb = replace ? "substituído" : "importado";
-    ctx.ui.notify(`Learning_OS: banco '${stored.bankId}' ${verb} · ${questions} · chaves guardadas à parte.`, "info");
+    ctx.ui.notify(
+      `Learning_OS: banco '${stored.bankId}' ${verb} · ${questions}${figures} · chaves guardadas à parte.`,
+      "info",
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!replace && error instanceof EvidenceError && error.code === "bank_exists") {
@@ -148,6 +189,136 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     }
     ctx.ui.notify(`Learning_OS: banco recusado (${message}).`, "error");
   }
+}
+
+/** A figure import plan: the bank with its links, the source, its assets and the bytes to write. */
+export interface BankFigureImportPlan {
+  /** The bank shaped for `addBank`/`replaceBank`, figure links included. */
+  bank: QuestionBankInput;
+  /** Registered once per bank that carries figures; null when it carries none. */
+  source: SourceInput | null;
+  assets: FigureAssetInput[];
+  files: BankFigureFile[];
+  problems: string[];
+}
+
+export interface BankFigureFile {
+  /** Absolute destination under `<figuresDir>/banks/<bankId>/`. */
+  path: string;
+  bytes: Buffer;
+}
+
+const FIGURE_EXTENSIONS: ReadonlySet<string> = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const MAX_FIGURE_BYTES = 5 * 1024 * 1024;
+
+/** Where the figures of one bank live: `<figuresDir>/banks/<bankId>/`. */
+export function bankFiguresDir(figuresDir: string, bankId: string): string {
+  return join(figuresDir, "banks", safeSegment(bankId));
+}
+
+/**
+ * S-124 — resolves the `figures` of a parsed bank against the bank file's
+ * directory, refuses a path that leaves it and any file that is not a PNG, JPEG
+ * or WebP up to 5 MB, and prepares one `original_source_figure` asset per
+ * figure with `sourceId = bank:<bankId>` and a page (or question) locator.
+ * Nothing is written here; the caller stores the bank first, then the assets.
+ */
+export function planBankFigures(bank: BankFile, bankPath: string, figuresDir: string): BankFigureImportPlan {
+  const problems: string[] = [];
+  const bankDir = dirname(bankPath);
+  const sourceId = `bank:${bank.bankId}`;
+  const assets: FigureAssetInput[] = [];
+  const files: BankFigureFile[] = [];
+  const questions: QuestionBankInput["questions"] = [];
+
+  for (const question of bank.questions) {
+    const links: BankQuestionFigureInput[] = [];
+    for (const [ord, figure] of (question.figures ?? []).entries()) {
+      const where = `questão '${question.questionId}', figura '${figure.file}'`;
+      const absolute = resolve(bankDir, figure.file);
+      if (!insideDirectory(bankDir, absolute)) {
+        problems.push(`${where}: o caminho sai da pasta do banco`);
+        continue;
+      }
+
+      let bytes: Buffer;
+      try {
+        bytes = readFileSync(absolute);
+      } catch {
+        problems.push(`${where}: arquivo não encontrado`);
+        continue;
+      }
+      const extension = extname(absolute).toLowerCase();
+      if (!FIGURE_EXTENSIONS.has(extension)) {
+        problems.push(`${where}: apenas PNG, JPEG ou WebP`);
+        continue;
+      }
+      if (bytes.byteLength > MAX_FIGURE_BYTES) {
+        problems.push(`${where}: maior que 5 MB`);
+        continue;
+      }
+
+      const assetId = `${safeSegment(bank.bankId)}-${safeSegment(question.questionId)}-f${ord + 1}`;
+      const file = ["banks", safeSegment(bank.bankId), `${assetId}${extension}`].join("/");
+      assets.push({
+        assetId,
+        figureClass: "original_source_figure",
+        file,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sourceId,
+        locator: figure.page === undefined ? `questão ${question.questionId}` : `p. ${figure.page}`,
+      });
+      files.push({ path: join(figuresDir, file), bytes });
+      links.push(figure.caption === undefined ? { assetId, ord } : { assetId, ord, caption: figure.caption });
+    }
+
+    const { figures: _figures, ...fields } = question;
+    questions.push(links.length === 0 ? fields : { ...fields, figures: links });
+  }
+
+  return {
+    bank: { ...bank, questions },
+    source: assets.length === 0 ? null : bankSource(bank, bankPath),
+    assets,
+    files,
+    problems,
+  };
+}
+
+/** `bank:<bankId>` as the exam/exercise source of its figures. */
+function bankSource(bank: BankFile, bankPath: string): SourceInput {
+  const hash = createHash("sha256").update(readFileSync(bankPath)).digest("hex");
+  return {
+    sourceId: `bank:${bank.bankId}`,
+    hash,
+    role: "exercise",
+    authority: 1,
+    lineage: "independent",
+    title: `Banco de questões ${bank.bankId}`,
+    origin: basename(bankPath),
+  };
+}
+
+/** Writes every planned copy and drops the files a replace no longer names. */
+function writeBankFigureFiles(files: readonly BankFigureFile[]): void {
+  if (files.length === 0) return;
+  const directory = dirname(files[0]?.path ?? "");
+  mkdirSync(directory, { recursive: true });
+  const keep = new Set(files.map((file) => basename(file.path)));
+  for (const entry of readdirSync(directory)) {
+    if (!keep.has(entry)) rmSync(join(directory, entry), { recursive: true, force: true });
+  }
+  for (const file of files) writeFileSync(file.path, file.bytes);
+}
+
+function insideDirectory(directory: string, path: string): boolean {
+  const rel = relative(directory, path);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/** Bank and question ids may carry spaces or separators; file names stay plain. */
+function safeSegment(value: string): string {
+  return value.replaceAll(/[^A-Za-z0-9._-]+/g, "-") || "bank";
 }
 
 /**
@@ -211,6 +382,8 @@ async function removeBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, b
 
   try {
     const removed = rt.evidence.removeBank(bankId);
+    // S-124: the copied figures belonged to the bank; unlink and delete them.
+    if (rt.paths?.figuresDir) rmSync(bankFiguresDir(rt.paths.figuresDir, bankId), { recursive: true, force: true });
     const questions = removed.questions === 1 ? "1 questão" : `${removed.questions} questões`;
     ctx.ui.notify(`Learning_OS: banco '${bankId}' removido · ${questions}.`, "info");
   } catch (error) {

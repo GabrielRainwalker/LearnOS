@@ -1,17 +1,22 @@
 /**
- * `/figure` (S-61): open an original figure in the system image viewer.
+ * `/figure` (S-61, S-124): open a figure the harness allows in the current
+ * phase.
  *
  * The TUI does not render images, so the learner opens a disposable copy under
- * `<figuresDir>/.open/`. Invariant 3: the harness phase decides visibility. An
- * exercise with the source closed refuses the command before anything is copied
- * or opened; `/close` then deletes every exported copy.
+ * `<figuresDir>/.open/`. Invariant 3: the harness phase decides visibility. S-124
+ * adds one exception from ADR-014 §2: during a simulation, the figures linked
+ * to the question in front of the learner stay visible even with the source
+ * closed; every other figure still follows the phase rule. `/close` and
+ * submission delete the exported copies.
  *
  * The model never gets this as a tool: `/figure` is the learner's command, so
- * the `tool_call` veto does not apply and this phase check is the gate.
+ * the `tool_call` veto does not apply and this policy check is the gate.
  */
+import { figureVisible } from "../../../../src/core/policy.ts";
 import type { FigureAsset } from "../../../../src/state/evidence-store.ts";
 import { openExport } from "../../figure-exports.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
+import { currentQuestionId } from "../adaptive/exam.ts";
 
 export const FIGURE_COMMAND = "figure";
 
@@ -54,9 +59,12 @@ export function register(rt: LearningOsRuntime): void {
         return;
       }
 
-      // The harness snapshot is the only source of truth about visibility.
-      if (rt.session && rt.session.harness.snapshot().sourceVisibility === "hidden") {
-        ctx.ui.notify("fonte fechada — a figura volta quando a fonte reabrir", "error");
+      // The harness policy is the only source of truth about visibility: the
+      // phase rule, plus the current question's stimulus figures during an exam
+      // (ADR-014 §2). No other path opens a figure.
+      const allowed = figureAllowed(rt, assetId);
+      if (!allowed.visible) {
+        ctx.ui.notify(allowed.message, "error");
         return;
       }
 
@@ -69,6 +77,34 @@ export function register(rt: LearningOsRuntime): void {
       }
     },
   });
+}
+
+/**
+ * `figureVisible` decides; this function only gathers the snapshot, the current
+ * question and its linked figures. Outside a simulation the current question is
+ * null and the phase rule stands as before.
+ */
+function figureAllowed(rt: LearningOsRuntime, assetId: string): { visible: boolean; message: string } {
+  const snapshot = rt.session?.harness.snapshot();
+  const current = currentQuestionId(rt);
+  const questionFigureIds =
+    current === null ? [] : rt.evidence.questionFigures(current).map((figure) => figure.assetId);
+  const visible = figureVisible({
+    phase: snapshot?.phase ?? "Target",
+    mode: snapshot?.mode ?? "study",
+    assetId,
+    currentQuestionId: current,
+    questionFigureIds,
+    approvedStimulus: false,
+  });
+  if (visible) return { visible, message: "" };
+  if (snapshot?.mode === "exam_simulation" && snapshot.submittedAt === null) {
+    return {
+      visible,
+      message: "fonte fechada — no simulado só as figuras da questão atual abrem",
+    };
+  }
+  return { visible, message: "fonte fechada — a figura volta quando a fonte reabrir" };
 }
 
 function firstToken(args: string): string | undefined {

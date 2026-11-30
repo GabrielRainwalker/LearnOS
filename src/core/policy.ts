@@ -29,6 +29,44 @@ export function visibilityForPhase(phase: Phase): SourceVisibility {
   }
 }
 
+/**
+ * What `figureVisible` needs: the phase rule, the current question and the
+ * figures linked to it (ADR-014 §2). `approvedStimulus` belongs to S-136; until
+ * then every caller passes false.
+ */
+export interface FigureVisibilityInput {
+  phase: Phase;
+  mode: SessionMode;
+  assetId: string;
+  /** The question in front of the learner, or null outside a running simulation. */
+  currentQuestionId: string | null;
+  /** Figures linked to `currentQuestionId`, in display order. */
+  questionFigureIds: readonly string[];
+  /** S-136: the learner approved this figure as a stimulus. Always false until then. */
+  approvedStimulus: boolean;
+}
+
+/**
+ * Whether `/figure` (and, from S-133/S-134, the web route) may hand the asset
+ * to the learner.
+ *
+ * Outside the closed phases of a simulation this is exactly `visibilityForPhase`
+ * (invariant 3). With a simulation active and the phase rule hiding the source,
+ * only the figures linked to the question in front of the learner are visible;
+ * a figure of another question of the same bank stays hidden (ADR-014 §2). The
+ * source text itself is never affected.
+ */
+export function figureVisible(input: FigureVisibilityInput): boolean {
+  const phaseVisible = visibilityForPhase(input.phase) === "visible";
+  // A running simulation hands out only the figures of the question in front of
+  // the learner (ADR-014 §2). After submission the caller passes no current
+  // question and the phase rule decides again.
+  if (input.mode === "exam_simulation" && input.currentQuestionId !== null) {
+    return input.questionFigureIds.includes(input.assetId);
+  }
+  return phaseVisible;
+}
+
 /** Phases in which a learner message is a production and may become an attempt. */
 export const PRODUCTION_PHASES: readonly Phase[] = ["ClosedAttempt", "Intervene", "Vary", "ModelSelect"];
 
