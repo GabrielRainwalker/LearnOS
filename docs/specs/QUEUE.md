@@ -134,6 +134,7 @@
 | S-138 | Reading pack `reading.generic`: deterministic verifier over harness-held keys (ADR-016) | pending | S-137 | true |
 | S-139 | `/library items <fonte> --chapter n`: generate validated reading items and chapter targets | pending | S-138 | true |
 | S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | pending | S-139 | true |
+| S-141 | The terminal simulation clock ticks every second and warns at 15 and 5 minutes | pending | — | true |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 

@@ -12,6 +12,15 @@
 - **Design:** o planejador desenha no canvas as telas que faltam. O Gabriel aprova, e só então saem as specs de tela, com o desenho copiado para `docs/design/v3.2/` como referência para o coder.
 - **Release:** a V3.1 foi promovida para a `main` antes desta versão.
 
+## 1b. Ajustes pedidos na revisão do canvas (2026-11-30)
+
+- **Relógio do simulado.** No terminal, o relógio só atualizava depois de uma resposta. A S-141 faz ele andar de segundo em segundo, com avisos aos 15 e aos 5 minutos. No site, o relógio local já estava previsto na S-134 e agora está desenhado.
+- **Concursos como área própria, separada de Estudar.** Ela tem quatro sub-abas: Visão geral, Estudar, Provas e Progresso.
+  - O concurso é uma diretriz, e não um material para estudar.
+  - O tutor ensina como no estudo comum, mas seguindo o edital.
+  - A IA procura fontes para cada objeto de conhecimento, e o Gabriel aprova cada uma antes de ela entrar (ADR-017, a escrever junto com as specs da onda B).
+  - O progresso do concurso fica separado do progresso geral.
+
 ## 2. Ondas
 
 ```
