@@ -112,6 +112,24 @@
 | S-115 | Scanner service (Windows, NAPS2 CLI): a scanned page enters the same `/scan` flow | done | S-111 | true |
 | S-116 | Trilha W in `uat:auto`: scenarios 20.x ("no route bypasses the harness") and human item H11 | done | S-109, S-113, S-114, S-115 | false |
 | S-118 | `npm run web` starts Pi on Windows | done | — | true |
+| S-119 | Exam results are stored; `/exam history` and `/exam report <id>` | pending | — | true |
+| S-120 | `/progress` shows simulation performance per skill and per bank | pending | S-119 | true |
+| S-121 | An interrupted simulation resumes after a restart | pending | S-119 | true |
+| S-122 | `/exam` options: kind filter, tolerant letter answers, regrade, default helper model | pending | S-121 | true |
+| S-123 | Bank management: `/bank show`, `/bank remove`, `/bank import --replace` | pending | — | true |
+| S-124 | Figures in bank questions (stimulus figures, ADR-014) | pending | S-122, S-123 | true |
+| S-125 | Exam profiles (the edital) and `/exam --profile` | pending | S-124 | true |
+| S-126 | Bank builder 1: exam PDF pages → draft questions | pending | S-122 | true |
+| S-127 | Bank builder 2: `/bank build` (gabarito, padrão, skills) and `/concurso from-edital` | pending | S-126, S-125 | true |
+| S-128 | Bank builder 3: crop figures from the exam pages | pending | S-127, S-124 | true |
+| S-129 | `/bank generate`: new questions in the board's style, never copies | pending | S-127 | true |
+| S-130 | `npm run study` and a web server that always load the extension | pending | — | false |
+| S-131 | Web config backend: model catalog, default model, API keys in Pi's auth.json, optional features | pending | S-130 | false |
+| S-132 | Web Configuração area, model picker, provider errors in the chat | pending | S-131 | true |
+| S-133 | Web "Provas e concursos" area: Perfis, Bancos, Simulados, Desempenho | pending | S-120, S-125, S-128, S-132 | true |
+| S-134 | Simulation in the web: question card, options, figures, clock, submit, report | pending | S-133, S-122 | true |
+| S-136 | A book figure approved as stimulus may accompany a tutor question while the source is closed | pending | S-124, S-127 | false |
+| S-135 | UAT V3.1 in `uat:auto` and human item H12 | pending | S-121, S-122, S-129, S-134, S-136 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -134,3 +152,5 @@ V2.3 (2026-11-20, `docs/plans/learning-os-v2.3.md`): S-76…S-86. Wave 0 holds S
 V2.3.1 (2026-11-22, `docs/plans/learning-os-v2.3.1.md`): S-87…S-93 in two lanes, synthesis (S-87→S-88→S-89→S-90) and scan (S-91→S-92), joined in S-93. Reserved migrations: evidence 0005 = S-87; learner 0010 = S-91, 0011 = S-90 (hence S-90 depends on S-91). Only S-93 is `auto-merge: false`. Decisions F1–F3 are in the plan §4.
 
 V2.4, V2.5 and trilha W (2026-11-22, `docs/plans/learning-os-v2.4-v2.5-w.md`): S-94…S-116, plus S-117, which goes first and splits the pinned registration list per lane so command specs stop colliding on one test file. Reserved migrations: learner 0012 = S-94, 0013 = S-102, 0014 = S-106; evidence 0006 = S-100, 0007 = S-103. The `scenarios.ts` chain is S-93 → S-101 → S-109 → S-116. Trilha W starts after V2.5 (S-110 depends on S-109). Human merge: S-96, S-101, S-109, S-110, S-116.
+
+V3.1 (2026-11-29, `docs/plans/learning-os-v3.1.md`): S-119…S-136, from the ENADE week. Lanes: simulations (S-119→S-122), banks (S-123→S-125), builder (S-126→S-129), models/keys (S-130→S-132), screens (S-133→S-134), then S-136 and the UAT S-135. Reserved migrations: learner 0015 = S-119; evidence 0008 = S-124, 0009 = S-125, 0010 = S-127, 0011 = S-136. ADR-014 (stimulus figures) and ADR-015 (keys in Pi's auth.json). Human merge: S-130, S-131, S-136, S-135. Wave 0 (S-119, S-123, S-130) shares no file.
