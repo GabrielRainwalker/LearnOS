@@ -119,7 +119,7 @@
 | S-123 | Bank management: `/bank show`, `/bank remove`, `/bank import --replace` | blocked | — | true |
 | S-124 | Figures in bank questions (stimulus figures, ADR-014) | pending | S-122, S-123 | true |
 | S-125 | Exam profiles (the edital) and `/exam --profile` | pending | S-124 | true |
-| S-126 | Bank builder 1: exam PDF pages → draft questions | pending | S-122 | true |
+| S-126 | Bank builder 1: exam PDF pages → draft questions | running | S-122 | true |
 | S-127 | Bank builder 2: `/bank build` (gabarito, padrão, skills) and `/concurso from-edital` | pending | S-126, S-125 | true |
 | S-128 | Bank builder 3: crop figures from the exam pages | pending | S-127, S-124 | true |
 | S-129 | `/bank generate`: new questions in the board's style, never copies | pending | S-127 | true |
