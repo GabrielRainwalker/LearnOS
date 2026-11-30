@@ -15,6 +15,10 @@
  * `<figuresDir>/banks/<bankId>/`, registers them as `original_source_figure`
  * assets of `bank:<bankId>` and links them to the question. Replace and remove
  * unlink them and delete the copied files of that bank.
+ *
+ * S-129 adds `/bank generate`: new questions in the style of a reference bank
+ * or profile, imported as an `ai_generated` bank after an independent solve and
+ * a copy check (see `bank-generate.ts`).
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -34,6 +38,7 @@ import {
   type SourceInput,
 } from "../../../../src/state/evidence-store.ts";
 import { runBankBuild } from "../../bank-build.ts";
+import { runBankGenerate } from "../../bank-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
@@ -42,7 +47,7 @@ export const BANK_COMMAND = "bank";
 const USAGE =
   "Uso: /bank import <arquivo.json> [--replace] — /bank show <id> — /bank remove <id> — " +
   "/bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] — " +
-  "ou /bank para listar os bancos importados.";
+  "/bank generate --like <banco|perfil> --n <n> — ou /bank para listar os bancos importados.";
 
 const KIND_LABELS: Record<QuestionKind, string> = {
   multiple_choice: "múltipla escolha",
@@ -54,8 +59,9 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("bank", {
     description:
       "Importa um banco de questões de um arquivo JSON (banca, ano, edital e gabarito à parte), " +
-      "constrói um banco a partir dos PDFs de uma prova, mostra ou remove um banco importado e lista " +
-      "os bancos com origem, banca, ano e número de questões.",
+      "constrói um banco a partir dos PDFs de uma prova, gera questões novas no estilo de um banco " +
+      "de referência, mostra ou remove um banco importado e lista os bancos com origem, banca, ano e " +
+      "número de questões.",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -75,6 +81,10 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (subcommand === "build") {
         await runBankBuild(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "generate") {
+        await runBankGenerate(rt, ctx, rest);
         return;
       }
       if (subcommand === "show") {
