@@ -117,7 +117,7 @@
 | S-121 | An interrupted simulation resumes after a restart | done | S-119 | true |
 | S-122 | `/exam` options: kind filter, tolerant letter answers, regrade, default helper model | done | S-121 | true |
 | S-123 | Bank management: `/bank show`, `/bank remove`, `/bank import --replace` | done | — | true |
-| S-124 | Figures in bank questions (stimulus figures, ADR-014) | pending | S-122, S-123 | true |
+| S-124 | Figures in bank questions (stimulus figures, ADR-014) | running | S-122, S-123 | true |
 | S-125 | Exam profiles (the edital) and `/exam --profile` | pending | S-124 | true |
 | S-126 | Bank builder 1: exam PDF pages → draft questions | review | S-122 | true |
 | S-127 | Bank builder 2: `/bank build` (gabarito, padrão, skills) and `/concurso from-edital` | pending | S-126, S-125 | true |
