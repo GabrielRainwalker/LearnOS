@@ -229,6 +229,20 @@ export interface QuestionBankSummary {
   questionCount: number;
 }
 
+/** What `/bank show` counts; every field is derived without reading a key value. */
+export interface BankStats {
+  total: number;
+  byKind: Record<string, number>;
+  bySkill: Record<string, number>;
+  withoutKey: number;
+  withFigures: number;
+}
+
+interface ValidatedBank {
+  notice: BankNotice | undefined;
+  rubrics: Rubric[];
+}
+
 /**
  * A question as `getQuestion` and `listQuestions` return it: everything the
  * tutor or the simulation may know, and never the key (`question_keys`).
@@ -1062,7 +1076,8 @@ export class SqliteEvidenceStore {
 
   /**
    * Stores one imported question bank (S-103). The bank id must be new: a
-   * re-import is refused instead of replacing a bank that an exam may cite.
+   * re-import is refused instead of replacing a bank that an exam may cite;
+   * `replaceBank` is the explicit correction path (S-123).
    *
    * A `multiple_choice` or `short_answer` question needs a key, which is written
    * only to `question_keys`; a `discursive` one needs a rubric. An official
@@ -1070,65 +1085,85 @@ export class SqliteEvidenceStore {
    * their own bank and are labelled by the bank's origin.
    */
   addBank(bank: QuestionBankInput): QuestionBankSummary {
-    requireBankString(bank.bankId, "bankId");
-    assertBankOneOf(bank.origin, QUESTION_BANK_ORIGINS, "origin");
-    if (bank.board !== undefined) requireBankString(bank.board, "board");
-    if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
-      throw invalidBank("year must be a positive integer when present");
-    }
-    const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
-    const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
-
-    if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
-      throw invalidBank("a bank needs at least one question");
-    }
+    const validated = validateBankInput(bank);
     if (this.getBank(bank.bankId)) {
       throw new EvidenceError("bank_exists", `bank '${bank.bankId}' already exists`);
     }
-
-    const seen = new Set<string>();
     for (const question of bank.questions) {
-      validateBankQuestion(question, bank.origin, seen);
       if (this.getQuestion(question.questionId)) {
         throw new EvidenceError("question_exists", `question '${question.questionId}' already belongs to another bank`);
       }
     }
 
-    withTransaction(this.db, () => {
-      this.db
-        .prepare("INSERT INTO question_banks (bank_id, origin, board, year, notice_json) VALUES (?, ?, ?, ?, ?)")
-        .run(
-          bank.bankId,
-          bank.origin,
-          bank.board?.trim() ?? null,
-          bank.year ?? null,
-          notice === undefined ? null : JSON.stringify(notice),
-        );
+    withTransaction(this.db, () => this.insertBank(bank, validated));
+    return this.storedBank(bank.bankId);
+  }
 
-      const insertQuestion = this.db.prepare(
-        `INSERT INTO questions
-           (question_id, bank_id, kind, statement, options_json, rubric_id, skills_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      );
-      const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
-      for (const question of bank.questions) {
-        insertQuestion.run(
-          question.questionId,
-          bank.bankId,
-          question.kind,
-          question.statement,
-          question.options === undefined ? null : JSON.stringify(question.options),
-          question.rubricId?.trim() ?? null,
-          question.skills === undefined ? null : JSON.stringify(question.skills),
-        );
-        if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
+  /**
+   * Replaces the bank with the same id (S-123): remove and add happen in one
+   * transaction, so a validation error or a failed insert leaves the old bank
+   * untouched. A question id may be reused by the bank being replaced, but
+   * never by another bank.
+   */
+  replaceBank(bank: QuestionBankInput): QuestionBankSummary {
+    const validated = validateBankInput(bank);
+    for (const question of bank.questions) {
+      const existing = this.getQuestion(question.questionId);
+      if (existing !== null && existing.bankId !== bank.bankId) {
+        throw new EvidenceError("question_exists", `question '${question.questionId}' already belongs to another bank`);
       }
-      for (const rubric of rubrics) this.writeRubric(rubric);
-    });
+    }
 
-    const stored = this.getBank(bank.bankId);
-    if (!stored) throw invalidBank(`bank '${bank.bankId}' was not stored`);
-    return stored;
+    withTransaction(this.db, () => {
+      this.deleteBank(bank.bankId);
+      this.insertBank(bank, validated);
+    });
+    return this.storedBank(bank.bankId);
+  }
+
+  /**
+   * Removes a bank with its questions, keys and rubrics in one transaction
+   * (S-123). A rubric still referenced by another bank's question or notice
+   * stays: only what belongs to this bank is deleted. History rows are not
+   * touched; they carry their own copy of the skills and outcome.
+   */
+  removeBank(bankId: string): { questions: number } {
+    if (this.getBank(bankId) === null) return { questions: 0 };
+    return withTransaction(this.db, () => ({ questions: this.deleteBank(bankId) }));
+  }
+
+  /**
+   * Counts what `/bank show` prints (S-123). `byKind` and `bySkill` contain only
+   * the values the bank actually uses; `withoutKey` counts the questions with no
+   * row in `question_keys` (every discursive one). No key leaves this method.
+   */
+  bankStats(bankId: string): BankStats {
+    const questions = this.listQuestions(bankId);
+    const byKind: Record<string, number> = {};
+    const bySkill: Record<string, number> = {};
+    for (const question of questions) {
+      byKind[question.kind] = (byKind[question.kind] ?? 0) + 1;
+      for (const skill of new Set(question.skills ?? [])) {
+        bySkill[skill] = (bySkill[skill] ?? 0) + 1;
+      }
+    }
+
+    const withoutKeyRow = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n
+         FROM questions q LEFT JOIN question_keys k ON k.question_id = q.question_id
+         WHERE q.bank_id = ? AND k.question_id IS NULL`,
+      )
+      .get(bankId) as Row;
+
+    return {
+      total: questions.length,
+      byKind,
+      bySkill,
+      withoutKey: Number(withoutKeyRow["n"]),
+      // S-124 adds the question_figures link; until then no bank question has one.
+      withFigures: 0,
+    };
   }
 
   /** Metadata of one bank with its question count, or null. Never a key. */
@@ -1179,6 +1214,92 @@ export class SqliteEvidenceStore {
 
   close(): void {
     this.db.close();
+  }
+
+  /** Assumes an open transaction; `addBank` and `replaceBank` own the boundary. */
+  private insertBank(bank: QuestionBankInput, validated: ValidatedBank): void {
+    this.db
+      .prepare("INSERT INTO question_banks (bank_id, origin, board, year, notice_json) VALUES (?, ?, ?, ?, ?)")
+      .run(
+        bank.bankId,
+        bank.origin,
+        bank.board?.trim() ?? null,
+        bank.year ?? null,
+        validated.notice === undefined ? null : JSON.stringify(validated.notice),
+      );
+
+    const insertQuestion = this.db.prepare(
+      `INSERT INTO questions
+         (question_id, bank_id, kind, statement, options_json, rubric_id, skills_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insertKey = this.db.prepare("INSERT INTO question_keys (question_id, key) VALUES (?, ?)");
+    for (const question of bank.questions) {
+      insertQuestion.run(
+        question.questionId,
+        bank.bankId,
+        question.kind,
+        question.statement,
+        question.options === undefined ? null : JSON.stringify(question.options),
+        question.rubricId?.trim() ?? null,
+        question.skills === undefined ? null : JSON.stringify(question.skills),
+      );
+      if (question.key !== undefined) insertKey.run(question.questionId, question.key.trim());
+    }
+    for (const rubric of validated.rubrics) this.writeRubric(rubric);
+  }
+
+  /**
+   * Assumes an open transaction. Returns how many questions were deleted and
+   * removes the rubrics only this bank referenced.
+   */
+  private deleteBank(bankId: string): number {
+    const questions = this.db
+      .prepare("SELECT question_id, rubric_id FROM questions WHERE bank_id = ?")
+      .all(bankId) as Row[];
+    const bankRow = this.db.prepare("SELECT notice_json FROM question_banks WHERE bank_id = ?").get(bankId);
+
+    const rubricIds = new Set<string>();
+    for (const question of questions) {
+      const rubricId = question["rubric_id"];
+      if (typeof rubricId === "string" && rubricId !== "") rubricIds.add(rubricId);
+    }
+    const noticeJson = bankRow?.["notice_json"];
+    if (typeof noticeJson === "string") {
+      const notice = JSON.parse(noticeJson) as BankNotice;
+      for (const rubricId of notice.rubricIds ?? []) rubricIds.add(rubricId);
+    }
+
+    this.db
+      .prepare("DELETE FROM question_keys WHERE question_id IN (SELECT question_id FROM questions WHERE bank_id = ?)")
+      .run(bankId);
+    this.db.prepare("DELETE FROM questions WHERE bank_id = ?").run(bankId);
+    this.db.prepare("DELETE FROM question_banks WHERE bank_id = ?").run(bankId);
+
+    for (const rubricId of rubricIds) this.deleteRubricIfOrphan(rubricId);
+    return questions.length;
+  }
+
+  /** A rubric another bank still names or uses is not this bank's to delete. */
+  private deleteRubricIfOrphan(rubricId: string): void {
+    if (!this.hasRubricTable()) return;
+    const used = this.db.prepare("SELECT 1 FROM questions WHERE rubric_id = ? LIMIT 1").get(rubricId);
+    if (used !== undefined) return;
+
+    const notices = this.db
+      .prepare("SELECT notice_json FROM question_banks WHERE notice_json IS NOT NULL")
+      .all() as Row[];
+    for (const row of notices) {
+      const notice = JSON.parse(String(row["notice_json"])) as BankNotice;
+      if ((notice.rubricIds ?? []).includes(rubricId)) return;
+    }
+    this.db.prepare("DELETE FROM rubrics WHERE rubric_id = ?").run(rubricId);
+  }
+
+  private storedBank(bankId: string): QuestionBankSummary {
+    const stored = this.getBank(bankId);
+    if (!stored) throw invalidBank(`bank '${bankId}' was not stored`);
+    return stored;
   }
 
   private hydrateSynthesis(row: Row): SynthesisVersion {
@@ -1440,6 +1561,26 @@ function hydrateQuestion(row: Row): QuestionMeta {
     ...(rubricId === null || rubricId === undefined ? {} : { rubricId: String(rubricId) }),
     ...(skills === null || skills === undefined ? {} : { skills: JSON.parse(String(skills)) as string[] }),
   };
+}
+
+/** Field and cross-field rules shared by `addBank` and `replaceBank`; no DB read. */
+function validateBankInput(bank: QuestionBankInput): ValidatedBank {
+  requireBankString(bank.bankId, "bankId");
+  assertBankOneOf(bank.origin, QUESTION_BANK_ORIGINS, "origin");
+  if (bank.board !== undefined) requireBankString(bank.board, "board");
+  if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
+    throw invalidBank("year must be a positive integer when present");
+  }
+  const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
+  const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
+
+  if (!Array.isArray(bank.questions) || bank.questions.length === 0) {
+    throw invalidBank("a bank needs at least one question");
+  }
+
+  const seen = new Set<string>();
+  for (const question of bank.questions) validateBankQuestion(question, bank.origin, seen);
+  return { notice, rubrics };
 }
 
 function validateBankNotice(notice: BankNotice): BankNotice {
