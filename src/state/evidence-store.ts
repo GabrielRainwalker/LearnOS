@@ -636,6 +636,11 @@ export class SqliteEvidenceStore {
    */
   addAsset(input: FigureAssetInput): FigureAsset {
     this.validateAsset(input);
+    // S-136: an approval belongs to the bytes the learner looked at. Reusing an
+    // asset id for a different file drops the old approval instead of lending it
+    // to a figure nobody saw.
+    const previous = this.getAsset(input.assetId);
+    if (previous !== null && previous.sha256 !== input.sha256) this.revokeStimulus(input.assetId);
 
     this.db
       .prepare(
@@ -699,6 +704,69 @@ export class SqliteEvidenceStore {
             .all(sourceId)
     ) as Row[];
     return rows.map(hydrateAsset);
+  }
+
+  /**
+   * S-136 — records the learner's approval of one figure as a stimulus. Only a
+   * figure extracted from the source (original) or derived from one
+   * (reconstruction) may be approved; an `ai_generated_figure` is refused with
+   * `invalid_approval`, because it never carries the visual credential of the
+   * source (ADR-009). Re-approving an asset refreshes the moment and the note.
+   */
+  approveStimulus(assetId: string, note?: string): void {
+    const asset = this.getAsset(assetId);
+    if (!asset) {
+      throw new EvidenceError("unknown_asset", `asset '${assetId}' does not exist`);
+    }
+    if (asset.figureClass !== "original_source_figure" && asset.figureClass !== "reconstructed_figure") {
+      throw new EvidenceError(
+        "invalid_approval",
+        `asset '${assetId}' is ${asset.figureClass}; only an original or a reconstructed figure can be a stimulus`,
+      );
+    }
+    const trimmed = note?.trim();
+    if (note !== undefined && trimmed === "") {
+      throw new EvidenceError("invalid_approval", "note must be a non-empty string when present");
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO stimulus_approvals (asset_id, approved_at, note) VALUES (?, ?, ?)
+         ON CONFLICT(asset_id) DO UPDATE SET
+           approved_at = excluded.approved_at,
+           note = excluded.note`,
+      )
+      .run(assetId, new Date().toISOString(), trimmed ?? null);
+  }
+
+  /** S-136 — drops the learner's approval, if any. Revoking is idempotent. */
+  revokeStimulus(assetId: string): void {
+    this.db.prepare("DELETE FROM stimulus_approvals WHERE asset_id = ?").run(assetId);
+  }
+
+  /** S-136 — whether the learner approved this figure as a stimulus. */
+  isApprovedStimulus(assetId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM stimulus_approvals WHERE asset_id = ?").get(assetId) !== undefined;
+  }
+
+  /**
+   * S-136 — the source a figure came from: its own for an original, the
+   * original's for a reconstruction, and null for anything else (a generated
+   * figure or an unknown asset). A stimulus must come from the exercise's
+   * source, so the turn check compares this value with `Target.sourceIds`.
+   */
+  sourceOfAsset(assetId: string): string | null {
+    const seen = new Set<string>();
+    let current = this.getAsset(assetId);
+    while (current) {
+      if (current.figureClass === "original_source_figure") return current.sourceId ?? null;
+      if (current.figureClass !== "reconstructed_figure") return null;
+      const derivedFrom = current.derivedFrom;
+      if (!derivedFrom || seen.has(derivedFrom)) return null;
+      seen.add(derivedFrom);
+      current = this.getAsset(derivedFrom);
+    }
+    return null;
   }
 
   /**
@@ -1413,6 +1481,10 @@ export class SqliteEvidenceStore {
     this.db.prepare("DELETE FROM question_banks WHERE bank_id = ?").run(bankId);
     // S-124: the copied figures belonged to this bank; the command deletes the
     // files under figures/banks/<bankId>/, the store unlinks the assets.
+    // S-136: their approvals go with them, so a re-import cannot inherit one.
+    this.db
+      .prepare("DELETE FROM stimulus_approvals WHERE asset_id IN (SELECT asset_id FROM assets WHERE source_id = ?)")
+      .run(`bank:${bankId}`);
     this.db.prepare("DELETE FROM assets WHERE source_id = ?").run(`bank:${bankId}`);
 
     if (this.hasRubricTable() && candidates.size > 0) {

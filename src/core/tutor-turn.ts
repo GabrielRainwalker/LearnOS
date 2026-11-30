@@ -30,7 +30,19 @@ const PHASES: readonly Phase[] = [
   "Prerequisite",
 ];
 
-export type TurnValidation = { ok: true; turn: TutorTurn } | { ok: false; errors: readonly string[] };
+export type TurnValidation = { ok: true; turn: TutorTurnWithStimulus } | { ok: false; errors: readonly string[] };
+
+/**
+ * S-136 — a `TutorTurn` may name the one approved stimulus figure the current
+ * item needs (ADR-014 §4). The field lives outside `TutorTurn` itself (the
+ * harness keeps that interface minimal) but is part of a validated turn.
+ */
+export interface TutorTurnWithStimulus extends TutorTurn {
+  stimulusFigureId?: string;
+}
+
+/** Actions that put an item in front of the learner; only they may name a figure. */
+const ITEM_POSING_ACTIONS: readonly ActionKind[] = ["attempt", "retry", "hint", "vary", "select_model"];
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
@@ -63,6 +75,18 @@ export function validateTutorTurn(raw: unknown): TurnValidation {
   if (!(diagnosis === null || diagnosis === undefined || DIAGNOSES.includes(diagnosis as Diagnosis)))
     errors.push(`diagnosis must be null or one of ${DIAGNOSES.join("|")}`);
 
+  // S-136: a turn may name one approved stimulus figure, but only while it
+  // poses an item. Approval and source are checked at the runtime boundary,
+  // where the evidence store lives (see `stimulusFigureRefusal`).
+  const stimulusFigureId = raw["stimulusFigureId"];
+  if (stimulusFigureId !== undefined) {
+    if (typeof stimulusFigureId !== "string" || stimulusFigureId.trim().length === 0) {
+      errors.push("stimulusFigureId must be a non-empty string");
+    } else if (!ITEM_POSING_ACTIONS.includes(actionKind as ActionKind)) {
+      errors.push("stimulusFigureId is only allowed on a turn that poses an item");
+    }
+  }
+
   // No mastery fields exist on the schema. Their presence is a violation, not a feature.
   for (const forbidden of ["fluent", "mastery", "isTrue", "is_true", "score", "instructions"]) {
     if (forbidden in raw) errors.push(`field '${forbidden}' is not part of TutorTurn`);
@@ -78,7 +102,7 @@ export function validateTutorTurn(raw: unknown): TurnValidation {
 
   if (errors.length > 0) return { ok: false, errors };
 
-  const turn: TutorTurn = {
+  const turn: TutorTurnWithStimulus = {
     phase: phase as Phase,
     actionKind: actionKind as ActionKind,
     instruction: (instruction as string).trim(),
@@ -87,7 +111,32 @@ export function validateTutorTurn(raw: unknown): TurnValidation {
     diagnosis: (diagnosis ?? null) as Diagnosis | null,
   };
   if (typeof raw["internalNotes"] === "string") turn.internalNotes = raw["internalNotes"];
+  if (typeof stimulusFigureId === "string") turn.stimulusFigureId = stimulusFigureId.trim();
   return { ok: true, turn };
+}
+
+/**
+ * S-136 — the approval check for `stimulusFigureId`. Pure: the runtime reads
+ * the evidence store and passes the three facts. The figure must be approved by
+ * the learner and come from a source the exercise names (`Target.sourceIds`).
+ * Returns the log token `stimulus_not_approved` on refusal, or null when the
+ * figure may accompany the item.
+ */
+export interface StimulusFigureFacts {
+  stimulusFigureId: string;
+  /** `EvidenceStore.isApprovedStimulus(stimulusFigureId)`. */
+  approved: boolean;
+  /** `EvidenceStore.sourceOfAsset(stimulusFigureId)`. */
+  figureSourceId: string | null;
+  /** `Target.sourceIds`, empty when the exercise names no source. */
+  exerciseSourceIds: readonly string[];
+}
+
+export function stimulusFigureRefusal(facts: StimulusFigureFacts): "stimulus_not_approved" | null {
+  if (!facts.approved) return "stimulus_not_approved";
+  if (facts.figureSourceId === null) return "stimulus_not_approved";
+  if (!facts.exerciseSourceIds.includes(facts.figureSourceId)) return "stimulus_not_approved";
+  return null;
 }
 
 /**
