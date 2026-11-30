@@ -65,6 +65,8 @@ export interface BankFile {
   questions: BankQuestion[];
   /** Rubrics the discursive questions name (S-105), in S-99's schema. */
   rubrics?: Rubric[];
+  /** S-125: optional exam profile this bank belongs to; linked on import. */
+  profileId?: string;
 }
 
 /**
@@ -94,6 +96,7 @@ export function parseBankFile(json: string): { bank: BankFile; problems: string[
   const year = readYear(raw["year"], problems);
   const notice = readNotice(raw["notice"], problems);
   const rubrics = readRubrics(raw["rubrics"], bankOrigin, notice, problems);
+  const profileId = optionalString(raw["profileId"], "profileId", problems);
 
   const questions: BankQuestion[] = [];
   const seen = new Set<string>();
@@ -112,6 +115,7 @@ export function parseBankFile(json: string): { bank: BankFile; problems: string[
   if (year !== undefined) bank.year = year;
   if (notice !== undefined) bank.notice = notice;
   if (rubrics !== undefined) bank.rubrics = rubrics;
+  if (profileId !== undefined) bank.profileId = profileId;
   return { bank, problems };
 }
 

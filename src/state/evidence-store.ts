@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import type { ExamProfile } from "../core/exam.ts";
 import { parseRubric, type Rubric } from "../core/rubric.ts";
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
@@ -234,6 +235,8 @@ export interface QuestionBankInput {
   questions: BankQuestionInput[];
   /** Rubrics the discursive questions name (S-105); `official` needs an official notice. */
   rubrics?: Rubric[];
+  /** S-125: the exam profile this bank belongs to, when it was linked on import. */
+  profileId?: string;
 }
 
 /** A bank as listings see it: metadata and counts, never a key. */
@@ -244,6 +247,8 @@ export interface QuestionBankSummary {
   year?: number;
   notice?: BankNotice;
   questionCount: number;
+  /** S-125: the exam profile this bank is linked to, if any. */
+  profileId?: string;
 }
 
 /** Counts `/bank show` prints; never a key or a rubric descriptor. */
@@ -406,7 +411,7 @@ const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "
 const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
   FROM video_segments`;
 
-const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json,
+const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json, b.profile_id,
          COUNT(q.question_id) AS question_count
   FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.bank_id`;
 
@@ -1087,6 +1092,61 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-125 — stores one exam profile. The id must be new: a re-import is refused
+   * instead of silently replacing a profile a simulation may cite.
+   */
+  addProfile(profile: ExamProfile): ExamProfile {
+    validateProfile(profile);
+    if (this.getProfile(profile.profileId) !== null) {
+      throw new EvidenceError("profile_exists", `profile '${profile.profileId}' already exists`);
+    }
+    const now = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO exam_profiles (profile_id, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?)")
+      .run(profile.profileId, JSON.stringify(profile), now, now);
+    return profile;
+  }
+
+  /** S-125 — replaces (or inserts) a profile with the same `profileId`. */
+  replaceProfile(profile: ExamProfile): ExamProfile {
+    validateProfile(profile);
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO exam_profiles (profile_id, payload_json, created_at, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(profile_id) DO UPDATE SET
+           payload_json = excluded.payload_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(profile.profileId, JSON.stringify(profile), now, now);
+    return profile;
+  }
+
+  /** One exam profile, or null. */
+  getProfile(profileId: string): ExamProfile | null {
+    const row = this.db.prepare("SELECT payload_json FROM exam_profiles WHERE profile_id = ?").get(profileId);
+    return row ? (JSON.parse(String(row["payload_json"])) as ExamProfile) : null;
+  }
+
+  /** Every exam profile, ordered by id. */
+  listProfiles(): ExamProfile[] {
+    return (this.db.prepare("SELECT payload_json FROM exam_profiles ORDER BY profile_id").all() as Row[]).map(
+      (row) => JSON.parse(String(row["payload_json"])) as ExamProfile,
+    );
+  }
+
+  /** S-125 — links one bank to one profile; both must exist. */
+  linkBank(profileId: string, bankId: string): void {
+    if (this.getProfile(profileId) === null) {
+      throw new EvidenceError("unknown_profile", `profile '${profileId}' does not exist`);
+    }
+    if (this.getBank(bankId) === null) {
+      throw new EvidenceError("unknown_bank", `bank '${bankId}' does not exist`);
+    }
+    this.db.prepare("UPDATE question_banks SET profile_id = ? WHERE bank_id = ?").run(profileId, bankId);
+  }
+
+  /**
    * Stores one imported question bank (S-103). The bank id must be new: a
    * re-import is refused instead of replacing a bank that an exam may cite.
    *
@@ -1133,17 +1193,22 @@ export class SqliteEvidenceStore {
    * old rows are gone before the new ones are written.
    */
   replaceBank(bank: QuestionBankInput): QuestionBankSummary {
-    const validated = this.validateBankMeta(bank);
-    this.validateBankQuestions(bank);
+    const previous = this.getBank(bank.bankId);
+    const effective =
+      bank.profileId === undefined && previous?.profileId !== undefined
+        ? { ...bank, profileId: previous.profileId }
+        : bank;
+    const validated = this.validateBankMeta(effective);
+    this.validateBankQuestions(effective);
     const keepRubrics = new Set(validated.rubrics.map((rubric) => rubric.rubricId));
 
     withTransaction(this.db, () => {
-      this.deleteBankRows(bank.bankId, keepRubrics);
-      this.writeBank(bank, validated);
+      this.deleteBankRows(effective.bankId, keepRubrics);
+      this.writeBank(effective, validated);
     });
 
-    const stored = this.getBank(bank.bankId);
-    if (!stored) throw invalidBank(`bank '${bank.bankId}' was not stored`);
+    const stored = this.getBank(effective.bankId);
+    if (!stored) throw invalidBank(`bank '${effective.bankId}' was not stored`);
     return stored;
   }
 
@@ -1252,6 +1317,12 @@ export class SqliteEvidenceStore {
     if (bank.year !== undefined && (!Number.isInteger(bank.year) || bank.year <= 0 || bank.year > 9999)) {
       throw invalidBank("year must be a positive integer when present");
     }
+    if (bank.profileId !== undefined) {
+      requireBankString(bank.profileId, "profileId");
+      if (this.getProfile(bank.profileId) === null) {
+        throw new EvidenceError("unknown_profile", `profile '${bank.profileId}' does not exist`);
+      }
+    }
     const notice = bank.notice === undefined ? undefined : validateBankNotice(bank.notice);
     const rubrics = validateBankRubrics(bank.rubrics, bank.origin, notice);
 
@@ -1275,13 +1346,16 @@ export class SqliteEvidenceStore {
 
   private writeBank(bank: QuestionBankInput, validated: { notice?: BankNotice; rubrics: Rubric[] }): void {
     this.db
-      .prepare("INSERT INTO question_banks (bank_id, origin, board, year, notice_json) VALUES (?, ?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO question_banks (bank_id, origin, board, year, notice_json, profile_id) VALUES (?, ?, ?, ?, ?, ?)",
+      )
       .run(
         bank.bankId,
         bank.origin,
         bank.board?.trim() ?? null,
         bank.year ?? null,
         validated.notice === undefined ? null : JSON.stringify(validated.notice),
+        bank.profileId?.trim() ?? null,
       );
 
     const insertQuestion = this.db.prepare(
@@ -1617,6 +1691,7 @@ function hydrateQuestionBank(row: Row): QuestionBankSummary {
   const board = row["board"];
   const year = row["year"];
   const notice = row["notice_json"];
+  const profileId = row["profile_id"];
   return {
     bankId: String(row["bank_id"]),
     origin: String(row["origin"]) as QuestionBankOrigin,
@@ -1624,6 +1699,7 @@ function hydrateQuestionBank(row: Row): QuestionBankSummary {
     ...(year === null || year === undefined ? {} : { year: Number(year) }),
     ...(notice === null || notice === undefined ? {} : { notice: JSON.parse(String(notice)) as BankNotice }),
     questionCount: Number(row["question_count"]),
+    ...(profileId === null || profileId === undefined ? {} : { profileId: String(profileId) }),
   };
 }
 
@@ -1781,6 +1857,56 @@ function invalidBank(message: string): EvidenceError {
 
 function invalidRubric(message: string): EvidenceError {
   return new EvidenceError("invalid_rubric", message);
+}
+
+/** S-125 — the store refuses a profile the parser would have rejected. */
+function validateProfile(profile: ExamProfile): void {
+  requireBankString(profile.profileId, "profileId");
+  requireBankString(profile.title, "title");
+  requireBankString(profile.board, "board");
+  if (!Number.isInteger(profile.year) || profile.year <= 0 || profile.year > 9999) {
+    throw invalidProfile("year must be a positive integer");
+  }
+  if (profile.examDate !== undefined) requireBankString(profile.examDate, "examDate");
+  if (!Number.isInteger(profile.durationMinutes) || profile.durationMinutes <= 0) {
+    throw invalidProfile("durationMinutes must be a positive integer");
+  }
+  if (profile.optionsPerQuestion !== 4 && profile.optionsPerQuestion !== 5) {
+    throw invalidProfile("optionsPerQuestion must be 4 or 5");
+  }
+  if (!Array.isArray(profile.sections) || profile.sections.length === 0) {
+    throw invalidProfile("sections must be a non-empty array");
+  }
+  const seen = new Set<string>();
+  for (const section of profile.sections) {
+    requireBankString(section.id, "sections[].id");
+    if (seen.has(section.id)) throw invalidProfile(`section '${section.id}' appears twice in the same profile`);
+    seen.add(section.id);
+    requireBankString(section.label, "sections[].label");
+    assertProfileOneOf(section.kind, ["multiple_choice", "discursive"], "sections[].kind");
+    if (!Number.isInteger(section.count) || section.count <= 0) {
+      throw invalidProfile(`section '${section.id}' count must be a positive integer`);
+    }
+    if (section.skills !== undefined) requireBankStringArray(section.skills, "sections[].skills");
+  }
+  if (!Array.isArray(profile.knowledge)) throw invalidProfile("knowledge must be an array");
+  const skills = new Set<string>();
+  for (const item of profile.knowledge) {
+    requireBankString(item.skill, "knowledge[].skill");
+    if (skills.has(item.skill)) throw invalidProfile(`knowledge skill '${item.skill}' appears twice`);
+    skills.add(item.skill);
+    requireBankString(item.label, "knowledge[].label");
+    if (item.description !== undefined) requireBankString(item.description, "knowledge[].description");
+  }
+  if (profile.scoringNotes !== undefined) requireBankString(profile.scoringNotes, "scoringNotes");
+}
+
+function assertProfileOneOf<T extends string>(value: T, allowed: readonly T[], field: string): void {
+  if (!allowed.includes(value)) throw invalidProfile(`${field} must be one of: ${allowed.join(", ")}`);
+}
+
+function invalidProfile(message: string): EvidenceError {
+  return new EvidenceError("invalid_profile", message);
 }
 
 function normalizeAnswer(value: string): string {

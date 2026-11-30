@@ -15,10 +15,12 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Harness, HarnessError } from "../../../../src/core/controller.ts";
 import {
   buildExamResult,
+  drawProfileExam,
   drawQuestions,
   type ExamAnswer,
   type ExamItemInput,
   type ExamParameters,
+  type ExamProfile,
   type QuestionMeta as ExamQuestionMeta,
   type ExamResult,
   examProgressText,
@@ -43,6 +45,7 @@ const DEFAULT_MINUTES = 30;
 const ANSWER_RECORDED = "[resposta registrada]";
 const USAGE =
   "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] — " +
+  "/exam --profile <perfil> [--min <minutos>] monta o simulado no formato do edital — " +
   "/exam durante o simulado mostra o progresso; /exam submit entrega; /exam regrade [<examId>|last] " +
   "corrige as discursivas pendentes; /exam history [--bank <id>] [--n 20] lista os simulados; " +
   "/exam report <examId|prefix|last> repete um relatório.";
@@ -51,15 +54,18 @@ type ExamKind = "multiple_choice" | "discursive";
 
 interface ParsedExam {
   bankId: string | null;
+  profileId: string | null;
   n: number;
   minutes: number;
+  minutesGiven: boolean;
   skills: string[] | null;
   kind: ExamKind | undefined;
 }
 
 interface ExamView {
   parameters: ExamParameters;
-  bank: QuestionBankSummary;
+  bank: QuestionBankSummary | null;
+  profile: ExamProfile | null;
   questions: QuestionMeta[];
 }
 
@@ -117,6 +123,10 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         const parsed = parseExamArgs(raw);
+        if (parsed.profileId !== null) {
+          startProfileExam(rt, ctx, parsed);
+          return;
+        }
         if (parsed.bankId === null) {
           ctx.ui.notify(USAGE, "error");
           return;
@@ -134,8 +144,10 @@ function parseExamArgs(args: string): ParsedExam {
   const tokens = args.split(/\s+/).filter((token) => token !== "");
   const words: string[] = [];
   let bankId: string | null = null;
+  let profileId: string | null = null;
   let n = DEFAULT_N;
   let minutes = DEFAULT_MINUTES;
+  let minutesGiven = false;
   let skills: string[] | null = null;
   let kind: ExamKind | undefined;
 
@@ -147,6 +159,7 @@ function parseExamArgs(args: string): ParsedExam {
     }
     if (token === "--min") {
       minutes = positiveNumber(tokens[++index], "--min");
+      minutesGiven = true;
       continue;
     }
     if (token === "--skills") {
@@ -164,12 +177,17 @@ function parseExamArgs(args: string): ParsedExam {
       bankId = (tokens[++index] ?? "").trim();
       continue;
     }
+    if (token === "--profile") {
+      profileId = (tokens[++index] ?? "").trim();
+      continue;
+    }
     words.push(token);
   }
 
   if (bankId === null && words.length > 0) bankId = words.join(" ");
   if (bankId === "") bankId = null;
-  return { bankId, n, minutes, skills, kind };
+  if (profileId === "") profileId = null;
+  return { bankId, profileId, n, minutes, minutesGiven, skills, kind };
 }
 
 /** `objetiva` draws only multiple choice, `discursiva` only discursive; `todas` is the default. */
@@ -267,6 +285,126 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
       (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
     "info",
   );
+}
+
+/**
+ * S-125 — `/exam --profile <id>`: one simulation in the edital's official
+ * format. Each section draws from the linked banks; shortfalls are warnings,
+ * not failures, so a lean bank still starts a simulation.
+ */
+function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedExam): void {
+  const profileId = parsed.profileId;
+  if (profileId === null) return;
+  const profile = rt.evidence.getProfile(profileId);
+  if (profile === null) {
+    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    return;
+  }
+
+  const active = rt.session;
+  if (active && active.harness.snapshot().mode === "exam_simulation") {
+    const snapshot = active.harness.snapshot();
+    if (snapshot.submittedAt === null) {
+      ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit para entregar.", "error");
+      return;
+    }
+  }
+
+  const linked = rt.evidence.listBanks().filter((bank) => bank.profileId === profileId);
+  if (linked.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: o perfil '${profileId}' não tem bancos ligados. Use /concurso link <perfil> <banco>.`,
+      "error",
+    );
+    return;
+  }
+
+  const all = linked.flatMap((bank) => rt.evidence.listQuestions(bank.bankId));
+  const allowGenerated = linked.some((bank) => bank.origin === "ai_generated");
+  const seed = Date.now();
+  const drawn = drawProfileExam(profile, all, seed, { allowGenerated });
+  if (drawn.questionIds.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: os bancos ligados ao perfil '${profileId}' não têm questões compatíveis com o formato.`,
+      "error",
+    );
+    return;
+  }
+
+  const minutes = parsed.minutesGiven ? parsed.minutes : profile.durationMinutes;
+  const sections = sectionByQuestion(profile, drawn.questionIds, drawn.shortfalls);
+  const warnings = shortfallWarnings(profile, drawn.shortfalls);
+  const startedAt = new Date().toISOString();
+  const deadlineAt = new Date(startedAt).getTime() + minutes * 60_000;
+  const target: Target = {
+    targetId: `exam:profile:${profileId}:${seed}`,
+    statement: `${profile.title} — ${drawn.questionIds.length} questão(ões) · ${minutes} min`,
+    domainId: examSimulationPack.id,
+    domainVersion: examSimulationPack.version,
+    retention: "descartar",
+    requiredSlots: [],
+    hiddenCues: [],
+    publicParameters: {
+      bankId: `profile:${profileId}`,
+      seed,
+      n: drawn.questionIds.length,
+      allowGenerated,
+      startedAt,
+      profileId,
+      questionIds: drawn.questionIds,
+      sections,
+    },
+  };
+
+  const sessionId = `exam-${seed.toString(36)}`;
+  const harness = Harness.begin(examSimulationPack, rt.store, sessionId, target, undefined, {
+    mode: "exam_simulation",
+    deadlineAt: new Date(deadlineAt).toISOString(),
+  });
+  rt.session = { harness, target };
+  wiredExams.add(harness);
+
+  ensureHooks(rt);
+  armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
+  rt.refreshUi(ctx);
+  const first = rt.evidence.getQuestion(drawn.questionIds[0] ?? "");
+  const lines = [
+    `Learning_OS: ${profile.title} · ${drawn.questionIds.length} questão(ões) · ${minutes} min.`,
+    ...warnings,
+  ];
+  if (first !== null) lines.push(promptWithFigures(rt, first, 0, drawn.questionIds.length));
+  ctx.ui.notify(lines.join("\n"), warnings.length === 0 ? "info" : "error");
+}
+
+/** The drawn items are contiguous per section in profile order (S-125). */
+function sectionByQuestion(
+  profile: ExamProfile,
+  questionIds: readonly string[],
+  shortfalls: readonly { sectionId: string; missing: number }[],
+): Record<string, string> {
+  const byQuestion: Record<string, string> = {};
+  let offset = 0;
+  for (const section of profile.sections) {
+    const missing = shortfalls.find((shortfall) => shortfall.sectionId === section.id)?.missing ?? 0;
+    const count = Math.max(0, section.count - missing);
+    for (let index = 0; index < count; index++) {
+      const questionId = questionIds[offset++];
+      if (questionId !== undefined) byQuestion[questionId] = section.id;
+    }
+  }
+  return byQuestion;
+}
+
+function shortfallWarnings(
+  profile: ExamProfile,
+  shortfalls: readonly { sectionId: string; missing: number }[],
+): string[] {
+  return shortfalls.map((shortfall) => {
+    const section = profile.sections.find((item) => item.id === shortfall.sectionId);
+    const label = section?.label ?? shortfall.sectionId;
+    const noun = section?.kind === "discursive" ? "discursivas" : "objetivas";
+    return `Learning_OS: atenção — seção ${label}: faltam ${shortfall.missing} ${noun} nos bancos ligados.`;
+  });
 }
 
 /**
@@ -597,7 +735,8 @@ async function buildReport(
       result: null,
     };
   }
-  const { bank, parameters, questions } = view;
+  const { bank, parameters, questions, profile } = view;
+  const sectionOf = (questionId: string): string | null => parameters.sections?.[questionId] ?? null;
   const answers: ExamAnswer[] = [];
   const items: ExamItemInput[] = [];
   const rows: string[] = [];
@@ -611,7 +750,13 @@ async function buildReport(
     const attempt = snapshot.attempts[index];
     if (attempt === undefined) {
       unanswered += 1;
-      items.push({ questionId: question.questionId, kind: question.kind, skills: question.skills, answer: null });
+      items.push({
+        questionId: question.questionId,
+        kind: question.kind,
+        skills: question.skills,
+        answer: null,
+        section: sectionOf(question.questionId),
+      });
       rows.push(`${index + 1}. ${question.questionId} · não respondida`);
       continue;
     }
@@ -641,6 +786,7 @@ async function buildReport(
         answeredAt: attempt.createdAt,
         rubricScore: grade.score,
         rubricMax: grade.max,
+        section: sectionOf(question.questionId),
       });
       gradeLines.push(...grade.message.split("\n").map((line) => `    ${line}`));
     } else {
@@ -654,6 +800,7 @@ async function buildReport(
         ok,
         answeredAt: attempt.createdAt,
         ...(question.kind === "multiple_choice" ? { optionCount: (question.options ?? []).length } : {}),
+        section: sectionOf(question.questionId),
       });
       status = ok ? "acerto ✓" : "erro ✗";
     }
@@ -668,7 +815,7 @@ async function buildReport(
   const submittedAt = Date.parse(submittedAtIso);
   const totalElapsed = (Number.isFinite(submittedAt) ? submittedAt : Date.now()) - Date.parse(parameters.startedAt);
   const text = [
-    `Learning_OS: resultado do simulado — ${examTitle(bank)}`,
+    `Learning_OS: resultado do simulado — ${examTitle(bank, profile)}`,
     ...rows,
     ...gradeLines,
     `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
@@ -678,7 +825,7 @@ async function buildReport(
   const result = buildExamResult({
     examId: snapshot.sessionId,
     bankId: parameters.bankId,
-    profileId: null,
+    profileId: parameters.profileId ?? null,
     startedAt: parameters.startedAt,
     submittedAt: submittedAtIso,
     minutes: examMinutes(parameters.startedAt, snapshot.deadlineAt),
@@ -779,6 +926,18 @@ function examView(rt: LearningOsRuntime): ExamView | null {
   if (!session) return null;
   const parameters = readExamParameters(session.target.publicParameters);
   if (parameters === null) return null;
+
+  // S-125: a profile exam carries its exact draw, so the same items come back
+  // even if a linked bank is replaced while the simulation is open.
+  if (parameters.profileId !== undefined && parameters.questionIds !== undefined) {
+    const profile = rt.evidence.getProfile(parameters.profileId);
+    const questions = parameters.questionIds.flatMap((questionId) => {
+      const question = rt.evidence.getQuestion(questionId);
+      return question === null ? [] : [question];
+    });
+    return { parameters, bank: null, profile, questions };
+  }
+
   const bank = rt.evidence.getBank(parameters.bankId);
   if (bank === null) return null;
   const all = rt.evidence.listQuestions(parameters.bankId);
@@ -793,7 +952,7 @@ function examView(rt: LearningOsRuntime): ExamView | null {
     const question = byId.get(questionId);
     return question === undefined ? [] : [question];
   });
-  return { parameters, bank, questions };
+  return { parameters, bank, profile: null, questions };
 }
 
 /**
@@ -959,7 +1118,11 @@ function deadlinePassed(snapshot: ExerciseState): boolean {
   return Number.isFinite(deadline) && Date.now() > deadline;
 }
 
-function examTitle(bank: QuestionBankSummary): string {
+function examTitle(bank: QuestionBankSummary | null, profile?: ExamProfile | null): string {
+  if (profile !== null && profile !== undefined) {
+    return `${profile.title} · ${profile.board} ${profile.year}`;
+  }
+  if (bank === null) return "simulado";
   const origin = bank.origin === "official" ? "simulado oficial" : "simulado gerado por IA";
   const board = bank.board === undefined ? "banca não informada" : bank.board;
   const year = bank.year === undefined ? "" : ` ${bank.year}`;

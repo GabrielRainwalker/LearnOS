@@ -162,8 +162,18 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     return;
   }
 
+  // S-125: a bank may name the exam profile it belongs to; the link is refused
+  // before anything is stored when the profile does not exist.
+  const profileId = plan.bank.profileId;
+  if (profileId !== undefined && rt.evidence.getProfile(profileId) === null) {
+    ctx.ui.notify(`Learning_OS: banco recusado — o perfil '${profileId}' não existe. Use /concurso add.`, "error");
+    return;
+  }
+
   try {
     const stored = replace ? rt.evidence.replaceBank(plan.bank) : rt.evidence.addBank(plan.bank);
+    // S-125: the optional top-level `profileId` links the bank on import.
+    if (profileId !== undefined) rt.evidence.linkBank(profileId, stored.bankId);
     if (plan.source !== null) {
       // Replace has already unlinked the old assets; the new ones are registered
       // and their copies written only after the bank itself is accepted.
@@ -335,20 +345,18 @@ function showBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, bankId: s
 
   const stats = rt.evidence.bankStats(bankId);
   const questions = rt.evidence.listQuestions(bankId);
+  const profile = bank.profileId === undefined ? null : rt.evidence.getProfile(bank.profileId);
+  // S-125: a linked bank shows its skills through the profile's labels.
+  const skillLabel = (skill: string): string => profile?.knowledge.find((item) => item.skill === skill)?.label ?? skill;
   const lines = [
     formatBankLine(bank),
     `Total: ${stats.total} · sem gabarito: ${stats.withoutKey} · com figuras: ${stats.withFigures}`,
   ];
+  if (bank.profileId !== undefined) lines.push(`Perfil: ${bank.profileId}`);
   lines.push(`Por tipo: ${formatCounts(stats.byKind, kindOrder, (kind) => KIND_LABELS[kind as QuestionKind] ?? kind)}`);
-  lines.push(
-    `Por habilidade: ${formatCounts(
-      stats.bySkill,
-      (skill) => skill,
-      (skill) => skill,
-    )}`,
-  );
+  lines.push(`Por habilidade: ${formatCounts(stats.bySkill, (skill) => skill, skillLabel)}`);
   for (const question of questions) {
-    const skills = (question.skills ?? []).join(", ") || "—";
+    const skills = (question.skills ?? []).map(skillLabel).join(", ") || "—";
     lines.push(
       `${question.questionId} · ${KIND_LABELS[question.kind]} · ${skills} · ${truncate(question.statement, 60)}`,
     );
