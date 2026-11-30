@@ -15,6 +15,7 @@ import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import { getPack } from "../../src/packs/registry.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { restoreExam } from "./commands/adaptive/exam.ts";
 import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
@@ -269,6 +270,8 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.on("session_start", async (_event, ctx) => {
     // A restart must not leave yesterday's temporary copies behind.
     cleanupExports(rt.paths.figuresDir);
+    // S-121: an interrupted simulation comes back before the generic notice.
+    if (restoreExam(rt, ctx) !== "none") return;
     refreshUi(rt, ctx);
     if (rt.session) return;
     const latest = rt.store.listExercises(1)[0];
