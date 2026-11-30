@@ -35,7 +35,7 @@ export interface ExamScore {
 export interface ExamItemInput {
   questionId: string;
   kind: "multiple_choice" | "short_answer" | "discursive";
-  skills?: string[];
+  skills?: string[] | undefined;
   /** Null or absent when the learner left the question unanswered. */
   answer?: string | null;
   /** Objective verdict; ignored for a discursive item. */
