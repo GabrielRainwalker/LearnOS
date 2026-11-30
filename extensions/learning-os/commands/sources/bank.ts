@@ -33,6 +33,7 @@ import {
   type QuestionKind,
   type SourceInput,
 } from "../../../../src/state/evidence-store.ts";
+import { runBankBuild } from "../../bank-build.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
@@ -40,6 +41,7 @@ export const BANK_COMMAND = "bank";
 
 const USAGE =
   "Uso: /bank import <arquivo.json> [--replace] — /bank show <id> — /bank remove <id> — " +
+  "/bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] — " +
   "ou /bank para listar os bancos importados.";
 
 const KIND_LABELS: Record<QuestionKind, string> = {
@@ -52,7 +54,8 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("bank", {
     description:
       "Importa um banco de questões de um arquivo JSON (banca, ano, edital e gabarito à parte), " +
-      "mostra ou remove um banco importado e lista os bancos com origem, banca, ano e número de questões.",
+      "constrói um banco a partir dos PDFs de uma prova, mostra ou remove um banco importado e lista " +
+      "os bancos com origem, banca, ano e número de questões.",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -68,6 +71,10 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         importBank(rt, ctx, parsed.path, parsed.replace);
+        return;
+      }
+      if (subcommand === "build") {
+        await runBankBuild(rt, ctx, rest);
         return;
       }
       if (subcommand === "show") {
