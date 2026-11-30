@@ -31,8 +31,8 @@ export function visibilityForPhase(phase: Phase): SourceVisibility {
 
 /**
  * What `figureVisible` needs: the phase rule, the current question and the
- * figures linked to it (ADR-014 §2). `approvedStimulus` belongs to S-136; until
- * then every caller passes false.
+ * figures linked to it (ADR-014 §2). `approvedStimulus` is S-136: the learner
+ * approved *this* asset as a stimulus (ADR-014 §4).
  */
 export interface FigureVisibilityInput {
   phase: Phase;
@@ -42,7 +42,7 @@ export interface FigureVisibilityInput {
   currentQuestionId: string | null;
   /** Figures linked to `currentQuestionId`, in display order. */
   questionFigureIds: readonly string[];
-  /** S-136: the learner approved this figure as a stimulus. Always false until then. */
+  /** S-136: the learner approved this figure as a stimulus. */
   approvedStimulus: boolean;
 }
 
@@ -55,6 +55,12 @@ export interface FigureVisibilityInput {
  * only the figures linked to the question in front of the learner are visible;
  * a figure of another question of the same bank stays hidden (ADR-014 §2). The
  * source text itself is never affected.
+ *
+ * S-136 adds one exception for a book exercise: while the phase hides the
+ * source, the figure the current item names stays visible when the learner
+ * approved it as a stimulus (ADR-014 §4). The figure must be both approved and
+ * named by the current item; an approved figure of another item stays hidden,
+ * exactly like every unapproved one.
  */
 export function figureVisible(input: FigureVisibilityInput): boolean {
   const phaseVisible = visibilityForPhase(input.phase) === "visible";
@@ -63,6 +69,11 @@ export function figureVisible(input: FigureVisibilityInput): boolean {
   // question and the phase rule decides again.
   if (input.mode === "exam_simulation" && input.currentQuestionId !== null) {
     return input.questionFigureIds.includes(input.assetId);
+  }
+  // S-136: the approved stimulus figure named by the current item is part of
+  // the question, so the closed phase doesn't hide it.
+  if (!phaseVisible && input.approvedStimulus && input.questionFigureIds.includes(input.assetId)) {
+    return true;
   }
   return phaseVisible;
 }
