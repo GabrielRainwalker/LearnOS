@@ -115,7 +115,7 @@
 | S-119 | Exam results are stored; `/exam history` and `/exam report <id>` | done | — | true |
 | S-120 | `/progress` shows simulation performance per skill and per bank | done | S-119 | true |
 | S-121 | An interrupted simulation resumes after a restart | done | S-119 | true |
-| S-122 | `/exam` options: kind filter, tolerant letter answers, regrade, default helper model | pending | S-121 | true |
+| S-122 | `/exam` options: kind filter, tolerant letter answers, regrade, default helper model | running | S-121 | true |
 | S-123 | Bank management: `/bank show`, `/bank remove`, `/bank import --replace` | blocked | — | true |
 | S-124 | Figures in bank questions (stimulus figures, ADR-014) | pending | S-122, S-123 | true |
 | S-125 | Exam profiles (the edital) and `/exam --profile` | pending | S-124 | true |
