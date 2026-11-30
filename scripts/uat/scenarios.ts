@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H11) keeps the
+ * invents a second assertion language. A `human` item (H1–H12) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H11. */
+  /** H1–H12. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H11 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H12 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The eleven human items of the UAT report, scored 1–5. */
+/** The twelve human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -84,6 +84,12 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H11",
     title: "Um dia de estudo pela UI web, visualizador fechando com a fonte e scanner com a HP PSC 1510",
+    requiresLive: true,
+  },
+  {
+    id: "H12",
+    title:
+      "Banco montado com /bank build de uma prova real, simulado pelo site com figura, histórico em Provas › Simulados, troca de modelo e chave em Configuração, retomada após fechar o terminal",
     requiresLive: true,
   },
 ];
@@ -756,6 +762,47 @@ export const SCENARIOS: readonly UatScenario[] = [
       "web day: open with token, /study via input, viewer visible, /close hides it and returns 403, attempt recorded through Pi",
     ],
     human: "H11",
+  },
+  // S-135 — V3.1 checklist, section 21. The S-121, S-122, S-127, S-129, S-134
+  // and S-136 proofs live next to their commands; `uat:auto` runs only
+  // `tests/runtime` and `tests/uat`, so the whole V3.1 flow is re-asserted in
+  // `tests/uat/v3-1.test.ts` under the exact names of this spec. The model is
+  // scripted and the fixtures are the S-125 profile, the S-126 page texts and
+  // the S-127 gabarito. H12 stays human.
+  {
+    id: "21.1",
+    title: "21.1 Simulado interrompido retoma após reiniciar e o resultado chega ao histórico e ao /progress",
+    tests: ["21.1 an interrupted simulation resumes and its result reaches history and progress"],
+  },
+  {
+    id: "21.2",
+    title: "21.2 /exam regrade corrige uma discursiva pendente com o modelo padrão",
+    tests: ["21.2 regrade grades a pending discursive answer"],
+  },
+  {
+    id: "21.3",
+    title: "21.3 /bank build tira as chaves só do gabarito e /bank show não as expõe",
+    tests: ["21.3 a built bank takes keys only from the gabarito and exposes none"],
+  },
+  {
+    id: "21.4",
+    title: "21.4 /exam --profile desenha por seção e reporta o que falta",
+    tests: ["21.4 a profile simulation follows the edital sections"],
+  },
+  {
+    id: "21.5",
+    title: "21.5 Durante o simulado a web só serve as figuras da questão atual e recusa o navegador de bancos",
+    tests: ["21.5 no web route shows another question's figure during a simulation"],
+  },
+  {
+    id: "21.6",
+    title: "21.6 Uma chave salva pela Configuração aparece só no auth.json",
+    tests: ["21.6 an API key never leaves auth.json"],
+  },
+  {
+    id: "21.7",
+    title: "21.7 Só a figura do livro aprovada como estímulo aparece com a fonte fechada",
+    tests: ["21.7 only an approved book figure is visible with the source closed"],
   },
   {
     id: "X.cmd",
