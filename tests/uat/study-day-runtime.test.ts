@@ -195,7 +195,7 @@ function answerFor(parameters: Readonly<Record<string, unknown>>): string {
 async function waitForFile(path: string, timeoutMs = 3000): Promise<string | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (existsSync(path)) return readFileSync(path, "utf8");
+    if (existsSync(path) && readFileSync(path, "utf8") !== "") return readFileSync(path, "utf8");
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   return null;
