@@ -22,13 +22,14 @@ import {
   type QuestionMeta as ExamQuestionMeta,
   type ExamResult,
   examProgressText,
+  examRemainingMs,
   formatExamClock,
   readExamParameters,
   scoreExam,
 } from "../../../../src/core/exam.ts";
-import type { DomainPack } from "../../../../src/core/pack.ts";
 import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import type { ExerciseState, Target } from "../../../../src/core/types.ts";
+import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import type { QuestionBankSummary, QuestionMeta } from "../../../../src/state/evidence-store.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
@@ -42,31 +43,6 @@ const USAGE =
   "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] — /exam durante o simulado mostra o progresso; " +
   "/exam submit entrega; /exam history [--bank <id>] [--n 20] lista os simulados; " +
   "/exam report <examId|prefix|last> repete um relatório.";
-
-/**
- * The exam is not a domain exercise: this pack only lets the harness record the
- * raw answer as an attempt. Correctness is decided later, with the bank key.
- */
-const examPack: DomainPack = {
-  id: "exam.simulation",
-  version: "1.0.0",
-  label: "Simulado cronometrado",
-  parseSubmission(raw: string) {
-    return { production: raw, values: { answer: raw }, formatError: null };
-  },
-  verify() {
-    return { ok: false, fields: [], failedFields: [] };
-  },
-  defaultSlots() {
-    return [];
-  },
-  canonicalInstruction() {
-    return "Registre a resposta da questão atual.";
-  },
-  varyItem(base) {
-    return { publicParameters: { ...base }, summary: "" };
-  },
-};
 
 interface ParsedExam {
   bankId: string | null;
@@ -85,8 +61,22 @@ type InputResult = { action: "handled" } | { action: "transform"; text: string }
 
 const registeredHooks = new WeakSet<LearningOsRuntime>();
 const deadlineTimers = new WeakMap<LearningOsRuntime, ReturnType<typeof setTimeout>>();
+/** A harness whose hooks and deadline this runtime already owns. */
+const wiredExams = new WeakSet<Harness>();
 
 export function register(rt: LearningOsRuntime): void {
+  // `/study-resume` reattaches an exercise and then calls `rt.refreshUi`; wrapping
+  // the refresh lets the exam restore its hooks, clock and question there without
+  // editing that command (S-121).
+  const refresh = rt.refreshUi;
+  rt.refreshUi = (ctx) => {
+    refresh(ctx);
+    // Only an attached session can be a resume here. A null session belongs to
+    // `/explore` or `/profile`, which detach on purpose; `session_start` and a
+    // bare `/exam` restore from the store themselves.
+    if (rt.session !== null) restoreExam(rt, ctx);
+  };
+
   rt.pi.registerCommand("exam", {
     description:
       "Inicia um simulado cronometrado a partir de um banco de questões (sem dica nem diagnóstico até a entrega) " +
@@ -109,6 +99,9 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         if (raw === "") {
+          // A bare `/exam` after a restart rebuilds the interrupted simulation
+          // before falling back to progress/report.
+          if (restoreExam(rt, ctx) !== "none") return;
           await showProgressOrReport(rt, ctx);
           return;
         }
@@ -216,8 +209,8 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const target: Target = {
     targetId: `exam:${bankId}:${seed}`,
     statement: `${examTitle(bank)} — ${drawn.length} questão(ões) · ${parsed.minutes} min`,
-    domainId: examPack.id,
-    domainVersion: examPack.version,
+    domainId: examSimulationPack.id,
+    domainVersion: examSimulationPack.version,
     retention: "descartar",
     requiredSlots: [],
     hiddenCues: [],
@@ -232,11 +225,12 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   };
 
   const sessionId = `exam-${seed.toString(36)}`;
-  const harness = Harness.begin(examPack, rt.store, sessionId, target, undefined, {
+  const harness = Harness.begin(examSimulationPack, rt.store, sessionId, target, undefined, {
     mode: "exam_simulation",
     deadlineAt: new Date(deadlineAt).toISOString(),
   });
   rt.session = { harness, target };
+  wiredExams.add(harness);
 
   ensureHooks(rt);
   armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
@@ -247,6 +241,84 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
       (first === undefined ? "" : `\n${questionPrompt(first, 0, drawn.length)}`),
     "info",
   );
+}
+
+/**
+ * S-121 — reattach the interrupted simulation after a restart.
+ *
+ * The stored target carries the bank, the seed and the start time, so the same
+ * questions come back (S-104). The harness owns the attempts and the deadline;
+ * this module re-installs the answer-capture hooks, the clock and — when the
+ * deadline passed while Pi was closed — hands the simulation in with
+ * `submittedAt` set to that deadline, so the result stored by S-119 keeps the
+ * real closing time.
+ */
+export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none" | "resumed" | "submitted" {
+  const session = examSessionToRestore(rt);
+  if (session === null) return "none";
+  const snapshot = session.harness.snapshot();
+  if (snapshot.submittedAt !== null) return "none";
+
+  rt.session = session;
+  const harness = session.harness;
+  // The refresh wrapper calls this function; marking before any refresh keeps
+  // that second call a no-op.
+  if (wiredExams.has(harness)) return "none";
+  wiredExams.add(harness);
+  ensureHooks(rt);
+
+  if (deadlinePassed(snapshot)) {
+    clearDeadline(rt);
+    const deadline = snapshot.deadlineAt;
+    harness.submitExam(deadline === null || deadline === undefined ? undefined : new Date(deadline));
+    ctx.ui.notify("Learning_OS: o tempo do simulado esgotou enquanto o Pi estava fechado — simulado entregue.", "info");
+    void showReport(rt, ctx);
+    rt.refreshUi(ctx);
+    return "submitted";
+  }
+
+  if (snapshot.deadlineAt !== null && snapshot.deadlineAt !== undefined) {
+    armDeadline(rt, ctx, snapshot.deadlineAt);
+  }
+  rt.refreshUi(ctx);
+  notifyResumed(rt, ctx, snapshot);
+  return "resumed";
+}
+
+/**
+ * The exam to rebuild: the attached one when it is a simulation, otherwise the
+ * newest stored exercise when it is one. A new Pi process starts with no
+ * `rt.session`, so the store is the only way back (invariant 6).
+ */
+function examSessionToRestore(rt: LearningOsRuntime): { harness: Harness; target: Target } | null {
+  if (rt.session !== null) {
+    return rt.session.harness.snapshot().mode === "exam_simulation" ? rt.session : null;
+  }
+  const latest = rt.store.listExercises(1)[0];
+  if (!latest || latest.domainId !== examSimulationPack.id) return null;
+  const stored = rt.store.load(latest.sessionId);
+  if (stored === null || (stored.mode ?? "study") !== "exam_simulation") return null;
+  const harness = Harness.resume(examSimulationPack, rt.store, latest.sessionId);
+  return { harness, target: stored.target };
+}
+
+/** `simulado retomado: q <i>/<n> · <mm:ss> restantes`, then the current question. */
+function notifyResumed(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: ExerciseState): void {
+  const parameters = readExamParameters(snapshot.target.publicParameters);
+  const view = examView(rt);
+  const total = view?.questions.length ?? parameters?.n ?? 0;
+  const answered = snapshot.attempts.length;
+  const index = Math.min(answered + 1, total);
+  const clock = formatExamClock(examRemainingMs(snapshot.deadlineAt));
+  const line = `simulado retomado: q ${index}/${total} · ${clock} restantes`;
+  const current = view?.questions[answered];
+  if (current !== undefined) {
+    ctx.ui.notify(`Learning_OS: ${line}\n${questionPrompt(current, answered, total)}`, "info");
+    return;
+  }
+  const tail =
+    total > 0 && answered >= total ? "\nTodas as questões respondidas — /exam submit para ver o resultado." : "";
+  ctx.ui.notify(`Learning_OS: ${line}${tail}`, "info");
 }
 
 async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
