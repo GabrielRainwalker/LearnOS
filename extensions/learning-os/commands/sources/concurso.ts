@@ -15,14 +15,15 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { ExamProfile, ExamProfileSection } from "../../../../src/core/exam.ts";
 import { parseProfileFile } from "../../../../src/ingestion/exam-profile.ts";
 import { EvidenceError, type QuestionBankSummary } from "../../../../src/state/evidence-store.ts";
+import { runFromEdital } from "../../bank-build.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
 export const CONCURSO_COMMAND = "concurso";
 
 const USAGE =
-  "Uso: /concurso add <arquivo.json> [--replace] — /concurso list — /concurso show <id> — " +
-  "/concurso link <perfil> <banco>.";
+  "Uso: /concurso add <arquivo.json> [--replace] — /concurso from-edital <pdf> [--id <perfil>] — " +
+  "/concurso list — /concurso show <id> — /concurso link <perfil> <banco>.";
 
 const KIND_LABELS: Record<ExamProfileSection["kind"], string> = {
   multiple_choice: "múltipla escolha",
@@ -32,8 +33,8 @@ const KIND_LABELS: Record<ExamProfileSection["kind"], string> = {
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("concurso", {
     description:
-      "Guarda o perfil de uma prova (seções, tempo, opções, objetos de conhecimento), lista e mostra " +
-      "os perfis e liga bancos de questões a eles.",
+      "Guarda o perfil de uma prova (seções, tempo, opções, objetos de conhecimento), lê um edital em PDF, " +
+      "lista e mostra os perfis e liga bancos de questões a eles.",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0 || tokens[0] === "list") {
@@ -49,6 +50,10 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         addProfile(rt, ctx, parsed.path, parsed.replace);
+        return;
+      }
+      if (subcommand === "from-edital") {
+        await runFromEdital(rt, ctx, rest);
         return;
       }
       if (subcommand === "show") {
