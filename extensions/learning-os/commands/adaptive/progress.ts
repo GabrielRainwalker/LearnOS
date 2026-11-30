@@ -1,23 +1,142 @@
-/** `/progress`: recurring diagnoses per skill, as revisable hypotheses (S-70). */
-import { recurring } from "../../../../src/core/recurrence.ts";
+/**
+ * `/progress`: simulation performance per skill and per bank (S-120), then the
+ * S-70 recurring diagnoses as revisable hypotheses.
+ *
+ * With no stored simulation this keeps the S-70 behaviour: only the recurrence
+ * lines (or "nenhum padrão de erro recorrente"). Once a simulation exists the
+ * three sections are always printed, so `/progress` can no longer claim there is
+ * no pattern after an exam.
+ */
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+import type { ExamItemResult, ExamResult } from "../../../../src/core/exam.ts";
+import { formatProgress, summarizeProgress } from "../../../../src/core/progress.ts";
+import { type Recurrence, recurring } from "../../../../src/core/recurrence.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const PROGRESS_COMMAND = "progress";
 
+const USAGE = "Uso: /progress [--skill <id>] [--bank <id>]";
+
+interface ParsedProgress {
+  skill: string | null;
+  bankId: string | null;
+  error: string | null;
+}
+
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("progress", {
-    description: "Mostrar os diagnósticos recorrentes por habilidade, como hipóteses — /progress",
-    handler: async (_args, ctx) => {
-      const recurrences = recurring(rt.store.closedAttemptsForRecurrence());
-      if (recurrences.length === 0) {
-        ctx.ui.notify("nenhum padrão de erro recorrente", "info");
+    description:
+      "Mostra o desempenho nos simulados por habilidade e por banco e os diagnósticos recorrentes como " +
+      "hipóteses — /progress [--skill <id>] [--bank <id>]",
+    handler: async (args, ctx) => {
+      const parsed = parseProgressArgs(args ?? "");
+      if (parsed.error !== null) {
+        ctx.ui.notify(`${parsed.error}\n${USAGE}`, "error");
         return;
       }
-      const lines = recurrences.map(
-        (entry) =>
-          `${entry.skill} · ${entry.diagnosis} · ${entry.attempts.length} tentativas em ${entry.sessions} sessões (hipótese)`,
-      );
-      ctx.ui.notify(lines.join("\n"), "info");
+
+      const summaries = rt.store.listExamResults(parsed.bankId === null ? {} : { bankId: parsed.bankId });
+      const results: ExamResult[] = [];
+      for (const summary of summaries) {
+        const stored = rt.store.getExamResult(summary.examId);
+        if (stored !== null) results.push(stored);
+      }
+      // A bank filter may empty the summary while simulations exist elsewhere;
+      // the old "nenhum padrão" wording is only correct when nothing is stored.
+      const hasStoredResult =
+        parsed.bankId === null ? summaries.length > 0 : rt.store.listExamResults({ limit: 1 }).length > 0;
+
+      if (parsed.skill !== null) {
+        showSkillItems(ctx, results, parsed.skill);
+        return;
+      }
+
+      const summary = summarizeProgress(results, recurring(rt.store.closedAttemptsForRecurrence()));
+      if (summary.examCount === 0) {
+        // Preserve S-70 exactly while there is no stored simulation: an empty
+        // recurrence list keeps its original wording.
+        if (!hasStoredResult && summary.recurring.length === 0) {
+          ctx.ui.notify("nenhum padrão de erro recorrente", "info");
+          return;
+        }
+        if (!hasStoredResult) {
+          ctx.ui.notify(recurrenceLines(summary.recurring), "info");
+          return;
+        }
+      }
+      ctx.ui.notify(formatProgress(summary), "info");
     },
   });
+}
+
+/** `/progress --skill <id>`: the last ten items that exercised the skill. */
+function showSkillItems(ctx: ExtensionContext, results: readonly ExamResult[], skill: string): void {
+  const ordered = [...results].sort((left, right) => {
+    if (left.submittedAt < right.submittedAt) return 1;
+    if (left.submittedAt > right.submittedAt) return -1;
+    if (left.examId < right.examId) return 1;
+    if (left.examId > right.examId) return -1;
+    return 0;
+  });
+
+  const lines: string[] = [];
+  for (const result of ordered) {
+    for (const item of [...result.items].reverse()) {
+      if (!item.skills.includes(skill)) continue;
+      lines.push(`${result.submittedAt.slice(0, 10)} · ${item.questionId} · ${itemResult(item)}`);
+      if (lines.length === 10) break;
+    }
+    if (lines.length === 10) break;
+  }
+
+  if (lines.length === 0) {
+    ctx.ui.notify(`nenhuma questão de simulado para a habilidade '${skill}'`, "info");
+    return;
+  }
+  ctx.ui.notify(lines.join("\n"), "info");
+}
+
+function itemResult(item: ExamItemResult): string {
+  if (item.outcome === "correct") return "acerto";
+  if (item.outcome === "wrong") return "erro";
+  if (item.outcome === "unanswered") return "não respondida";
+  if (item.outcome === "graded" && item.rubricScore !== null && item.rubricMax !== null) {
+    return `${item.rubricScore}/${item.rubricMax}`;
+  }
+  return "pendente";
+}
+
+function recurrenceLines(recurrences: readonly Recurrence[]): string {
+  return recurrences
+    .map(
+      (entry) =>
+        `${entry.skill} · ${entry.diagnosis} · ${entry.attempts.length} tentativas em ${entry.sessions} sessões (hipótese)`,
+    )
+    .join("\n");
+}
+
+function parseProgressArgs(args: string): ParsedProgress {
+  const tokens = args.split(/\s+/).filter((token) => token !== "");
+  let skill: string | null = null;
+  let bankId: string | null = null;
+
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index] ?? "";
+    if (token === "--skill") {
+      const value = (tokens[++index] ?? "").trim();
+      if (value === "") return { skill, bankId, error: "--skill exige uma habilidade" };
+      skill = value;
+      continue;
+    }
+    if (token === "--bank") {
+      const value = (tokens[++index] ?? "").trim();
+      if (value === "") return { skill, bankId, error: "--bank exige um banco" };
+      bankId = value;
+      continue;
+    }
+    return { skill, bankId, error: `opção desconhecida '${token}'` };
+  }
+
+  return { skill, bankId, error: null };
 }

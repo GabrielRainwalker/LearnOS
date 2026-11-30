@@ -10,6 +10,7 @@ import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 
 import { Harness } from "../../src/core/controller.ts";
+import { buildExamResult, type ExamResult } from "../../src/core/exam.ts";
 import type { Diagnosis, ExerciseState, HintLevel, Target } from "../../src/core/types.ts";
 import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import { crystallographyPack } from "../../src/packs/crystallography/index.ts";
@@ -299,6 +300,100 @@ describe("S-70 runtime — /progress and study_status.recurring", () => {
         details.recurring.every((entry) => entry.diagnosis === "sem_modelo" && entry.attempts.length === 4),
         "the top three are the most frequent recurrences, with their attempts",
       );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+function submittedExam(examId: string, submittedAt: string): ExamResult {
+  return buildExamResult({
+    examId,
+    bankId: "concurso-2024",
+    profileId: null,
+    startedAt: submittedAt,
+    submittedAt,
+    minutes: 30,
+    skills: null,
+    reportText: "Learning_OS: resultado do simulado",
+    questions: [
+      {
+        questionId: "q-dhkl",
+        kind: "multiple_choice",
+        skills: ["dhkl-cubic"],
+        answer: "A",
+        ok: true,
+        answeredAt: submittedAt,
+      },
+      {
+        questionId: "q-bragg",
+        kind: "multiple_choice",
+        skills: ["bragg-law"],
+        answer: "B",
+        ok: false,
+        answeredAt: submittedAt,
+      },
+    ],
+  });
+}
+
+describe("S-120 runtime — /progress summarizes stored simulations", () => {
+  it("after one submitted simulation /progress shows the per-skill section instead of 'nenhum padrão'", async () => {
+    const store = new SqliteLearnerStore(":memory:");
+    try {
+      store.recordExamResult(submittedExam("exam-s120-one", "2026-11-24T10:10:00.000Z"));
+
+      const { rt, commands } = fakeRuntime(store);
+      const adaptive = await loadAdaptive();
+      adaptive.registerAdaptiveCommands(rt);
+
+      const ui = captureUi();
+      await command(commands, "progress").handler("", ui.ctx);
+
+      const message = ui.notifications.at(-1) ?? "";
+      assert.match(message, /Desempenho em simulados por habilidade/, "the performance section comes first");
+      assert.match(message, /dhkl-cubic/);
+      assert.match(message, /bragg-law/);
+      assert.match(message, /Por banco/, "the bank section follows");
+      assert.match(message, /concurso-2024/);
+      assert.doesNotMatch(message, /nenhum padrão/i, "a stored simulation is never reported as 'nenhum padrão'");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("the recurring-diagnosis section is still printed when present", async () => {
+    const store = new SqliteLearnerStore(":memory:");
+    try {
+      const target = catalogTarget(FIRST_TARGET);
+      store.recordExamResult(submittedExam("exam-s120-two", "2026-11-24T10:10:00.000Z"));
+      store.save(
+        seeded("s-recurring-1", target, [
+          { id: "recurring-1", diagnosis: "sem_execucao", at: "2026-11-20T10:00:00.000Z" },
+        ]),
+      );
+      store.save(
+        seeded("s-recurring-2", target, [
+          { id: "recurring-2", diagnosis: "sem_execucao", at: "2026-11-21T10:00:00.000Z" },
+        ]),
+      );
+
+      const { rt, commands } = fakeRuntime(store);
+      const adaptive = await loadAdaptive();
+      adaptive.registerAdaptiveCommands(rt);
+
+      const ui = captureUi();
+      await command(commands, "progress").handler("", ui.ctx);
+
+      const message = ui.notifications.at(-1) ?? "";
+      assert.match(message, /Padrões recorrentes/, "the S-70 hypotheses keep their section");
+      const skill = target.skills?.[0];
+      assert.ok(skill);
+      assert.ok(
+        message.includes(`${skill} · sem_execucao · 2 tentativas em 2 sessões (hipótese)`),
+        "the recurring line is unchanged and carries its evidence",
+      );
+      assert.match(message, /Desempenho em simulados por habilidade/, "the performance section is still shown");
     } finally {
       store.close();
     }
