@@ -10,6 +10,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import { splitPages } from "./pdf-text.ts";
+
 export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo" | "pdftoppm";
 
 const POPPLER_DIR_ENV = "LEARNING_OS_POPPLER_DIR";
@@ -68,6 +70,33 @@ export function pdfToText(pdfPath: string): string {
   return result.stdout;
 }
 
+/**
+ * Runs `pdftotext -enc UTF-8 <pdf> -` in Poppler's default reading-order mode
+ * and returns one string per page, with empty pages kept in place. This is the
+ * mode that follows two-column pages in reading order; `pdfToText` keeps
+ * `-layout` for the verbatim corpus.
+ */
+export function pdfToTextPages(pdfPath: string): string[] {
+  const tool = popplerTool("pdftotext");
+  const result = spawnSync(tool, ["-enc", "UTF-8", pdfPath, "-"], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+
+  if (result.error) {
+    const code = (result.error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EACCES") {
+      throw new PopplerMissingError("pdftotext", result.error.message);
+    }
+    throw new Error(`Falha ao executar pdftotext: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const stderr = (result.stderr ?? "").trim();
+    throw new Error(`pdftotext falhou ao ler '${pdfPath}'${stderr ? `: ${stderr}` : ""}`);
+  }
+  return splitPages(result.stdout);
+}
+
 /** Page count from `pdfinfo`; a missing or malformed line is an error. */
 export function pdfPageCount(pdfPath: string): number {
   const tool = popplerTool("pdfinfo");
@@ -99,6 +128,34 @@ export function pdfFirstPageToPng(pdfPath: string, pngPath: string): void {
   throwOnFailure(result, "pdftoppm", pdfPath);
   if (!existsSync(target)) {
     throw new Error(`pdftoppm não gerou a imagem de '${pdfPath}'`);
+  }
+  if (target !== pngPath) renameSync(target, pngPath);
+}
+
+/**
+ * Renders one page of `pdfPath` as a PNG at `pngPath` with `pdftoppm -png -r
+ * <dpi> -f <page> -l <page> -singlefile`. Used for exam pages whose text layer
+ * is missing or garbled. The caller checks the page count first.
+ */
+export function pdfPageToPng(pdfPath: string, page: number, pngPath: string, dpi: number): void {
+  if (!Number.isInteger(page) || page < 1) {
+    throw new Error(`número de página inválido: ${page}`);
+  }
+  if (!Number.isFinite(dpi) || dpi <= 0) {
+    throw new Error(`dpi inválido: ${dpi}`);
+  }
+
+  const target = pngPath.endsWith(".png") ? pngPath : `${pngPath}.png`;
+  const prefix = target.slice(0, -".png".length);
+  const tool = popplerTool("pdftoppm");
+  const result = spawnSync(
+    tool,
+    ["-png", "-r", String(Math.round(dpi)), "-f", String(page), "-l", String(page), "-singlefile", pdfPath, prefix],
+    { encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES },
+  );
+  throwOnFailure(result, "pdftoppm", pdfPath);
+  if (!existsSync(target)) {
+    throw new Error(`pdftoppm não gerou a imagem da página ${page} de '${pdfPath}'`);
   }
   if (target !== pngPath) renameSync(target, pngPath);
 }
