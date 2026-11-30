@@ -80,7 +80,7 @@ export function register(rt: LearningOsRuntime): void {
 }
 
 interface ParsedImport {
-  path?: string;
+  path: string | undefined;
   replace: boolean;
   invalid?: boolean;
 }
