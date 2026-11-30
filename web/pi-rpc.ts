@@ -14,20 +14,46 @@
  *   "data": {"disposition": "started"}}` response (docs/rpc-commands.md, "prompt");
  * - events: session records on stdout (docs/json.md), one JSON object per LF.
  *
- * The environment is inherited (keys included) and never logged. Records are
- * split only on LF, as RPC framing requires: Node's `readline` is not used
- * because it also splits on U+2028 and U+2029.
+ * S-130: the child always loads this repository's package through
+ * `--extension <repo root>` unless the workspace's `.pi/settings.json` already
+ * lists the repository. The environment is the caller's, resolved with
+ * `launchEnv` (data and Poppler directories, no key is ever introduced), and
+ * is never logged. Records are split only on LF, as RPC framing requires:
+ * Node's `readline` is not used because it also splits on U+2028 and U+2029.
  */
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
+import { extensionArgs, launchEnv, readLocalConfig } from "./launch.ts";
 import { resolvePiCommand } from "./pi-command.ts";
 
 const RPC_ARGS = ["--mode", "rpc", "--no-session", "--approve"] as const;
 const NEWLINE = 0x0a;
+const REPO_ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 
 function readJsonFile(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
+}
+
+function readNullableFile(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function readPiSettings(workspace: string): unknown {
+  const path = join(workspace, ".pi", "settings.json");
+  if (!existsSync(path)) return undefined;
+  try {
+    return readJsonFile(path);
+  } catch {
+    return undefined;
+  }
 }
 
 export interface PiRecord {
@@ -71,9 +97,15 @@ export class PiRpc {
   #exited = false;
 
   constructor(options: PiRpcOptions) {
-    const env = options.env ?? process.env;
+    const env = launchEnv(
+      options.env ?? process.env,
+      readLocalConfig(REPO_ROOT, readNullableFile),
+      process.platform,
+      homedir(),
+    );
+    const args = [...RPC_ARGS, ...extensionArgs(REPO_ROOT, readPiSettings(options.workspace))];
     const resolutionEnv = options.bin === undefined ? env : { ...env, LEARNING_OS_PI_BIN: options.bin };
-    const command = resolvePiCommand(RPC_ARGS, resolutionEnv, process.platform, existsSync, readJsonFile);
+    const command = resolvePiCommand(args, resolutionEnv, process.platform, existsSync, readJsonFile);
     this.#child = spawn(command.file, command.args, {
       cwd: options.workspace,
       env,

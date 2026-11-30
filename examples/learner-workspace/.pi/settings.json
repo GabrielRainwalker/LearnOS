@@ -1,6 +1,5 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "packages": ["git:github.com/GabrielRainwalker/LearnOS@v2/pi"],
   "defaultProvider": "moonshot",
   "defaultModel": "kimi-k3",
   "enableSkillCommands": true

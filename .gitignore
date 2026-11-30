@@ -30,6 +30,9 @@ dist/
 .pi/sessions/
 .pi/cache/
 
+# Local launch defaults (data dir, Poppler dir) — never in Git
+learnos.local.json
+
 # Deterministic UAT evidence — never merged into Git
 uat-results/
 
