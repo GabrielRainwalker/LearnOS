@@ -1,0 +1,5 @@
+{
+  "//": "Copie este arquivo para learnos.local.json na raiz do repositório. dataDir e popplerDir são opcionais: a variável de ambiente vence o arquivo, e o arquivo vence o padrão da plataforma (%LOCALAPPDATA%\\LearnOS no Windows, ~/.local/share/learnos nos demais).",
+  "dataDir": "C:\\Users\\<você>\\AppData\\Local\\LearnOS",
+  "popplerDir": "C:\\Program Files\\poppler\\Library\\bin"
+}
