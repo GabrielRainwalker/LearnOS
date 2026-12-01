@@ -7,6 +7,7 @@
  * available are the sum of today's S-94 routine slots. The greeting and the
  * week are display text — no pedagogical state changes here.
  */
+import { readFileSync } from "node:fs";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { ExamProfile } from "../../src/core/exam.ts";
@@ -26,6 +27,7 @@ import type { SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey } from "../../src/core/usage.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
 
+import { authFilePath, providerEnv, settingsFilePath } from "../config.ts";
 import type { ViewAction } from "./index.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -66,6 +68,24 @@ export interface InicioWeekLine extends WeekDay {
   note: string | null;
 }
 
+/** S-149 — the four steps of the guided first use, in design order. */
+export type InicioOnboardingStepId = "model" | "routine" | "source" | "chapter";
+
+export interface InicioOnboardingStep {
+  id: InicioOnboardingStepId;
+  /** Derived from the existing config and stores; never stored here. */
+  done: boolean;
+}
+
+export interface InicioOnboarding {
+  steps: InicioOnboardingStep[];
+  /**
+   * Display preference only: the page reads it from `localStorage`. The view
+   * builder always answers `false` because no server state backs it.
+   */
+  dismissed: boolean;
+}
+
 export interface InicioView {
   area: "inicio";
   date: string;
@@ -78,6 +98,12 @@ export interface InicioView {
   concurso: InicioConcursoLine | null;
   resume: InicioResumeLine | null;
   week: InicioWeekLine[];
+  /**
+   * S-149 — the guide payload, present while the profile is still in first use
+   * (before any saved exercise). Once the learner has studied, Início keeps the
+   * plan and this stays absent; optional so pre-S-149 fixtures still type-check.
+   */
+  onboarding?: InicioOnboarding;
   actions: ViewAction[];
 }
 
@@ -106,6 +132,7 @@ export function inicioView(
   catalog: CatalogSet,
   now: Date,
   timeZone: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): InicioView {
   const routine = readRoutine(learner);
   const exceptions = readExceptions(learner);
@@ -188,6 +215,11 @@ export function inicioView(
     }),
   );
 
+  const sources = sourceState(evidence);
+  // A learner who already studied is past first use: the guide would only get
+  // in the way of the plan they already know how to use.
+  const firstUse = !hasExercises(learner);
+
   return {
     area: "inicio",
     date,
@@ -209,11 +241,108 @@ export function inicioView(
     concurso,
     resume,
     week,
+    ...(firstUse
+      ? {
+          onboarding: {
+            steps: [
+              { id: "model", done: activeModelConfigured(env) },
+              { id: "routine", done: routineHasSlots(routine) },
+              { id: "source", done: sources.source },
+              { id: "chapter", done: sources.chapter },
+            ],
+            dismissed: false,
+          } satisfies InicioOnboarding,
+        }
+      : {}),
     actions: [
       { label: "revisões", command: "/progress" },
       { label: "rotina", command: "/routine" },
     ],
   };
+}
+
+/** S-149: first use is the profile before any exercise was saved. */
+function hasExercises(learner: DatabaseSync | null): boolean {
+  if (learner === null) return false;
+  try {
+    return learner.prepare("SELECT 1 AS one FROM exercises LIMIT 1").get() !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** S-149: "routine" means at least one weekday slot, exceptions do not count. */
+function routineHasSlots(routine: Routine | null): boolean {
+  if (routine === null) return false;
+  const week = routine.week;
+  if (week === null || typeof week !== "object") return false;
+  return Object.values(week).some((slots) => Array.isArray(slots) && slots.length > 0);
+}
+
+/** S-149: at least one imported source, and at least one source split into chapters. */
+function sourceState(evidence: DatabaseSync | null): { source: boolean; chapter: boolean } {
+  if (evidence === null) return { source: false, chapter: false };
+  try {
+    const sourceRow = evidence.prepare("SELECT COUNT(*) AS n FROM sources").get() as Row | undefined;
+    const source = Number(sourceRow?.["n"] ?? 0) > 0;
+    if (!source) return { source: false, chapter: false };
+    const chapterRow = evidence.prepare("SELECT COUNT(DISTINCT source_id) AS n FROM source_chapters").get() as
+      | Row
+      | undefined;
+    return { source: true, chapter: Number(chapterRow?.["n"] ?? 0) > 0 };
+  } catch {
+    return { source: false, chapter: false };
+  }
+}
+
+/**
+ * S-149: "an authenticated model is active". The chosen tutor model is the Pi
+ * default (`settings.json`); it counts only when its provider has a stored
+ * credential (`auth.json`) or the provider's environment variable is set. The
+ * key itself is never read into the view.
+ */
+function activeModelConfigured(env: NodeJS.ProcessEnv): boolean {
+  const settings = readJsonRecord(settingsFilePath(env));
+  if (settings === null) return false;
+  const provider = nonEmptyString(settings["defaultProvider"]);
+  const modelId = nonEmptyString(settings["defaultModel"]);
+  if (provider === null || modelId === null) return false;
+  return providerAuthenticated(provider, env);
+}
+
+function providerAuthenticated(provider: string, env: NodeJS.ProcessEnv): boolean {
+  const stored = readJsonRecord(authFilePath(env));
+  const credential = stored === null ? undefined : stored[provider];
+  if (isRecord(credential)) {
+    const type = credential["type"];
+    if (type === "api_key") {
+      const value = credential["key"];
+      if (typeof value === "string" && value.trim().length > 0) return true;
+    } else if (typeof type === "string" && type.trim().length > 0) {
+      return true;
+    }
+  }
+  const variable = providerEnv(provider);
+  return variable !== null && typeof env[variable] === "string" && (env[variable] as string).trim().length > 0;
+}
+
+function readJsonRecord(path: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 /** Mirrors `getRoutine`: the single JSON row, or null when none was set. */
