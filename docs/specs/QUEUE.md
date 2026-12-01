@@ -149,7 +149,7 @@
 | S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | done | S-154, S-151 | true |
 | S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | done | S-152 | true |
 | S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | done | S-152 | true |
-| S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | pending | S-155, S-153 | true |
+| S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | running | S-155, S-153 | true |
 | S-157 | Video on demand: an optional short video after an attempt, recorded as exposure | pending | S-155, S-154, S-148, S-145 | true |
 | S-158 | Idiomas area: languages, today's session, vocabulary, and Escuta with a hidden transcript | pending | S-155, S-142 | true |
 | S-159 | Português: interpretation of real texts, critical reading and weekly writing by rubric | pending | S-158 | true |
