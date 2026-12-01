@@ -151,7 +151,7 @@
 | S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | done | S-152 | true |
 | S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | done | S-155, S-153 | true |
 | S-157 | Video on demand: an optional short video after an attempt, recorded as exposure | pending | S-155, S-154, S-148, S-145 | true |
-| S-158 | Idiomas area: languages, today's session, vocabulary, and Escuta with a hidden transcript | running | S-155, S-142 | true |
+| S-158 | Idiomas area: languages, today's session, vocabulary, and Escuta with a hidden transcript | done | S-155, S-142 | true |
 | S-159 | Português: interpretation of real texts, critical reading and weekly writing by rubric | pending | S-158 | true |
 | S-160 | Aprofundar: comparative synthesis for mastered subjects, with books and papers | pending | S-155, S-151 | true |
 | S-161 | UAT V3.2 in `uat:auto` and human item H13 | pending | S-141, S-145, S-149, S-150, S-156, S-157, S-159, S-160 | false |
