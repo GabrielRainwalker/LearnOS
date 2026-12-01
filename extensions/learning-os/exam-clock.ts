@@ -17,9 +17,6 @@ import type { LearningOsRuntime } from "./runtime.ts";
 const STATUS_KEY = "learning-os";
 const WIDGET_KEY = "learning-os";
 
-/** `examProgressText` always starts with this, so a captured panel drops it. */
-const EXAM_PREFIX = "simulado: ";
-
 const FIFTEEN_MINUTES_MS = 15 * 60_000;
 const FIVE_MINUTES_MS = 5 * 60_000;
 
@@ -34,14 +31,6 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** Warnings already shown; kept across a restart of the same simulation. */
 let shownWarnings = new Set<15 | 5>();
 let shownSessionId: string | null = null;
-/**
- * The panel lines besides the exam line. `refreshUi` owns the panel; this
- * mirror is re-captured after every full repaint so a tick never freezes a
- * stale tail (budget, gaps, route, next session) between answers.
- */
-let panelTail: string[] = [];
-/** Runtimes whose `refreshUi` already re-captures the panel tail. */
-const tailWired = new WeakSet<LearningOsRuntime>();
 
 /**
  * Pure: the warnings due at `remainingMs` that were not shown yet. A warning is
@@ -78,12 +67,6 @@ export function startExamClock(rt: LearningOsRuntime, ctx: ExtensionContext, opt
   if (remaining <= FIFTEEN_MINUTES_MS) shownWarnings.add(15);
   if (remaining <= FIVE_MINUTES_MS) shownWarnings.add(5);
 
-  // The panel belongs to `refreshUi`. Capture it once now and re-capture it
-  // after every subsequent full repaint, so the tick swaps only the first line
-  // against a tail that is always current.
-  wireTailRefresh(rt);
-  rt.refreshUi(ctx);
-
   const intervalMs = Math.max(1, Math.floor(opts?.intervalMs ?? 1_000));
   timer = setInterval(() => tick(rt, ctx, now), intervalMs);
   if (typeof timer.unref === "function") timer.unref();
@@ -111,7 +94,8 @@ function tick(rt: LearningOsRuntime, ctx: ExtensionContext, now: () => Date): vo
   }
 
   ctx.ui.setStatus(STATUS_KEY, line);
-  ctx.ui.setWidget(WIDGET_KEY, [line, ...panelTail]);
+  // The exam line leads the panel; it is the only line this timer owns.
+  ctx.ui.setWidget(WIDGET_KEY, [line]);
 
   const remaining = examRemainingMs(state.deadlineAt, at);
   if (remaining <= 0) {
@@ -131,66 +115,4 @@ function activeExam(rt: LearningOsRuntime): ExerciseState | null {
   if (state === undefined || state === null) return null;
   if ((state.mode ?? "study") !== "exam_simulation" || state.submittedAt !== null) return null;
   return state;
-}
-
-/**
- * Wraps `rt.refreshUi` once so every full repaint also records the panel lines
- * it wrote. The wrapper stays after the ticker stops: it is inert then, and the
- * next `startExamClock` re-renders and captures the current tail.
- */
-function wireTailRefresh(rt: LearningOsRuntime): void {
-  if (tailWired.has(rt)) return;
-  tailWired.add(rt);
-  const base = rt.refreshUi;
-  rt.refreshUi = (ctx: ExtensionContext) => {
-    base(withCapturingUi(ctx, recordTail));
-  };
-}
-
-function recordTail(lines: readonly string[] | undefined): void {
-  panelTail = [];
-  if (lines === undefined) return;
-  for (const line of lines) {
-    if (!line.startsWith(EXAM_PREFIX)) panelTail.push(line);
-  }
-}
-
-/** The `setWidget` a Pi UI exposes; narrowed to what this module needs. */
-interface WidgetUi {
-  setWidget(key: string, value: readonly string[] | undefined, options?: unknown): unknown;
-}
-
-/**
- * A copy of `ctx` whose `ui.setWidget` records the panel lines before the real
- * UI paints them. Only `setWidget` is intercepted; every other access (and the
- * paint itself) reaches the real objects, so a refresh behaves exactly as it
- * would without the ticker.
- */
-function withCapturingUi(
-  ctx: ExtensionContext,
-  onWidget: (lines: readonly string[] | undefined) => void,
-): ExtensionContext {
-  const raw = (ctx as { ui?: unknown }).ui;
-  if (raw === undefined || raw === null) return ctx;
-  const ui = raw as WidgetUi;
-  const original = ui.setWidget;
-  const proxiedUi = new Proxy(ui as object, {
-    get(target, property) {
-      if (property === "setWidget") {
-        return (key: string, value: readonly string[] | undefined, options?: unknown) => {
-          if (key === WIDGET_KEY) onWidget(value);
-          return original.call(target, key, value, options);
-        };
-      }
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  return new Proxy(ctx as object, {
-    get(target, property) {
-      if (property === "ui") return proxiedUi;
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  }) as ExtensionContext;
 }
