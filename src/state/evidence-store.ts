@@ -11,7 +11,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
-import type { ExamProfile } from "../core/exam.ts";
+import {
+  EXAM_RULE_KEYS,
+  type ExamProfile,
+  type ExamRuleKey,
+  type RuleOrigin,
+  readExamRuleValue,
+} from "../core/exam.ts";
 import { parseRubric, type Rubric } from "../core/rubric.ts";
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
@@ -346,6 +352,46 @@ export interface QuestionMeta {
   skills?: string[];
 }
 
+/** S-152 — a proposed rule's origin: the edital item, the past exams or the learner. */
+export type ExamRuleOrigin = RuleOrigin;
+
+export type ExamRuleStatus = "draft" | "confirmed";
+
+export const EXAM_RULE_STATUSES: readonly ExamRuleStatus[] = ["draft", "confirmed"];
+
+/** The reason a proposal was not stored: its quote is not in the imported edital. */
+export const EXAM_RULE_REJECTED_BY_SOURCE = "não confirmada pela fonte";
+
+/** One rule as the helper proposes it; every proposal starts as a draft. */
+export interface ExamRuleInput {
+  profileId: string;
+  key: ExamRuleKey;
+  value: unknown;
+  origin: ExamRuleOrigin;
+}
+
+/** One stored rule; only `confirmed` rows reach scoring. */
+export interface ExamRuleRecord {
+  profileId: string;
+  key: ExamRuleKey;
+  value: unknown;
+  origin: ExamRuleOrigin;
+  status: ExamRuleStatus;
+  proposedAt: string;
+  confirmedAt: string | null;
+}
+
+/** A proposal the store refused, with the reason the command shows. */
+export interface ExamRuleRejection {
+  key: string;
+  reason: string;
+}
+
+export interface ExamRuleProposalResult {
+  stored: ExamRuleRecord[];
+  dropped: ExamRuleRejection[];
+}
+
 /** The extraction helper's confidence in a proposal, never a mastery judgement. */
 export type ProposalUncertainty = "low" | "medium" | "high";
 
@@ -496,6 +542,10 @@ const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.not
 const QUESTION_SELECT = `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement,
          q.options_json, q.rubric_id, q.skills_json
   FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id`;
+
+const EXAM_RULE_SELECT = `SELECT profile_id, rule_key, value_json, origin_kind, origin_ref,
+         status, proposed_at, confirmed_at
+  FROM exam_rules`;
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -1464,6 +1514,164 @@ export class SqliteEvidenceStore {
     );
   }
 
+  /**
+   * S-152 — stores proposed rules as drafts. Every rule must name a profile that
+   * exists, a known key, a valid value for that key and an origin with a
+   * non-empty reference. An `edital` rule is stored only when its quoted line
+   * appears verbatim in a block of the profile's imported edital; otherwise it
+   * is dropped and reported as `não confirmada pela fonte`. Re-proposing a key
+   * replaces the value and drops any earlier confirmation, because a changed
+   * rule must be confirmed again.
+   */
+  proposeExamRules(inputs: readonly ExamRuleInput[]): ExamRuleProposalResult {
+    const storedKeys: { profileId: string; key: ExamRuleKey }[] = [];
+    const dropped: ExamRuleRejection[] = [];
+    if (inputs.length === 0) return { stored: [], dropped };
+
+    for (const input of inputs) this.validateExamRuleInput(input);
+
+    const noticeSources = new Map<string, string[]>();
+    const sourcesOf = (profileId: string): string[] => {
+      const cached = noticeSources.get(profileId);
+      if (cached !== undefined) return cached;
+      const sources = this.editalSourceIds(profileId);
+      noticeSources.set(profileId, sources);
+      return sources;
+    };
+
+    const now = new Date().toISOString();
+    const upsert = this.db.prepare(
+      `INSERT INTO exam_rules
+         (profile_id, rule_key, value_json, origin_kind, origin_ref, status, proposed_at, confirmed_at)
+       VALUES (?, ?, ?, ?, ?, 'draft', ?, NULL)
+       ON CONFLICT(profile_id, rule_key) DO UPDATE SET
+         value_json = excluded.value_json,
+         origin_kind = excluded.origin_kind,
+         origin_ref = excluded.origin_ref,
+         status = 'draft',
+         proposed_at = excluded.proposed_at,
+         confirmed_at = NULL`,
+    );
+
+    withTransaction(this.db, () => {
+      for (const input of inputs) {
+        if (input.origin.kind === "edital" && !this.editalQuoteExists(input.origin.ref, sourcesOf(input.profileId))) {
+          dropped.push({ key: input.key, reason: EXAM_RULE_REJECTED_BY_SOURCE });
+          continue;
+        }
+        upsert.run(
+          input.profileId,
+          input.key,
+          JSON.stringify(input.value),
+          input.origin.kind,
+          input.origin.ref.trim(),
+          now,
+        );
+        storedKeys.push({ profileId: input.profileId, key: input.key });
+      }
+    });
+
+    const stored = storedKeys.flatMap(({ profileId, key }) => {
+      const record = this.examRule(profileId, key);
+      return record === null ? [] : [record];
+    });
+    return { stored, dropped };
+  }
+
+  /**
+   * S-152 — promotes drafts to `confirmed`. With no keys, every draft of the
+   * profile is confirmed. An unknown key refuses the whole call, so a typo
+   * never silently confirms nothing.
+   */
+  confirmExamRules(profileId: string, keys: readonly string[] = []): ExamRuleRecord[] {
+    if (this.getProfile(profileId) === null) {
+      throw new EvidenceError("unknown_profile", `profile '${profileId}' does not exist`);
+    }
+    const current = this.listExamRules(profileId);
+    const present = new Set(current.map((rule) => rule.key));
+    const targets =
+      keys.length === 0
+        ? current.filter((rule) => rule.status === "draft").map((rule) => rule.key)
+        : [...new Set(keys)];
+
+    for (const key of targets) {
+      if (!EXAM_RULE_KEYS.includes(key as ExamRuleKey)) {
+        throw new EvidenceError("unknown_exam_rule", `'${key}' is not an exam rule key`);
+      }
+      if (!present.has(key as ExamRuleKey)) {
+        throw new EvidenceError(
+          "unknown_exam_rule",
+          `profile '${profileId}' has no proposed rule '${key}'; use /concurso rules propose first`,
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+    const update = this.db.prepare(
+      `UPDATE exam_rules SET status = 'confirmed', confirmed_at = ?
+       WHERE profile_id = ? AND rule_key = ? AND status = 'draft'`,
+    );
+    withTransaction(this.db, () => {
+      for (const key of targets) update.run(now, profileId, key);
+    });
+
+    const confirmed = this.listExamRules(profileId, { status: "confirmed" });
+    return confirmed.filter((rule) => targets.includes(rule.key));
+  }
+
+  /** S-152 — the rules of one profile, drafts and confirmed alike unless filtered. */
+  listExamRules(profileId: string, filter: { status?: ExamRuleStatus } = {}): ExamRuleRecord[] {
+    const conditions = ["profile_id = ?"];
+    const values: string[] = [profileId];
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, EXAM_RULE_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const rows = this.db
+      .prepare(`${EXAM_RULE_SELECT} WHERE ${conditions.join(" AND ")} ORDER BY rule_key`)
+      .all(...values) as Row[];
+    return rows.map(hydrateExamRule);
+  }
+
+  /** One stored rule, or null. */
+  examRule(profileId: string, key: ExamRuleKey): ExamRuleRecord | null {
+    const row = this.db.prepare(`${EXAM_RULE_SELECT} WHERE profile_id = ? AND rule_key = ?`).get(profileId, key);
+    return row ? hydrateExamRule(row) : null;
+  }
+
+  private validateExamRuleInput(input: ExamRuleInput): void {
+    requireNonEmpty(input.profileId, "profileId");
+    requireNonEmpty(input.origin.ref, "origin.ref");
+    if (this.getProfile(input.profileId) === null) {
+      throw new EvidenceError("unknown_profile", `profile '${input.profileId}' does not exist`);
+    }
+    if (!EXAM_RULE_KEYS.includes(input.key)) {
+      throw new EvidenceError("invalid_exam_rule", `unknown rule key '${input.key}'`);
+    }
+    if (input.value === undefined || readExamRuleValue(input.key, input.value) === null) {
+      throw new EvidenceError("invalid_exam_rule", `rule '${input.key}' has an invalid value`);
+    }
+  }
+
+  /** The sources of the edital this profile's linked banks cite. */
+  private editalSourceIds(profileId: string): string[] {
+    const sources = new Set<string>();
+    for (const bank of this.listBanks()) {
+      if (bank.profileId !== profileId) continue;
+      const sourceId = bank.notice?.sourceId;
+      if (sourceId !== undefined && sourceId.trim() !== "") sources.add(sourceId);
+    }
+    return [...sources];
+  }
+
+  /** The ADR-016 verbatim check, applied to the quoted line of an edital rule. */
+  private editalQuoteExists(quote: string, sourceIds: readonly string[]): boolean {
+    const needle = quote.trim();
+    if (needle === "") return false;
+    return sourceIds.some((sourceId) => this.listBlocks(sourceId).some((block) => block.verbatim.includes(needle)));
+  }
+
   /** S-125 — links one bank to one profile; both must exist. */
   linkBank(profileId: string, bankId: string): void {
     if (this.getProfile(profileId) === null) {
@@ -2116,6 +2324,22 @@ function hydrateVideoSegment(row: Row): VideoSegment {
     provenance: String(row["provenance"]),
     targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
     createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateExamRule(row: Row): ExamRuleRecord {
+  const confirmedAt = row["confirmed_at"];
+  return {
+    profileId: String(row["profile_id"]),
+    key: String(row["rule_key"]) as ExamRuleKey,
+    value: JSON.parse(String(row["value_json"])) as unknown,
+    origin: {
+      kind: String(row["origin_kind"]),
+      ref: String(row["origin_ref"]),
+    } as RuleOrigin,
+    status: String(row["status"]) as ExamRuleStatus,
+    proposedAt: String(row["proposed_at"]),
+    confirmedAt: confirmedAt === null || confirmedAt === undefined ? null : String(confirmedAt),
   };
 }
 

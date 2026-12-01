@@ -14,8 +14,9 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import type { ExamProfile, ExamProfileSection } from "../../../../src/core/exam.ts";
 import { parseProfileFile } from "../../../../src/ingestion/exam-profile.ts";
-import { EvidenceError, type QuestionBankSummary } from "../../../../src/state/evidence-store.ts";
+import { EvidenceError, type ExamRuleOrigin, type QuestionBankSummary } from "../../../../src/state/evidence-store.ts";
 import { runFromEdital } from "../../bank-build.ts";
+import { proposeExamRulesForProfile } from "../../exam-rules-propose.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
@@ -23,7 +24,9 @@ export const CONCURSO_COMMAND = "concurso";
 
 const USAGE =
   "Uso: /concurso add <arquivo.json> [--replace] — /concurso from-edital <pdf> [--id <perfil>] — " +
-  "/concurso list — /concurso show <id> — /concurso link <perfil> <banco>.";
+  "/concurso list — /concurso show <id> — /concurso link <perfil> <banco> — " +
+  "/concurso rules propose <perfil> [notas] — /concurso rules confirm <perfil> [<regra> …] — " +
+  "/concurso rules show <perfil>.";
 
 const KIND_LABELS: Record<ExamProfileSection["kind"], string> = {
   multiple_choice: "múltipla escolha",
@@ -71,6 +74,10 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         linkBank(rt, ctx, rest[0] ?? "", rest[1] ?? "");
+        return;
+      }
+      if (subcommand === "rules") {
+        await runRules(rt, ctx, rest);
         return;
       }
       ctx.ui.notify(USAGE, "error");
@@ -193,6 +200,89 @@ export function formatProfile(profile: ExamProfile, banks: readonly QuestionBank
   lines.push(`Bancos ligados: ${linked.length === 0 ? "—" : linked.join(", ")}`);
   if (profile.scoringNotes !== undefined) lines.push(`Pontuação: ${profile.scoringNotes}`);
   return lines.join("\n");
+}
+
+/** `/concurso rules propose|confirm|show` (S-152). */
+async function runRules(rt: LearningOsRuntime, ctx: ExtensionCommandContext, args: readonly string[]): Promise<void> {
+  const [action, profileId, ...rest] = args;
+  if (action === undefined || profileId === undefined) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+
+  if (action === "propose") {
+    const result = await proposeExamRulesForProfile(rt, ctx, profileId, rest.join(" "));
+    ctx.ui.notify(`Learning_OS: ${result.message}`, result.kind === "ok" ? "info" : "error");
+    return;
+  }
+
+  if (action === "confirm") {
+    try {
+      const confirmed = rt.evidence.confirmExamRules(profileId, rest);
+      if (confirmed.length === 0) {
+        ctx.ui.notify(`Learning_OS: nenhuma regra pendente para confirmar no perfil '${profileId}'.`, "info");
+        return;
+      }
+      const drafts = rt.evidence.listExamRules(profileId, { status: "draft" }).length;
+      const lines = [
+        `Learning_OS: ${plural(confirmed.length, "regra confirmada", "regras confirmadas")} no perfil '${profileId}'` +
+          (drafts === 0 ? " · simulado pode usar as regras." : ` · ${drafts} rascunho(s) restante(s).`),
+        ...confirmed.map(
+          (rule) => `- ${rule.key} = ${formatRuleValue(rule.value)} · origem: ${originLabel(rule.origin)}`,
+        ),
+      ];
+      ctx.ui.notify(lines.join("\n"), "info");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(`Learning_OS: regras não confirmadas (${message}).`, "error");
+    }
+    return;
+  }
+
+  if (action === "show") {
+    showRules(rt, ctx, profileId);
+    return;
+  }
+
+  ctx.ui.notify(USAGE, "error");
+}
+
+function showRules(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profileId: string): void {
+  if (rt.evidence.getProfile(profileId) === null) {
+    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    return;
+  }
+  const rules = rt.evidence.listExamRules(profileId);
+  if (rules.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: nenhuma regra proposta para '${profileId}'. Use /concurso rules propose ${profileId}.`,
+      "info",
+    );
+    return;
+  }
+  const confirmed = rules.filter((rule) => rule.status === "confirmed").length;
+  const lines = [
+    `Learning_OS: regras do perfil '${profileId}' — ${confirmed} confirmada(s), ` +
+      `${rules.length - confirmed} rascunho(s)`,
+    ...rules.map((rule) => {
+      const status = rule.status === "confirmed" ? "confirmada" : "rascunho";
+      return `- ${rule.key} = ${formatRuleValue(rule.value)} · origem: ${originLabel(rule.origin)} · ${status}`;
+    }),
+  ];
+  ctx.ui.notify(lines.join("\n"), "info");
+}
+
+function originLabel(origin: ExamRuleOrigin): string {
+  const kind = origin.kind === "edital" ? "edital" : origin.kind === "past_exam" ? "provas" : "aprendiz";
+  return `${kind} "${origin.ref}"`;
+}
+
+function formatRuleValue(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 function linkBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profileId: string, bankId: string): void {
