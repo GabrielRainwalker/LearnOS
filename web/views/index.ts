@@ -20,14 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 
-import {
-  drawQuestions,
-  type ExamParameters,
-  type ExamProfile,
-  type ExamResult,
-  type ExamResultSummary,
-  readExamParameters,
-} from "../../src/core/exam.ts";
+import { drawQuestions, type ExamParameters, readExamParameters } from "../../src/core/exam.ts";
 import { blockingGaps, type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
 import type { MapMark } from "../../src/core/map.ts";
 import { isUnaided, objectiveMet, taintedAtProduction } from "../../src/core/policy.ts";
@@ -41,21 +34,43 @@ import {
   type PortfolioReviewContest,
   portfolioCountIdFromContest,
 } from "../../src/core/portfolio.ts";
-import {
-  type BankPerformance,
-  formatProgress,
-  type SkillPerformance,
-  summarizeProgress,
-} from "../../src/core/progress.ts";
+import { formatProgress, summarizeProgress } from "../../src/core/progress.ts";
 import { type Recurrence, type RecurrenceAttempt, recurring } from "../../src/core/recurrence.ts";
 import { nextSlot, type Routine, type RoutineException, type Slot } from "../../src/core/routine.ts";
 import type { Attempt, Diagnosis, ExerciseState, HintLevel, Phase, SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey, learnerTimeZone, monthKey, type UsageTotals } from "../../src/core/usage.ts";
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
-import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
 import type { ProfilePaths } from "../../src/state/profiles.ts";
 
 import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
+import {
+  type ConcursosProgressoView,
+  type ConcursosViewArea,
+  type ConcursosVisaoView,
+  concursosProgresso,
+  concursosVisao,
+  isConcursosView,
+  isProvasView,
+  PROVAS_VIEWS,
+  type ProvasBancosView,
+  type ProvasBancoView,
+  type ProvasDesempenhoView,
+  type ProvasPerfisView,
+  type ProvasSimuladosView,
+  type ProvasSimuladoView,
+  type ProvasView,
+  provasBancosView,
+  provasBancoView,
+  provasDesempenhoView,
+  provasPerfisView,
+  provasSimuladosView,
+  provasSimuladoView,
+  readExamResults,
+  readProfiles,
+  readQuestionById,
+  readQuestionFigures,
+  readQuestions,
+} from "./concursos.ts";
 import {
   type ConfigBackupsView,
   type ConfigBudgetView,
@@ -85,6 +100,26 @@ export type {
   SynthesisLine,
   VideoLine,
 } from "./biblioteca.ts";
+export type {
+  BankLine,
+  BrowserQuestion,
+  ConcursoObjectProgress,
+  ConcursoRuleLine,
+  ConcursoSelectorLine,
+  ConcursosProgressoView,
+  ConcursosVisaoView,
+  ExamProfileLine,
+  ExamResultLine,
+  ProfileBankLine,
+  ProvasBancosView,
+  ProvasBancoView,
+  ProvasDesempenhoView,
+  ProvasPerfisView,
+  ProvasSimuladosView,
+  ProvasSimuladoView,
+  QuestionFigureLine,
+} from "./concursos.ts";
+export { isConcursosView, isProvasView, PROVAS_VIEWS } from "./concursos.ts";
 export type {
   ConfigBackupsView,
   ConfigBudgetView,
@@ -118,26 +153,6 @@ type Row = Record<string, SQLOutputValue>;
 
 /** The four original menu areas. The string is also the URL suffix. */
 export const VIEW_AREAS = ["disciplines", "library", "progress", "reviews"] as const;
-
-/**
- * S-133 — the "Provas e concursos" sub-views. They share one area in the menu
- * and are read from `/api/view/provas.<tab>`; `provas.banco` and
- * `provas.simulado` take the id as a query parameter.
- */
-export const PROVAS_VIEWS = [
-  "provas.perfis",
-  "provas.bancos",
-  "provas.banco",
-  "provas.simulados",
-  "provas.simulado",
-  "provas.desempenho",
-] as const;
-
-export type ProvasView = (typeof PROVAS_VIEWS)[number];
-
-export function isProvasView(value: string): value is ProvasView {
-  return (PROVAS_VIEWS as readonly string[]).includes(value);
-}
 
 /** S-134 — the simulation view the conversation card reads while an exam runs. */
 export const EXAM_VIEWS = ["exam.current"] as const;
@@ -199,6 +214,7 @@ export function isProgressoView(value: string): value is ProgressoView {
 export type ViewArea =
   | (typeof VIEW_AREAS)[number]
   | ProvasView
+  | ConcursosViewArea
   | ExamView
   | StudyView
   | BibliotecaView
@@ -210,6 +226,7 @@ export function isViewArea(value: string): value is ViewArea {
   return (
     (VIEW_AREAS as readonly string[]).includes(value) ||
     isProvasView(value) ||
+    isConcursosView(value) ||
     isExamView(value) ||
     isStudyView(value) ||
     isBibliotecaView(value) ||
@@ -339,110 +356,6 @@ export interface ReviewsView {
   actions: ViewAction[];
 }
 
-/** A bank as the perfil card shows it: metadata and the shared count. */
-export interface ProfileBankLine {
-  bankId: string;
-  origin: QuestionBankOrigin;
-  board?: string;
-  year?: number;
-  questionCount: number;
-}
-
-/** One edital with its sections, knowledge objects and linked banks (S-125). */
-export interface ExamProfileLine {
-  profileId: string;
-  title: string;
-  board: string;
-  year: number;
-  examDate?: string;
-  durationMinutes: number;
-  optionsPerQuestion: 4 | 5;
-  sections: ExamProfile["sections"];
-  knowledge: ExamProfile["knowledge"];
-  scoringNotes?: string;
-  banks: ProfileBankLine[];
-  actions: ViewAction[];
-}
-
-export interface ProvasPerfisView {
-  area: "provas.perfis";
-  profiles: ExamProfileLine[];
-  actions: ViewAction[];
-}
-
-/** One bank with its S-103 counts; never a key. */
-export interface BankLine {
-  bankId: string;
-  origin: QuestionBankOrigin;
-  board?: string;
-  year?: number;
-  profileId?: string;
-  questionCount: number;
-  stats: BankStats;
-}
-
-export interface ProvasBancosView {
-  area: "provas.bancos";
-  banks: BankLine[];
-  actions: ViewAction[];
-}
-
-/** A figure as the browser inlines it; the bytes come from `/api/figure/<id>`. */
-export interface QuestionFigureLine {
-  assetId: string;
-  caption: string | null;
-  ord: number;
-}
-
-/** One question as the browser shows it: statement, options, figure ids. No key. */
-export interface BrowserQuestion {
-  questionId: string;
-  kind: QuestionKind;
-  statement: string;
-  options?: string[];
-  skills?: string[];
-  figures: QuestionFigureLine[];
-}
-
-export interface ProvasBancoView {
-  area: "provas.banco";
-  bank: BankLine | null;
-  /** True while a simulation runs: no statement may be read ahead. */
-  blocked: boolean;
-  message: string | null;
-  questions: BrowserQuestion[];
-  actions: ViewAction[];
-}
-
-/** One stored simulation (S-119); the report opens through `provas.simulado`. */
-export interface ExamResultLine extends ExamResultSummary {
-  actions: ViewAction[];
-}
-
-export interface ProvasSimuladosView {
-  area: "provas.simulados";
-  results: ExamResultLine[];
-  actions: ViewAction[];
-}
-
-export interface ProvasSimuladoView {
-  area: "provas.simulado";
-  examId: string | null;
-  result: ExamResult | null;
-  actions: ViewAction[];
-}
-
-/** The S-120 summary, unchanged; the page draws bars from these numbers. */
-export interface ProvasDesempenhoView {
-  area: "provas.desempenho";
-  skills: SkillPerformance[];
-  banks: BankPerformance[];
-  examCount: number;
-  /** The exact `/progress` text, so the tab cannot disagree with the TUI. */
-  text: string;
-  actions: ViewAction[];
-}
-
 /**
  * S-134 — the question in front of the learner during a simulation. It carries
  * only the item being answered: no key, no rubric and nothing about the
@@ -512,6 +425,8 @@ export type View =
   | ProvasSimuladosView
   | ProvasSimuladoView
   | ProvasDesempenhoView
+  | ConcursosVisaoView
+  | ConcursosProgressoView
   | ExamCurrentView
   | StudyCurrentView
   | InicioView
@@ -671,13 +586,29 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
       case "provas.bancos":
         return provasBancosView(databases.evidence);
       case "provas.banco":
-        return provasBancoView(databases.learner, databases.evidence, harness.sessionId, options.id);
+        return provasBancoView(
+          databases.evidence,
+          options.id,
+          simulationState(databases.learner, databases.evidence, harness.sessionId).active,
+        );
       case "provas.simulados":
-        return provasSimuladosView(databases.learner);
+        return provasSimuladosView(databases.learner, databases.evidence);
       case "provas.simulado":
-        return provasSimuladoView(databases.learner, options.id);
+        return provasSimuladoView(databases.learner, databases.evidence, options.id);
       case "provas.desempenho":
-        return provasDesempenhoView(databases.learner);
+        return provasDesempenhoView(
+          summarizeProgress(readExamResults(databases.learner), recurrences(databases.learner)),
+          databases.evidence,
+        );
+      case "concursos.visao":
+        return concursosVisao(databases.evidence, options.id);
+      case "concursos.progresso":
+        return concursosProgresso(
+          databases.evidence,
+          databases.learner,
+          (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+          options.id,
+        );
       case "exam.current":
         return examCurrentView(databases.learner, databases.evidence, harness.sessionId);
       case "study.current":
@@ -723,350 +654,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isString(value: string | null | undefined): value is string {
   return typeof value === "string" && value.length > 0;
-}
-
-/** S-133 — the actions the whole area offers; each one is an existing command. */
-function provasActions(): ViewAction[] {
-  return [
-    { label: "criar banco", command: "/bank build" },
-    { label: "gerar questões", command: "/bank generate" },
-    { label: "adicionar concurso", command: "/concurso add" },
-    { label: "corrigir simulado", command: "/exam regrade" },
-    { label: "histórico", command: "/exam history" },
-  ];
-}
-
-function examActions(profileId?: string, bankId?: string): ViewAction[] {
-  if (profileId !== undefined) {
-    return [{ label: "simulado do perfil", command: `/exam --profile ${profileId}` }];
-  }
-  if (bankId !== undefined) {
-    return [{ label: "simulado do banco", command: `/exam ${bankId}` }];
-  }
-  return [];
-}
-
-function provasPerfisView(evidence: DatabaseSync | null): ProvasPerfisView {
-  const banks = readBanks(evidence);
-  const profiles = readProfiles(evidence).map((profile): ExamProfileLine => {
-    const linked = banks.filter((bank) => bank.profileId === profile.profileId);
-    return {
-      profileId: profile.profileId,
-      title: profile.title,
-      board: profile.board,
-      year: profile.year,
-      ...(profile.examDate === undefined ? {} : { examDate: profile.examDate }),
-      durationMinutes: profile.durationMinutes,
-      optionsPerQuestion: profile.optionsPerQuestion,
-      sections: profile.sections,
-      knowledge: profile.knowledge,
-      ...(profile.scoringNotes === undefined ? {} : { scoringNotes: profile.scoringNotes }),
-      banks: linked.map((bank) => ({
-        bankId: bank.bankId,
-        origin: bank.origin,
-        ...(bank.board === undefined ? {} : { board: bank.board }),
-        ...(bank.year === undefined ? {} : { year: bank.year }),
-        questionCount: bank.questionCount,
-      })),
-      actions: [...examActions(profile.profileId), { label: "edital", command: `/concurso show ${profile.profileId}` }],
-    };
-  });
-
-  return { area: "provas.perfis", profiles, actions: provasActions() };
-}
-
-function provasBancosView(evidence: DatabaseSync | null): ProvasBancosView {
-  return { area: "provas.bancos", banks: readBanks(evidence), actions: provasActions() };
-}
-
-function provasBancoView(
-  learner: DatabaseSync | null,
-  evidence: DatabaseSync | null,
-  sessionId: string | null,
-  bankId: string | undefined,
-): ProvasBancoView {
-  const banks = readBanks(evidence);
-  const bank = bankId === undefined ? null : (banks.find((entry) => entry.bankId === bankId) ?? null);
-  const simulation = simulationState(learner, evidence, sessionId);
-
-  if (simulation.active) {
-    // The browser must not become a way to read the next question ahead.
-    return {
-      area: "provas.banco",
-      bank,
-      blocked: true,
-      message: "simulado em andamento",
-      questions: [],
-      actions: provasActions(),
-    };
-  }
-
-  const questions =
-    bank === null || evidence === null
-      ? []
-      : readQuestions(evidence, bank.bankId).map(
-          (question): BrowserQuestion => ({
-            questionId: question.questionId,
-            kind: question.kind,
-            statement: question.statement,
-            ...(question.options === undefined ? {} : { options: question.options }),
-            ...(question.skills === undefined ? {} : { skills: question.skills }),
-            figures: readQuestionFigures(evidence, question.questionId),
-          }),
-        );
-
-  return {
-    area: "provas.banco",
-    bank,
-    blocked: false,
-    message: null,
-    questions,
-    actions: bank === null ? provasActions() : [...examActions(undefined, bank.bankId), ...provasActions()],
-  };
-}
-
-function provasSimuladosView(learner: DatabaseSync | null): ProvasSimuladosView {
-  const results = readExamSummaries(learner).map(
-    (summary): ExamResultLine => ({
-      ...summary,
-      actions: [
-        { label: "relatório", command: `/exam report ${summary.examId}` },
-        ...(summary.pending > 0 ? [{ label: "corrigir pendentes", command: `/exam regrade ${summary.examId}` }] : []),
-      ],
-    }),
-  );
-  return { area: "provas.simulados", results, actions: provasActions() };
-}
-
-function provasSimuladoView(learner: DatabaseSync | null, examId: string | undefined): ProvasSimuladoView {
-  const result = examId === undefined ? null : readExamResult(learner, examId);
-  return {
-    area: "provas.simulado",
-    examId: examId ?? null,
-    result,
-    actions:
-      result === null
-        ? provasActions()
-        : [
-            { label: "repetir relatório", command: `/exam report ${result.examId}` },
-            ...(result.pending > 0 ? [{ label: "corrigir pendentes", command: `/exam regrade ${result.examId}` }] : []),
-            { label: "voltar", command: "/exam history" },
-          ],
-  };
-}
-
-function provasDesempenhoView(learner: DatabaseSync | null): ProvasDesempenhoView {
-  const summary = summarizeProgress(readExamResults(learner), recurrences(learner));
-  return {
-    area: "provas.desempenho",
-    skills: summary.skills,
-    banks: summary.banks,
-    examCount: summary.examCount,
-    text: formatProgress(summary),
-    actions: [...examActions(), { label: "progresso", command: "/progress" }],
-  };
-}
-
-function readProfiles(evidence: DatabaseSync | null): ExamProfile[] {
-  if (evidence === null) return [];
-  const rows = evidence.prepare("SELECT payload_json FROM exam_profiles ORDER BY profile_id").all() as Row[];
-  return rows.map((row) => JSON.parse(String(row["payload_json"])) as ExamProfile);
-}
-
-/** Mirrors `listBanks` plus `bankStats`; never a key value. */
-function readBanks(evidence: DatabaseSync | null): BankLine[] {
-  if (evidence === null) return [];
-  const rows = evidence
-    .prepare(
-      `SELECT b.bank_id, b.origin, b.board, b.year, b.profile_id, COUNT(q.question_id) AS question_count
-         FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.bank_id
-        GROUP BY b.bank_id ORDER BY b.bank_id`,
-    )
-    .all() as Row[];
-
-  return rows.map((row): BankLine => {
-    const bankId = String(row["bank_id"]);
-    const board = row["board"];
-    const year = row["year"];
-    const profileId = row["profile_id"];
-    return {
-      bankId,
-      origin: String(row["origin"]) as QuestionBankOrigin,
-      ...(board === null || board === undefined ? {} : { board: String(board) }),
-      ...(year === null || year === undefined ? {} : { year: Number(year) }),
-      ...(profileId === null || profileId === undefined ? {} : { profileId: String(profileId) }),
-      questionCount: Number(row["question_count"]),
-      stats: readBankStats(evidence, bankId),
-    };
-  });
-}
-
-/** Mirrors `bankStats`: counts by kind and skill and the questions with figures. */
-function readBankStats(evidence: DatabaseSync, bankId: string): BankStats {
-  const questions = readQuestions(evidence, bankId);
-  const byKind: Record<string, number> = {};
-  const bySkill: Record<string, number> = {};
-  for (const question of questions) {
-    byKind[question.kind] = (byKind[question.kind] ?? 0) + 1;
-    for (const skill of question.skills ?? []) bySkill[skill] = (bySkill[skill] ?? 0) + 1;
-  }
-
-  const missingKey = evidence
-    .prepare(
-      `SELECT COUNT(*) AS missing FROM questions q
-        LEFT JOIN question_keys k ON k.question_id = q.question_id
-        WHERE q.bank_id = ? AND q.kind IN ('multiple_choice', 'short_answer') AND k.question_id IS NULL`,
-    )
-    .get(bankId) as Row | undefined;
-  const withFigures = hasTable(evidence, "question_figures")
-    ? (evidence
-        .prepare(
-          `SELECT COUNT(DISTINCT q.question_id) AS n FROM questions q
-            JOIN question_figures f ON f.question_id = q.question_id
-            WHERE q.bank_id = ?`,
-        )
-        .get(bankId) as Row | undefined)
-    : undefined;
-
-  return {
-    total: questions.length,
-    byKind,
-    bySkill,
-    withoutKey: Number(missingKey?.["missing"] ?? 0),
-    withFigures: Number(withFigures?.["n"] ?? 0),
-  };
-}
-
-/**
- * The questions of one bank in import order. Deliberately does not select
- * `rubric_id`: the browser never reads a rubric descriptor.
- */
-function readQuestions(evidence: DatabaseSync, bankId: string): QuestionMeta[] {
-  const rows = evidence
-    .prepare(
-      `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement, q.options_json, q.skills_json
-         FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id
-        WHERE q.bank_id = ? ORDER BY q.rowid`,
-    )
-    .all(bankId) as Row[];
-
-  return rows.map((row): QuestionMeta => {
-    const options = row["options_json"];
-    const skills = row["skills_json"];
-    return {
-      questionId: String(row["question_id"]),
-      bankId: String(row["bank_id"]),
-      origin: String(row["origin"]) as QuestionBankOrigin,
-      kind: String(row["kind"]) as QuestionKind,
-      statement: String(row["statement"]),
-      ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
-      ...(skills === null || skills === undefined ? {} : { skills: JSON.parse(String(skills)) as string[] }),
-    };
-  });
-}
-
-/**
- * S-134 — one question by id, with the same safe columns as the bank browser:
- * never `question_keys` and never `rubric_id`.
- */
-function readQuestionById(evidence: DatabaseSync, questionId: string): QuestionMeta | null {
-  const row = evidence
-    .prepare(
-      `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement, q.options_json, q.skills_json
-         FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id
-        WHERE q.question_id = ?`,
-    )
-    .get(questionId) as Row | undefined;
-  if (row === undefined) return null;
-
-  const options = row["options_json"];
-  const skills = row["skills_json"];
-  return {
-    questionId: String(row["question_id"]),
-    bankId: String(row["bank_id"]),
-    origin: String(row["origin"]) as QuestionBankOrigin,
-    kind: String(row["kind"]) as QuestionKind,
-    statement: String(row["statement"]),
-    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
-    ...(skills === null || skills === undefined ? {} : { skills: JSON.parse(String(skills)) as string[] }),
-  };
-}
-
-function readQuestionFigures(evidence: DatabaseSync, questionId: string): QuestionFigureLine[] {
-  if (!hasTable(evidence, "question_figures")) return [];
-  const rows = evidence
-    .prepare("SELECT asset_id, caption, ord FROM question_figures WHERE question_id = ? ORDER BY ord, rowid")
-    .all(questionId) as Row[];
-  return rows.map((row) => {
-    const caption = row["caption"];
-    return {
-      assetId: String(row["asset_id"]),
-      caption: caption === null || caption === undefined ? null : String(caption),
-      ord: Number(row["ord"]),
-    };
-  });
-}
-
-const EXAM_SUMMARY_COLUMNS =
-  "exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending";
-const EXAM_RESULT_COLUMNS =
-  "exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json, correct, total, pending, items_json, report_text";
-
-/** Mirrors `listExamResults`: newest first, summary columns only. */
-function readExamSummaries(learner: DatabaseSync | null): ExamResultSummary[] {
-  if (learner === null) return [];
-  const rows = learner
-    .prepare(`SELECT ${EXAM_SUMMARY_COLUMNS} FROM exam_results ORDER BY submitted_at DESC, rowid DESC`)
-    .all() as Row[];
-  return rows.map((row) => ({
-    examId: String(row["exam_id"]),
-    bankId: String(row["bank_id"]),
-    profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
-    startedAt: String(row["started_at"]),
-    submittedAt: String(row["submitted_at"]),
-    minutes: Number(row["minutes"]),
-    n: Number(row["n"]),
-    correct: Number(row["correct"]),
-    total: Number(row["total"]),
-    pending: Number(row["pending"]),
-  }));
-}
-
-/** Mirrors `getExamResult`: the stored row with its items and report. */
-function readExamResult(learner: DatabaseSync | null, examId: string): ExamResult | null {
-  if (learner === null) return null;
-  const row = learner.prepare(`SELECT ${EXAM_RESULT_COLUMNS} FROM exam_results WHERE exam_id = ?`).get(examId) as
-    | Row
-    | undefined;
-  return row === undefined ? null : hydrateExamResult(row);
-}
-
-/** Mirrors `listExamResults` without a limit, for `summarizeProgress`. */
-function readExamResults(learner: DatabaseSync | null): ExamResult[] {
-  if (learner === null) return [];
-  const rows = learner
-    .prepare(`SELECT ${EXAM_RESULT_COLUMNS} FROM exam_results ORDER BY submitted_at DESC, rowid DESC`)
-    .all() as Row[];
-  return rows.map(hydrateExamResult);
-}
-
-function hydrateExamResult(row: Row): ExamResult {
-  const skillsFilter = row["skills_filter_json"];
-  return {
-    examId: String(row["exam_id"]),
-    bankId: String(row["bank_id"]),
-    profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
-    startedAt: String(row["started_at"]),
-    submittedAt: String(row["submitted_at"]),
-    minutes: Number(row["minutes"]),
-    n: Number(row["n"]),
-    skillsFilter: skillsFilter === null ? null : (JSON.parse(String(skillsFilter)) as string[]),
-    correct: Number(row["correct"]),
-    total: Number(row["total"]),
-    pending: Number(row["pending"]),
-    items: JSON.parse(String(row["items_json"])) as ExamResult["items"],
-    reportText: String(row["report_text"]),
-  };
 }
 
 /** What the figure route and the bank browser need to know about a simulation. */
@@ -1378,10 +965,6 @@ function drawExamQuestionIds(parameters: ExamParameters, evidence: DatabaseSync 
 function existingQuestionIds(evidence: DatabaseSync, questionIds: readonly string[]): string[] {
   const statement = evidence.prepare("SELECT 1 AS found FROM questions WHERE question_id = ?");
   return questionIds.filter((questionId) => statement.get(questionId) !== undefined);
-}
-
-function hasTable(db: DatabaseSync, name: string): boolean {
-  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
 }
 
 function isFresh(updatedAt: string | null, now: Date): boolean {

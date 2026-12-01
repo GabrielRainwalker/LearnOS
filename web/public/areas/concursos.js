@@ -1,13 +1,29 @@
 /**
- * S-142 — the Concursos area: "Provas e concursos" and the exam card.
+ * S-153 — the Concursos area.
  *
- * The four sub-tabs, the `/exam` form and the simulation card/report. Every
- * button only sends an existing command; the server remains the only reader.
+ * The area now starts with a concurso selector and four sub-tabs: Visão geral
+ * (the edital and its S-152 rules, with origin and status), Estudar (a
+ * placeholder pointing at S-156), Provas (the S-133 lists, moved here) and
+ * Progresso (the concurso's simulations and weakest objects). Every button
+ * only sends an existing command; the server remains the only reader.
+ *
+ * The simulation card is the S-134 one, now in focus mode: while it is on the
+ * page, `body.focus-mode` hides the side menu and the context column (the CSS
+ * lives in `app.css`); submission or the deadline brings them back.
  */
 
+/** The four sub-tabs at the top of Concursos. `view` is the `/api/view/` suffix. */
+export const CONCURSO_TABS = [
+  { id: "visao", label: "Visão geral", view: "concursos.visao" },
+  { id: "estudar", label: "Estudar", view: "concursos.estudar" },
+  { id: "provas", label: "Provas", view: "provas.perfis" },
+  { id: "progresso", label: "Progresso", view: "concursos.progresso" },
+];
+
 /**
- * S-133 — the four sub-tabs of "Provas e concursos". Each id is also the
+ * S-133 — the four sub-tabs of Provas. Each id is also the
  * `/api/view/provas.<id>` suffix; `banco` and `simulado` open one row.
+ * Kept exported because the shell re-exports it.
  */
 export const PROVAS_TABS = [
   { id: "perfis", label: "Perfis", view: "provas.perfis" },
@@ -15,6 +31,9 @@ export const PROVAS_TABS = [
   { id: "simulados", label: "Simulados", view: "provas.simulados" },
   { id: "desempenho", label: "Desempenho", view: "provas.desempenho" },
 ];
+
+/** The simulation card class that hides the menu and the context column. */
+export const FOCUS_CLASS = "focus-mode";
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -37,9 +56,11 @@ function appendActions(container, actions, onCommand, documentRef) {
     }
   }
 }
+
 /**
  * S-133 — builds the `/exam` text from the form. It only assembles the command:
  * the server sends it through `POST /api/input`, exactly as if typed.
+ * S-153 — `diagnostic` appends `--diagnostic` for the Treino diagnóstico.
  */
 export function examCommand(choice = {}) {
   const parts = ["/exam"];
@@ -59,7 +80,33 @@ export function examCommand(choice = {}) {
   const raw = Array.isArray(choice.skills) ? choice.skills : String(choice.skills ?? "").split(",");
   const skills = raw.map((skill) => String(skill).trim()).filter((skill) => skill.length > 0);
   if (skills.length > 0) parts.push("--skills", skills.join(","));
+  if (choice.diagnostic === true || choice.mode === "diagnostic") parts.push("--diagnostic");
   return parts.join(" ");
+}
+
+/** S-152 — `/concurso rules confirm` for the drafts the learner selected. */
+export function confirmRulesCommand(profileId, keys = []) {
+  const id = typeof profileId === "string" ? profileId.trim() : "";
+  const chosen = [...new Set((keys ?? []).map((key) => String(key).trim()).filter((key) => key.length > 0))].sort();
+  const parts = ["/concurso", "rules", "confirm"];
+  if (id.length > 0) parts.push(id);
+  parts.push(...chosen);
+  return parts.join(" ");
+}
+
+/** Where a rule came from, in the words of the design. */
+export function ruleOriginLabel(origin) {
+  if (origin === null || typeof origin !== "object") return "origem desconhecida";
+  const ref = typeof origin.ref === "string" ? origin.ref.trim() : "";
+  if (origin.kind === "past_exam") return `provas ${ref}`.trim();
+  if (ref.length > 0) return ref;
+  return origin.kind === "learner" ? "você disse" : "origem desconhecida";
+}
+
+function ruleValueText(value) {
+  if (Array.isArray(value)) return value.join(", ");
+  if (value !== null && typeof value === "object") return JSON.stringify(value);
+  return String(value);
 }
 
 function commandButton(documentRef, label, command, onCommand, className = "area-action") {
@@ -71,7 +118,23 @@ function commandButton(documentRef, label, command, onCommand, className = "area
   return button;
 }
 
-/** The "iniciar simulado" form: bank or profile, N, minutes, kind and skills. */
+function radio(documentRef, name, className, label, checked, description) {
+  const wrapper = domElement(documentRef, "label", "exam-mode-option");
+  const input = domElement(documentRef, "input", className);
+  input.type = "radio";
+  input.name = name;
+  input.checked = checked === true;
+  const text = domElement(documentRef, "span", undefined, label);
+  wrapper.append(input, text);
+  if (typeof description === "string" && description.length > 0) {
+    wrapper.append(domElement(documentRef, "span", "area-note", description));
+  }
+  return { wrapper, input };
+}
+
+let examFormSequence = 0;
+
+/** The "iniciar simulado" form: bank or profile, N, minutes, kind, mode and skills. */
 export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   const form = domElement(documentRef, "div", "exam-form");
   const source = domElement(documentRef, "select", "exam-source");
@@ -120,6 +183,12 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   skills.placeholder = "habilidades (separadas por vírgula)";
   skills.autocomplete = "off";
 
+  const modeName = `exam-mode-${examFormSequence++}`;
+  const simulation = radio(documentRef, modeName, "exam-mode-simulation", "Simulado de prova", true);
+  const diagnostic = radio(documentRef, modeName, "exam-mode-diagnostic", "Treino diagnóstico", false);
+  const modes = domElement(documentRef, "div", "exam-modes");
+  modes.append(simulation.wrapper, diagnostic.wrapper);
+
   const start = domElement(documentRef, "button", "area-action exam-start", "iniciar simulado");
   start.type = "button";
   start.addEventListener("click", () => {
@@ -132,13 +201,60 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
         minutes: minutes.value,
         kind: kind.value,
         skills: skills.value,
+        diagnostic: diagnostic.input.checked,
       }),
     );
   });
 
-  form.append(source, id, n, minutes, kind, skills, start);
+  form.append(modes, source, id, n, minutes, kind, skills, start);
   container.append(form);
-  return { element: form, source, id, n, minutes, kind, skills, start };
+  return {
+    element: form,
+    source,
+    id,
+    n,
+    minutes,
+    kind,
+    skills,
+    modes,
+    diagnostic: diagnostic.input,
+    start,
+  };
+}
+
+/** S-153 — the "Novo simulado" panel of the Provas tab. */
+export function renderNovoSimulado(container, view, documentRef, onCommand) {
+  const panel = domElement(documentRef, "section", "area-group novo-simulado");
+  panel.append(domElement(documentRef, "h3", undefined, "Novo simulado"));
+
+  const profiles = Array.isArray(view?.concursoProfiles) ? view.concursoProfiles : [];
+  const profileSelect = domElement(documentRef, "select", "exam-concurso");
+  for (const profile of profiles) {
+    const option = domElement(documentRef, "option", undefined, profile.title);
+    option.value = profile.profileId;
+    profileSelect.append(option);
+  }
+  if (typeof view?.selectedProfileId === "string") profileSelect.value = view.selectedProfileId;
+
+  const modes = domElement(documentRef, "div", "exam-modes");
+  const simulation = radio(documentRef, "novo-simulado-mode", "exam-mode-simulation", "Simulado de prova", true);
+  const diagnostic = radio(documentRef, "novo-simulado-mode", "exam-mode-diagnostic", "Treino diagnóstico", false);
+  modes.append(simulation.wrapper, diagnostic.wrapper);
+
+  const start = domElement(documentRef, "button", "area-action exam-start", "começar simulado");
+  start.type = "button";
+  start.addEventListener("click", () => {
+    if (typeof onCommand !== "function") return;
+    const id = profileSelect.value.length > 0 ? profileSelect.value : (profiles[0]?.profileId ?? "");
+    onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
+  });
+
+  panel.append(modes, profileSelect, start);
+  panel.append(
+    domElement(documentRef, "p", "area-note", "Durante o simulado o tutor não ajuda. A correção sai na entrega."),
+  );
+  container.append(panel);
+  return { element: panel, start, diagnostic: diagnostic.input };
 }
 
 /** S-134 — the ENADE line limit on a discursive answer. */
@@ -168,10 +284,96 @@ export function examHeaderText(view, now = Date.now()) {
   return `questão ${view.index}/${view.total} · ${clock} restantes`;
 }
 
+/**
+ * S-153 — the option count a question shows: its own options, else the S-152
+ * `optionsPerQuestion`, capped at the five letters the card draws.
+ */
+export function examOptionCount(view) {
+  const options = Array.isArray(view?.options) ? view.options.length : 0;
+  if (options > 0) return Math.min(5, options);
+  const declared = view?.optionsPerQuestion;
+  if (Number.isInteger(declared) && declared >= 2 && declared <= 5) return declared;
+  return 5;
+}
+
+/**
+ * S-153 — which letter a key chooses, or null when the key is not one the
+ * question offers. `true_false` uses C/E (certo/errado) only; a discursive
+ * answer keeps the textarea and never answers from a letter.
+ */
+export function examKeyLetter(view, key) {
+  const value = typeof key === "string" ? key.toUpperCase() : "";
+  if (value.length !== 1) return null;
+  if (view?.kind === "true_false") return value === "C" || value === "E" ? value : null;
+  if (view?.kind !== "multiple_choice") return null;
+  const index = value.charCodeAt(0) - "A".charCodeAt(0);
+  return index >= 0 && index < examOptionCount(view) ? value : null;
+}
+
+function questionLetter(kind, index) {
+  if (kind === "true_false") return index === 0 ? "C" : "E";
+  return String.fromCharCode("A".charCodeAt(0) + index);
+}
+
+function focusInTextField(event) {
+  const tag = typeof event?.target?.tagName === "string" ? event.target.tagName.toUpperCase() : "";
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event?.target?.isContentEditable === true;
+}
+
+/** The CSS hook: `body.focus-mode` hides the menu and the context column. */
+function setFocusMode(documentRef, active) {
+  const body = documentRef?.body ?? globalThis.document?.body ?? null;
+  if (body !== null && body !== undefined && body.classList !== undefined) {
+    body.classList.toggle(FOCUS_CLASS, active === true);
+  }
+}
+
+const KEY_BINDINGS = new WeakMap();
+
+/** One keydown listener per document; a new card replaces the previous one. */
+function bindExamKeys(documentRef, state, handlers) {
+  if (documentRef === null || documentRef === undefined || typeof documentRef.addEventListener !== "function") {
+    return () => {};
+  }
+  const previous = KEY_BINDINGS.get(documentRef);
+  if (previous !== undefined) previous.detach();
+
+  const listener = (event) => {
+    if (focusInTextField(event)) return;
+    const key = typeof event?.key === "string" ? event.key : "";
+    if (key === "Enter") {
+      if (state.selected === null) return;
+      event.preventDefault?.();
+      if (typeof handlers.onInput === "function") handlers.onInput(state.selected);
+      return;
+    }
+    const letter = examKeyLetter(state.view, key);
+    if (letter === null) return;
+    event.preventDefault?.();
+    state.selected = letter;
+    state.onSelect?.(letter);
+  };
+  documentRef.addEventListener("keydown", listener);
+  const detach = () => {
+    if (typeof documentRef.removeEventListener === "function") documentRef.removeEventListener("keydown", listener);
+  };
+  KEY_BINDINGS.set(documentRef, { detach });
+  return detach;
+}
+
 /** Updates only the clock line, so typing in the answer area is never lost. */
 export function updateExamHeader(record, view, now = Date.now()) {
   if (record !== null && typeof record === "object" && record.header !== null && record.header !== undefined) {
     record.header.textContent = examHeaderText(view, now);
+  }
+  // S-153 — at the deadline the simulation is over: the menu comes back.
+  if (
+    record !== null &&
+    typeof record === "object" &&
+    typeof view?.deadlineAt === "string" &&
+    examRemainingMs(view.deadlineAt, now) <= 0
+  ) {
+    setFocusMode(record.documentRef, false);
   }
 }
 
@@ -188,13 +390,14 @@ function askConfirmation(handlers, text) {
 }
 
 /**
- * S-134 — the question card shown in the conversation area while a simulation
- * runs. Every answer goes through the same `POST /api/input` as typing:
- * an option button sends its letter, the discursive button sends the text and
- * "Entregar simulado" sends `/exam submit` after a confirmation.
+ * S-134/S-153 — the question card shown while a simulation runs, now in focus
+ * mode. Buttons send the same letters as typing; A–E (or C/E) chooses while the
+ * focus is outside a text field and Enter confirms. The report restores the menu.
  */
 export function renderExamCard(container, view, documentRef, handlers = {}) {
   container.replaceChildren();
+  setFocusMode(documentRef, true);
+
   const card = domElement(documentRef, "section", "exam-card");
   const header = domElement(documentRef, "div", "exam-card-header", examHeaderText(view));
   card.append(header);
@@ -215,15 +418,19 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
   }
 
   const options = Array.isArray(view?.options) ? view.options : [];
-  if (view?.kind === "multiple_choice" && options.length > 0) {
+  const optionButtons = [];
+  if ((view?.kind === "multiple_choice" || view?.kind === "true_false") && options.length > 0) {
     const list = domElement(documentRef, "div", "exam-options");
     options.forEach((option, index) => {
-      const letter = String.fromCharCode(65 + index);
+      const letter = questionLetter(view.kind, index);
       const button = domElement(documentRef, "button", "area-action exam-option", `${letter}) ${option}`);
       button.type = "button";
+      button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => {
+        select(letter);
         if (typeof handlers.onInput === "function") handlers.onInput(letter);
       });
+      optionButtons.push({ letter, button });
       list.append(button);
     });
     card.append(list);
@@ -262,7 +469,18 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
   card.append(footer);
 
   container.append(card);
-  return { element: card, header, submit };
+
+  const record = { element: card, header, submit, documentRef };
+  const state = { view, selected: null, onSelect: null };
+  const select = (letter) => {
+    state.selected = letter;
+    for (const entry of optionButtons)
+      entry.button.setAttribute("aria-pressed", entry.letter === letter ? "true" : "false");
+  };
+  state.onSelect = select;
+  record.detachKeys = bindExamKeys(documentRef, state, handlers);
+  record.select = select;
+  return record;
 }
 
 /** The natural review prompt the "Explicar a questão X" buttons send. */
@@ -271,10 +489,16 @@ export function reviewPrompt(index) {
 }
 
 /**
- * S-134 — after submission the same card area shows the stored report, a link
- * to Provas › Simulados and one review button per question.
+ * S-134/S-153 — after submission the same card area shows the stored report,
+ * a link to Provas › Simulados and one review button per question. Reaching
+ * this screen means the simulation is over, so focus mode ends here.
  */
 export function renderExamReport(container, report, documentRef, handlers = {}) {
+  setFocusMode(documentRef, false);
+  const current = documentRef !== null && documentRef !== undefined ? KEY_BINDINGS.get(documentRef) : undefined;
+  if (current !== undefined) current.detach();
+  if (documentRef !== null && documentRef !== undefined) KEY_BINDINGS.delete(documentRef);
+
   container.replaceChildren();
   const card = domElement(documentRef, "section", "exam-card exam-report");
   card.append(domElement(documentRef, "h3", undefined, `Relatório · ${report.examId}`));
@@ -315,6 +539,179 @@ function percentBar(documentRef, label, value, detail) {
   bar.append(fill);
   row.append(bar, domElement(documentRef, "span", "performance-value", detail));
   return row;
+}
+
+/** S-153 — Visão geral: board, date, time, sections, objects and the rules. */
+function renderVisao(view, body, documentRef, handlers) {
+  const profile = view?.profile;
+  if (profile === null || profile === undefined) {
+    body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
+    return;
+  }
+
+  const overview = domElement(documentRef, "section", "area-group concurso-overview");
+  overview.append(domElement(documentRef, "h2", "concurso-title", profile.title));
+  const facts = [
+    profile.board,
+    String(profile.year ?? ""),
+    typeof profile.examDate === "string" ? profile.examDate.slice(0, 10) : "",
+    `${profile.durationMinutes} min`,
+    `${profile.optionsPerQuestion} alternativas`,
+  ].filter((entry) => entry.length > 0);
+  overview.append(domElement(documentRef, "p", "area-note", facts.join(" · ")));
+
+  const sections = domElement(documentRef, "ul", "area-list");
+  for (const section of profile.sections ?? []) {
+    sections.append(
+      domElement(
+        documentRef,
+        "li",
+        undefined,
+        `${section.label} · ${section.kind} · ${section.count} questão(ões)` +
+          (Array.isArray(section.skills) && section.skills.length > 0 ? ` · ${section.skills.join(", ")}` : ""),
+      ),
+    );
+  }
+  overview.append(domElement(documentRef, "h3", undefined, "Seções"), sections);
+
+  const knowledge = domElement(documentRef, "ul", "area-list");
+  for (const object of profile.knowledge ?? []) {
+    knowledge.append(domElement(documentRef, "li", undefined, object.description ?? object.label ?? object.skill));
+  }
+  overview.append(domElement(documentRef, "h3", undefined, "Objetos de conhecimento"), knowledge);
+
+  overview.append(domElement(documentRef, "h3", undefined, "Regras da prova"));
+  const rules = Array.isArray(view.rules) ? view.rules : [];
+  if (rules.length === 0) {
+    overview.append(domElement(documentRef, "p", "area-note", "nenhuma regra proposta ainda."));
+  }
+  const list = domElement(documentRef, "ul", "rule-list");
+  for (const rule of rules) {
+    const item = domElement(documentRef, "li", "concurso-rule");
+    item.append(domElement(documentRef, "span", "rule-text", `${rule.key} · ${ruleValueText(rule.value)}`));
+    item.append(domElement(documentRef, "span", "rule-origin", ruleOriginLabel(rule.origin)));
+    const confirmed = rule.status === "confirmed";
+    item.append(domElement(documentRef, "span", "rule-status", confirmed ? "confirmada" : "rascunho"));
+    if (!confirmed) {
+      const box = domElement(documentRef, "input", "rule-draft");
+      box.type = "checkbox";
+      box.value = rule.key;
+      item.append(box);
+    }
+    list.append(item);
+  }
+  overview.append(list);
+
+  const buttons = domElement(documentRef, "div", "rule-actions");
+  buttons.append(
+    commandButton(
+      documentRef,
+      "propor regras",
+      `/concurso rules propose ${profile.profileId}`,
+      handlers.onCommand,
+      "area-action rule-propose",
+    ),
+  );
+  const confirm = domElement(documentRef, "button", "area-action rule-confirm", "confirmar");
+  confirm.type = "button";
+  confirm.addEventListener("click", () => {
+    const selected = [];
+    for (const node of list.children ?? []) {
+      for (const child of node.children ?? []) {
+        if (child.className === "rule-draft" && child.checked === true) selected.push(child.value);
+      }
+    }
+    if (typeof handlers.onCommand === "function") {
+      handlers.onCommand(confirmRulesCommand(profile.profileId, selected));
+    }
+  });
+  buttons.append(confirm);
+  overview.append(buttons);
+
+  body.append(overview);
+}
+
+/** S-156 links here; until then the tab explains what is coming. */
+function renderEstudar(body, documentRef) {
+  const placeholder = domElement(documentRef, "section", "area-placeholder concurso-estudar");
+  placeholder.append(
+    domElement(documentRef, "h3", undefined, "em breve"),
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "Estudar pelo edital, com busca de fonte por objeto de conhecimento, chega na S-156.",
+    ),
+  );
+  body.append(placeholder);
+}
+
+/** S-153 — the concurso's simulations, its per-object progress and the weakest. */
+function renderProgresso(view, body, documentRef, handlers) {
+  const profile = view?.profile;
+  if (profile === null || profile === undefined) {
+    body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
+    return;
+  }
+
+  const objects = domElement(documentRef, "section", "area-group concurso-objects");
+  objects.append(domElement(documentRef, "h3", undefined, "Por objeto do edital"));
+  for (const object of view.objects ?? []) {
+    const studied = object.studied.total > 0 ? `${object.studied.met} de ${object.studied.total}` : "não estudado";
+    objects.append(
+      percentBar(
+        documentRef,
+        object.label,
+        object.accuracy ?? 0,
+        object.accuracy === null ? `${studied} · sem questões feitas` : `${Math.round(object.accuracy * 100)}%`,
+      ),
+    );
+  }
+  body.append(objects);
+
+  const weakest = domElement(documentRef, "section", "area-group concurso-weakest");
+  weakest.append(domElement(documentRef, "h3", undefined, "Objetos mais fracos"));
+  if ((view.weakest ?? []).length === 0) {
+    weakest.append(domElement(documentRef, "p", "area-note", "sem questões deste concurso ainda."));
+  }
+  for (const object of view.weakest ?? []) {
+    weakest.append(
+      percentBar(
+        documentRef,
+        object.label,
+        object.accuracy ?? 0,
+        `${Math.round((object.accuracy ?? 0) * 100)}% · ${object.correct}/${object.answered}`,
+      ),
+    );
+  }
+  body.append(weakest);
+
+  const simulations = domElement(documentRef, "section", "area-group concurso-simulations");
+  simulations.append(domElement(documentRef, "h3", undefined, "Simulados deste concurso"));
+  if ((view.simulations ?? []).length === 0) {
+    simulations.append(domElement(documentRef, "p", "area-note", "nenhum simulado registrado."));
+  }
+  const list = domElement(documentRef, "ul", "area-list");
+  for (const simulation of view.simulations ?? []) {
+    list.append(
+      domElement(
+        documentRef,
+        "li",
+        undefined,
+        `${String(simulation.submittedAt ?? "").slice(0, 10)} · ${simulation.bankId} · ${simulation.correct}/${simulation.total}`,
+      ),
+    );
+  }
+  simulations.append(list);
+  simulations.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "Este progresso é só do concurso. O que você estuda fora dele aparece em Progresso, no menu.",
+    ),
+  );
+  body.append(simulations);
 }
 
 function renderProvasPerfis(view, body, documentRef, handlers) {
@@ -434,7 +831,7 @@ function renderProvasBanco(view, body, documentRef, handlers) {
     if (Array.isArray(question.options) && question.options.length > 0) {
       const list = domElement(documentRef, "ol", "question-options");
       question.options.forEach((option, index) => {
-        const letter = String.fromCharCode(65 + index);
+        const letter = questionLetter(question.kind, index);
         list.append(domElement(documentRef, "li", undefined, `${letter}) ${option}`));
       });
       card.append(list);
@@ -538,24 +935,76 @@ function renderProvasDesempenho(view, body, documentRef) {
   body.append(banks);
 }
 
-/** The sub-tab a detail view belongs to; the tab bar stays highlighted. */
+/** The sub-tab a view belongs to; kept compatible with the S-133 callers. */
 export function provasTabFor(area) {
+  if (area === "concursos.visao") return "visao";
+  if (area === "concursos.estudar") return "estudar";
+  if (area === "concursos.progresso") return "progresso";
+  if (area === "provas.banco") return "bancos";
+  if (area === "provas.simulado") return "simulados";
+  return typeof area === "string" && area.startsWith("provas.") ? area.slice("provas.".length) : "visao";
+}
+
+/** Which of the four Concursos tabs a payload belongs to. */
+function concursoTabFor(area) {
+  if (area === "concursos.visao" || area === "concursos.estudar" || area === "concursos.progresso") {
+    return area.slice("concursos.".length);
+  }
+  return typeof area === "string" && area.startsWith("provas.") ? "provas" : "visao";
+}
+
+/** Which Provas sub-tab is active; `banco` and `simulado` keep their parents lit. */
+function provasSubTabFor(area) {
   if (area === "provas.banco") return "bancos";
   if (area === "provas.simulado") return "simulados";
   return typeof area === "string" && area.startsWith("provas.") ? area.slice("provas.".length) : "perfis";
 }
 
-/**
- * The "Provas e concursos" area: the four sub-tabs plus the current payload.
- * Reading is the server's job; every button only sends an existing command.
- */
-export function renderProvasView(view, body, actions, documentRef, handlers = {}) {
-  body.replaceChildren();
-  actions.replaceChildren();
-  const active = provasTabFor(view !== null && typeof view === "object" ? view.area : "");
+function renderConcursoSelector(view, body, documentRef, handlers) {
+  const profiles = Array.isArray(view?.profiles)
+    ? view.profiles
+    : Array.isArray(view?.concursoProfiles)
+      ? view.concursoProfiles
+      : [];
+  if (profiles.length === 0) return;
+
+  const row = domElement(documentRef, "div", "concurso-selector");
+  const label = domElement(documentRef, "label", "area-note", "Concurso");
+  const select = domElement(documentRef, "select", "concurso-select");
+  const current = view?.profile?.profileId ?? view?.selectedProfileId ?? profiles[0]?.profileId ?? "";
+  for (const profile of profiles) {
+    const option = domElement(documentRef, "option", undefined, profile.title);
+    option.value = profile.profileId;
+    select.append(option);
+  }
+  select.value = current;
+  select.addEventListener("change", () => handlers.open?.("concursos.visao", select.value));
+  label.append(select);
+  row.append(label);
+  if (typeof view?.profile?.examDate === "string" && view.profile.examDate.length > 0) {
+    row.append(domElement(documentRef, "span", "concurso-date", `prova em ${view.profile.examDate.slice(0, 10)}`));
+  }
+  body.append(row);
+}
+
+function renderConcursoTabs(active, body, documentRef, handlers) {
+  const tabs = domElement(documentRef, "nav", "concurso-tabs");
+  tabs.setAttribute("aria-label", "Seções do concurso");
+  for (const tab of CONCURSO_TABS) {
+    const button = domElement(documentRef, "button", `concurso-tab${tab.id === active ? " active" : ""}`, tab.label);
+    button.type = "button";
+    button.addEventListener("click", () => handlers.open?.(tab.view));
+    tabs.append(button);
+  }
+  body.append(tabs);
+}
+
+function renderProvasSection(view, body, documentRef, handlers) {
+  renderNovoSimulado(body, view, documentRef, handlers.onCommand);
 
   const tabs = domElement(documentRef, "nav", "provas-tabs");
-  tabs.setAttribute("aria-label", "Provas e concursos");
+  tabs.setAttribute("aria-label", "Provas");
+  const active = provasSubTabFor(view?.area);
   for (const tab of PROVAS_TABS) {
     const button = domElement(documentRef, "button", `provas-tab${tab.id === active ? " active" : ""}`, tab.label);
     button.type = "button";
@@ -564,11 +1013,6 @@ export function renderProvasView(view, body, actions, documentRef, handlers = {}
   }
   body.append(tabs);
 
-  if (view === null || typeof view !== "object") {
-    body.append(domElement(documentRef, "p", "area-note", "vista indisponível."));
-    return;
-  }
-
   if (view.area === "provas.perfis") renderProvasPerfis(view, body, documentRef, handlers);
   else if (view.area === "provas.bancos") renderProvasBancos(view, body, documentRef, handlers);
   else if (view.area === "provas.banco") renderProvasBanco(view, body, documentRef, handlers);
@@ -576,6 +1020,35 @@ export function renderProvasView(view, body, actions, documentRef, handlers = {}
   else if (view.area === "provas.simulado") renderProvasSimulado(view, body, documentRef, handlers);
   else if (view.area === "provas.desempenho") renderProvasDesempenho(view, body, documentRef);
   else body.append(domElement(documentRef, "p", "area-note", "vista desconhecida."));
-
-  appendActions(actions, view.actions, handlers.onCommand, documentRef);
 }
+
+/**
+ * The Concursos area: selector, the four sub-tabs and the current payload.
+ * Reading is the server's job; every button only sends an existing command.
+ */
+export function renderConcursosView(view, body, actions, documentRef, handlers = {}) {
+  body.replaceChildren();
+  actions.replaceChildren();
+  const area = view !== null && typeof view === "object" ? view.area : "";
+  const active = concursoTabFor(area);
+
+  renderConcursoSelector(view, body, documentRef, handlers);
+  renderConcursoTabs(active, body, documentRef, handlers);
+
+  if (view === null || typeof view !== "object") {
+    body.append(domElement(documentRef, "p", "area-note", "vista indisponível."));
+    return;
+  }
+
+  if (view.area === "concursos.visao") renderVisao(view, body, documentRef, handlers);
+  else if (view.area === "concursos.estudar") renderEstudar(body, documentRef);
+  else if (view.area === "concursos.progresso") renderProgresso(view, body, documentRef, handlers);
+  else if (typeof view.area === "string" && view.area.startsWith("provas.")) {
+    renderProvasSection(view, body, documentRef, handlers);
+  } else body.append(domElement(documentRef, "p", "area-note", "vista desconhecida."));
+
+  appendActions(actions, view.actions ?? [], handlers.onCommand, documentRef);
+}
+
+/** S-133 — the old entry point; the ids still answer through the same renderer. */
+export const renderProvasView = renderConcursosView;
