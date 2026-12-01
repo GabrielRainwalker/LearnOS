@@ -83,6 +83,22 @@ export interface EvidenceBlock {
   extractionConfidence: ExtractionConfidence;
 }
 
+/** S-137 — where a chapter list came from. */
+export type ChapterOrigin = "ai" | "manual" | "outline";
+
+/**
+ * S-137 — one chapter as the evidence store keeps it: a page range of a source.
+ * The pure rules live in `src/ingestion/chapters.ts`; the store repeats the
+ * shape because `src/state` may not import `src/ingestion`.
+ */
+export interface SourceChapter {
+  ord: number;
+  title: string;
+  startPage: number;
+  endPage: number;
+  origin: ChapterOrigin;
+}
+
 export interface EvidenceBlockInput {
   blockId: string;
   locator: string;
@@ -386,6 +402,7 @@ export class EvidenceError extends Error {
 const EXTRACTION_CONFIDENCES: readonly ExtractionConfidence[] = ["high", "medium", "low", "failed"];
 const SOURCE_ROLES: readonly SourceRole[] = ["primary", "secondary", "exercise", "notes"];
 const SOURCE_LINEAGES: readonly SourceLineage[] = ["independent", "derivative", "unknown", "presumed_independent"];
+const CHAPTER_ORIGINS: readonly ChapterOrigin[] = ["ai", "manual", "outline"];
 const CLAIM_RELATIONS: readonly ClaimRelation[] = [
   "supports",
   "contradicts",
@@ -520,6 +537,58 @@ export class SqliteEvidenceStore {
         )
         .all(sourceId) as Row[]
     ).map(hydrateBlock);
+  }
+
+  /**
+   * S-137 — replaces the chapter list of one source in a single transaction.
+   * The list is validated before the delete, so a bad proposal leaves the stored
+   * one untouched. An empty list clears the chapters. Nothing here copies the
+   * PDF: chapters are page ranges only.
+   */
+  setChapters(sourceId: string, chapters: readonly SourceChapter[]): void {
+    const source = this.getSource(sourceId);
+    if (!source) {
+      throw new EvidenceError("unknown_source", `source '${sourceId}' does not exist`);
+    }
+    validateChapterList(chapters, source.pages);
+
+    const createdAt = new Date().toISOString();
+    withTransaction(this.db, () => {
+      this.db.prepare("DELETE FROM source_chapters WHERE source_id = ?").run(sourceId);
+      const insert = this.db.prepare(
+        `INSERT INTO source_chapters (source_id, ord, title, start_page, end_page, origin, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const chapter of chapters) {
+        insert.run(
+          sourceId,
+          chapter.ord,
+          chapter.title.trim(),
+          chapter.startPage,
+          chapter.endPage,
+          chapter.origin,
+          createdAt,
+        );
+      }
+    });
+  }
+
+  /** S-137 — the chapters of one source, ordered by `ord`; unknown means empty. */
+  chapters(sourceId: string): SourceChapter[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT ord, title, start_page, end_page, origin
+           FROM source_chapters WHERE source_id = ? ORDER BY ord`,
+        )
+        .all(sourceId) as Row[]
+    ).map((row) => ({
+      ord: Number(row.ord),
+      title: String(row.title),
+      startPage: Number(row.start_page),
+      endPage: Number(row.end_page),
+      origin: String(row.origin) as ChapterOrigin,
+    }));
   }
 
   addClaim(claim: ClaimInput): ClaimRecord {
@@ -1691,6 +1760,42 @@ export class SqliteEvidenceStore {
       throw new EvidenceError("unknown_source", `source '${sourceId}' does not exist`);
     }
   }
+}
+
+/** S-137 — the store's own checks; `src/state` cannot import the pure rules. */
+function validateChapterList(chapters: readonly SourceChapter[], pageCount: number | undefined): void {
+  let previousEnd = 0;
+  chapters.forEach((chapter, index) => {
+    if (!Number.isInteger(chapter.ord) || chapter.ord !== index + 1) {
+      throw new EvidenceError("invalid_chapters", `chapter ${index + 1}: ord ${chapter.ord} is out of sequence`);
+    }
+    if (typeof chapter.title !== "string" || chapter.title.trim() === "") {
+      throw new EvidenceError("invalid_chapters", `chapter ${index + 1}: title is empty`);
+    }
+    assertOneOf(chapter.origin, CHAPTER_ORIGINS, "origin");
+    if (!Number.isInteger(chapter.startPage) || !Number.isInteger(chapter.endPage)) {
+      throw new EvidenceError("invalid_chapters", `chapter ${index + 1}: pages must be integers`);
+    }
+    if (chapter.startPage < 1 || chapter.startPage > chapter.endPage) {
+      throw new EvidenceError(
+        "invalid_chapters",
+        `chapter ${index + 1}: pages ${chapter.startPage}-${chapter.endPage} are not a valid range`,
+      );
+    }
+    if (pageCount !== undefined && chapter.endPage > pageCount) {
+      throw new EvidenceError(
+        "invalid_chapters",
+        `chapter ${index + 1}: end page ${chapter.endPage} is beyond the ${pageCount}-page document`,
+      );
+    }
+    if (chapter.startPage <= previousEnd) {
+      throw new EvidenceError(
+        "invalid_chapters",
+        `chapter ${index + 1}: starts on page ${chapter.startPage}, which overlaps the previous chapter (ends on page ${previousEnd})`,
+      );
+    }
+    previousEnd = chapter.endPage;
+  });
 }
 
 function hydrateBlock(row: Row): EvidenceBlock {

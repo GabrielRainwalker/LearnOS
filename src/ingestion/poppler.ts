@@ -9,11 +9,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-
+import { type OutlineEntry, parseOutlineXml } from "./chapters.ts";
 import type { Box } from "./figure-box.ts";
 import { splitPages } from "./pdf-text.ts";
 
-export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo" | "pdftoppm";
+export type PopplerTool = "pdftotext" | "pdfimages" | "pdfinfo" | "pdftoppm" | "pdftohtml";
 
 const POPPLER_DIR_ENV = "LEARNING_OS_POPPLER_DIR";
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -111,6 +111,23 @@ export function pdfPageCount(pdfPath: string): number {
     throw new Error(`pdfinfo não informou o número de páginas de '${pdfPath}'`);
   }
   return Number(match[1]);
+}
+
+/**
+ * S-137 — the document outline (bookmarks) as `pdftohtml -xml -i -stdout`
+ * reports it: `<outline><item page="N">Title</item>…</outline>`, where `page`
+ * is the PDF page index. Only top-level items are chapters; a nested
+ * `<outline>` is ignored. `null` when the PDF has no outline at all.
+ */
+export function pdfOutline(pdfPath: string): OutlineEntry[] | null {
+  const tool = popplerTool("pdftohtml");
+  const result = spawnSync(tool, ["-xml", "-i", "-stdout", pdfPath], {
+    encoding: "utf8",
+    maxBuffer: MAX_OUTPUT_BYTES,
+  });
+  throwOnFailure(result, "pdftohtml", pdfPath);
+  const entries = parseOutlineXml(result.stdout);
+  return entries.length > 0 ? entries : null;
 }
 
 /**
