@@ -6,11 +6,28 @@
  * follows the light/dark theme without a second palette.
  */
 
+const SESSION_SUFFIX =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
+const { disciplineFilter, selectedDiscipline, disciplineHash } = await import(
+  `../discipline-filter.js${FILTER_SUFFIX}`
+);
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function currentHash() {
+  return typeof window === "undefined" ? "" : (window.location?.hash ?? "");
+}
+
+function setHash(hash) {
+  if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
 function actionButton(action, onCommand) {
   const button = element("button", "area-action", action.label);
@@ -161,8 +178,9 @@ export function renderMapSvg(layout, document, onCommand) {
   return svg;
 }
 
-export function renderDisciplines(view, body, onCommand, loadMap) {
-  for (const group of view.disciplines ?? []) {
+function renderGroups(view, container, selected, onCommand, loadMap) {
+  const groups = (view.disciplines ?? []).filter((group) => selected === null || group.name === selected);
+  for (const group of groups) {
     const section = element("section", "area-group");
     section.append(element("h3", undefined, group.name));
     const list = element("ul", "target-list");
@@ -175,13 +193,14 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
       list.append(item);
     }
     section.append(list);
-    body.append(section);
+    container.append(section);
   }
 
-  if (Array.isArray(view.courses) && view.courses.length > 0) {
+  const courses = (view.courses ?? []).filter((course) => selected === null || course.discipline === selected);
+  if (courses.length > 0) {
     const section = element("section", "area-group");
     section.append(element("h3", undefined, "Percursos"));
-    for (const course of view.courses) {
+    for (const course of courses) {
       const card = element("article", "course");
       card.append(element("div", "course-title", `${course.title} (${course.discipline})`));
       card.append(element("div", "area-note", course.targets.map((target) => target.targetId).join(" · ")));
@@ -196,6 +215,32 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
       }
       section.append(card);
     }
-    body.append(section);
+    container.append(section);
   }
+
+  if (groups.length === 0 && courses.length === 0) {
+    container.append(element("p", "area-note", "nenhum percurso nesta disciplina."));
+  }
+}
+
+export function renderDisciplines(view, body, onCommand, loadMap) {
+  const disciplines = [...new Set((view.disciplines ?? []).map((group) => group.name))];
+  const wanted = selectedDiscipline(currentHash());
+  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+
+  const groups = element("div", "discipline-groups");
+  const paint = () => {
+    groups.replaceChildren();
+    renderGroups(view, groups, selected, onCommand, loadMap);
+  };
+
+  body.append(
+    disciplineFilter(document, disciplines, selected, (choice) => {
+      selected = choice;
+      setHash(disciplineHash(currentHash(), choice));
+      paint();
+    }),
+  );
+  body.append(groups);
+  paint();
 }
