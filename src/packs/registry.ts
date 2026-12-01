@@ -3,6 +3,7 @@ import { crystallographyPack } from "./crystallography/index.ts";
 import { derivationPack } from "./derivation/index.ts";
 import { examSimulationPack } from "./exam-simulation.ts";
 import { languageEnPack } from "./language-en/index.ts";
+import { languagePtPack } from "./language-pt/index.ts";
 import type { DomainPack } from "./pack.ts";
 import { readingPack } from "./reading/index.ts";
 
@@ -44,5 +45,9 @@ registerPack(crystallographyPack);
 registerPack(arithmeticPack);
 registerPack(derivationPack);
 registerPack(languageEnPack);
+// S-159 — `language.pt` has no static catalog: each approved text (and the
+// week's writing) becomes a target in the profile's own overlay, so the pack is
+// reachable through `getPack` without contributing repository entries.
+registerPack(languagePtPack, { catalog: false });
 registerPack(readingPack);
 registerPack(examSimulationPack, { catalog: false });
