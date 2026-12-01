@@ -5,7 +5,8 @@ import { Harness } from "../../../src/core/controller.ts";
 import { blockingGaps } from "../../../src/core/gaps.ts";
 import { objectiveMet } from "../../../src/core/policy.ts";
 import type { Target } from "../../../src/core/types.ts";
-import { loadCatalogSet } from "../../../src/packs/catalog.ts";
+import { type CatalogSet, loadCatalogSet } from "../../../src/packs/catalog.ts";
+import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../../src/packs/reading/index.ts";
 import { getPack } from "../../../src/packs/registry.ts";
 import { blockedReason, syncGaps } from "../gaps-sync.ts";
 import type { LearningOsRuntime } from "../runtime.ts";
@@ -15,10 +16,24 @@ const DEFAULT_PACK_ID = "crystallography.cubic-bragg";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand(COMMANDS.study, {
-    description: "Start a catalog target: /study [targetId] [--pack id] [--retention fluente|consultar|descartar]",
+    description:
+      "Start a catalog target or a chapter: /study [targetId] | /study <fonte> --chapter <n> " +
+      "[--pack id] [--retention fluente|consultar|descartar]",
     handler: async (args, ctx) => {
-      const { targetId, packId, retention } = parseStudyArgs(args ?? "");
+      const { targetId, packId, retention, chapterOrd, invalidChapter } = parseStudyArgs(args ?? "");
       try {
+        if (invalidChapter) {
+          ctx.ui.notify("Learning_OS: informe o capítulo: /study <fonte> --chapter <n>.", "error");
+          return;
+        }
+        if (chapterOrd !== null) {
+          if (!targetId) {
+            ctx.ui.notify("Learning_OS: informe a fonte: /study <fonte> --chapter <n>.", "error");
+            return;
+          }
+          startChapter(rt, ctx, targetId, chapterOrd, retention);
+          return;
+        }
         if (!targetId) {
           listTargets(rt, ctx);
           return;
@@ -78,6 +93,100 @@ export function startTarget(
   );
 }
 
+/**
+ * `/study <fonte> --chapter n` — binds the chapter's first unmastered target in
+ * category order (reconhecer → aplicar → relacionar) through the same
+ * `startTarget` every other start uses. A chapter with no targets points at the
+ * generator; a finished chapter points at the next one.
+ */
+function startChapter(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  sourceId: string,
+  chapterOrd: number,
+  retention: Target["retention"] | null,
+): void {
+  const source = rt.evidence.getSource(sourceId);
+  if (source === null) {
+    ctx.ui.notify(`Learning_OS: fonte '${sourceId}' não encontrada no acervo.`, "error");
+    return;
+  }
+
+  const chapters = rt.evidence.chapters(sourceId);
+  if (chapters.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: a fonte '${sourceId}' ainda não tem capítulos. ` +
+        `Defina a lista com /library chapters ${sourceId} --auto (ou --set) e repita o comando.`,
+      "error",
+    );
+    return;
+  }
+
+  const chapter = chapters.find((candidate) => candidate.ord === chapterOrd);
+  if (chapter === undefined) {
+    ctx.ui.notify(
+      `Learning_OS: o capítulo ${chapterOrd} não existe em '${sourceId}'; ` +
+        `capítulos: ${chapters.map((candidate) => candidate.ord).join(", ")}. ` +
+        `Use /library chapters ${sourceId} para ver a lista.`,
+      "error",
+    );
+    return;
+  }
+
+  const targets = chapterCatalogTargets(loadCatalogSet(rt.paths.catalogDir), sourceId, chapter.ord);
+  if (targets.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: o capítulo ${chapter.ord} de '${sourceId}' ainda não tem alvos. ` +
+        `Gere os itens com /library items ${sourceId} --chapter ${chapter.ord}.`,
+      "error",
+    );
+    return;
+  }
+
+  const filled = rt.store.filledSlotsByTarget();
+  const chosen = targets.find(
+    (target) =>
+      !objectiveMet(
+        target,
+        (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+      ),
+  );
+
+  if (chosen === undefined) {
+    const next = chapters.find((candidate) => candidate.ord > chapter.ord);
+    ctx.ui.notify(
+      `Learning_OS: capítulo ${chapter.ord} concluído — todos os alvos foram cumpridos.\n` +
+        (next === undefined
+          ? `Este é o último capítulo de '${sourceId}'.`
+          : `Próximo: /study ${sourceId} --chapter ${next.ord} (${next.title}).`),
+      "info",
+    );
+    return;
+  }
+
+  startTarget(rt, ctx, chosen, retention);
+}
+
+/** The chapter's S-139 targets, in category order; other packs are left alone. */
+function chapterCatalogTargets(catalog: CatalogSet, sourceId: string, chapterOrd: number): Target[] {
+  const order = new Map<ReadingCategory, number>(READING_CATEGORIES.map((category, index) => [category, index]));
+
+  return catalog.targets
+    .filter((target) => {
+      if (target.domainId !== READING_ID) return false;
+      const parameters = target.publicParameters;
+      return parameters["sourceId"] === sourceId && parameters["chapterOrd"] === chapterOrd;
+    })
+    .sort((left, right) => categoryRank(left, order) - categoryRank(right, order));
+}
+
+function categoryRank(target: Target, order: ReadonlyMap<ReadingCategory, number>): number {
+  const category = target.publicParameters["category"];
+  return typeof category === "string" && order.has(category as ReadingCategory)
+    ? (order.get(category as ReadingCategory) ?? READING_CATEGORIES.length)
+    : READING_CATEGORIES.length;
+}
+
 /** Lists every catalog target grouped by discipline, marking a met objective. */
 function listTargets(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   const { targets } = loadCatalogSet(rt.paths.catalogDir);
@@ -109,9 +218,13 @@ function parseStudyArgs(args: string): {
   targetId: string;
   packId: string | null;
   retention: Target["retention"] | null;
+  chapterOrd: number | null;
+  invalidChapter: boolean;
 } {
   let packId: string | null = null;
   let retention: Target["retention"] | null = null;
+  let chapterOrd: number | null = null;
+  let invalidChapter = false;
   const words: string[] = [];
   const tokens = args.trim().split(/\s+/);
   for (let i = 0; i < tokens.length; i++) {
@@ -120,7 +233,12 @@ function parseStudyArgs(args: string): {
     else if (t === "--retention" && tokens[i + 1]) {
       const r = tokens[++i];
       if (r === "fluente" || r === "consultar" || r === "descartar") retention = r;
+    } else if (t === "--chapter") {
+      const raw = tokens[++i];
+      const parsed = raw === undefined ? Number.NaN : Number(raw);
+      if (!Number.isInteger(parsed) || parsed < 1) invalidChapter = true;
+      else chapterOrd = parsed;
     } else if (t) words.push(t);
   }
-  return { targetId: words.join(" "), packId, retention };
+  return { targetId: words.join(" "), packId, retention, chapterOrd, invalidChapter };
 }
