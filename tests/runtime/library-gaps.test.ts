@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { libraryGaps, type SourceSummary } from "../../extensions/learning-os/library-gaps.ts";
 import type { ExamProfile } from "../../src/core/exam.ts";
 import type { Target } from "../../src/core/types.ts";
 import { coverage } from "../../src/ingestion/coverage.ts";
+import { libraryGaps, type SourceSummary } from "../../src/ingestion/library-gaps.ts";
 
 function target(targetId: string, sourceIds: string[], discipline: string): Target {
   return {

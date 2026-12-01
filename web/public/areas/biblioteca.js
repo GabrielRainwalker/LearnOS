@@ -11,11 +11,11 @@
  * dynamically with the same suffix.
  */
 
-const SESSION_TOKEN =
+const SESSION_SUFFIX =
   typeof window === "undefined" || typeof window.location?.href !== "string"
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
-const FILTER_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
 const { disciplineFilter, selectedDiscipline, disciplineHash } = await import(
   `../discipline-filter.js${FILTER_SUFFIX}`
 );

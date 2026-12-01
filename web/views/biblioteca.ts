@@ -13,14 +13,11 @@
  * outline metadata (S-137), like the source outline, and stay available.
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-// S-146 places the shared gap helper under extensions/. It is a pure leaf with
-// no Pi import, so the web stays independent of the runtime while keeping one
-// implementation of the rule.
-import { type LibraryGap, libraryGaps, type SourceSummary } from "../../extensions/learning-os/library-gaps.ts";
 import type { ExamProfile } from "../../src/core/exam.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
 import { coverage } from "../../src/ingestion/coverage.ts";
+import { type LibraryGap, libraryGaps, type SourceSummary } from "../../src/ingestion/library-gaps.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
 import type { FigureClass, SynthesisStatus } from "../../src/state/evidence-store.ts";
 
