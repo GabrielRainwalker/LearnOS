@@ -52,15 +52,19 @@ import { nextSlot, type Routine, type RoutineException, type Slot } from "../../
 import type { Attempt, Diagnosis, ExerciseState, HintLevel, Phase, SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey, learnerTimeZone, monthKey, type UsageTotals } from "../../src/core/usage.ts";
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
-import type {
-  BankStats,
-  FigureClass,
-  QuestionBankOrigin,
-  QuestionKind,
-  QuestionMeta,
-  SynthesisStatus,
-} from "../../src/state/evidence-store.ts";
+import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
 import type { ProfilePaths } from "../../src/state/profiles.ts";
+
+import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
+
+export type {
+  FigureLine,
+  LibraryChapterLine,
+  LibrarySourceLine,
+  LibraryView,
+  SynthesisLine,
+  VideoLine,
+} from "./biblioteca.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -105,11 +109,24 @@ export function isStudyView(value: string): value is StudyView {
   return (STUDY_VIEWS as readonly string[]).includes(value);
 }
 
-export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView | ExamView | StudyView;
+/** S-146 — the Biblioteca list: chapters, items per chapter and library gaps. */
+export const BIBLIOTECA_VIEWS = ["biblioteca.lista"] as const;
+
+export type BibliotecaView = (typeof BIBLIOTECA_VIEWS)[number];
+
+export function isBibliotecaView(value: string): value is BibliotecaView {
+  return (BIBLIOTECA_VIEWS as readonly string[]).includes(value);
+}
+
+export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView | ExamView | StudyView | BibliotecaView;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
-    (VIEW_AREAS as readonly string[]).includes(value) || isProvasView(value) || isExamView(value) || isStudyView(value)
+    (VIEW_AREAS as readonly string[]).includes(value) ||
+    isProvasView(value) ||
+    isExamView(value) ||
+    isStudyView(value) ||
+    isBibliotecaView(value)
   );
 }
 
@@ -148,59 +165,6 @@ export interface DisciplinesView {
   area: "disciplines";
   disciplines: DisciplineGroup[];
   courses: CourseLine[];
-  actions: ViewAction[];
-}
-
-export interface FigureLine {
-  assetId: string;
-  figureClass: FigureClass;
-  file: string;
-  locator: string | null;
-}
-
-export interface VideoLine {
-  segmentId: string;
-  url: string;
-  startSec: number;
-  endSec: number;
-  title: string;
-  provenance: string;
-  targetIds: string[];
-}
-
-export interface SynthesisLine {
-  synthesisId: string;
-  targetId: string;
-  version: number;
-  status: SynthesisStatus;
-  sourceIds: string[];
-  statementCount: number;
-  /** Visible only: the statements this version carries. */
-  statementList?: { claimId: string; text: string }[];
-}
-
-export interface LibrarySourceLine {
-  sourceId: string;
-  /** Visible only: bibliographic metadata is source material too. */
-  title?: string;
-  edition?: string;
-  pages?: number;
-  blocks: number;
-  figureCount: number;
-  /** Visible only: the figure assets of this source. */
-  figureList?: FigureLine[];
-  actions: ViewAction[];
-}
-
-export interface LibraryView {
-  area: "library";
-  /** True while the harness hides source material. */
-  closed: boolean;
-  sources: LibrarySourceLine[];
-  videoCount: number;
-  /** Visible only. */
-  videos?: VideoLine[];
-  syntheses: SynthesisLine[];
   actions: ViewAction[];
 }
 
@@ -555,7 +519,14 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
       case "disciplines":
         return disciplinesView(options.catalog ?? loadCatalogSet(paths.catalogDir), databases.learner);
       case "library":
-        return libraryView(databases.evidence, harness);
+      case "biblioteca.lista":
+        return bibliotecaLista(
+          databases.evidence,
+          databases.learner,
+          harness,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          readProfiles(databases.evidence),
+        );
       case "progress":
         return progressView(databases.learner, timeZone, now);
       case "reviews":
@@ -1437,160 +1408,6 @@ function gapEvents(learner: DatabaseSync | null): GapEvent[] {
       diagnosis: String(row["diagnosis"]) as GapEvent["diagnosis"],
       reason: String(row["reason"]) as GapEvent["reason"],
       attemptIds: JSON.parse(String(row["attempt_ids_json"])) as string[],
-    }),
-  );
-}
-
-function libraryView(evidence: DatabaseSync | null, harness: HarnessState): LibraryView {
-  const closed = harness.sourceVisibility !== "visible";
-
-  if (evidence === null) {
-    return {
-      area: "library",
-      closed,
-      sources: [],
-      videoCount: 0,
-      syntheses: [],
-      actions: libraryActions(),
-    };
-  }
-
-  const sourceRows = (
-    closed
-      ? evidence.prepare("SELECT source_id FROM sources ORDER BY source_id").all()
-      : evidence.prepare("SELECT source_id, title, edition, pages FROM sources ORDER BY source_id").all()
-  ) as Row[];
-
-  const blockCounts = countBy(evidence, "SELECT source_id AS key, COUNT(*) AS n FROM evidence GROUP BY source_id");
-  const figureCounts = countBy(evidence, "SELECT source_id AS key, COUNT(*) AS n FROM assets GROUP BY source_id");
-  const figureRows = closed
-    ? []
-    : (evidence
-        .prepare("SELECT asset_id, source_id, figure_class, file, locator FROM assets ORDER BY asset_id")
-        .all() as Row[]);
-  const figuresBySource = new Map<string, FigureLine[]>();
-  for (const row of figureRows) {
-    const sourceId = row["source_id"] === null ? null : String(row["source_id"]);
-    if (sourceId === null) continue;
-    const list = figuresBySource.get(sourceId) ?? [];
-    list.push({
-      assetId: String(row["asset_id"]),
-      figureClass: String(row["figure_class"]) as FigureClass,
-      file: String(row["file"]),
-      locator: row["locator"] === null ? null : String(row["locator"]),
-    });
-    figuresBySource.set(sourceId, list);
-  }
-
-  const sources = sourceRows.map((row): LibrarySourceLine => {
-    const sourceId = String(row["source_id"]);
-    return {
-      sourceId,
-      ...(closed
-        ? {}
-        : {
-            ...(row["title"] === null ? {} : { title: String(row["title"]) }),
-            ...(row["edition"] === null ? {} : { edition: String(row["edition"]) }),
-            ...(row["pages"] === null ? {} : { pages: Number(row["pages"]) }),
-          }),
-      blocks: blockCounts.get(sourceId) ?? 0,
-      figureCount: figureCounts.get(sourceId) ?? 0,
-      ...(closed ? {} : { figureList: figuresBySource.get(sourceId) ?? [] }),
-      actions: [{ label: "revisar", command: `/library review ${sourceId}` }],
-    };
-  });
-
-  const videoCountRow = evidence.prepare("SELECT COUNT(*) AS n FROM video_segments").get() as Row | undefined;
-  const videoCount = Number(videoCountRow?.["n"] ?? 0);
-  const videos = closed ? undefined : readVideos(evidence);
-
-  return {
-    area: "library",
-    closed,
-    sources,
-    videoCount,
-    ...(videos === undefined ? {} : { videos }),
-    syntheses: readSyntheses(evidence, closed),
-    actions: libraryActions(),
-  };
-}
-
-function libraryActions(): ViewAction[] {
-  return [
-    { label: "biblioteca", command: "/library" },
-    { label: "cobertura", command: "/coverage" },
-  ];
-}
-
-function countBy(evidence: DatabaseSync, sql: string): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const row of evidence.prepare(sql).all() as Row[]) {
-    if (row["key"] === null) continue;
-    counts.set(String(row["key"]), Number(row["n"]));
-  }
-  return counts;
-}
-
-function readSyntheses(evidence: DatabaseSync, closed: boolean): SynthesisLine[] {
-  const rows = evidence
-    .prepare(
-      `SELECT synthesis_id, target_id, version, status, source_ids_json
-         FROM syntheses
-        ORDER BY created_at, synthesis_id`,
-    )
-    .all() as Row[];
-
-  const statementCounts = new Map<string, number>();
-  for (const row of evidence
-    .prepare("SELECT synthesis_id, COUNT(*) AS n FROM synthesis_statements GROUP BY synthesis_id")
-    .all() as Row[]) {
-    statementCounts.set(String(row["synthesis_id"]), Number(row["n"]));
-  }
-
-  const statements = new Map<string, { claimId: string; text: string }[]>();
-  if (!closed) {
-    for (const row of evidence
-      .prepare("SELECT synthesis_id, claim_id, text FROM synthesis_statements ORDER BY synthesis_id, position")
-      .all() as Row[]) {
-      const synthesisId = String(row["synthesis_id"]);
-      const list = statements.get(synthesisId) ?? [];
-      list.push({ claimId: String(row["claim_id"]), text: String(row["text"]) });
-      statements.set(synthesisId, list);
-    }
-  }
-
-  return rows.map((row): SynthesisLine => {
-    const synthesisId = String(row["synthesis_id"]);
-    const statementList = statements.get(synthesisId);
-    return {
-      synthesisId,
-      targetId: String(row["target_id"]),
-      version: Number(row["version"]),
-      status: String(row["status"]) as SynthesisStatus,
-      sourceIds: JSON.parse(String(row["source_ids_json"])) as string[],
-      statementCount: statementCounts.get(synthesisId) ?? 0,
-      ...(statementList === undefined ? {} : { statementList }),
-    };
-  });
-}
-
-function readVideos(evidence: DatabaseSync): VideoLine[] {
-  const rows = evidence
-    .prepare(
-      `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json
-         FROM video_segments
-        ORDER BY created_at, rowid`,
-    )
-    .all() as Row[];
-  return rows.map(
-    (row): VideoLine => ({
-      segmentId: String(row["segment_id"]),
-      url: String(row["url"]),
-      startSec: Number(row["start_sec"]),
-      endSec: Number(row["end_sec"]),
-      title: String(row["title"]),
-      provenance: String(row["provenance"]),
-      targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
     }),
   );
 }
