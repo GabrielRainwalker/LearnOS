@@ -7,7 +7,10 @@
  * target parameters reconstructs exactly the same questions. This module has no
  * I/O and imports nothing outside `src/core/` (AGENTS.md).
  */
-import type { ExerciseState } from "./types.ts";
+import { DIAGNOSES, type Diagnosis, type ExerciseState } from "./types.ts";
+
+/** S-154 — a result comes from a simulation or from the diagnostic training. */
+export type ExamMode = "simulation" | "diagnostic";
 
 /** One section of an exam profile: its kind, its size and an optional skill filter. */
 export interface ExamProfileSection {
@@ -62,6 +65,20 @@ export interface ExamScore {
   correct: number;
   total: number;
   pending: number;
+}
+
+/**
+ * S-154 — one gap found by the diagnostic training: the missed question, the
+ * skill it exercises, the diagnosis the learner confirmed and the retest that
+ * followed (null when no other question of the skill existed or the training
+ * stopped before it).
+ */
+export interface ExamGap {
+  questionId: string;
+  skill: string;
+  diagnosis: Diagnosis;
+  retestQuestionId: string | null;
+  retestOk: boolean | null;
 }
 
 /** S-152 — the question kinds a rule may allow. */
@@ -154,6 +171,10 @@ export interface ExamResultInput {
   questions: readonly ExamItemInput[];
   /** The exact text the learner saw; the store keeps it verbatim. */
   reportText?: string;
+  /** S-154 — absent means a simulation. */
+  mode?: ExamMode;
+  /** S-154 — the gaps a diagnostic training found. */
+  gaps?: readonly ExamGap[];
 }
 
 /** One scored question, as persisted. It never carries the expected answer. */
@@ -185,6 +206,10 @@ export interface ExamResult {
   pending: number;
   items: ExamItemResult[];
   reportText: string; // the exact report shown at submission
+  /** S-154 — `diagnostic` results stay out of the simulation averages. */
+  mode?: ExamMode;
+  /** S-154 — the gaps found by a diagnostic training. */
+  gaps?: ExamGap[];
 }
 
 /** The listing shape of `/exam history`; it never parses the per-question items. */
@@ -199,6 +224,10 @@ export interface ExamResultSummary {
   correct: number;
   total: number;
   pending: number;
+  /** S-154 — a diagnostic training is listed apart from the simulations. */
+  mode?: ExamMode;
+  /** S-154 — its gaps, when the summary carries them. */
+  gaps?: ExamGap[];
 }
 
 /**
@@ -274,6 +303,8 @@ export function buildExamResult(input: ExamResultInput): ExamResult {
     pending,
     items,
     reportText: input.reportText ?? "",
+    mode: input.mode === "diagnostic" ? "diagnostic" : "simulation",
+    gaps: (input.gaps ?? []).map((gap) => ({ ...gap })),
   };
 }
 
@@ -614,6 +645,106 @@ function fraction(got: number, max: number): number {
   return max > 0 ? got / max : 0;
 }
 
+/** S-154 — the phase of a diagnostic training, never a second harness. */
+export type DiagnosticPhase = "ask" | "diagnose" | "remediate" | "retest";
+
+/** S-154 — the pure state `nextDiagnosticStep` reads. It lives in the target parameters. */
+export interface DiagnosticStepState {
+  drawn: string[];
+  answered: Record<string, boolean | null>;
+  phase: DiagnosticPhase;
+  current: string | null;
+}
+
+/** S-154 — the full diagnostic state stored in the target parameters (invariant 6). */
+export interface DiagnosticParameters extends DiagnosticStepState {
+  /** Questions already answered, in order, retests included. */
+  asked: string[];
+  gaps: ExamGap[];
+  /** The diagnosis the tutor proposed and the learner has not confirmed yet. */
+  proposed?: Diagnosis;
+  /** True once the result was stored; the training is over. */
+  done?: boolean;
+}
+
+/**
+ * S-154 — the next step of a diagnostic training.
+ *
+ * Before a wrong answer it is one question at a time, with no clock. A wrong
+ * answer stops on its question: diagnose, remediate, retest with another bank
+ * question of the same skill — or skip the retest with a note when the bank has
+ * none. A retest question is never the one just corrected.
+ */
+export type DiagnosticStep =
+  | { kind: "ask"; questionId: string }
+  | { kind: "diagnose"; questionId: string; skill: string }
+  | { kind: "remediate"; skill: string }
+  | { kind: "retest"; questionId: string; skill: string }
+  | { kind: "done" };
+
+/**
+ * S-154 — deterministic transition of the diagnostic training. `answered` maps
+ * a question to its verdict; questions absent from it are still waiting. The
+ * retest is drawn from the bank in its own order, never from a question the
+ * training already set out to ask.
+ */
+export function nextDiagnosticStep(state: DiagnosticStepState, bank: readonly QuestionMeta[]): DiagnosticStep {
+  const byId = new Map(bank.map((question) => [question.questionId, question]));
+  const skillOf = (questionId: string): string => byId.get(questionId)?.skills?.[0] ?? "";
+
+  switch (state.phase) {
+    case "diagnose":
+      return state.current === null ? nextAskOrDone(state) : { kind: "remediate", skill: skillOf(state.current) };
+    case "remediate": {
+      if (state.current === null) return nextAskOrDone(state);
+      const skill = skillOf(state.current);
+      const retest = pickRetest(state, bank, state.current, skill);
+      return retest === null ? nextAskOrDone(state) : { kind: "retest", questionId: retest, skill };
+    }
+    case "retest": {
+      const current = state.current;
+      if (current !== null && state.answered[current] === undefined) {
+        return { kind: "retest", questionId: current, skill: skillOf(current) };
+      }
+      return nextAskOrDone(state);
+    }
+    case "ask": {
+      const current = state.current;
+      if (current !== null) {
+        const answer = state.answered[current];
+        if (answer === undefined) return { kind: "ask", questionId: current };
+        if (answer === false) return { kind: "diagnose", questionId: current, skill: skillOf(current) };
+      }
+      return nextAskOrDone(state);
+    }
+  }
+}
+
+/** The next drawn question without a verdict, or `done` when the draw is over. */
+function nextAskOrDone(state: DiagnosticStepState): DiagnosticStep {
+  const questionId = state.drawn.find((id) => state.answered[id] === undefined);
+  return questionId === undefined ? { kind: "done" } : { kind: "ask", questionId };
+}
+
+/**
+ * Another bank question of the same skill, never the missed one and never one
+ * the draw already set out to ask. Bank order keeps the choice deterministic.
+ */
+function pickRetest(
+  state: DiagnosticStepState,
+  bank: readonly QuestionMeta[],
+  missed: string,
+  skill: string,
+): string | null {
+  if (skill.trim() === "") return null;
+  const drawn = new Set(state.drawn);
+  const candidate = bank.find(
+    (question) =>
+      question.questionId !== missed && !drawn.has(question.questionId) && (question.skills ?? []).includes(skill),
+  );
+  return candidate?.questionId ?? null;
+}
+
 /**
  * The target parameters an `/exam` session carries. They live in the target so
  * `Harness.resume` restores the exam (invariant 6): the bank, the seed, the
@@ -633,6 +764,10 @@ export interface ExamParameters {
   questionIds?: string[];
   /** S-125: the profile section of each drawn question. */
   sections?: Record<string, string>;
+  /** S-154: simulation or diagnostic training; simulation when absent. */
+  mode: ExamMode;
+  /** S-154: the diagnostic state, present only for a diagnostic training. */
+  diagnostic?: DiagnosticParameters;
 }
 
 /** Reads and validates exam parameters; null when the target is not an exam. */
@@ -648,7 +783,12 @@ export function readExamParameters(parameters: Readonly<Record<string, unknown>>
   if (typeof allowGenerated !== "boolean") return null;
   if (typeof startedAt !== "string" || startedAt.trim() === "") return null;
 
-  const result: ExamParameters = { bankId, seed, n, allowGenerated, startedAt };
+  const result: ExamParameters = { bankId, seed, n, allowGenerated, startedAt, mode: "simulation" };
+  const mode = parameters.mode;
+  if (mode !== undefined) {
+    if (mode !== "simulation" && mode !== "diagnostic") return null;
+    result.mode = mode;
+  }
   const skills = parameters.skills;
   if (skills !== undefined) {
     if (!Array.isArray(skills) || skills.some((skill) => typeof skill !== "string" || skill.trim() === "")) {
@@ -688,7 +828,91 @@ export function readExamParameters(parameters: Readonly<Record<string, unknown>>
     result.sections = Object.fromEntries(entries) as Record<string, string>;
   }
 
+  if (result.mode === "diagnostic") {
+    const diagnostic = readDiagnosticParameters(parameters.diagnostic);
+    if (diagnostic === null) return null;
+    result.diagnostic = diagnostic;
+  }
+
   return result;
+}
+
+/** Validates the diagnostic state stored in the target; null when it is not that shape. */
+function readDiagnosticParameters(value: unknown): DiagnosticParameters | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const source = value as Record<string, unknown>;
+
+  const drawn = source.drawn;
+  if (
+    !Array.isArray(drawn) ||
+    drawn.length === 0 ||
+    drawn.some((questionId) => typeof questionId !== "string" || questionId.trim() === "")
+  ) {
+    return null;
+  }
+
+  const answered = source.answered;
+  if (typeof answered !== "object" || answered === null || Array.isArray(answered)) return null;
+  const verdicts: Record<string, boolean | null> = {};
+  for (const [questionId, verdict] of Object.entries(answered as Record<string, unknown>)) {
+    if (verdict !== null && typeof verdict !== "boolean") return null;
+    verdicts[questionId] = verdict;
+  }
+
+  const phase = source.phase;
+  if (phase !== "ask" && phase !== "diagnose" && phase !== "remediate" && phase !== "retest") return null;
+
+  const current = source.current;
+  if (current !== null && (typeof current !== "string" || current.trim() === "")) return null;
+
+  const asked = source.asked;
+  if (!Array.isArray(asked) || asked.some((questionId) => typeof questionId !== "string" || questionId.trim() === "")) {
+    return null;
+  }
+
+  const gaps = source.gaps;
+  if (!Array.isArray(gaps)) return null;
+  const parsedGaps: ExamGap[] = [];
+  for (const gap of gaps) {
+    if (typeof gap !== "object" || gap === null || Array.isArray(gap)) return null;
+    const entry = gap as Record<string, unknown>;
+    const questionId = entry.questionId;
+    const skill = entry.skill;
+    const diagnosis = entry.diagnosis;
+    const retestQuestionId = entry.retestQuestionId;
+    const retestOk = entry.retestOk;
+    if (typeof questionId !== "string" || typeof skill !== "string") return null;
+    if (typeof diagnosis !== "string" || !DIAGNOSES.includes(diagnosis as Diagnosis)) return null;
+    if (retestQuestionId !== null && typeof retestQuestionId !== "string") return null;
+    if (retestOk !== null && typeof retestOk !== "boolean") return null;
+    parsedGaps.push({
+      questionId,
+      skill,
+      diagnosis: diagnosis as Diagnosis,
+      retestQuestionId,
+      retestOk,
+    });
+  }
+
+  const diagnostic: DiagnosticParameters = {
+    drawn: [...drawn],
+    answered: verdicts,
+    phase,
+    current,
+    asked: [...asked],
+    gaps: parsedGaps,
+  };
+  const proposed = source.proposed;
+  if (proposed !== undefined) {
+    if (typeof proposed !== "string" || !DIAGNOSES.includes(proposed as Diagnosis)) return null;
+    diagnostic.proposed = proposed as Diagnosis;
+  }
+  const done = source.done;
+  if (done !== undefined) {
+    if (typeof done !== "boolean") return null;
+    diagnostic.done = done;
+  }
+  return diagnostic;
 }
 
 /** Milliseconds until the deadline; zero when there is none or it has passed. */

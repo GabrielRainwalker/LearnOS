@@ -9,7 +9,7 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import type { ExamItemResult, ExamResult } from "../../../../src/core/exam.ts";
+import type { ExamGap, ExamItemResult, ExamResult } from "../../../../src/core/exam.ts";
 import { formatProgress, summarizeProgress } from "../../../../src/core/progress.ts";
 import { type Recurrence, recurring } from "../../../../src/core/recurrence.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
@@ -48,11 +48,20 @@ export function register(rt: LearningOsRuntime): void {
         parsed.bankId === null ? summaries.length > 0 : rt.store.listExamResults({ limit: 1 }).length > 0;
 
       if (parsed.skill !== null) {
-        showSkillItems(ctx, results, parsed.skill);
+        showSkillItems(
+          ctx,
+          results.filter((result) => result.mode !== "diagnostic"),
+          parsed.skill,
+        );
         return;
       }
 
-      const summary = summarizeProgress(results, recurring(rt.store.closedAttemptsForRecurrence()));
+      // S-154: a diagnostic training is listed apart; it never enters the
+      // simulation averages.
+      const diagnostics = results.filter((result) => result.mode === "diagnostic");
+      const simulations = results.filter((result) => result.mode !== "diagnostic");
+      const summary = summarizeProgress(simulations, recurring(rt.store.closedAttemptsForRecurrence()));
+      const diagnosticSection = diagnosticLines(diagnostics);
       if (summary.examCount === 0) {
         // Preserve S-70 exactly while there is no stored simulation: an empty
         // recurrence list keeps its original wording.
@@ -64,8 +73,12 @@ export function register(rt: LearningOsRuntime): void {
           ctx.ui.notify(recurrenceLines(summary.recurring), "info");
           return;
         }
+        if (diagnosticSection.length === 0 && summary.recurring.length > 0) {
+          ctx.ui.notify(recurrenceLines(summary.recurring), "info");
+          return;
+        }
       }
-      ctx.ui.notify(formatProgress(summary), "info");
+      ctx.ui.notify([formatProgress(summary), ...diagnosticSection].join("\n"), "info");
     },
   });
 }
@@ -114,6 +127,29 @@ function recurrenceLines(recurrences: readonly Recurrence[]): string {
         `${entry.skill} · ${entry.diagnosis} · ${entry.attempts.length} tentativas em ${entry.sessions} sessões (hipótese)`,
     )
     .join("\n");
+}
+
+/** S-154 — the diagnostic trainings, apart from the simulation averages. */
+function diagnosticLines(results: readonly ExamResult[]): string[] {
+  if (results.length === 0) return [];
+  const lines: string[] = ["Treino diagnóstico"];
+  for (const result of [...results].sort((left, right) => (left.submittedAt < right.submittedAt ? 1 : -1))) {
+    const answered = result.total === 1 ? "questão respondida" : "questões respondidas";
+    lines.push(
+      `${result.submittedAt.slice(0, 10)} · ${result.examId.slice(0, 8)} · ` +
+        `${result.correct}/${result.total} ${answered}`,
+    );
+    for (const gap of result.gaps ?? [])
+      lines.push(`  ${gap.skill} · ${gap.diagnosis} · reteste: ${retestOutcome(gap)}`);
+  }
+  return lines;
+}
+
+function retestOutcome(gap: ExamGap): string {
+  if (gap.retestQuestionId === null) return "sem outra questão da habilidade";
+  if (gap.retestOk === true) return "acertou";
+  if (gap.retestOk === false) return "errou";
+  return "pendente";
 }
 
 function parseProgressArgs(args: string): ParsedProgress {

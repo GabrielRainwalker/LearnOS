@@ -10,7 +10,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
-import type { ExamItemResult, ExamResult, ExamResultSummary } from "../core/exam.ts";
+import type { ExamGap, ExamItemResult, ExamResult, ExamResultSummary } from "../core/exam.ts";
 import type { GapEvent } from "../core/gaps.ts";
 import {
   type InvestigationAction,
@@ -487,8 +487,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       .prepare(
         `INSERT INTO exam_results
            (exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
-            correct, total, pending, items_json, report_text, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            correct, total, pending, items_json, report_text, mode, gaps_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(exam_id) DO NOTHING`,
       )
       .run(
@@ -505,6 +505,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
         result.pending,
         JSON.stringify(result.items),
         result.reportText,
+        result.mode ?? "simulation",
+        serializeGaps(result),
         now,
         now,
       );
@@ -517,7 +519,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
         `UPDATE exam_results
             SET bank_id = ?, profile_id = ?, started_at = ?, submitted_at = ?, minutes = ?, n = ?,
                 skills_filter_json = ?, correct = ?, total = ?, pending = ?, items_json = ?,
-                report_text = ?, updated_at = ?
+                report_text = ?, mode = ?, gaps_json = ?, updated_at = ?
           WHERE exam_id = ?`,
       )
       .run(
@@ -533,6 +535,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
         result.pending,
         JSON.stringify(result.items),
         result.reportText,
+        result.mode ?? "simulation",
+        serializeGaps(result),
         new Date().toISOString(),
         result.examId,
       );
@@ -550,7 +554,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     const limit = opts.limit === undefined ? -1 : Math.max(0, Math.floor(opts.limit));
     const rows = this.db
       .prepare(
-        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending
+        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending,
+                mode, gaps_json
            FROM exam_results${where}
           ORDER BY submitted_at DESC, rowid DESC
           LIMIT ?`,
@@ -567,6 +572,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       correct: Number(row["correct"]),
       total: Number(row["total"]),
       pending: Number(row["pending"]),
+      mode: readExamMode(row["mode"]),
+      gaps: hydrateGaps(row["gaps_json"]),
     }));
   }
 
@@ -575,7 +582,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     const row = this.db
       .prepare(
         `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
-                correct, total, pending, items_json, report_text
+                correct, total, pending, items_json, report_text, mode, gaps_json
            FROM exam_results
           WHERE exam_id = ?`,
       )
@@ -1537,7 +1544,24 @@ function hydrateExamResult(row: Row): ExamResult {
     pending: Number(row["pending"]),
     items: JSON.parse(String(row["items_json"])) as ExamItemResult[],
     reportText: String(row["report_text"]),
+    mode: readExamMode(row["mode"]),
+    gaps: hydrateGaps(row["gaps_json"]),
   };
+}
+
+/** S-154: a row written before the mode columns is a simulation. */
+function readExamMode(value: unknown): NonNullable<ExamResult["mode"]> {
+  return value === "diagnostic" ? "diagnostic" : "simulation";
+}
+
+/** S-154: a row written before the mode columns has no gaps. */
+function hydrateGaps(value: unknown): ExamGap[] {
+  return value === null || value === undefined ? [] : (JSON.parse(String(value)) as ExamGap[]);
+}
+
+/** Null when there is no gap, so an old row and a simulation row stay equal. */
+function serializeGaps(result: ExamResult): string | null {
+  return result.gaps === undefined || result.gaps.length === 0 ? null : JSON.stringify(result.gaps);
 }
 
 function hydrateScan(row: Row): ScanRecord {

@@ -343,7 +343,7 @@ describe("S-106 runtime — investigation", () => {
           .prepare("SELECT version FROM migrations ORDER BY version")
           .all()
           .map((row) => Number(row["version"]));
-        assert.equal(versions.at(-1), 15);
+        assert.equal(versions.at(-1), 16);
 
         for (const table of ["investigations", "investigation_entries", "investigation_refusals"]) {
           assert.ok(
