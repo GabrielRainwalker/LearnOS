@@ -2,10 +2,11 @@
  * S-153 — the Concursos area.
  *
  * The area now starts with a concurso selector and four sub-tabs: Visão geral
- * (the edital and its S-152 rules, with origin and status), Estudar (a
- * placeholder pointing at S-156), Provas (the S-133 lists, moved here) and
- * Progresso (the concurso's simulations and weakest objects). Every button
- * only sends an existing command; the server remains the only reader.
+ * (the edital and its S-152 rules, with origin and status), Estudar (the edital
+ * objects in plan order, with sources and source search, S-156), Provas (the
+ * S-133 lists, moved here) and Progresso (the concurso's simulations and
+ * weakest objects). Every button only sends an existing command; the server
+ * remains the only reader.
  *
  * The simulation card is the S-134 one, now in focus mode: while it is on the
  * page, `body.focus-mode` hides the side menu and the context column (the CSS
@@ -631,19 +632,177 @@ function renderVisao(view, body, documentRef, handlers) {
   body.append(overview);
 }
 
-/** S-156 links here; until then the tab explains what is coming. */
-function renderEstudar(body, documentRef) {
-  const placeholder = domElement(documentRef, "section", "area-placeholder concurso-estudar");
-  placeholder.append(
-    domElement(documentRef, "h3", undefined, "em breve"),
-    domElement(
+/** S-156 — the learner's radio choice per object goes as `--mode` on the find. */
+export function estudarFindCommand(profileId, skill, mode = "suggest") {
+  const id = typeof profileId === "string" ? profileId.trim() : "";
+  const subject = typeof skill === "string" ? skill.trim() : "";
+  const parts = ["/sources", "find", `"${subject}"`, "--mode", mode === "search" ? "search" : "suggest"];
+  if (id.length > 0) parts.push("--profile", id);
+  return parts.join(" ");
+}
+
+/** S-156 — studying an edital object is the ordinary `/concurso study` path. */
+export function estudarStudyCommand(profileId, skill) {
+  const parts = ["/concurso", "study"];
+  const id = typeof profileId === "string" ? profileId.trim() : "";
+  const object = typeof skill === "string" ? skill.trim() : "";
+  if (id.length > 0) parts.push(id);
+  if (object.length > 0) parts.push(object);
+  return parts.join(" ");
+}
+
+/** S-156 — ten diagnostic questions of one skill from the edital's banks. */
+export function estudarTrainCommand(profileId, skill) {
+  const id = typeof profileId === "string" ? profileId.trim() : "";
+  const object = typeof skill === "string" ? skill.trim() : "";
+  return `/exam --profile ${id} --skills ${object} --n 10 --diagnostic`;
+}
+
+let estudarSequence = 0;
+
+/**
+ * S-156 — Estudar: the edital's objects in plan order. Each object shows its
+ * past-question count, its approved sources, the candidates waiting for
+ * approval, the source-mode radio and the buttons that study or train it. The
+ * search radio is disabled with its reason when the provider lacks web search.
+ */
+function renderEstudar(view, body, documentRef, handlers) {
+  const profile = view?.profile;
+  if (profile === null || profile === undefined) {
+    body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
+    return;
+  }
+
+  const objects = Array.isArray(view.objects) ? view.objects : [];
+  if (objects.length === 0) {
+    body.append(domElement(documentRef, "p", "area-note", "o edital não tem objetos de conhecimento."));
+    return;
+  }
+
+  const search = view.search ?? { available: false, reason: null };
+  for (const object of objects) {
+    const card = domElement(documentRef, "section", "area-group concurso-study-object");
+    card.append(domElement(documentRef, "h3", "estudar-object-title", object.label));
+
+    const facts = [
+      `${object.pastQuestions} questão(ões) nas provas importadas`,
+      object.accuracy === null ? "ainda não treinado" : `${Math.round(object.accuracy * 100)}% de acerto`,
+      `${object.sources} fonte(s) aprovada(s)`,
+      `${object.pendingCandidates} candidato(s) aguardando aprovação`,
+    ];
+    card.append(domElement(documentRef, "p", "area-note estudar-object-facts", facts.join(" · ")));
+    if (typeof object.description === "string" && object.description.length > 0) {
+      card.append(domElement(documentRef, "p", "area-note estudar-object-description", object.description));
+    }
+
+    card.append(domElement(documentRef, "h4", undefined, "Fontes"));
+    const sourceLines = Array.isArray(object.sourceLines) ? object.sourceLines : [];
+    if (sourceLines.length === 0) {
+      card.append(domElement(documentRef, "p", "area-note", "nenhuma fonte aprovada ainda."));
+    } else {
+      const list = domElement(documentRef, "ul", "area-list estudar-sources");
+      for (const source of sourceLines) {
+        const detail =
+          source.chapters > 0 ? ` · ${source.chapters} capítulo(s)` : source.imported ? "" : " · lista de leitura";
+        list.append(domElement(documentRef, "li", "estudar-source", `${source.title}${detail}`));
+      }
+      card.append(list);
+    }
+
+    const candidates = Array.isArray(object.candidateLines) ? object.candidateLines : [];
+    if (candidates.length > 0) {
+      card.append(domElement(documentRef, "h4", undefined, "Candidatos aguardando aprovação"));
+      for (const candidate of candidates) {
+        const row = domElement(documentRef, "div", "estudar-candidate");
+        const detail = [candidate.author, candidate.locator, candidate.url].filter(
+          (entry) => typeof entry === "string" && entry.length > 0,
+        );
+        row.append(domElement(documentRef, "span", "candidate-title", candidate.title));
+        if (detail.length > 0) row.append(domElement(documentRef, "span", "area-note", detail.join(" · ")));
+        const buttons = domElement(documentRef, "span", "candidate-actions");
+        buttons.append(
+          commandButton(
+            documentRef,
+            "Abrir e aprovar",
+            `/sources approve ${candidate.candidateId}`,
+            handlers.onCommand,
+            "area-action candidate-approve",
+          ),
+          commandButton(
+            documentRef,
+            "Recusar",
+            `/sources reject ${candidate.candidateId}`,
+            handlers.onCommand,
+            "area-action candidate-reject",
+          ),
+        );
+        row.append(buttons);
+        card.append(row);
+      }
+    }
+
+    const fieldset = domElement(documentRef, "fieldset", "estudar-source-choice");
+    fieldset.append(domElement(documentRef, "legend", undefined, "Como achar fontes para este tópico"));
+    const name = `estudar-source-${estudarSequence++}`;
+    const suggest = radio(
       documentRef,
-      "p",
-      "area-note",
-      "Estudar pelo edital, com busca de fonte por objeto de conhecimento, chega na S-156.",
-    ),
-  );
-  body.append(placeholder);
+      name,
+      "estudar-mode-suggest",
+      "A IA só sugere, eu vou atrás",
+      true,
+      "títulos, autores e capítulos recomendados · você importa o PDF",
+    );
+    const searchOption = radio(
+      documentRef,
+      name,
+      "estudar-mode-search",
+      "A IA procura na web e traz",
+      false,
+      "links e PDFs abertos para você abrir e aprovar · custa mais por tópico",
+    );
+    searchOption.input.disabled = search.available !== true;
+    fieldset.append(suggest.wrapper, searchOption.wrapper);
+
+    if (search.available !== true) {
+      const reason =
+        typeof search.reason === "string" && search.reason.length > 0
+          ? search.reason
+          : "o provedor ativo não oferece busca na web";
+      fieldset.append(
+        domElement(documentRef, "p", "area-note estudar-search-reason", `busca na web indisponível: ${reason}`),
+      );
+    }
+    card.append(fieldset);
+
+    const actions = domElement(documentRef, "div", "estudar-actions");
+    const find = domElement(documentRef, "button", "area-action estudar-find", "Procurar mais fontes");
+    find.type = "button";
+    find.addEventListener("click", () => {
+      if (typeof handlers.onCommand !== "function") return;
+      handlers.onCommand(
+        estudarFindCommand(profile.profileId, object.skill, searchOption.input.checked ? "search" : "suggest"),
+      );
+    });
+    actions.append(
+      commandButton(
+        documentRef,
+        "Estudar com o tutor",
+        estudarStudyCommand(profile.profileId, object.skill),
+        handlers.onCommand,
+        "area-action primary estudar-start",
+      ),
+      find,
+      commandButton(
+        documentRef,
+        "Treinar 10 questões do tópico",
+        estudarTrainCommand(profile.profileId, object.skill),
+        handlers.onCommand,
+        "area-action estudar-train",
+      ),
+    );
+    card.append(actions);
+    body.append(card);
+  }
 }
 
 /** S-153 — the concurso's simulations, its per-object progress and the weakest. */
@@ -1041,7 +1200,7 @@ export function renderConcursosView(view, body, actions, documentRef, handlers =
   }
 
   if (view.area === "concursos.visao") renderVisao(view, body, documentRef, handlers);
-  else if (view.area === "concursos.estudar") renderEstudar(body, documentRef);
+  else if (view.area === "concursos.estudar") renderEstudar(view, body, documentRef, handlers);
   else if (view.area === "concursos.progresso") renderProgresso(view, body, documentRef, handlers);
   else if (typeof view.area === "string" && view.area.startsWith("provas.")) {
     renderProvasSection(view, body, documentRef, handlers);

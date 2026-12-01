@@ -13,7 +13,11 @@ import { resolve } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import type { ExamProfile, ExamProfileSection } from "../../../../src/core/exam.ts";
+import { objectiveMet } from "../../../../src/core/policy.ts";
+import type { Target } from "../../../../src/core/types.ts";
 import { parseProfileFile } from "../../../../src/ingestion/exam-profile.ts";
+import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
+import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../../../src/packs/reading/index.ts";
 import { EvidenceError, type ExamRuleOrigin, type QuestionBankSummary } from "../../../../src/state/evidence-store.ts";
 import { runFromEdital } from "../../bank-build.ts";
 import { proposeExamRulesForProfile } from "../../exam-rules-propose.ts";
@@ -25,6 +29,7 @@ export const CONCURSO_COMMAND = "concurso";
 const USAGE =
   "Uso: /concurso add <arquivo.json> [--replace] — /concurso from-edital <pdf> [--id <perfil>] — " +
   "/concurso list — /concurso show <id> — /concurso link <perfil> <banco> — " +
+  "/concurso study <perfil> <skill> — " +
   "/concurso rules propose <perfil> [notas] — /concurso rules confirm <perfil> [<regra> …] — " +
   "/concurso rules show <perfil>.";
 
@@ -74,6 +79,10 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         linkBank(rt, ctx, rest[0] ?? "", rest[1] ?? "");
+        return;
+      }
+      if (subcommand === "study") {
+        await concursoStudy(rt, ctx, rest);
         return;
       }
       if (subcommand === "rules") {
@@ -283,6 +292,181 @@ function formatRuleValue(value: unknown): string {
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * S-156 — `/concurso study <perfil> <skill>`.
+ *
+ * The edital object is studied as ordinary study: the same pack, slots and
+ * source visibility. What is new is the binding: the chapter target chosen from
+ * an approved source (S-155) carries `publicParameters.profileId` and `skill`,
+ * which is what keeps concurso targets apart from ordinary study (S-151) and
+ * lets the tutor follow the edital's description of the object.
+ *
+ * Without reading items covering the skill nothing is bound; the command names
+ * the two legitimate next steps: generate the items or find a source.
+ */
+export async function concursoStudy(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  tokens: readonly string[],
+): Promise<void> {
+  if (tokens.length !== 2) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+  const profileId = tokens[0] ?? "";
+  const skill = tokens[1] ?? "";
+
+  const profile = rt.evidence.getProfile(profileId);
+  if (profile === null) {
+    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    return;
+  }
+  const knowledge = profile.knowledge.find((object) => object.skill === skill);
+  if (knowledge === undefined) {
+    const known = profile.knowledge.map((object) => object.skill).join(", ");
+    ctx.ui.notify(
+      `Learning_OS: '${skill}' não é um objeto do edital '${profileId}'. Objetos: ${known === "" ? "—" : known}.`,
+      "error",
+    );
+    return;
+  }
+
+  const catalog = loadCatalogSet(rt.paths.catalogDir);
+  const coverage = readingSourcesForSkill(rt, skill, catalog.targets);
+  const targets = readingTargets(catalog.targets, coverage);
+  const filled = rt.store.filledSlotsByTarget();
+  const chosen = targets.find(
+    (target) =>
+      !objectiveMet(
+        target,
+        (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+      ),
+  );
+
+  if (chosen === undefined) {
+    ctx.ui.notify(studySuggestions(profile, knowledge.skill, coverage), "info");
+    return;
+  }
+
+  // The stored target is a copy: the catalog overlay stays shared, and the
+  // exercise row is what marks this attempt as concurso study. The import is
+  // dynamic because `study.ts` reaches this lane through `commands/names.ts`.
+  const bound: Target = {
+    ...chosen,
+    statement: `${chosen.statement} — ${profile.title}: ${knowledge.label}`,
+    publicParameters: {
+      ...chosen.publicParameters,
+      profileId: profile.profileId,
+      skill: knowledge.skill,
+    },
+  };
+  const { startTarget } = await import("../study.ts");
+  startTarget(rt, ctx, bound);
+}
+
+interface SkillReadingSource {
+  sourceId: string;
+  title: string;
+  chapters: number[];
+}
+
+/** Approved sources for one skill, with the chapters that already have active items. */
+function readingSourcesForSkill(
+  rt: LearningOsRuntime,
+  skill: string,
+  targets: readonly Target[],
+): SkillReadingSource[] {
+  const sources = rt.evidence.listSources();
+  const sourceIds = new Set<string>();
+
+  for (const candidate of rt.evidence.listSourceCandidates({ subject: skill, status: "approved" })) {
+    const title = candidate.title.trim().toLowerCase();
+    const match = sources.find(
+      (source) =>
+        source.title?.trim().toLowerCase() === title ||
+        (candidate.url !== undefined && source.origin !== undefined && source.origin.includes(candidate.url)),
+    );
+    if (match !== undefined) sourceIds.add(match.sourceId);
+  }
+
+  // A concurso target already naming the skill covers the object through its
+  // own source ids, even when no S-155 candidate was recorded.
+  for (const target of targets) {
+    if (!namesSkill(target, skill)) continue;
+    for (const sourceId of target.sourceIds ?? []) sourceIds.add(sourceId);
+  }
+
+  const coverage: SkillReadingSource[] = [];
+  for (const source of sources) {
+    if (!sourceIds.has(source.sourceId)) continue;
+    const itemChapters = [
+      ...new Set(
+        rt.evidence.readingItems({ sourceId: source.sourceId, status: "active" }).map((item) => item.chapterOrd),
+      ),
+    ].sort((left, right) => left - right);
+    const chapters =
+      itemChapters.length > 0
+        ? itemChapters
+        : rt.evidence
+            .chapters(source.sourceId)
+            .map((chapter) => chapter.ord)
+            .sort((left, right) => left - right);
+    if (chapters.length === 0) continue;
+    coverage.push({ sourceId: source.sourceId, title: source.title ?? source.sourceId, chapters });
+  }
+  return coverage;
+}
+
+/** The S-139 chapter targets of the covered chapters, in category order. */
+function readingTargets(targets: readonly Target[], coverage: readonly SkillReadingSource[]): Target[] {
+  const covered = new Set(coverage.flatMap((source) => source.chapters.map((ord) => `${source.sourceId}\u0000${ord}`)));
+  const rank = new Map<ReadingCategory, number>(READING_CATEGORIES.map((category, index) => [category, index]));
+
+  return targets
+    .filter((target) => {
+      if (target.domainId !== READING_ID) return false;
+      const sourceId = target.publicParameters["sourceId"];
+      const chapterOrd = target.publicParameters["chapterOrd"];
+      return (
+        typeof sourceId === "string" && typeof chapterOrd === "number" && covered.has(`${sourceId}\u0000${chapterOrd}`)
+      );
+    })
+    .sort((left, right) => categoryRank(left, rank) - categoryRank(right, rank));
+}
+
+function categoryRank(target: Target, rank: ReadonlyMap<ReadingCategory, number>): number {
+  const category = target.publicParameters["category"];
+  return typeof category === "string" && rank.has(category as ReadingCategory)
+    ? (rank.get(category as ReadingCategory) ?? READING_CATEGORIES.length)
+    : READING_CATEGORIES.length;
+}
+
+function namesSkill(target: Target, skill: string): boolean {
+  const named = target.publicParameters["skill"];
+  if (typeof named === "string") return named === skill;
+  return target.skills?.includes(skill) ?? false;
+}
+
+/** The two next steps when nothing covers the object, in the learner's words. */
+function studySuggestions(profile: ExamProfile, skill: string, coverage: readonly SkillReadingSource[]): string {
+  const find = `/sources find "${skill}" --profile ${profile.profileId}`;
+  if (coverage.length === 0) {
+    return (
+      `Learning_OS: nenhuma fonte aprovada cobre '${skill}' ainda.\n` +
+      `- Procure uma fonte: ${find} --mode suggest (ou --mode search quando o provedor oferecer).`
+    );
+  }
+
+  const first = coverage[0];
+  const chapters = first?.chapters.join(", ") ?? "1";
+  const generate = `/library items ${first?.sourceId ?? ""} --chapter ${first?.chapters[0] ?? 1}`;
+  return (
+    `Learning_OS: nenhum item de leitura cobre '${skill}' ainda.\n` +
+    `- Gere os itens do capítulo: ${generate} (capítulos: ${chapters}).\n` +
+    `- Ou procure outra fonte: ${find}`
+  );
 }
 
 function linkBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profileId: string, bankId: string): void {
