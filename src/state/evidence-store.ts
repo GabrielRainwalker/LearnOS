@@ -159,6 +159,74 @@ export interface ReadingItemFilter {
   status?: ReadingItemStatus;
 }
 
+/** Narrows `listeningSegments`; absent fields mean "any". */
+export interface ListeningSegmentFilter {
+  lang?: string;
+}
+
+/** The answer the listening verifier compares, plus the quote that supports it. */
+export interface ListeningKey {
+  answer: string;
+  accepted?: string[];
+}
+
+/**
+ * S-158 — one real segment of a talk: the official link, the interval and the
+ * transcript source whose blocks carry time locators. Nothing is downloaded.
+ */
+export interface ListeningSegmentInput {
+  segmentId: string;
+  lang: string;
+  url: string;
+  /** Whole seconds from the beginning of the talk. */
+  startSec: number;
+  /** Whole seconds; must be greater than `startSec`. */
+  endSec: number;
+  title: string;
+  /** Free-text level label (`B1`, `B1–B2`), display only. */
+  level?: string;
+  /** The source whose blocks carry the transcript; it is hidden like a book. */
+  transcriptSourceId: string;
+}
+
+export interface ListeningSegment extends ListeningSegmentInput {
+  createdAt: string;
+}
+
+/** One listening item as it is stored: what the learner sees, never the key. */
+export interface ListeningItem {
+  itemId: string;
+  segmentId: string;
+  prompt: string;
+  options?: string[];
+}
+
+/** One item and its key, as `addListeningItems` takes it. */
+export interface ListeningItemInput extends ListeningItem {
+  key: ListeningKey;
+  /** A verbatim substring of one transcript block; absent quotes are discarded. */
+  quote: string;
+}
+
+/** What the verifier may read: the key and the quote that supports it. */
+export interface ListeningKeyRecord {
+  key: ListeningKey;
+  quote: string;
+}
+
+/**
+ * The read-only window the `language.en` pack uses for listening items. The
+ * extension injects the store-backed implementation, so a key never reaches the
+ * catalog, a target or the tutor's context (ADR-016 §3).
+ */
+export interface ListeningKeyResolver {
+  key(itemId: string): ListeningKey | null;
+  /** What the learner sees; never the key. */
+  prompt(itemId: string): { text: string; options?: string[] } | null;
+  /** Item ids of one segment in stable order (for `varyItem`). */
+  pool(segmentId: string): readonly string[];
+}
+
 export interface EvidenceBlockInput {
   blockId: string;
   locator: string;
@@ -569,6 +637,13 @@ const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "
 
 const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
   FROM video_segments`;
+
+const LISTENING_SEGMENT_SELECT = `SELECT segment_id, lang, url, start_s, end_s, title, level,
+         transcript_source_id, created_at
+  FROM listening_segments`;
+
+const LISTENING_ITEM_SELECT = `SELECT item_id, segment_id, prompt, options_json
+  FROM listening_items`;
 
 const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json, b.profile_id,
          COUNT(q.question_id) AS question_count
@@ -1182,6 +1257,149 @@ export class SqliteEvidenceStore {
     const rows = this.db.prepare(`${VIDEO_SEGMENT_SELECT} ORDER BY created_at, rowid`).all() as Row[];
     const segments = rows.map(hydrateVideoSegment);
     return targetId === undefined ? segments : segments.filter((segment) => segment.targetIds.includes(targetId));
+  }
+
+  /**
+   * S-158 — stores one listening segment. The URL must be `https:`, the
+   * interval `0 ≤ start < end` in whole seconds, and the transcript must be a
+   * source already imported, because the transcript is read through the same
+   * visibility rule as a book (ADR-017 §4). Nothing is fetched.
+   */
+  addListeningSegment(input: ListeningSegmentInput): ListeningSegment {
+    requireNonEmpty(input.segmentId, "segmentId");
+    requireNonEmpty(input.lang, "lang");
+    requireNonEmpty(input.title, "title");
+    requireHttpsUrl(input.url);
+    requireInterval(input.startSec, input.endSec);
+    this.requireSource(input.transcriptSourceId);
+    if (input.level !== undefined && input.level.trim() === "") {
+      throw new EvidenceError("invalid_listening_segment", "level must be a non-empty string when present");
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO listening_segments
+           (segment_id, lang, url, start_s, end_s, title, level, transcript_source_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(segment_id) DO UPDATE SET
+           lang = excluded.lang,
+           url = excluded.url,
+           start_s = excluded.start_s,
+           end_s = excluded.end_s,
+           title = excluded.title,
+           level = excluded.level,
+           transcript_source_id = excluded.transcript_source_id`,
+      )
+      .run(
+        input.segmentId,
+        input.lang.trim(),
+        input.url,
+        input.startSec,
+        input.endSec,
+        input.title.trim(),
+        input.level?.trim() ?? null,
+        input.transcriptSourceId,
+        new Date().toISOString(),
+      );
+
+    const stored = this.getListeningSegment(input.segmentId);
+    if (!stored) {
+      throw new EvidenceError("invalid_listening_segment", `segment '${input.segmentId}' was not stored`);
+    }
+    return stored;
+  }
+
+  getListeningSegment(segmentId: string): ListeningSegment | null {
+    const row = this.db.prepare(`${LISTENING_SEGMENT_SELECT} WHERE segment_id = ?`).get(segmentId);
+    return row ? hydrateListeningSegment(row) : null;
+  }
+
+  /** Every segment, or only those of one language, by creation order. */
+  listListeningSegments(filter: ListeningSegmentFilter = {}): ListeningSegment[] {
+    const rows = this.db.prepare(`${LISTENING_SEGMENT_SELECT} ORDER BY created_at, rowid`).all() as Row[];
+    const segments = rows.map(hydrateListeningSegment);
+    return filter.lang === undefined ? segments : segments.filter((segment) => segment.lang === filter.lang);
+  }
+
+  /**
+   * S-158 — stores listening items and their keys. An item whose quote is not a
+   * verbatim substring of the transcript is discarded, not stored (ADR-016 §2),
+   * and a malformed key is refused. The batch is a single transaction.
+   */
+  addListeningItems(items: readonly ListeningItemInput[]): ListeningItem[] {
+    if (!Array.isArray(items)) {
+      throw new EvidenceError("invalid_listening_item", "listening items must be an array");
+    }
+
+    const kept: ListeningItemInput[] = [];
+    for (const item of items) {
+      requireNonEmpty(item.itemId, "itemId");
+      requireNonEmpty(item.prompt, "prompt");
+      if (item.options !== undefined && !isNonEmptyStringArray(item.options)) {
+        throw new EvidenceError("invalid_listening_item", "options must be non-empty strings when present");
+      }
+      validateListeningKey(item.key);
+      const segment = this.getListeningSegment(item.segmentId);
+      if (segment === null) {
+        throw new EvidenceError("unknown_listening_segment", `segment '${item.segmentId}' does not exist`);
+      }
+      if (!quoteInTranscript(this.listBlocks(segment.transcriptSourceId), item.quote)) continue;
+      kept.push(item);
+    }
+    if (kept.length === 0) return [];
+
+    withTransaction(this.db, () => {
+      const upsertItem = this.db.prepare(
+        `INSERT INTO listening_items (item_id, segment_id, prompt, options_json)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           segment_id = excluded.segment_id,
+           prompt = excluded.prompt,
+           options_json = excluded.options_json`,
+      );
+      const upsertKey = this.db.prepare(
+        `INSERT INTO listening_keys (item_id, key_json, quote)
+         VALUES (?, ?, ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           key_json = excluded.key_json,
+           quote = excluded.quote`,
+      );
+      for (const item of kept) {
+        upsertItem.run(
+          item.itemId,
+          item.segmentId,
+          item.prompt.trim(),
+          item.options === undefined ? null : JSON.stringify(item.options),
+        );
+        upsertKey.run(item.itemId, JSON.stringify(item.key), item.quote.trim());
+      }
+    });
+
+    return kept.map((item) => this.listeningItem(item.itemId)).filter((item): item is ListeningItem => item !== null);
+  }
+
+  /** What the learner sees; the key and the quote never leave the store here. */
+  listeningItem(itemId: string): ListeningItem | null {
+    const row = this.db.prepare(`${LISTENING_ITEM_SELECT} WHERE item_id = ?`).get(itemId);
+    return row ? hydrateListeningItem(row) : null;
+  }
+
+  /** Every item of one segment, in insertion order. */
+  listeningItems(segmentId: string): ListeningItem[] {
+    const rows = this.db
+      .prepare(`${LISTENING_ITEM_SELECT} WHERE segment_id = ? ORDER BY rowid`)
+      .all(segmentId) as Row[];
+    return rows.map(hydrateListeningItem);
+  }
+
+  /** The answer and the supporting quote, for the injected resolver only. */
+  listeningKey(itemId: string): ListeningKeyRecord | null {
+    const row = this.db.prepare("SELECT key_json, quote FROM listening_keys WHERE item_id = ?").get(itemId);
+    if (!row) return null;
+    return {
+      key: JSON.parse(String(row["key_json"])) as ListeningKey,
+      quote: String(row["quote"]),
+    };
   }
 
   /**
@@ -2515,6 +2733,82 @@ function hydrateVideoSegment(row: Row): VideoSegment {
     provenance: String(row["provenance"]),
     targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
     createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateListeningSegment(row: Row): ListeningSegment {
+  const level = row["level"];
+  return {
+    segmentId: String(row["segment_id"]),
+    lang: String(row["lang"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_s"]),
+    endSec: Number(row["end_s"]),
+    title: String(row["title"]),
+    ...(level === null || level === undefined ? {} : { level: String(level) }),
+    transcriptSourceId: String(row["transcript_source_id"]),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateListeningItem(row: Row): ListeningItem {
+  const options = row["options_json"];
+  return {
+    itemId: String(row["item_id"]),
+    segmentId: String(row["segment_id"]),
+    prompt: String(row["prompt"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+  };
+}
+
+function isNonEmptyStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.trim() !== "");
+}
+
+function validateListeningKey(key: ListeningKey): void {
+  if (typeof key !== "object" || key === null || Array.isArray(key)) {
+    throw new EvidenceError("invalid_listening_key", "key must be an object");
+  }
+  requireNonEmpty(key.answer, "key.answer");
+  if (key.accepted !== undefined && !isNonEmptyStringArray(key.accepted)) {
+    throw new EvidenceError("invalid_listening_key", "key.accepted must be a non-empty string array when present");
+  }
+}
+
+/** Whitespace-normalized, so a transcript's line breaks do not lie about a quote. */
+function normalizeQuote(text: string): string {
+  return text.normalize("NFKC").replace(/\s+/gu, " ").trim();
+}
+
+/** True when the quote is a verbatim substring of one transcript block. */
+function quoteInTranscript(blocks: readonly EvidenceBlock[], quote: string): boolean {
+  const wanted = normalizeQuote(quote);
+  if (wanted === "") return false;
+  return blocks.some((block) => normalizeQuote(block.verbatim).includes(wanted));
+}
+
+/**
+ * S-158 — the store-backed resolver inside `src/state`, so the extension can
+ * install it without copying SQL. `src/state` may import `src/core` only; the
+ * pack's structural copy of this interface is checked by the pack's tests.
+ */
+export function listeningKeyResolver(store: {
+  listeningKey(itemId: string): ListeningKeyRecord | null;
+  listeningItem(itemId: string): ListeningItem | null;
+  listeningItems(segmentId: string): ListeningItem[];
+}): ListeningKeyResolver {
+  return {
+    key(itemId: string): ListeningKey | null {
+      return store.listeningKey(itemId)?.key ?? null;
+    },
+    prompt(itemId: string): { text: string; options?: string[] } | null {
+      const item = store.listeningItem(itemId);
+      if (item === null) return null;
+      return item.options === undefined ? { text: item.prompt } : { text: item.prompt, options: item.options };
+    },
+    pool(segmentId: string): readonly string[] {
+      return store.listeningItems(segmentId).map((item) => item.itemId);
+    },
   };
 }
 
