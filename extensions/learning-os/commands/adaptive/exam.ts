@@ -15,9 +15,12 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Harness, HarnessError } from "../../../../src/core/controller.ts";
 import {
   buildExamResult,
+  type DiagnosticParameters,
+  type DiagnosticStep,
   drawProfileExam,
   drawQuestions,
   type ExamAnswer,
+  type ExamGap,
   type ExamItemInput,
   type ExamParameters,
   type ExamProfile,
@@ -27,6 +30,7 @@ import {
   examProgressText,
   examRemainingMs,
   formatExamClock,
+  nextDiagnosticStep,
   normalizeChoice,
   type RuledScore,
   readExamParameters,
@@ -35,7 +39,7 @@ import {
   scoreWithRules,
 } from "../../../../src/core/exam.ts";
 import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
-import type { ExerciseState, Target } from "../../../../src/core/types.ts";
+import { DIAGNOSES, type Diagnosis, type ExerciseState, type Target } from "../../../../src/core/types.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
 import { cleanupExports } from "../../figure-exports.ts";
@@ -48,11 +52,12 @@ const DEFAULT_N = 10;
 const DEFAULT_MINUTES = 30;
 const ANSWER_RECORDED = "[resposta registrada]";
 const USAGE =
-  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] — " +
-  "/exam --profile <perfil> [--min <minutos>] monta o simulado no formato do edital — " +
+  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] [--diagnostic] — " +
+  "/exam --profile <perfil> [--min <minutos>] [--diagnostic] monta o simulado no formato do edital — " +
   "/exam durante o simulado mostra o progresso; /exam submit entrega; /exam regrade [<examId>|last] " +
   "corrige as discursivas pendentes; /exam history [--bank <id>] [--n 20] lista os simulados; " +
-  "/exam report <examId|prefix|last> repete um relatório.";
+  "/exam report <examId|prefix|last> repete um relatório — no treino diagnóstico: " +
+  "/exam confirm confirma o diagnóstico, /exam contest <diagnóstico> contesta, /exam next retoma.";
 
 type ExamKind = "multiple_choice" | "discursive";
 
@@ -64,6 +69,7 @@ interface ParsedExam {
   minutesGiven: boolean;
   skills: string[] | null;
   kind: ExamKind | undefined;
+  diagnostic: boolean;
 }
 
 interface ExamView {
@@ -126,6 +132,19 @@ export function register(rt: LearningOsRuntime): void {
           await showProgressOrReport(rt, ctx);
           return;
         }
+        if (raw === "confirm" || raw === "confirmar") {
+          confirmDiagnosis(rt, ctx);
+          return;
+        }
+        const contest = /^(?:contest|contestar)(?:\s+([\s\S]*))?$/.exec(raw);
+        if (contest) {
+          contestDiagnosis(rt, ctx, (contest[1] ?? "").trim());
+          return;
+        }
+        if (raw === "next" || raw === "continuar") {
+          nextDiagnostic(rt, ctx);
+          return;
+        }
         const parsed = parseExamArgs(raw);
         if (parsed.profileId !== null) {
           startProfileExam(rt, ctx, parsed);
@@ -154,9 +173,14 @@ function parseExamArgs(args: string): ParsedExam {
   let minutesGiven = false;
   let skills: string[] | null = null;
   let kind: ExamKind | undefined;
+  let diagnostic = false;
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index] ?? "";
+    if (token === "--diagnostic") {
+      diagnostic = true;
+      continue;
+    }
     if (token === "--n") {
       n = positiveInteger(tokens[++index], "--n");
       continue;
@@ -191,7 +215,7 @@ function parseExamArgs(args: string): ParsedExam {
   if (bankId === null && words.length > 0) bankId = words.join(" ");
   if (bankId === "") bankId = null;
   if (profileId === "") profileId = null;
-  return { bankId, profileId, n, minutes, minutesGiven, skills, kind };
+  return { bankId, profileId, n, minutes, minutesGiven, skills, kind, diagnostic };
 }
 
 /** `objetiva` draws only multiple choice, `discursiva` only discursive; `todas` is the default. */
@@ -229,12 +253,14 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   }
 
   const active = rt.session;
-  if (active && active.harness.snapshot().mode === "exam_simulation") {
-    const snapshot = active.harness.snapshot();
-    if (snapshot.submittedAt === null) {
-      ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit para entregar.", "error");
-      return;
-    }
+  if (active !== null && examRunning(active.harness.snapshot())) {
+    ctx.ui.notify(
+      active.harness.snapshot().mode === "diagnostic_training"
+        ? "Learning_OS: treino diagnóstico em andamento — /exam next retoma ou /exam submit encerra."
+        : "Learning_OS: simulado em andamento — /exam submit para entregar.",
+      "error",
+    );
+    return;
   }
 
   const allowGenerated = bank.origin === "ai_generated";
@@ -253,9 +279,12 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
 
   const startedAt = new Date().toISOString();
   const deadlineAt = new Date(startedAt).getTime() + parsed.minutes * 60_000;
+  const diagnostic = parsed.diagnostic;
   const target: Target = {
-    targetId: `exam:${bankId}:${seed}`,
-    statement: `${examTitle(bank)} — ${drawn.length} questão(ões) · ${parsed.minutes} min`,
+    targetId: diagnostic ? `diagnostic:${bankId}:${seed}` : `exam:${bankId}:${seed}`,
+    statement: diagnostic
+      ? `${examTitle(bank)} — treino diagnóstico · ${drawn.length} questão(ões)`
+      : `${examTitle(bank)} — ${drawn.length} questão(ões) · ${parsed.minutes} min`,
     domainId: examSimulationPack.id,
     domainVersion: examSimulationPack.version,
     retention: "descartar",
@@ -269,21 +298,36 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
       startedAt,
       ...(parsed.skills === null ? {} : { skills: parsed.skills }),
       ...(parsed.kind === undefined ? {} : { kind: parsed.kind }),
+      ...(diagnostic ? { mode: "diagnostic", diagnostic: freshDiagnostic(drawnIds) } : {}),
     },
   };
 
   const sessionId = `exam-${seed.toString(36)}`;
-  const harness = Harness.begin(examSimulationPack, rt.store, sessionId, target, undefined, {
-    mode: "exam_simulation",
-    deadlineAt: new Date(deadlineAt).toISOString(),
-  });
+  const harness = Harness.begin(
+    examSimulationPack,
+    rt.store,
+    sessionId,
+    target,
+    undefined,
+    diagnostic
+      ? { mode: "diagnostic_training" }
+      : { mode: "exam_simulation", deadlineAt: new Date(deadlineAt).toISOString() },
+  );
   rt.session = { harness, target };
   wiredExams.add(harness);
 
   ensureHooks(rt);
-  armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
+  if (!diagnostic) armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
   rt.refreshUi(ctx);
   const first = drawn[0];
+  if (diagnostic) {
+    ctx.ui.notify(
+      `Learning_OS: ${examTitle(bank)} · treino diagnóstico · ${drawn.length} questão(ões) · sem cronômetro.` +
+        (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
+      "info",
+    );
+    return;
+  }
   ctx.ui.notify(
     `Learning_OS: ${examTitle(bank)} · ${drawn.length} questão(ões) · ${parsed.minutes} min.` +
       (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
@@ -306,12 +350,14 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   }
 
   const active = rt.session;
-  if (active && active.harness.snapshot().mode === "exam_simulation") {
-    const snapshot = active.harness.snapshot();
-    if (snapshot.submittedAt === null) {
-      ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit para entregar.", "error");
-      return;
-    }
+  if (active !== null && examRunning(active.harness.snapshot())) {
+    ctx.ui.notify(
+      active.harness.snapshot().mode === "diagnostic_training"
+        ? "Learning_OS: treino diagnóstico em andamento — /exam next retoma ou /exam submit encerra."
+        : "Learning_OS: simulado em andamento — /exam submit para entregar.",
+      "error",
+    );
+    return;
   }
 
   const linked = rt.evidence.listBanks().filter((bank) => bank.profileId === profileId);
@@ -340,9 +386,12 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   const warnings = shortfallWarnings(profile, drawn.shortfalls);
   const startedAt = new Date().toISOString();
   const deadlineAt = new Date(startedAt).getTime() + minutes * 60_000;
+  const diagnostic = parsed.diagnostic;
   const target: Target = {
-    targetId: `exam:profile:${profileId}:${seed}`,
-    statement: `${profile.title} — ${drawn.questionIds.length} questão(ões) · ${minutes} min`,
+    targetId: diagnostic ? `diagnostic:profile:${profileId}:${seed}` : `exam:profile:${profileId}:${seed}`,
+    statement: diagnostic
+      ? `${profile.title} — treino diagnóstico · ${drawn.questionIds.length} questão(ões)`
+      : `${profile.title} — ${drawn.questionIds.length} questão(ões) · ${minutes} min`,
     domainId: examSimulationPack.id,
     domainVersion: examSimulationPack.version,
     retention: "descartar",
@@ -357,23 +406,32 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
       profileId,
       questionIds: drawn.questionIds,
       sections,
+      ...(diagnostic ? { mode: "diagnostic", diagnostic: freshDiagnostic(drawn.questionIds) } : {}),
     },
   };
 
   const sessionId = `exam-${seed.toString(36)}`;
-  const harness = Harness.begin(examSimulationPack, rt.store, sessionId, target, undefined, {
-    mode: "exam_simulation",
-    deadlineAt: new Date(deadlineAt).toISOString(),
-  });
+  const harness = Harness.begin(
+    examSimulationPack,
+    rt.store,
+    sessionId,
+    target,
+    undefined,
+    diagnostic
+      ? { mode: "diagnostic_training" }
+      : { mode: "exam_simulation", deadlineAt: new Date(deadlineAt).toISOString() },
+  );
   rt.session = { harness, target };
   wiredExams.add(harness);
 
   ensureHooks(rt);
-  armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
+  if (!diagnostic) armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
   rt.refreshUi(ctx);
   const first = rt.evidence.getQuestion(drawn.questionIds[0] ?? "");
   const lines = [
-    `Learning_OS: ${profile.title} · ${drawn.questionIds.length} questão(ões) · ${minutes} min.`,
+    diagnostic
+      ? `Learning_OS: ${profile.title} · treino diagnóstico · ${drawn.questionIds.length} questão(ões) · sem cronômetro.`
+      : `Learning_OS: ${profile.title} · ${drawn.questionIds.length} questão(ões) · ${minutes} min.`,
     ...warnings,
   ];
   if (first !== null) lines.push(promptWithFigures(rt, first, 0, drawn.questionIds.length));
@@ -435,6 +493,13 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
   wiredExams.add(harness);
   ensureHooks(rt);
 
+  // S-154: the diagnostic training has no clock, so it only resumes.
+  if ((snapshot.mode ?? "study") === "diagnostic_training") {
+    rt.refreshUi(ctx);
+    notifyDiagnosticResumed(rt, ctx);
+    return "resumed";
+  }
+
   if (deadlinePassed(snapshot)) {
     clearDeadline(rt);
     const deadline = snapshot.deadlineAt;
@@ -454,19 +519,17 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
   return "resumed";
 }
 
-/**
- * The exam to rebuild: the attached one when it is a simulation, otherwise the
+/** The exam to rebuild: the attached one when it is a simulation, otherwise the
  * newest stored exercise when it is one. A new Pi process starts with no
- * `rt.session`, so the store is the only way back (invariant 6).
- */
+ * `rt.session`, so the store is the only way back (invariant 6). */
 function examSessionToRestore(rt: LearningOsRuntime): { harness: Harness; target: Target } | null {
   if (rt.session !== null) {
-    return rt.session.harness.snapshot().mode === "exam_simulation" ? rt.session : null;
+    return isExamSession(rt.session.harness.snapshot()) ? rt.session : null;
   }
   const latest = rt.store.listExercises(1)[0];
   if (!latest || latest.domainId !== examSimulationPack.id) return null;
   const stored = rt.store.load(latest.sessionId);
-  if (stored === null || (stored.mode ?? "study") !== "exam_simulation") return null;
+  if (stored === null || !isExamSession(stored)) return null;
   const harness = Harness.resume(examSimulationPack, rt.store, latest.sessionId);
   return { harness, target: stored.target };
 }
@@ -492,8 +555,12 @@ function notifyResumed(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: E
 
 async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
-  if (!session || session.harness.snapshot().mode !== "exam_simulation") {
+  if (!session || !isExamSession(session.harness.snapshot())) {
     ctx.ui.notify(USAGE, "info");
+    return;
+  }
+  if (session.harness.snapshot().mode === "diagnostic_training") {
+    showDiagnosticProgress(rt, ctx);
     return;
   }
   const snapshot = session.harness.snapshot();
@@ -677,7 +744,16 @@ function withRegradeFooter(result: ExamResult): string {
 
 async function submitAndReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
-  if (!session || session.harness.snapshot().mode !== "exam_simulation") {
+  if (!session) {
+    ctx.ui.notify("Learning_OS: não há simulado em andamento para entregar.", "info");
+    return;
+  }
+  const snapshot = session.harness.snapshot();
+  if (snapshot.mode === "diagnostic_training") {
+    finishDiagnostic(rt, ctx);
+    return;
+  }
+  if (snapshot.mode !== "exam_simulation") {
     ctx.ui.notify("Learning_OS: não há simulado em andamento para entregar.", "info");
     return;
   }
@@ -1056,6 +1132,9 @@ async function handleInput(
   const session = rt.session;
   if (!session) return undefined;
   const snapshot = session.harness.snapshot();
+  if (snapshot.mode === "diagnostic_training") {
+    return handleDiagnosticInput(rt, session, text, ctx);
+  }
   if (snapshot.mode !== "exam_simulation" || snapshot.submittedAt !== null) return undefined;
   if (text === "" || text.startsWith("/")) return undefined;
 
@@ -1112,12 +1191,482 @@ async function handleInput(
   return { action: "transform", text: ANSWER_RECORDED };
 }
 
+// ---- S-154: diagnostic training ------------------------------------------
+
+/** A session is an exam or a diagnostic training; both live in the target (invariant 6). */
+function isExamSession(state: ExerciseState): boolean {
+  return state.mode === "exam_simulation" || state.mode === "diagnostic_training";
+}
+
+/** A session that still accepts answers: not submitted, not a finished diagnostic. */
+function examRunning(state: ExerciseState): boolean {
+  if (state.mode === "exam_simulation") return state.submittedAt === null;
+  if (state.mode !== "diagnostic_training") return false;
+  const parameters = readExamParameters(state.target.publicParameters);
+  return parameters?.diagnostic?.done !== true;
+}
+
+function freshDiagnostic(drawn: readonly string[]): DiagnosticParameters {
+  return { drawn: [...drawn], answered: {}, phase: "ask", current: drawn[0] ?? null, asked: [], gaps: [] };
+}
+
+function diagnosticState(session: {
+  harness: Harness;
+  target: Target;
+}): { parameters: ExamParameters; diagnostic: DiagnosticParameters } | null {
+  const parameters = readExamParameters(session.target.publicParameters);
+  if (parameters === null || parameters.mode !== "diagnostic" || parameters.diagnostic === undefined) return null;
+  return { parameters, diagnostic: parameters.diagnostic };
+}
+
+/**
+ * Persists the diagnostic state in the target (invariant 6). `Harness.resume`
+ * rebuilds it from the same parameters; nothing lives in the transcript.
+ */
+function saveDiagnostic(
+  rt: LearningOsRuntime,
+  session: { harness: Harness; target: Target },
+  diagnostic: DiagnosticParameters,
+): void {
+  session.target.publicParameters = {
+    ...session.target.publicParameters,
+    mode: "diagnostic",
+    diagnostic: {
+      ...diagnostic,
+      drawn: [...diagnostic.drawn],
+      answered: { ...diagnostic.answered },
+      asked: [...diagnostic.asked],
+      gaps: diagnostic.gaps.map((gap) => ({ ...gap })),
+    },
+  };
+  const state = session.harness.snapshot();
+  state.target = session.target;
+  rt.store.save(state);
+}
+
+/** The bank a diagnostic draws from; a profile diagnostic uses its linked banks. */
+function diagnosticBank(rt: LearningOsRuntime, parameters: ExamParameters): ExamQuestionMeta[] {
+  if (parameters.profileId !== undefined) {
+    const linked = rt.evidence.listBanks().filter((bank) => bank.profileId === parameters.profileId);
+    if (linked.length > 0) return linked.flatMap((bank) => rt.evidence.listQuestions(bank.bankId));
+  }
+  return rt.evidence.listQuestions(parameters.bankId);
+}
+
+function questionById(rt: LearningOsRuntime, questionId: string): ExamQuestionMeta | null {
+  return rt.evidence.getQuestion(questionId);
+}
+
+function questionSkill(rt: LearningOsRuntime, questionId: string): string {
+  return questionById(rt, questionId)?.skills?.[0] ?? "";
+}
+
+/** The tutor's proposal: its last recorded diagnosis, or the execution gap when there is none. */
+function proposeDiagnosis(snapshot: ExerciseState): Diagnosis {
+  const last = snapshot.lastDiagnosis;
+  return last !== null && DIAGNOSES.includes(last) ? last : "sem_execucao";
+}
+
+async function handleDiagnosticInput(
+  rt: LearningOsRuntime,
+  session: { harness: Harness; target: Target },
+  text: string,
+  ctx: ExtensionContext,
+): Promise<InputResult | undefined> {
+  if (text === "" || text.startsWith("/")) return undefined;
+  const context = diagnosticState(session);
+  if (context === null) return undefined;
+  const { parameters, diagnostic } = context;
+
+  if (diagnostic.done === true) {
+    ctx.ui.notify("Learning_OS: treino diagnóstico encerrado — /exam submit repete o resultado.", "info");
+    return { action: "handled" };
+  }
+  if (diagnostic.phase === "diagnose") {
+    notifyDiagnosisPrompt(ctx, diagnostic.proposed ?? "sem_execucao");
+    return { action: "handled" };
+  }
+  if (diagnostic.phase === "remediate") {
+    ctx.ui.notify(REMEDIATION_HINT, "info");
+    return { action: "handled" };
+  }
+
+  const questionId = diagnostic.current;
+  const question = questionId === null ? null : questionById(rt, questionId);
+  if (questionId === null || question === null) {
+    ctx.ui.notify("Learning_OS: o treino diagnóstico não tem questão atual.", "error");
+    return { action: "handled" };
+  }
+
+  const phase = diagnostic.phase;
+  try {
+    session.harness.closeSource();
+    session.harness.submitAttempt(text);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.ui.notify(`Learning_OS: resposta não registrada (${message}).`, "error");
+    return { action: "handled" };
+  }
+
+  const ok = rt.evidence.verifyAnswer(questionId, text).ok;
+  diagnostic.answered[questionId] = ok;
+  diagnostic.asked.push(questionId);
+  if (phase === "retest") {
+    const gap = diagnostic.gaps.find((candidate) => candidate.retestQuestionId === questionId);
+    if (gap !== undefined) gap.retestOk = ok;
+  }
+  runDiagnosticStep(rt, ctx, session, parameters, diagnostic, recordedAnswerEcho(question, text));
+  return { action: "handled" };
+}
+
+const REMEDIATION_HINT =
+  "Learning_OS: remediação — abra a lacuna com /remediate <habilidade> e depois /exam next para o reteste.";
+
+function notifyDiagnosisPrompt(ctx: ExtensionContext, proposed: Diagnosis): void {
+  ctx.ui.notify(
+    `Learning_OS: pausa diagnóstica — diagnóstico proposto: ${proposed}. ` +
+      "Confirme com /exam confirm ou conteste com " +
+      "/exam contest <sem_modelo|sem_acesso|sem_execucao|sem_selecao>.",
+    "info",
+  );
+}
+
+/** Advances to the next diagnostic step and tells the learner exactly what it is. */
+function runDiagnosticStep(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  session: { harness: Harness; target: Target },
+  parameters: ExamParameters,
+  diagnostic: DiagnosticParameters,
+  echo?: string,
+): void {
+  const bank = diagnosticBank(rt, parameters);
+  const previousPhase = diagnostic.phase;
+  const missed = diagnostic.current;
+  const missedSkill = missed === null ? "" : questionSkill(rt, missed);
+  const step = nextDiagnosticStep(diagnostic, bank);
+  const prefix = echo === undefined ? "" : `Learning_OS: ${echo} registrada. `;
+  const skippedRetest = previousPhase === "remediate" && step.kind !== "retest";
+
+  switch (step.kind) {
+    case "ask": {
+      diagnostic.phase = "ask";
+      diagnostic.current = step.questionId;
+      saveDiagnostic(rt, session, diagnostic);
+      const note = skippedRetest ? `\nReteste pulado: o banco não tem outra questão de ${missedSkill}.` : "";
+      notifyDiagnosticQuestion(rt, ctx, parameters, diagnostic, step.questionId, `${prefix}${note}`);
+      return;
+    }
+    case "diagnose": {
+      diagnostic.phase = "diagnose";
+      diagnostic.current = step.questionId;
+      diagnostic.proposed = proposeDiagnosis(session.harness.snapshot());
+      saveDiagnostic(rt, session, diagnostic);
+      ctx.ui.notify(
+        `Learning_OS:${echo === undefined ? "" : ` ${echo} registrada.`} pausa diagnóstica — ${step.skill}. ` +
+          `Diagnóstico proposto: ${diagnostic.proposed}. Confirme com /exam confirm ou conteste com ` +
+          "/exam contest <sem_modelo|sem_acesso|sem_execucao|sem_selecao>.",
+        "info",
+      );
+      return;
+    }
+    case "remediate": {
+      diagnostic.phase = "remediate";
+      saveDiagnostic(rt, session, diagnostic);
+      ctx.ui.notify(`${prefix}${REMEDIATION_HINT}`, "info");
+      return;
+    }
+    case "retest": {
+      diagnostic.phase = "retest";
+      diagnostic.current = step.questionId;
+      const gap = diagnostic.gaps.find((candidate) => candidate.questionId === missed);
+      if (gap !== undefined) gap.retestQuestionId = step.questionId;
+      saveDiagnostic(rt, session, diagnostic);
+      const question = questionById(rt, step.questionId);
+      const index = diagnostic.asked.length;
+      const total = Math.max(parameters.n, index + 1);
+      ctx.ui.notify(
+        `${prefix}\nLearning_OS: reteste sem ajuda, fonte fechada — ${step.skill}.` +
+          (question === null ? "" : `\n${promptWithFigures(rt, question, index, total)}`),
+        "info",
+      );
+      return;
+    }
+    case "done":
+      finishDiagnostic(rt, ctx);
+      return;
+  }
+}
+
+function notifyDiagnosticQuestion(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  parameters: ExamParameters,
+  diagnostic: DiagnosticParameters,
+  questionId: string,
+  prefix = "",
+): void {
+  const question = questionById(rt, questionId);
+  if (question === null) {
+    ctx.ui.notify(`${prefix}\nLearning_OS: a questão atual não está mais no banco.`, "error");
+    return;
+  }
+  const index = diagnostic.asked.length;
+  const total = Math.max(parameters.n, index + 1);
+  const head = `${prefix}\nLearning_OS: treino diagnóstico — questão ${index + 1}/${total}`;
+  ctx.ui.notify(`${head}\n${promptWithFigures(rt, question, index, total)}`, "info");
+}
+
+/** `/exam confirm`: the proposed diagnosis is accepted, the remediation opens. */
+function confirmDiagnosis(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  const context = currentDiagnostic(rt, ctx);
+  if (context === null) return;
+  const { session, diagnostic } = context;
+  if (diagnostic.phase !== "diagnose") {
+    ctx.ui.notify("Learning_OS: não há diagnóstico pendente.", "info");
+    return;
+  }
+  const diagnosis = diagnostic.proposed ?? proposeDiagnosis(session.harness.snapshot());
+  recordGap(rt, ctx, session, diagnostic, diagnosis, "confirmado");
+}
+
+/** `/exam contest <diagnóstico>`: one of the four diagnoses replaces the proposal. */
+function contestDiagnosis(rt: LearningOsRuntime, ctx: ExtensionContext, value: string): void {
+  const context = currentDiagnostic(rt, ctx);
+  if (context === null) return;
+  const { session, diagnostic } = context;
+  if (diagnostic.phase !== "diagnose") {
+    ctx.ui.notify("Learning_OS: não há diagnóstico pendente.", "info");
+    return;
+  }
+  if (!DIAGNOSES.includes(value as Diagnosis)) {
+    ctx.ui.notify(`Learning_OS: diagnóstico inválido '${value}'. Use um de: ${DIAGNOSES.join(", ")}.`, "error");
+    return;
+  }
+  recordGap(rt, ctx, session, diagnostic, value as Diagnosis, "contestado");
+}
+
+function recordGap(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  session: { harness: Harness; target: Target },
+  diagnostic: DiagnosticParameters,
+  diagnosis: Diagnosis,
+  label: string,
+): void {
+  const questionId = diagnostic.current;
+  if (questionId === null) return;
+  const skill = questionSkill(rt, questionId);
+  const existing = diagnostic.gaps.find((gap) => gap.questionId === questionId);
+  if (existing !== undefined) existing.diagnosis = diagnosis;
+  else {
+    diagnostic.gaps.push({ questionId, skill, diagnosis, retestQuestionId: null, retestOk: null });
+  }
+  diagnostic.proposed = diagnosis;
+  diagnostic.phase = "remediate";
+  saveDiagnostic(rt, session, diagnostic);
+  ctx.ui.notify(
+    `Learning_OS: diagnóstico ${label}: ${diagnosis} — ${skill}. ` +
+      `Abra a remediação com /remediate ${skill} e depois /exam next para o reteste.`,
+    "info",
+  );
+}
+
+/** `/exam next`: after the remediation the retest opens; a paused diagnosis asks first. */
+function nextDiagnostic(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  const context = currentDiagnostic(rt, ctx);
+  if (context === null) return;
+  const { session, parameters, diagnostic } = context;
+  if (diagnostic.done === true) {
+    showDiagnosticReport(rt, ctx, session.harness.snapshot().sessionId);
+    return;
+  }
+  if (diagnostic.phase === "diagnose") {
+    notifyDiagnosisPrompt(ctx, diagnostic.proposed ?? "sem_execucao");
+    return;
+  }
+  runDiagnosticStep(rt, ctx, session, parameters, diagnostic);
+}
+
+/** The attached diagnostic training, or a plain message when there is none. */
+function currentDiagnostic(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+): {
+  session: { harness: Harness; target: Target };
+  parameters: ExamParameters;
+  diagnostic: DiagnosticParameters;
+} | null {
+  const session = rt.session;
+  if (session === null || session.harness.snapshot().mode !== "diagnostic_training") {
+    ctx.ui.notify("Learning_OS: não há treino diagnóstico em andamento.", "info");
+    return null;
+  }
+  const context = diagnosticState(session);
+  if (context === null) {
+    ctx.ui.notify("Learning_OS: o estado do treino diagnóstico não está disponível.", "error");
+    return null;
+  }
+  return { session, ...context };
+}
+
+/** A bare `/exam` during a diagnostic training: current step, never a score. */
+function showDiagnosticProgress(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  const session = rt.session;
+  if (session === null) return;
+  const context = diagnosticState(session);
+  if (context === null) return;
+  const { parameters, diagnostic } = context;
+  if (diagnostic.done === true) {
+    showDiagnosticReport(rt, ctx, session.harness.snapshot().sessionId);
+    return;
+  }
+  if (diagnostic.phase === "diagnose") {
+    notifyDiagnosisPrompt(ctx, diagnostic.proposed ?? "sem_execucao");
+    return;
+  }
+  if (diagnostic.phase === "remediate") {
+    ctx.ui.notify(REMEDIATION_HINT, "info");
+    return;
+  }
+  if (diagnostic.current !== null) {
+    notifyDiagnosticQuestion(rt, ctx, parameters, diagnostic, diagnostic.current);
+  }
+}
+
+function notifyDiagnosticResumed(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  const session = rt.session;
+  if (session === null) return;
+  const context = diagnosticState(session);
+  if (context === null) return;
+  const { parameters, diagnostic } = context;
+  if (diagnostic.done === true) {
+    ctx.ui.notify("Learning_OS: treino diagnóstico encerrado — /exam submit repete o resultado.", "info");
+    return;
+  }
+  if (diagnostic.phase === "diagnose") {
+    notifyDiagnosisPrompt(ctx, diagnostic.proposed ?? "sem_execucao");
+    return;
+  }
+  if (diagnostic.phase === "remediate") {
+    ctx.ui.notify(`Learning_OS: treino diagnóstico retomado. ${REMEDIATION_HINT}`, "info");
+    return;
+  }
+  if (diagnostic.current !== null) {
+    const index = diagnostic.asked.length;
+    const total = Math.max(parameters.n, index + 1);
+    const question = questionById(rt, diagnostic.current);
+    ctx.ui.notify(
+      `Learning_OS: treino diagnóstico retomado — questão ${index + 1}/${total}` +
+        (question === null ? "" : `\n${promptWithFigures(rt, question, index, total)}`),
+      "info",
+    );
+  }
+}
+
+/** `/exam submit` (or the last step): the diagnostic result is durable, apart from simulations. */
+function finishDiagnostic(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  const session = rt.session;
+  if (session === null) return;
+  const context = diagnosticState(session);
+  if (context === null) return;
+  const { parameters, diagnostic } = context;
+  if (diagnostic.done !== true) {
+    diagnostic.done = true;
+    saveDiagnostic(rt, session, diagnostic);
+  }
+  const result = buildDiagnosticResult(rt, session, parameters, diagnostic);
+  if (result !== null) rt.store.recordExamResult(result);
+  ctx.ui.notify(result?.reportText ?? "Learning_OS: treino diagnóstico encerrado.", "info");
+  rt.refreshUi(ctx);
+}
+
+function showDiagnosticReport(rt: LearningOsRuntime, ctx: ExtensionContext, examId: string): void {
+  const stored = rt.store.getExamResult(examId);
+  ctx.ui.notify(stored?.reportText ?? "Learning_OS: nenhum resultado de treino diagnóstico registrado.", "info");
+}
+
+function buildDiagnosticResult(
+  rt: LearningOsRuntime,
+  session: { harness: Harness; target: Target },
+  parameters: ExamParameters,
+  diagnostic: DiagnosticParameters,
+): ExamResult | null {
+  const bank = diagnosticBank(rt, parameters);
+  const byId = new Map(bank.map((question) => [question.questionId, question]));
+  const snapshot = session.harness.snapshot();
+  const questions: ExamItemInput[] = [];
+
+  diagnostic.asked.forEach((questionId, index) => {
+    const question = byId.get(questionId);
+    const attempt = snapshot.attempts[index];
+    if (question === undefined || attempt === undefined) return;
+    questions.push({
+      questionId,
+      kind: question.kind,
+      skills: question.skills,
+      answer: attempt.production,
+      ok: diagnostic.answered[questionId] ?? null,
+      answeredAt: attempt.createdAt,
+    });
+  });
+  for (const questionId of diagnostic.drawn) {
+    if (diagnostic.answered[questionId] !== undefined) continue;
+    const question = byId.get(questionId);
+    if (question === undefined) continue;
+    questions.push({ questionId, kind: question.kind, skills: question.skills, answer: null });
+  }
+
+  const submittedAt = new Date().toISOString();
+  const started = Date.parse(parameters.startedAt);
+  const finished = Date.parse(submittedAt);
+  const minutes =
+    Number.isFinite(started) && Number.isFinite(finished) ? Math.max(0, Math.round((finished - started) / 60_000)) : 0;
+  const score = scoreExam(questions.map((question) => ({ questionId: question.questionId, ok: question.ok ?? null })));
+  const gapLines = diagnostic.gaps.map(
+    (gap) =>
+      `${gap.skill} · ${gap.diagnosis} · reteste: ${
+        gap.retestQuestionId === null
+          ? `sem outra questão de ${gap.skill}`
+          : gap.retestOk === true
+            ? "acertou"
+            : gap.retestOk === false
+              ? "errou"
+              : "pendente"
+      }`,
+  );
+  const rows = questions.map((question, index) => {
+    const verdict = diagnostic.answered[question.questionId];
+    const outcome = question.answer === null ? "não respondida" : verdict === true ? "acerto ✓" : "erro ✗";
+    return `${index + 1}. ${question.questionId} · ${outcome}`;
+  });
+  const text = [
+    "Learning_OS: treino diagnóstico — sem cronômetro",
+    ...rows,
+    ...(gapLines.length === 0 ? ["Lacunas: nenhuma"] : ["Lacunas:", ...gapLines]),
+    `Acertos: ${score.correct}/${score.total} respondidas · não respondidas: ${questions.filter((q) => q.answer === null).length}`,
+  ].join("\n");
+
+  return buildExamResult({
+    examId: snapshot.sessionId,
+    bankId: parameters.bankId,
+    profileId: parameters.profileId ?? null,
+    startedAt: parameters.startedAt,
+    submittedAt,
+    minutes,
+    skills: parameters.skills ?? null,
+    questions,
+    reportText: text,
+    mode: "diagnostic",
+    gaps: diagnostic.gaps,
+  });
+}
+
 /**
  * The injected `learning-os-state` carries `last_attempt_verification`; during
  * the simulation that would be a correctness signal. Removing it leaves the
  * tutor with only `[resposta registrada]` until the report opens review.
- */
-async function handleContext(
+ */ async function handleContext(
   rt: LearningOsRuntime,
   messages: readonly unknown[],
 ): Promise<readonly unknown[] | undefined> {
