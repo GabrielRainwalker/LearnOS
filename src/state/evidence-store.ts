@@ -489,6 +489,41 @@ export interface SynthesisStatementStatus {
   flagged: boolean;
 }
 
+/** S-155 — how a source candidate was found. */
+export type SourceCandidateMode = "suggest" | "search";
+
+export const SOURCE_CANDIDATE_MODES: readonly SourceCandidateMode[] = ["suggest", "search"];
+
+/** A candidate waits for the learner; only approval imports or lists it. */
+export type SourceCandidateStatus = "proposed" | "approved" | "rejected";
+
+export const SOURCE_CANDIDATE_STATUSES: readonly SourceCandidateStatus[] = ["proposed", "approved", "rejected"];
+
+/** One candidate to store; the fields are the finder's text, kept as data. */
+export interface SourceCandidateInput {
+  subject: string;
+  profileId?: string;
+  mode: SourceCandidateMode;
+  title: string;
+  author?: string;
+  locator?: string;
+  url?: string;
+}
+
+export interface SourceCandidate extends SourceCandidateInput {
+  candidateId: string;
+  status: SourceCandidateStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** Narrows `listSourceCandidates`; absent fields mean "any". */
+export interface SourceCandidateFilter {
+  subject?: string;
+  profileId?: string;
+  status?: SourceCandidateStatus;
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -546,6 +581,10 @@ const QUESTION_SELECT = `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.st
 const EXAM_RULE_SELECT = `SELECT profile_id, rule_key, value_json, origin_kind, origin_ref,
          status, proposed_at, confirmed_at
   FROM exam_rules`;
+
+const SOURCE_CANDIDATE_SELECT = `SELECT candidate_id, subject, profile_id, mode, title, author,
+         locator, url, status, created_at, decided_at
+  FROM source_candidates`;
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -1515,6 +1554,137 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-155 — stores the finder's results as `proposed` candidates. Every field is
+   * data: the store validates that a title exists and that the mode and status
+   * are known, and writes the text as received. A row that would repeat the same
+   * URL or the same (title, author) for one subject is skipped, whatever its
+   * status; that is also how a rejected candidate never comes back.
+   */
+  addSourceCandidates(inputs: readonly SourceCandidateInput[]): SourceCandidate[] {
+    if (inputs.length === 0) return [];
+    for (const input of inputs) this.validateSourceCandidate(input);
+
+    const now = new Date().toISOString();
+    const inserted: string[] = [];
+    withTransaction(this.db, () => {
+      const insert = this.db.prepare(
+        `INSERT INTO source_candidates
+           (candidate_id, subject, profile_id, mode, title, author, locator, url, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, NULL)`,
+      );
+      for (const input of inputs) {
+        if (this.sourceCandidateExists(input)) continue;
+        const candidateId = `cand-${randomUUID()}`;
+        insert.run(
+          candidateId,
+          input.subject.trim(),
+          input.profileId?.trim() || null,
+          input.mode,
+          input.title.trim(),
+          input.author?.trim() || null,
+          input.locator?.trim() || null,
+          input.url?.trim() || null,
+          now,
+        );
+        inserted.push(candidateId);
+      }
+    });
+
+    return inserted.flatMap((candidateId) => {
+      const candidate = this.getSourceCandidate(candidateId);
+      return candidate === null ? [] : [candidate];
+    });
+  }
+
+  /** S-155 — the candidates of one subject (or of one profile), oldest first. */
+  listSourceCandidates(filter: SourceCandidateFilter = {}): SourceCandidate[] {
+    const conditions: string[] = [];
+    const values: string[] = [];
+    if (filter.subject !== undefined) {
+      conditions.push("subject = ?");
+      values.push(filter.subject);
+    }
+    if (filter.profileId !== undefined) {
+      conditions.push("profile_id = ?");
+      values.push(filter.profileId);
+    }
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, SOURCE_CANDIDATE_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const where = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
+    const rows = this.db
+      .prepare(`${SOURCE_CANDIDATE_SELECT}${where} ORDER BY created_at, candidate_id`)
+      .all(...values) as Row[];
+    return rows.map(hydrateSourceCandidate);
+  }
+
+  /** S-155 — one candidate, or null. */
+  getSourceCandidate(candidateId: string): SourceCandidate | null {
+    const row = this.db.prepare(`${SOURCE_CANDIDATE_SELECT} WHERE candidate_id = ?`).get(candidateId);
+    return row ? hydrateSourceCandidate(row) : null;
+  }
+
+  /**
+   * S-155 — records the learner's decision. Only a `proposed` candidate may be
+   * decided; deciding it again with the same status is a no-op, and trying to
+   * turn an approved or rejected row into the other status is refused.
+   */
+  decideSourceCandidate(candidateId: string, decision: "approved" | "rejected"): SourceCandidate {
+    const candidate = this.getSourceCandidate(candidateId);
+    if (candidate === null) {
+      throw new EvidenceError("unknown_candidate", `candidate '${candidateId}' does not exist`);
+    }
+    if (candidate.status === decision) return candidate;
+    if (candidate.status !== "proposed") {
+      throw new EvidenceError(
+        "candidate_decided",
+        `candidate '${candidateId}' is already ${candidate.status}; a decision cannot be changed`,
+      );
+    }
+
+    const decidedAt = new Date().toISOString();
+    this.db
+      .prepare("UPDATE source_candidates SET status = ?, decided_at = ? WHERE candidate_id = ? AND status = 'proposed'")
+      .run(decision, decidedAt, candidateId);
+    const updated = this.getSourceCandidate(candidateId);
+    if (updated === null) throw new EvidenceError("unknown_candidate", `candidate '${candidateId}' disappeared`);
+    return updated;
+  }
+
+  private validateSourceCandidate(input: SourceCandidateInput): void {
+    requireNonEmpty(input.subject, "subject");
+    requireNonEmpty(input.title, "title");
+    assertOneOf(input.mode, SOURCE_CANDIDATE_MODES, "mode");
+    if (input.profileId !== undefined) {
+      requireNonEmpty(input.profileId, "profileId");
+      if (this.getProfile(input.profileId) === null) {
+        throw new EvidenceError("unknown_profile", `profile '${input.profileId}' does not exist`);
+      }
+    }
+    for (const field of [input.author, input.locator, input.url]) {
+      if (field !== undefined && field.trim() === "") {
+        throw new EvidenceError("invalid_candidate", "optional candidate fields must be non-empty when present");
+      }
+    }
+  }
+
+  private sourceCandidateExists(input: SourceCandidateInput): boolean {
+    const subject = input.subject.trim();
+    const url = input.url?.trim();
+    if (url !== undefined) {
+      const byUrl = this.db.prepare("SELECT 1 FROM source_candidates WHERE subject = ? AND url = ?").get(subject, url);
+      if (byUrl) return true;
+    }
+    const author = input.author?.trim() || null;
+    const byTitle = this.db
+      .prepare("SELECT 1 FROM source_candidates WHERE subject = ? AND title = ? AND author IS ?")
+      .get(subject, input.title.trim(), author);
+    return byTitle !== undefined && byTitle !== null;
+  }
+
+  /**
    * S-152 — stores proposed rules as drafts. Every rule must name a profile that
    * exists, a known key, a valid value for that key and an origin with a
    * non-empty reference. An `edital` rule is stored only when its quoted line
@@ -2268,6 +2438,27 @@ function hydrateBlock(row: Row): EvidenceBlock {
     locator: String(row["locator"]),
     verbatim: String(row["verbatim"]),
     extractionConfidence: String(row["extraction_confidence"]) as ExtractionConfidence,
+  };
+}
+
+function hydrateSourceCandidate(row: Row): SourceCandidate {
+  const profileId = row["profile_id"];
+  const author = row["author"];
+  const locator = row["locator"];
+  const url = row["url"];
+  const decidedAt = row["decided_at"];
+  return {
+    candidateId: String(row["candidate_id"]),
+    subject: String(row["subject"]),
+    ...(profileId === null || profileId === undefined ? {} : { profileId: String(profileId) }),
+    mode: String(row["mode"]) as SourceCandidateMode,
+    title: String(row["title"]),
+    ...(author === null || author === undefined ? {} : { author: String(author) }),
+    ...(locator === null || locator === undefined ? {} : { locator: String(locator) }),
+    ...(url === null || url === undefined ? {} : { url: String(url) }),
+    status: String(row["status"]) as SourceCandidateStatus,
+    createdAt: String(row["created_at"]),
+    decidedAt: decidedAt === null || decidedAt === undefined ? null : String(decidedAt),
   };
 }
 
