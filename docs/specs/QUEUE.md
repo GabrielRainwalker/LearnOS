@@ -145,7 +145,7 @@
 | S-149 | Primeiro uso guiado: model and key, routine, first source, first chapter | pending | S-148 | true |
 | S-150 | Caderno: the learner's notebook in the web, closed together with the source | pending | S-144 | true |
 | S-151 | Progresso sub-tabs (Tudo, Estudo, Concursos, Provas, Mapa), and the discipline filter in Percursos and Revisões | pending | S-146 | true |
-| S-152 | Exam rules with origin: question types, option counts, penalties, weights and eliminatory minimums | pending | S-138 | true |
+| S-152 | Exam rules with origin: question types, option counts, penalties, weights and eliminatory minimums | running | S-138 | true |
 | S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | pending | S-154, S-151 | true |
 | S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | pending | S-152 | true |
 | S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | pending | S-152 | true |
