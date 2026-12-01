@@ -153,7 +153,7 @@
 | S-157 | Video on demand: an optional short video after an attempt, recorded as exposure | pending | S-155, S-154, S-148, S-145 | true |
 | S-158 | Idiomas area: languages, today's session, vocabulary, and Escuta with a hidden transcript | done | S-155, S-142 | true |
 | S-159 | Português: interpretation of real texts, critical reading and weekly writing by rubric | done | S-158 | true |
-| S-160 | Aprofundar: comparative synthesis for mastered subjects, with books and papers | running | S-155, S-151 | true |
+| S-160 | Aprofundar: comparative synthesis for mastered subjects, with books and papers | done | S-155, S-151 | true |
 | S-161 | UAT V3.2 in `uat:auto` and human item H13 | pending | S-141, S-145, S-149, S-150, S-156, S-157, S-159, S-160 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
