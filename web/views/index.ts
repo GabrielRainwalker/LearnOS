@@ -81,6 +81,14 @@ import {
   configProfilesView,
   configRoutineView,
 } from "./config.ts";
+import {
+  type IdiomasEscutaView,
+  type IdiomasSessionView,
+  type IdiomasView,
+  idiomasEscuta,
+  idiomasSessao,
+  idiomasView,
+} from "./idiomas.ts";
 import { type InicioView, inicioView } from "./inicio.ts";
 import {
   type ProgressoBook,
@@ -130,6 +138,20 @@ export type {
   ConfigRoutineView,
   ConfigSubView,
 } from "./config.ts";
+export type {
+  EscutaItemLine,
+  EscutaSegmentLine,
+  EscutaTranscriptBlock,
+  IdiomasEscutaView,
+  IdiomasLanguage,
+  IdiomasListeningLine,
+  IdiomasReadingLine,
+  IdiomasSessionBlock,
+  IdiomasSessionView,
+  IdiomasView,
+  IdiomasVocabularyWord,
+} from "./idiomas.ts";
+export { EscutaUnavailableError } from "./idiomas.ts";
 export type {
   InicioConcursoLine,
   InicioResumeLine,
@@ -211,6 +233,15 @@ export function isProgressoView(value: string): value is ProgressoView {
   return (PROGRESSO_VIEWS as readonly string[]).includes(value);
 }
 
+/** S-158 — Idiomas: the area, today's session and Escuta. */
+export const IDIOMAS_VIEWS = ["idiomas", "idiomas.sessao", "idiomas.escuta"] as const;
+
+export type IdiomasViewArea = (typeof IDIOMAS_VIEWS)[number];
+
+export function isIdiomasView(value: string): value is IdiomasViewArea {
+  return (IDIOMAS_VIEWS as readonly string[]).includes(value);
+}
+
 export type ViewArea =
   | (typeof VIEW_AREAS)[number]
   | ProvasView
@@ -220,7 +251,8 @@ export type ViewArea =
   | BibliotecaView
   | InicioViewArea
   | ConfigViewArea
-  | ProgressoView;
+  | ProgressoView
+  | IdiomasViewArea;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
@@ -232,7 +264,8 @@ export function isViewArea(value: string): value is ViewArea {
     isBibliotecaView(value) ||
     isInicioView(value) ||
     isConfigView(value) ||
-    isProgressoView(value)
+    isProgressoView(value) ||
+    isIdiomasView(value)
   );
 }
 
@@ -435,7 +468,10 @@ export type View =
   | ConfigProfilesView
   | ConfigBudgetView
   | ProgressoBook[]
-  | ProgressoConcurso[];
+  | ProgressoConcurso[]
+  | IdiomasView
+  | IdiomasSessionView
+  | IdiomasEscutaView;
 
 export interface HarnessState {
   phase: string | null;
@@ -634,6 +670,22 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
         return configProfilesView(paths);
       case "config.orcamento":
         return configBudgetView(databases.learner);
+      case "idiomas":
+        return idiomasView(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          now,
+        );
+      case "idiomas.sessao":
+        return idiomasSessao(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          now,
+        );
+      case "idiomas.escuta":
+        return idiomasEscuta(databases.learner, databases.evidence, harness, options.id);
     }
   } finally {
     databases.close();
