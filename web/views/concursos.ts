@@ -9,8 +9,9 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { concursoPlan, type ObjectStanding } from "../../src/core/concurso-plan.ts";
 import type { ExamProfile, ExamResult, ExamResultSummary, ExamRuleKey, RuleOrigin } from "../../src/core/exam.ts";
-import { formatProgress, type ProgressSummary } from "../../src/core/progress.ts";
+import { formatProgress, type ProgressSummary, summarizeProgress } from "../../src/core/progress.ts";
 import type { Target } from "../../src/core/types.ts";
 import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
 import type { ViewAction } from "./index.ts";
@@ -324,6 +325,277 @@ export function concursosProgresso(
             { label: "treino diagnóstico", command: `/exam --profile ${profile.profileId} --diagnostic` },
           ],
   };
+}
+
+/** S-156 — an approved source that covers one edital object. */
+export interface EstudarSourceLine {
+  /** Catalog source id when the approved entry was imported; null for a reading-list entry. */
+  sourceId: string | null;
+  title: string;
+  /** Chapters with active reading items (S-139). */
+  chapters: number;
+  imported: boolean;
+}
+
+/** S-156 — a candidate waiting for "Abrir e aprovar" or "Recusar". */
+export interface EstudarCandidateLine {
+  candidateId: string;
+  title: string;
+  author?: string;
+  locator?: string;
+  url?: string;
+  mode: "suggest" | "search";
+}
+
+/** One edital object with its evidence, its sources and its pending candidates. */
+export interface ConcursoStudyObject extends ObjectStanding {
+  description: string | null;
+  sourceLines: EstudarSourceLine[];
+  candidateLines: EstudarCandidateLine[];
+}
+
+/** S-156 — `search` exists only when the active provider declares native web search. */
+export interface EstudarSearchAvailability {
+  available: boolean;
+  reason: string | null;
+}
+
+/** S-156 — Concursos → Estudar: the edital's objects in plan order. */
+export interface ConcursosEstudarView {
+  area: "concursos.estudar";
+  profile: ExamProfile | null;
+  profiles: ConcursoSelectorLine[];
+  objects: ConcursoStudyObject[];
+  search: EstudarSearchAvailability;
+  actions: ViewAction[];
+}
+
+export interface ConcursosEstudarOptions {
+  /** Injected by the caller that knows the active model; defaults to unavailable. */
+  search?: EstudarSearchAvailability;
+}
+
+/**
+ * S-156 — the Estudar sub-tab. The objects come from the edital and are ordered
+ * by `concursoPlan`: weakest accuracy first, then frequency in the imported past
+ * exams. A source covers an object when the learner approved a candidate for
+ * that skill (S-155) or when a catalog target names both the skill and a source;
+ * reading-list entries count as approved sources but have no chapters.
+ *
+ * The payload is read-only and names no key. `search` is unavailable unless the
+ * caller says otherwise, because the web process does not own the model entry.
+ */
+export function concursosEstudar(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  targets: readonly Target[],
+  profileId?: string,
+  options: ConcursosEstudarOptions = {},
+): ConcursosEstudarView {
+  const profiles = readProfiles(evidence);
+  const id = selectedId(profiles, profileId);
+  const profile = profiles.find((entry) => entry.profileId === id) ?? null;
+  const search = options.search ?? {
+    available: false,
+    reason: "o modelo do provedor ativo não declara compat.webSearch: true",
+  };
+
+  if (profile === null) {
+    return {
+      area: "concursos.estudar",
+      profile: null,
+      profiles: selectorOf(profiles),
+      objects: [],
+      search,
+      actions: [{ label: "adicionar concurso", command: "/concurso add" }],
+    };
+  }
+
+  const pastQuestions = readSkillQuestionCounts(evidence, profile.profileId);
+  const accuracy = readSkillAccuracy(learner, profile.profileId);
+  const candidates = readCandidateRows(evidence).filter(
+    (candidate) => candidate.profileId === null || candidate.profileId === profile.profileId,
+  );
+  const sources = readSourceLines(evidence);
+
+  const standings = profile.knowledge.map((knowledge): ConcursoStudyObject => {
+    const ofSkill = candidates.filter((candidate) => candidate.subject === knowledge.skill);
+    const approved = ofSkill.filter((candidate) => candidate.status === "approved");
+    const pending = ofSkill.filter((candidate) => candidate.status === "proposed");
+
+    const sourceLines = approved.map((candidate) => sourceLineFor(candidate, sources));
+    for (const target of targets) {
+      if (!namesSkill(target, knowledge.skill)) continue;
+      for (const sourceId of target.sourceIds ?? []) {
+        if (sourceLines.some((line) => line.sourceId === sourceId)) continue;
+        const stored = sources.find((source) => source.sourceId === sourceId);
+        sourceLines.push({
+          sourceId,
+          title: stored?.title ?? sourceId,
+          chapters: stored?.chapters ?? 0,
+          imported: stored !== undefined,
+        });
+      }
+    }
+
+    return {
+      skill: knowledge.skill,
+      label: knowledge.label,
+      description: knowledge.description ?? null,
+      pastQuestions: pastQuestions.get(knowledge.skill) ?? 0,
+      accuracy: accuracy.get(knowledge.skill) ?? null,
+      sources: sourceLines.length,
+      pendingCandidates: pending.length,
+      sourceLines,
+      candidateLines: pending.map((candidate) => candidateLineFor(candidate)),
+    };
+  });
+
+  return {
+    area: "concursos.estudar",
+    profile,
+    profiles: selectorOf(profiles),
+    objects: concursoPlan(standings),
+    search,
+    actions: [
+      { label: "candidatos a fonte", command: "/sources candidates" },
+      { label: "edital", command: `/concurso show ${profile.profileId}` },
+    ],
+  };
+}
+
+interface CandidateRow {
+  candidateId: string;
+  subject: string;
+  profileId: string | null;
+  mode: "suggest" | "search";
+  title: string;
+  author?: string;
+  locator?: string;
+  url?: string;
+  status: "proposed" | "approved" | "rejected";
+}
+
+interface SourceLineRow {
+  sourceId: string;
+  title: string;
+  chapters: number;
+}
+
+function readCandidateRows(evidence: DatabaseSync | null): CandidateRow[] {
+  if (evidence === null || !hasTable(evidence, "source_candidates")) return [];
+  const rows = evidence
+    .prepare(
+      `SELECT candidate_id, subject, profile_id, mode, title, author, locator, url, status
+         FROM source_candidates ORDER BY created_at, candidate_id`,
+    )
+    .all() as Row[];
+
+  return rows.map((row): CandidateRow => {
+    const author = optionalText(row["author"]);
+    const locator = optionalText(row["locator"]);
+    const url = optionalText(row["url"]);
+    const profile = optionalText(row["profile_id"]);
+    const status = String(row["status"]);
+    return {
+      candidateId: String(row["candidate_id"]),
+      subject: String(row["subject"]),
+      profileId: profile,
+      mode: row["mode"] === "search" ? "search" : "suggest",
+      title: String(row["title"]),
+      status: status === "approved" || status === "rejected" ? status : "proposed",
+      ...(author === null ? {} : { author }),
+      ...(locator === null ? {} : { locator }),
+      ...(url === null ? {} : { url }),
+    };
+  });
+}
+
+function readSourceLines(evidence: DatabaseSync | null): SourceLineRow[] {
+  if (evidence === null || !hasTable(evidence, "sources")) return [];
+  const sources = evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all() as Row[];
+  const chapters = new Map<string, Set<number>>();
+  if (hasTable(evidence, "reading_items")) {
+    const rows = evidence
+      .prepare("SELECT source_id, chapter_ord FROM reading_items WHERE status = 'active'")
+      .all() as Row[];
+    for (const row of rows) {
+      const sourceId = String(row["source_id"]);
+      const ords = chapters.get(sourceId) ?? new Set<number>();
+      ords.add(Number(row["chapter_ord"]));
+      chapters.set(sourceId, ords);
+    }
+  }
+
+  return sources.map((row): SourceLineRow => {
+    const sourceId = String(row["source_id"]);
+    const title = optionalText(row["title"]);
+    return { sourceId, title: title ?? sourceId, chapters: chapters.get(sourceId)?.size ?? 0 };
+  });
+}
+
+function sourceLineFor(candidate: CandidateRow, sources: readonly SourceLineRow[]): EstudarSourceLine {
+  const title = candidate.title.trim().toLowerCase();
+  const stored = sources.find((source) => source.title.trim().toLowerCase() === title);
+  if (stored === undefined) {
+    return { sourceId: null, title: candidate.title, chapters: 0, imported: false };
+  }
+  return { sourceId: stored.sourceId, title: stored.title, chapters: stored.chapters, imported: true };
+}
+
+function candidateLineFor(candidate: CandidateRow): EstudarCandidateLine {
+  return {
+    candidateId: candidate.candidateId,
+    title: candidate.title,
+    mode: candidate.mode,
+    ...(candidate.author === undefined ? {} : { author: candidate.author }),
+    ...(candidate.locator === undefined ? {} : { locator: candidate.locator }),
+    ...(candidate.url === undefined ? {} : { url: candidate.url }),
+  };
+}
+
+/** Questions with each skill in the banks linked to this edital. */
+function readSkillQuestionCounts(evidence: DatabaseSync | null, profileId: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (evidence === null || !hasTable(evidence, "questions") || !hasTable(evidence, "question_banks")) {
+    return counts;
+  }
+  const rows = evidence
+    .prepare(
+      `SELECT q.skills_json FROM questions q
+         JOIN question_banks b ON b.bank_id = q.bank_id
+        WHERE b.profile_id = ?`,
+    )
+    .all(profileId) as Row[];
+
+  for (const row of rows) {
+    const raw = row["skills_json"];
+    if (raw === null || raw === undefined) continue;
+    const skills = JSON.parse(String(raw)) as unknown;
+    if (!Array.isArray(skills)) continue;
+    for (const skill of new Set(skills.filter((entry): entry is string => typeof entry === "string"))) {
+      counts.set(skill, (counts.get(skill) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/** The edital's own simulations and trainings, per skill; null when never tried. */
+function readSkillAccuracy(learner: DatabaseSync | null, profileId: string): Map<string, number> {
+  const results = readExamResults(learner).filter((result) => result.profileId === profileId);
+  const summary = summarizeProgress(results, []);
+  return new Map(summary.skills.map((skill) => [skill.skill, skill.accuracy]));
+}
+
+/** A concurso target names its skill in public parameters, with a catalog fallback. */
+function namesSkill(target: Target, skill: string): boolean {
+  const named = target.publicParameters["skill"];
+  if (typeof named === "string") return named === skill;
+  return target.skills?.includes(skill) ?? false;
+}
+
+function optionalText(value: SQLOutputValue | undefined): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 export function provasPerfisView(evidence: DatabaseSync | null): ProvasPerfisView {
