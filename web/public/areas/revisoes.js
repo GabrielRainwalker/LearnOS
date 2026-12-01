@@ -1,8 +1,18 @@
 /**
- * S-142 — the Revisões area.
+ * S-151 — the Revisões area.
  *
- * Due retrievals and the routine. Every action is an existing command.
+ * Due retrievals and the routine, with the shared discipline filter and the
+ * "Incluir revisões de concursos" switch. Both are display state in the URL
+ * hash (`?d=` and `?concursos=1`); the schedule is never changed by this page.
+ * Every action is an existing command.
  */
+
+const SESSION_SUFFIX =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
+const { disciplineFilter, selectedDiscipline } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -24,25 +34,118 @@ function appendActions(container, actions, onCommand) {
     }
   }
 }
-export function renderReviews(view, body, onCommand) {
-  const due = view.due ?? [];
+
+function currentHash() {
+  return typeof window === "undefined" ? "" : (window.location?.hash ?? "");
+}
+
+function hashParam(hash, name) {
+  if (typeof hash !== "string") return null;
+  const index = hash.indexOf("?");
+  if (index === -1) return null;
+  return new URLSearchParams(hash.slice(index + 1)).get(name);
+}
+
+/** Rewrites one hash parameter, keeping every other one (`d`, `concursos`, …). */
+function withParam(hash, name, value) {
+  const raw = typeof hash === "string" ? hash : "";
+  const index = raw.indexOf("?");
+  const base = (index === -1 ? raw : raw.slice(0, index)) || "#/revisoes";
+  const params = new URLSearchParams(index === -1 ? "" : raw.slice(index + 1));
+  if (value === null || value === "") params.delete(name);
+  else params.set(name, value);
+  const query = params.toString();
+  return query.length === 0 ? base : `${base}?${query}`;
+}
+
+function setHash(hash) {
+  if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
+}
+
+function dueEntry(entry, onCommand) {
+  const item = element("li", "target");
+  item.append(element("span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
+  const buttons = element("span", "target-actions");
+  appendActions(buttons, entry.actions, onCommand);
+  item.append(buttons);
+  return item;
+}
+
+function dueSection(title, entries, onCommand) {
   const section = element("section", "area-group");
-  section.append(element("h3", undefined, "Revisões devidas"));
-  if (due.length === 0) {
+  section.append(element("h3", undefined, title));
+  if (entries.length === 0) {
     section.append(element("p", "area-note", "nenhuma recuperação devida."));
   } else {
     const list = element("ul", "target-list");
-    for (const entry of due) {
-      const item = element("li", "target");
-      item.append(element("span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
-      const buttons = element("span", "target-actions");
-      appendActions(buttons, entry.actions, onCommand);
-      item.append(buttons);
-      list.append(item);
-    }
+    for (const entry of entries) list.append(dueEntry(entry, onCommand));
     section.append(list);
   }
-  body.append(section);
+  return section;
+}
+
+function concursoGroups(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    if (entry.concurso === null || entry.concurso === undefined) continue;
+    const key = entry.concurso.profileId;
+    const group = groups.get(key) ?? { name: entry.concurso.name ?? key, entries: [] };
+    group.entries.push(entry);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+function renderDue(view, container, selected, includeConcursos, onCommand) {
+  container.replaceChildren();
+  const due = (view.due ?? []).filter((entry) => selected === null || entry.discipline === selected);
+  const study = due.filter((entry) => entry.concurso === null || entry.concurso === undefined);
+  container.append(dueSection("Estudo · para hoje", study, onCommand));
+
+  if (includeConcursos) {
+    const groups = concursoGroups(due);
+    for (const group of groups) {
+      container.append(dueSection(`Concursos · ${group.name}`, group.entries, onCommand));
+    }
+    if (groups.length === 0) {
+      container.append(dueSection("Concursos · para hoje", [], onCommand));
+    }
+  }
+}
+
+export function renderReviews(view, body, onCommand) {
+  const disciplines =
+    Array.isArray(view.disciplines) && view.disciplines.length > 0
+      ? view.disciplines
+      : [...new Set((view.due ?? []).map((entry) => entry.discipline).filter((name) => typeof name === "string"))];
+  const wanted = selectedDiscipline(currentHash());
+  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+  let includeConcursos = hashParam(currentHash(), "concursos") === "1";
+
+  body.append(
+    disciplineFilter(document, disciplines, selected, (choice) => {
+      selected = choice;
+      setHash(withParam(currentHash(), "d", choice));
+      renderDue(view, dueContainer, selected, includeConcursos, onCommand);
+    }),
+  );
+
+  const toggleLabel = element("label", "concurso-toggle");
+  const toggle = element("input");
+  toggle.type = "checkbox";
+  toggle.setAttribute("role", "switch");
+  toggle.checked = includeConcursos;
+  toggle.addEventListener("change", () => {
+    includeConcursos = toggle.checked === true;
+    setHash(withParam(currentHash(), "concursos", includeConcursos ? "1" : null));
+    renderDue(view, dueContainer, selected, includeConcursos, onCommand);
+  });
+  toggleLabel.append(toggle, element("span", undefined, "Incluir revisões de concursos"));
+  body.append(toggleLabel);
+
+  const dueContainer = element("div", "reviews-due");
+  body.append(dueContainer);
+  renderDue(view, dueContainer, selected, includeConcursos, onCommand);
 
   const routine = view.routine;
   const routineSection = element("section", "area-group");

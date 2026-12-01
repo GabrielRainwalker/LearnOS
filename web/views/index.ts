@@ -67,6 +67,15 @@ import {
   configRoutineView,
 } from "./config.ts";
 import { type InicioView, inicioView } from "./inicio.ts";
+import {
+  type ProgressoBook,
+  type ProgressoConcept,
+  type ProgressoConcurso,
+  type ProgressoProvas,
+  progressoConcepts,
+  progressoConcursos,
+  progressoEstudo,
+} from "./progresso.ts";
 
 export type {
   FigureLine,
@@ -94,6 +103,16 @@ export type {
   InicioWeakestLine,
   InicioWeekLine,
 } from "./inicio.ts";
+export type {
+  CategoryProgress,
+  ProgressoBook,
+  ProgressoChapter,
+  ProgressoConcept,
+  ProgressoConcurso,
+  ProgressoConcursoObject,
+  ProgressoProvas,
+  ReadingCategory,
+} from "./progresso.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -168,6 +187,15 @@ export function isConfigView(value: string): value is ConfigViewArea {
   return (CONFIG_VIEWS as readonly string[]).includes(value);
 }
 
+/** S-151 — the Progresso sub-tabs with their own payload. */
+export const PROGRESSO_VIEWS = ["progresso.estudo", "progresso.concursos"] as const;
+
+export type ProgressoView = (typeof PROGRESSO_VIEWS)[number];
+
+export function isProgressoView(value: string): value is ProgressoView {
+  return (PROGRESSO_VIEWS as readonly string[]).includes(value);
+}
+
 export type ViewArea =
   | (typeof VIEW_AREAS)[number]
   | ProvasView
@@ -175,7 +203,8 @@ export type ViewArea =
   | StudyView
   | BibliotecaView
   | InicioViewArea
-  | ConfigViewArea;
+  | ConfigViewArea
+  | ProgressoView;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
@@ -185,7 +214,8 @@ export function isViewArea(value: string): value is ViewArea {
     isStudyView(value) ||
     isBibliotecaView(value) ||
     isInicioView(value) ||
-    isConfigView(value)
+    isConfigView(value) ||
+    isProgressoView(value)
   );
 }
 
@@ -269,6 +299,16 @@ export interface ProgressView {
   gaps: GapLine[];
   portfolio: PortfolioView;
   usage: UsageView;
+  /** S-151 — the Estudo sub-tab: books, chapters and category progress. */
+  estudo: ProgressoBook[];
+  /** S-151 — the Concursos sub-tab: simulations and per-object progress. */
+  concursos: ProgressoConcurso[];
+  /** S-151 — the Provas sub-tab, computed exactly as `/progress` (S-120). */
+  provas: ProgressoProvas;
+  /** S-151 — Mapa details: mark, gaps and the prerequisite to study first. */
+  concepts: ProgressoConcept[];
+  /** S-151 — the courses the Mapa can draw with `/api/view/map`. */
+  mapCourses: { courseId: string; title: string; discipline: string }[];
   actions: ViewAction[];
 }
 
@@ -283,6 +323,10 @@ export interface DueLine {
   question: string;
   dueAt: string;
   retrievals: number;
+  /** S-151 — the shared discipline filter. */
+  discipline: string | null;
+  /** S-151 — set when the target carries `publicParameters.profileId` (S-156). */
+  concurso: { profileId: string; name: string } | null;
   actions: ViewAction[];
 }
 
@@ -290,6 +334,8 @@ export interface ReviewsView {
   area: "reviews";
   due: DueLine[];
   routine: RoutineView | null;
+  /** S-151 — the disciplines the filter offers. */
+  disciplines: string[];
   actions: ViewAction[];
 }
 
@@ -472,7 +518,9 @@ export type View =
   | ConfigRoutineView
   | ConfigBackupsView
   | ConfigProfilesView
-  | ConfigBudgetView;
+  | ConfigBudgetView
+  | ProgressoBook[]
+  | ProgressoConcurso[];
 
 export interface HarnessState {
   phase: string | null;
@@ -592,9 +640,32 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           readProfiles(databases.evidence),
         );
       case "progress":
-        return progressView(databases.learner, timeZone, now);
+        return progressView(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          timeZone,
+          now,
+        );
       case "reviews":
-        return reviewsView(databases.learner, now);
+        return reviewsView(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          now,
+        );
+      case "progresso.estudo":
+        return progressoEstudo(
+          databases.evidence,
+          databases.learner,
+          (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+        );
+      case "progresso.concursos":
+        return progressoConcursos(
+          databases.evidence,
+          databases.learner,
+          (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+        );
       case "provas.perfis":
         return provasPerfisView(databases.evidence);
       case "provas.bancos":
@@ -648,6 +719,10 @@ export function loadView(paths: ProfilePaths, area: ViewArea, options: LoadViewO
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.length > 0;
 }
 
 /** S-133 — the actions the whole area offers; each one is an existing command. */
@@ -1492,9 +1567,16 @@ function gapEvents(learner: DatabaseSync | null): GapEvent[] {
   );
 }
 
-function progressView(learner: DatabaseSync | null, timeZone: string, now: Date): ProgressView {
+function progressView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+  timeZone: string,
+  now: Date,
+): ProgressView {
   const recurrenceList = recurrences(learner);
   const gapList = openGaps(recurrenceList, gapEvents(learner));
+  const summary = summarizeProgress(readExamResults(learner), recurrenceList);
 
   return {
     area: "progress",
@@ -1514,6 +1596,20 @@ function progressView(learner: DatabaseSync | null, timeZone: string, now: Date)
     })),
     portfolio: portfolioView(learner),
     usage: usageView(learner, timeZone, now),
+    estudo: progressoEstudo(evidence, learner, catalog.targets),
+    concursos: progressoConcursos(evidence, learner, catalog.targets),
+    provas: {
+      skills: summary.skills,
+      banks: summary.banks,
+      examCount: summary.examCount,
+      text: formatProgress(summary),
+    },
+    concepts: progressoConcepts(catalog.targets, filledSlots(learner), gapList),
+    mapCourses: catalog.courses.map((course) => ({
+      courseId: course.courseId,
+      title: course.title,
+      discipline: course.discipline,
+    })),
     actions: [
       { label: "progresso", command: "/progress" },
       { label: "portfólio", command: "/portfolio" },
@@ -1655,14 +1751,26 @@ function totalsOf(
   return totals;
 }
 
-function reviewsView(learner: DatabaseSync | null, now: Date): ReviewsView {
-  const due = learner === null ? [] : readDue(learner, now);
+function reviewsView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+  now: Date,
+): ReviewsView {
+  const due = learner === null ? [] : readDue(learner, evidence, now);
   const routine = readRoutine(learner, now);
+  const disciplines = [
+    ...new Set([
+      ...catalog.targets.map((target) => target.discipline).filter(isString),
+      ...due.map((entry) => entry.discipline).filter(isString),
+    ]),
+  ];
 
   return {
     area: "reviews",
     due,
     routine,
+    disciplines,
     actions: [
       { label: "recuperar", command: "/retrieve" },
       { label: "rotina", command: "/routine" },
@@ -1671,26 +1779,49 @@ function reviewsView(learner: DatabaseSync | null, now: Date): ReviewsView {
   };
 }
 
-function readDue(learner: DatabaseSync, now: Date): DueLine[] {
+/**
+ * S-151 — due retrievals carry the target's discipline and, when the target
+ * names `publicParameters.profileId`, the edital it belongs to. The schedule
+ * itself is untouched: the browser only filters what it shows.
+ */
+function readDue(learner: DatabaseSync, evidence: DatabaseSync | null, now: Date): DueLine[] {
   const rows = learner
     .prepare(
       "SELECT target_id, question, due_at, retrievals FROM schedule WHERE archived = 0 AND due_at <= ? ORDER BY due_at, target_id",
     )
     .all(now.toISOString()) as Row[];
 
+  const targets = exerciseTargets(learner);
+  const profiles = new Map(readProfiles(evidence).map((profile) => [profile.profileId, profile.title]));
+
   return rows.map((row) => {
     const targetId = String(row["target_id"]);
+    const target = targets.get(targetId);
+    const profileId = target?.publicParameters["profileId"];
     return {
       targetId,
       question: String(row["question"]),
       dueAt: String(row["due_at"]),
       retrievals: Number(row["retrievals"]),
+      discipline: target?.discipline ?? null,
+      concurso: typeof profileId === "string" ? { profileId, name: profiles.get(profileId) ?? profileId } : null,
       actions: [
         { label: "retomar", command: `/study ${targetId}` },
         { label: "recuperar", command: "/retrieve" },
       ],
     };
   });
+}
+
+/** The first stored row per target, enough to read discipline and public parameters. */
+function exerciseTargets(learner: DatabaseSync): Map<string, Target> {
+  const targets = new Map<string, Target>();
+  const rows = learner.prepare("SELECT target_json FROM exercises ORDER BY rowid").all() as Row[];
+  for (const row of rows) {
+    const target = JSON.parse(String(row["target_json"])) as Target;
+    if (!targets.has(target.targetId)) targets.set(target.targetId, target);
+  }
+  return targets;
 }
 
 function readRoutine(learner: DatabaseSync | null, now: Date): RoutineView | null {
