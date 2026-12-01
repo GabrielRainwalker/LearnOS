@@ -105,10 +105,21 @@ export function isExamView(value: string): value is ExamView {
   return (EXAM_VIEWS as readonly string[]).includes(value);
 }
 
-export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView | ExamView;
+/** S-140 — the read-only state of the study flow: chapter, phase, item and slots. */
+export const STUDY_VIEWS = ["study.current"] as const;
+
+export type StudyView = (typeof STUDY_VIEWS)[number];
+
+export function isStudyView(value: string): value is StudyView {
+  return (STUDY_VIEWS as readonly string[]).includes(value);
+}
+
+export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView | ExamView | StudyView;
 
 export function isViewArea(value: string): value is ViewArea {
-  return (VIEW_AREAS as readonly string[]).includes(value) || isProvasView(value) || isExamView(value);
+  return (
+    (VIEW_AREAS as readonly string[]).includes(value) || isProvasView(value) || isExamView(value) || isStudyView(value)
+  );
 }
 
 /** One button; the browser sends `command` through `POST /api/input`. */
@@ -393,6 +404,33 @@ export interface ExamCurrentView {
   deadlineAt: string | null;
 }
 
+/**
+ * S-140 — what the web study flow needs, and nothing more. `item` appears only
+ * while the source is closed; the key and the earlier attempt verdicts never
+ * leave the store. `chapter` is the target's page range (metadata already shown
+ * by the chapter list), never the chapter text.
+ */
+export interface StudyCurrentView {
+  area: "study.current";
+  target: { targetId: string; statement: string; category: string | null };
+  source: { sourceId: string; title: string } | null;
+  chapter: { ord: number; title: string; startPage: number; endPage: number } | null;
+  phase: Phase;
+  sourceVisible: boolean;
+  item: { prompt: string; options?: string[] } | null;
+  slots: { slot: string; filled: boolean }[];
+}
+
+/** Raised by `loadView("study.current")` when the harness names no session. */
+export class StudyNotActiveError extends Error {
+  readonly status = 409;
+
+  constructor(message = "nenhuma sessão de estudo ativa") {
+    super(message);
+    this.name = "StudyNotActiveError";
+  }
+}
+
 /** Raised by `loadView("exam.current")` when no simulation is running. */
 export class ExamNotActiveError extends Error {
   readonly status = 409;
@@ -414,7 +452,8 @@ export type View =
   | ProvasSimuladosView
   | ProvasSimuladoView
   | ProvasDesempenhoView
-  | ExamCurrentView;
+  | ExamCurrentView
+  | StudyCurrentView;
 
 export interface HarnessState {
   phase: string | null;
@@ -537,6 +576,13 @@ export function loadView(paths: ProfilePaths, area: ViewArea, options: LoadViewO
         return provasDesempenhoView(databases.learner);
       case "exam.current":
         return examCurrentView(databases.learner, databases.evidence, harness.sessionId);
+      case "study.current":
+        return studyCurrentView(
+          databases.learner,
+          databases.evidence,
+          harness,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+        );
     }
   } finally {
     databases.close();
@@ -1062,6 +1108,129 @@ function examCurrentView(
     figureIds: [...snapshot.questionFigureIds],
     deadlineAt: snapshot.deadlineAt,
   };
+}
+
+/**
+ * S-140 — the study flow's current state. The harness state file is the
+ * authoritative phase/visibility snapshot (the same one the source routes use);
+ * the exercise row only adds what the target is and which item is bound.
+ *
+ * A state file that names a session with no stored row is still shown with the
+ * catalog target, so a fresh page opens quietly; only a file with no session at
+ * all (or no file) is `StudyNotActiveError`.
+ */
+function studyCurrentView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  harness: HarnessState,
+  catalog: CatalogSet,
+): StudyCurrentView {
+  if (harness.sessionId === null) throw new StudyNotActiveError();
+
+  const row =
+    learner === null
+      ? undefined
+      : (learner
+          .prepare("SELECT phase, target_json, current_item_json FROM exercises WHERE session_id = ?")
+          .get(harness.sessionId) as Row | undefined);
+
+  const storedTarget = row === undefined ? null : (JSON.parse(String(row["target_json"])) as Target);
+  const target = storedTarget ?? catalog.targets.find((candidate) => candidate.targetId === harness.targetId) ?? null;
+  const targetId = target?.targetId ?? harness.targetId ?? "";
+  const phase = (harness.phase ?? (row === undefined ? "Gate" : String(row["phase"]))) as Phase;
+  const sourceVisible = harness.sourceVisibility === "visible";
+
+  const sourceId =
+    typeof target?.publicParameters["sourceId"] === "string" ? target.publicParameters["sourceId"] : null;
+  const source = sourceId === null ? null : readSourceRef(evidence, sourceId);
+  const chapterOrd = positiveChapterOrd(target?.publicParameters["chapterOrd"]);
+  const chapter = sourceId === null || chapterOrd === null ? null : readChapterRef(evidence, sourceId, chapterOrd);
+  const filled = filledSlots(learner).get(targetId) ?? [];
+
+  return {
+    area: "study.current",
+    target: {
+      targetId,
+      statement: target?.statement ?? targetId,
+      category: typeof target?.publicParameters["category"] === "string" ? target.publicParameters["category"] : null,
+    },
+    source,
+    chapter,
+    phase,
+    sourceVisible,
+    item: sourceVisible ? null : readCurrentItem(evidence, row, target),
+    slots: (target?.requiredSlots ?? []).map((slot) => ({ slot, filled: filled.includes(slot) })),
+  };
+}
+
+function readSourceRef(evidence: DatabaseSync | null, sourceId: string): { sourceId: string; title: string } {
+  const row =
+    evidence === null
+      ? undefined
+      : (evidence.prepare("SELECT title FROM sources WHERE source_id = ?").get(sourceId) as Row | undefined);
+  const title = row?.["title"];
+  return { sourceId, title: typeof title === "string" ? title : sourceId };
+}
+
+function readChapterRef(
+  evidence: DatabaseSync | null,
+  sourceId: string,
+  ord: number,
+): { ord: number; title: string; startPage: number; endPage: number } | null {
+  if (evidence === null) return null;
+  const row = evidence
+    .prepare("SELECT title, start_page, end_page FROM source_chapters WHERE source_id = ? AND ord = ?")
+    .get(sourceId, ord) as Row | undefined;
+  if (row === undefined) return null;
+  return {
+    ord,
+    title: String(row["title"]),
+    startPage: Number(row["start_page"]),
+    endPage: Number(row["end_page"]),
+  };
+}
+
+/**
+ * The item in front of the learner while the attempt is closed. Only the
+ * prompt and the options are read from `reading_items` — never `key_json`.
+ */
+function readCurrentItem(
+  evidence: DatabaseSync | null,
+  row: Row | undefined,
+  target: Target | null,
+): { prompt: string; options?: string[] } | null {
+  if (evidence === null) return null;
+  const itemId = currentItemId(row, target);
+  if (itemId === null) return null;
+
+  const stored = evidence
+    .prepare("SELECT prompt, options_json FROM reading_items WHERE item_id = ? AND status = 'active'")
+    .get(itemId) as Row | undefined;
+  if (stored === undefined) return null;
+
+  const options = stored["options_json"];
+  return {
+    prompt: String(stored["prompt"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+  };
+}
+
+/** The bound item id: the exercise's current item, else the target's original. */
+function currentItemId(row: Row | undefined, target: Target | null): string | null {
+  if (row !== undefined) {
+    const raw = row["current_item_json"];
+    if (raw !== null && raw !== undefined) {
+      const item = JSON.parse(String(raw)) as { publicParameters?: Record<string, unknown> };
+      const itemId = item.publicParameters?.["itemId"];
+      if (typeof itemId === "string" && itemId.length > 0) return itemId;
+    }
+  }
+  const itemId = target?.publicParameters["itemId"];
+  return typeof itemId === "string" && itemId.length > 0 ? itemId : null;
+}
+
+function positiveChapterOrd(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
 }
 
 /** Same draw as `/exam`; a bank exam stores no explicit id list (S-118/S-125). */

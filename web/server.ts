@@ -24,6 +24,8 @@
  * - GET  /api/view/exam.current -> the question card while a simulation runs
  *                              (S-134); 409 when the named session is not an
  *                              active simulation;
+ * - GET  /api/view/study.current -> the study flow's chapter, phase, item and
+ *                              slots (S-140); 409 without an active session;
  * - /api/config/*            -> S-131 configuration routes: Pi's model catalog,
  *                              the live/default model, API keys in Pi's auth.json
  *                              and the known optional feature toggles;
@@ -76,6 +78,7 @@ import {
   isViewArea,
   loadView,
   readSimulation,
+  StudyNotActiveError,
   type ViewAction,
 } from "./views.ts";
 
@@ -137,6 +140,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/study.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.perfis", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.bancos", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.banco", access: "read", closure: "view" },
@@ -1065,6 +1069,20 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           sendJson(res, 200, loadView(profile, "exam.current"));
         } catch (error) {
           if (error instanceof ExamNotActiveError) {
+            sendJson(res, error.status, { error: error.message });
+            return;
+          }
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/view/study.current") {
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          sendJson(res, 200, loadView(profile, "study.current"));
+        } catch (error) {
+          if (error instanceof StudyNotActiveError) {
             sendJson(res, error.status, { error: error.message });
             return;
           }
