@@ -16,6 +16,8 @@ import type { LearningOsRuntime } from "./runtime.ts";
 /** The Pi UI keys the extension already uses for the status and the panel. */
 const STATUS_KEY = "learning-os";
 const WIDGET_KEY = "learning-os";
+/** `examProgressText` always starts with this, so the panel's first line is the clock. */
+const EXAM_LINE_PREFIX = "simulado: ";
 
 const FIFTEEN_MINUTES_MS = 15 * 60_000;
 const FIVE_MINUTES_MS = 5 * 60_000;
@@ -31,6 +33,16 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** Warnings already shown; kept across a restart of the same simulation. */
 let shownWarnings = new Set<15 | 5>();
 let shownSessionId: string | null = null;
+/**
+ * The panel `refreshUi` rendered last and the simulation it belongs to. A tick
+ * re-sends it with a fresh first line: Pi's `setWidget` replaces the whole
+ * widget for a key, so the clock has to keep the NOW/GAP/NEXT/LATER lines, the
+ * budget and the gap warnings it does not own. Recomputing them would either
+ * duplicate the widget or re-run `refreshUi`'s side effects (web state, gap log,
+ * pending scan), which a tick must not do.
+ */
+let panelLines: readonly string[] | null = null;
+let panelSessionId: string | null = null;
 
 /**
  * Pure: the warnings due at `remainingMs` that were not shown yet. A warning is
@@ -46,12 +58,50 @@ export function dueWarnings(remainingMs: number, shown: ReadonlySet<15 | 5>): (1
 }
 
 /**
+ * Hands `refreshUi` a context whose `setWidget` records the panel it renders,
+ * so the ticker can replace the exam line without dropping the rest. Everything
+ * else passes through untouched; no store, model or refresh is involved.
+ */
+export function captureExamPanel(rt: LearningOsRuntime, ctx: ExtensionContext): ExtensionContext {
+  let ui: ExtensionContext["ui"] | null = null;
+  return new Proxy(ctx as object, {
+    get(target, property) {
+      if (property !== "ui") return Reflect.get(target as object, property);
+      ui ??= recordingUi(rt, (target as { ui: ExtensionContext["ui"] }).ui);
+      return ui;
+    },
+  }) as ExtensionContext;
+}
+
+function recordingUi(rt: LearningOsRuntime, ui: ExtensionContext["ui"]): ExtensionContext["ui"] {
+  return new Proxy(ui as object, {
+    get(target, property) {
+      const value = Reflect.get(target as object, property);
+      if (property !== "setWidget") return typeof value === "function" ? value.bind(target) : value;
+      const setWidget = (value as (...args: unknown[]) => unknown).bind(target);
+      return (key: string, lines: unknown, ...rest: unknown[]) => {
+        if (key === WIDGET_KEY && Array.isArray(lines)) rememberPanel(rt, lines);
+        return setWidget(key, lines, ...rest);
+      };
+    },
+  }) as ExtensionContext["ui"];
+}
+
+/** Keeps the strings of the panel `refreshUi` just rendered for this simulation. */
+function rememberPanel(rt: LearningOsRuntime, lines: readonly unknown[]): void {
+  panelLines = lines.filter((line): line is string => typeof line === "string");
+  panelSessionId = rt.session?.harness.snapshot().sessionId ?? null;
+}
+
+/**
  * Starts (or restarts) the ticker; idempotent. Each tick repaints the exam line
  * and nothing else: it never calls `refreshUi`, never writes to a store and
  * never calls a model. Without a UI (RPC and print modes) it does not start.
  */
 export function startExamClock(rt: LearningOsRuntime, ctx: ExtensionContext, opts?: ExamClockOptions): void {
-  stopExamClock();
+  // Restarting keeps the panel `refreshUi` rendered just before the start; only
+  // the timer is replaced.
+  halt();
   if (!ctx.hasUI) return;
   const state = activeExam(rt);
   if (state === null) return;
@@ -75,6 +125,10 @@ export function startExamClock(rt: LearningOsRuntime, ctx: ExtensionContext, opt
 
 /** Stops the ticker; safe to call when it is not running. */
 export function stopExamClock(): void {
+  halt();
+}
+
+function halt(): void {
   if (timer === null) return;
   clearInterval(timer);
   timer = null;
@@ -94,8 +148,7 @@ function tick(rt: LearningOsRuntime, ctx: ExtensionContext, now: () => Date): vo
   }
 
   ctx.ui.setStatus(STATUS_KEY, line);
-  // The exam line leads the panel; it is the only line this timer owns.
-  ctx.ui.setWidget(WIDGET_KEY, [line]);
+  ctx.ui.setWidget(WIDGET_KEY, panelWithClock(state, line));
 
   const remaining = examRemainingMs(state.deadlineAt, at);
   if (remaining <= 0) {
@@ -107,6 +160,16 @@ function tick(rt: LearningOsRuntime, ctx: ExtensionContext, now: () => Date): vo
     shownWarnings.add(minutes);
     ctx.ui.notify(`faltam ${minutes} minutos`, "warning");
   }
+}
+
+/** The panel with only its first line replaced: the ticker owns the clock, not the rest. */
+function panelWithClock(state: ExerciseState, line: string): string[] {
+  const panel = panelLines;
+  if (panel === null || panelSessionId !== state.sessionId) return [line];
+  const first = panel[0] ?? "";
+  // Anything else is not the panel this simulation rendered; never drop it.
+  if (!first.startsWith(EXAM_LINE_PREFIX)) return [line];
+  return [line, ...panel.slice(1)];
 }
 
 /** The attached, unsubmitted simulation; null outside one or after submission. */

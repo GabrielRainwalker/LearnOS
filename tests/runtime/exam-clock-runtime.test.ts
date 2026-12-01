@@ -76,6 +76,10 @@ interface ExamClockModule {
   dueWarnings(remainingMs: number, shown: ReadonlySet<15 | 5>): (15 | 5)[];
 }
 
+interface WidgetModule {
+  refreshUi(rt: unknown, ctx: unknown): void;
+}
+
 interface StatusWrite {
   key: string;
   text: string | undefined;
@@ -162,6 +166,7 @@ async function withRuntime(
 
   const commands = new Map<string, CommandDefinition>();
   const handlers = new Map<string, HookHandler[]>();
+  const widget = await loadModule<WidgetModule>("widget.ts");
   const rt: FakeRuntime = {
     pi: {
       registerCommand(name, definition) {
@@ -179,7 +184,9 @@ async function withRuntime(
     evidence,
     session: null,
     exploring: null,
-    refreshUi: () => {},
+    // The real panel: the ticker preserves the lines `refreshUi` rendered, so
+    // the test needs the widget the extension actually ships.
+    refreshUi: (ctx) => widget.refreshUi(rt, ctx),
   };
 
   (await loadModule<RegisterModule>("hooks.ts")).register(rt);
@@ -247,6 +254,14 @@ describe("S-141 runtime — the terminal simulation clock", () => {
       assert.ok(
         new Set(panelHeads.filter((line) => line.startsWith("simulado: "))).size >= 2,
         "the first panel line follows the clock",
+      );
+      assert.ok(
+        ui.widgets.every((lines) => lines.slice(1).some((line) => line.startsWith("GAP"))),
+        "the tick keeps the panel lines it does not own",
+      );
+      assert.ok(
+        ui.widgets.every((lines) => lines.some((line) => line.startsWith("orçamento:"))),
+        "the budget line survives a tick",
       );
       assert.equal(session.harness.snapshot().attempts.length, 0, "no answer was needed for the clock to move");
     });

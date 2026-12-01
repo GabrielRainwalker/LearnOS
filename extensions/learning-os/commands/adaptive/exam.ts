@@ -42,7 +42,7 @@ import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.t
 import { DIAGNOSES, type Diagnosis, type ExerciseState, type Target } from "../../../../src/core/types.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
-import { startExamClock, stopExamClock } from "../../exam-clock.ts";
+import { captureExamPanel, startExamClock, stopExamClock } from "../../exam-clock.ts";
 import { cleanupExports } from "../../figure-exports.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
@@ -93,7 +93,9 @@ export function register(rt: LearningOsRuntime): void {
   // editing that command (S-121).
   const refresh = rt.refreshUi;
   rt.refreshUi = (ctx) => {
-    refresh(ctx);
+    // S-141: the panel is recorded so the ticker can replace only its first
+    // line; Pi's setWidget replaces the whole widget for a key.
+    refresh(captureExamPanel(rt, ctx));
     // Only an attached session can be a resume here. A null session belongs to
     // `/explore` or `/profile`, which detach on purpose; `session_start` and a
     // bare `/exam` restore from the store themselves.
