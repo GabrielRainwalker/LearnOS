@@ -4,6 +4,7 @@ import { derivationPack } from "./derivation/index.ts";
 import { examSimulationPack } from "./exam-simulation.ts";
 import { languageEnPack } from "./language-en/index.ts";
 import type { DomainPack } from "./pack.ts";
+import { readingPack } from "./reading/index.ts";
 
 const packs = new Map<string, DomainPack>();
 
@@ -43,4 +44,5 @@ registerPack(crystallographyPack);
 registerPack(arithmeticPack);
 registerPack(derivationPack);
 registerPack(languageEnPack);
+registerPack(readingPack);
 registerPack(examSimulationPack, { catalog: false });
