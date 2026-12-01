@@ -56,6 +56,16 @@ import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "
 import type { ProfilePaths } from "../../src/state/profiles.ts";
 
 import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
+import {
+  type ConfigBackupsView,
+  type ConfigBudgetView,
+  type ConfigProfilesView,
+  type ConfigRoutineView,
+  configBackupsView,
+  configBudgetView,
+  configProfilesView,
+  configRoutineView,
+} from "./config.ts";
 import { type InicioView, inicioView } from "./inicio.ts";
 
 export type {
@@ -66,6 +76,16 @@ export type {
   SynthesisLine,
   VideoLine,
 } from "./biblioteca.ts";
+export type {
+  ConfigBackupsView,
+  ConfigBudgetView,
+  ConfigProfileLine,
+  ConfigProfilesView,
+  ConfigRoutineDayLine,
+  ConfigRoutineExceptionLine,
+  ConfigRoutineView,
+  ConfigSubView,
+} from "./config.ts";
 export type {
   InicioConcursoLine,
   InicioResumeLine,
@@ -136,13 +156,26 @@ export function isInicioView(value: string): value is InicioViewArea {
   return (INICIO_VIEWS as readonly string[]).includes(value);
 }
 
+/**
+ * S-148 — the Configurações sub-views. The page sends every edit as an existing
+ * command; these payloads are read-only.
+ */
+export const CONFIG_VIEWS = ["config.rotina", "config.backups", "config.perfis", "config.orcamento"] as const;
+
+export type ConfigViewArea = (typeof CONFIG_VIEWS)[number];
+
+export function isConfigView(value: string): value is ConfigViewArea {
+  return (CONFIG_VIEWS as readonly string[]).includes(value);
+}
+
 export type ViewArea =
   | (typeof VIEW_AREAS)[number]
   | ProvasView
   | ExamView
   | StudyView
   | BibliotecaView
-  | InicioViewArea;
+  | InicioViewArea
+  | ConfigViewArea;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
@@ -151,7 +184,8 @@ export function isViewArea(value: string): value is ViewArea {
     isExamView(value) ||
     isStudyView(value) ||
     isBibliotecaView(value) ||
-    isInicioView(value)
+    isInicioView(value) ||
+    isConfigView(value)
   );
 }
 
@@ -434,7 +468,11 @@ export type View =
   | ProvasDesempenhoView
   | ExamCurrentView
   | StudyCurrentView
-  | InicioView;
+  | InicioView
+  | ConfigRoutineView
+  | ConfigBackupsView
+  | ConfigProfilesView
+  | ConfigBudgetView;
 
 export interface HarnessState {
   phase: string | null;
@@ -586,6 +624,14 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           now,
           timeZone,
         );
+      case "config.rotina":
+        return configRoutineView(databases.learner, now, timeZone);
+      case "config.backups":
+        return configBackupsView(paths);
+      case "config.perfis":
+        return configProfilesView(paths);
+      case "config.orcamento":
+        return configBudgetView(databases.learner);
     }
   } finally {
     databases.close();

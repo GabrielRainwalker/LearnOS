@@ -4,7 +4,14 @@
  * The model picker, the provider key rows and the optional feature toggles.
  * The key value only travels from the password field to the handler; it is
  * never stored in the view model and never rendered back.
+ *
+ * S-148 adds the V3.2 sections: the routine week grid, "Dados e backups",
+ * the appearance choice, the budget limits with "Restaurar padrão" and the
+ * profile list. Every edit is an existing command; the page itself writes
+ * nothing. `renderConfigArea` loads the read-only `config.*` views when it
+ * runs in a live browser and keeps the placeholders in the unit tests.
  */
+import { applyTheme } from "../shell.js";
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -13,6 +20,23 @@ function domElement(documentRef, tag, className, text) {
   return node;
 }
 const IMAGE_INPUT = "image";
+
+/** S-148 — the opcional S-157 reads. Mirrors `web/config.ts`. */
+export const VIDEO_ON_DEMAND_KEY = "feature.videoOnDemand";
+export const VIDEO_ON_DEMAND_LABEL = "Vídeo sob demanda";
+
+/** Brazilian week order used by `/routine`; Monday first. */
+const WEEK_DAYS = [
+  { key: "seg", label: "segunda", weekday: 1 },
+  { key: "ter", label: "terça", weekday: 2 },
+  { key: "qua", label: "quarta", weekday: 3 },
+  { key: "qui", label: "quinta", weekday: 4 },
+  { key: "sex", label: "sexta", weekday: 5 },
+  { key: "sáb", label: "sábado", weekday: 6 },
+  { key: "dom", label: "domingo", weekday: 0 },
+];
+
+const THEME_KEY = "learning-os.theme";
 
 /**
  * S-132 — groups catalog entries by model id. The same id offered by two
@@ -281,17 +305,505 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
   return { element, input, status, note, save: saveValue, remove: removeValue };
 }
 
+/** S-148 — the video feature is listed even before the store knows its key. */
+export function withVideoOnDemand(features) {
+  const list = Array.isArray(features) ? features : [];
+  if (list.some((feature) => feature !== null && typeof feature === "object" && feature.key === VIDEO_ON_DEMAND_KEY)) {
+    return list;
+  }
+  return [...list, { key: VIDEO_ON_DEMAND_KEY, label: VIDEO_ON_DEMAND_LABEL, enabled: false }];
+}
+
+function addMinutes(start, minutes) {
+  const parsed = clockOf(start);
+  if (parsed === null) return null;
+  const total = Math.min(23 * 60 + 59, parsed + Math.max(0, Math.round(minutes)));
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** `9:5` → `09:05`; anything outside a clock is `null`. */
+function clockOf(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? "").trim());
+  if (match === null) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+function commandOf(handlers) {
+  return typeof handlers.onCommand === "function" ? handlers.onCommand : () => {};
+}
+
 /**
- * The Configuração area: model picker, one key row per provider and the
+ * The "Rotina" week grid: minutes per day and the future exceptions. Editing a
+ * day sends `/routine set <dia> <início>-<fim>` (or `/routine clear <dia>` for
+ * zero minutes); "Adicionar exceção" sends `/routine exception <data> …`.
+ */
+export function renderRoutineSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const onCommand = commandOf(handlers);
+  const days = new Map();
+  if (view === null || typeof view !== "object") {
+    container.append(domElement(documentRef, "p", "area-note", "carregando rotina…"));
+    return { days, addException: () => null };
+  }
+
+  const timeZone = typeof view.timeZone === "string" && view.timeZone.length > 0 ? view.timeZone : "UTC";
+  const weekly = typeof view.weeklyMinutes === "number" ? view.weeklyMinutes : 0;
+  container.append(domElement(documentRef, "p", "area-note", `${timeZone} · ${weekly} min por semana`));
+
+  const grid = domElement(documentRef, "div", "routine-grid");
+  const listed = Array.isArray(view.days) && view.days.length > 0 ? view.days : WEEK_DAYS;
+  for (const day of listed) {
+    if (day === null || typeof day !== "object") continue;
+    const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
+    const key = typeof day.key === "string" && day.key.length > 0 ? day.key : fallback.key;
+    const row = domElement(documentRef, "div", "routine-day");
+    const startInput = domElement(documentRef, "input", "routine-start");
+    startInput.type = "text";
+    startInput.value = typeof day.start === "string" ? day.start : "19:00";
+    startInput.placeholder = "HH:MM";
+    const minutesInput = domElement(documentRef, "input", "routine-minutes");
+    minutesInput.type = "number";
+    minutesInput.min = "0";
+    minutesInput.step = "5";
+    minutesInput.value = String(typeof day.minutes === "number" ? day.minutes : 0);
+
+    const save = () => {
+      const minutes = Math.max(0, Math.round(Number(minutesInput.value)));
+      if (!Number.isFinite(minutes)) return null;
+      const start = clockOf(startInput.value) ?? clockOf(day.start) ?? clockOf("19:00");
+      const formatted = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
+      if (minutes <= 0) {
+        onCommand(`/routine clear ${key}`);
+        return `/routine clear ${key}`;
+      }
+      const end = addMinutes(formatted, minutes);
+      const command = `/routine set ${key} ${formatted}-${end}`;
+      onCommand(command);
+      return command;
+    };
+
+    minutesInput.addEventListener("change", save);
+    startInput.addEventListener("change", save);
+    row.append(
+      domElement(documentRef, "span", "routine-day-label", typeof day.label === "string" ? day.label : key),
+      startInput,
+      minutesInput,
+      domElement(documentRef, "span", "routine-day-unit", "min"),
+    );
+    grid.append(row);
+    days.set(key, { row, startInput, minutesInput, save });
+  }
+  container.append(grid);
+
+  const exceptions = domElement(documentRef, "ul", "routine-exceptions");
+  for (const entry of Array.isArray(view.exceptions) ? view.exceptions : []) {
+    const text = typeof entry.text === "string" ? entry.text : "—";
+    exceptions.append(domElement(documentRef, "li", "routine-exception-line", `${entry.date} · ${text}`));
+  }
+  container.append(exceptions);
+
+  const form = domElement(documentRef, "div", "routine-exception-form");
+  const dateInput = domElement(documentRef, "input", "exception-date");
+  dateInput.type = "date";
+  const exceptionStart = domElement(documentRef, "input", "exception-start");
+  exceptionStart.type = "text";
+  exceptionStart.value = "19:00";
+  const exceptionMinutes = domElement(documentRef, "input", "exception-minutes");
+  exceptionMinutes.type = "number";
+  exceptionMinutes.min = "0";
+  exceptionMinutes.step = "5";
+  exceptionMinutes.value = "60";
+  const addButton = domElement(documentRef, "button", "exception-add", "Adicionar exceção");
+  addButton.type = "button";
+
+  const addException = () => {
+    const date = String(dateInput.value ?? "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const minutes = Math.max(0, Math.round(Number(exceptionMinutes.value)));
+    if (!Number.isFinite(minutes)) return null;
+    if (minutes <= 0) {
+      onCommand(`/routine exception ${date} none`);
+      return `/routine exception ${date} none`;
+    }
+    const start = clockOf(exceptionStart.value) ?? clockOf("19:00");
+    const formatted = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
+    const command = `/routine exception ${date} ${formatted}-${addMinutes(formatted, minutes)}`;
+    onCommand(command);
+    return command;
+  };
+
+  addButton.addEventListener("click", addException);
+  form.append(dateInput, exceptionStart, exceptionMinutes, addButton);
+  container.append(form);
+
+  return { days, addException };
+}
+
+/**
+ * "Dados e backups": the data folder, the last backup, "Fazer backup agora"
+ * and the records. A restore is sent only after the in-page confirmation.
+ */
+export function renderBackupsSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const onCommand = commandOf(handlers);
+  if (view === null || typeof view !== "object") {
+    container.append(domElement(documentRef, "p", "area-note", "carregando backups…"));
+    return { records: [], restore: () => null, confirm: () => null };
+  }
+
+  const records = Array.isArray(view.records) ? view.records : [];
+  const folder = typeof view.folder === "string" ? view.folder : "—";
+  container.append(domElement(documentRef, "p", "area-note", `pasta de dados: ${folder}`));
+
+  const toolbar = domElement(documentRef, "div", "backup-toolbar");
+  const backupButton = domElement(documentRef, "button", "backup-now", "Fazer backup agora");
+  backupButton.type = "button";
+  backupButton.addEventListener("click", () => onCommand("/backup"));
+  const folderButton = domElement(documentRef, "button", "backup-folder", "Trocar pasta");
+  folderButton.type = "button";
+  const folderNote = domElement(documentRef, "p", "area-note", "");
+  folderButton.addEventListener("click", () => {
+    folderNote.textContent =
+      "Para trocar a pasta, feche o Learning_OS e abra de novo com LEARNING_OS_DATA_DIR apontando " +
+      "para a nova pasta; esta página não move os dados.";
+  });
+  toolbar.append(backupButton, folderButton);
+  container.append(toolbar, folderNote);
+
+  const last = view.last;
+  container.append(
+    domElement(
+      documentRef,
+      "p",
+      "backup-last",
+      last === null || last === undefined
+        ? "último backup: nenhum"
+        : `último backup: ${last.backupId} · ${last.createdAt} · ${last.bytes} bytes`,
+    ),
+  );
+
+  const list = domElement(documentRef, "ul", "backup-list");
+  const rows = new Map();
+  const boxes = new Map();
+
+  const confirm = (backupId) => {
+    const command = `/backup restore ${backupId}`;
+    onCommand(command);
+    const box = boxes.get(backupId);
+    if (box !== undefined && typeof box.remove === "function") box.remove();
+    boxes.delete(backupId);
+    return command;
+  };
+
+  const restore = (backupId) => {
+    const record = records.find((entry) => entry.backupId === backupId);
+    const row = rows.get(backupId);
+    if (record === undefined || row === undefined) return null;
+    const previous = boxes.get(backupId);
+    if (previous !== undefined && typeof previous.remove === "function") previous.remove();
+    const box = domElement(documentRef, "div", "backup-confirm");
+    box.append(
+      domElement(
+        documentRef,
+        "p",
+        "area-note",
+        `Restaurar ${record.backupId}? O estado atual será substituído após um backup pré-restauração.`,
+      ),
+    );
+    const yes = domElement(documentRef, "button", "backup-confirm-yes", "Confirmar restauração");
+    yes.type = "button";
+    yes.addEventListener("click", () => confirm(backupId));
+    const no = domElement(documentRef, "button", "backup-confirm-no", "Cancelar");
+    no.type = "button";
+    no.addEventListener("click", () => {
+      if (typeof box.remove === "function") box.remove();
+      boxes.delete(backupId);
+    });
+    box.append(yes, no);
+    boxes.set(backupId, box);
+    row.append(box);
+    return box;
+  };
+
+  for (const record of records) {
+    const row = domElement(documentRef, "li", "backup-record");
+    row.append(
+      domElement(
+        documentRef,
+        "span",
+        "backup-line",
+        `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${record.createdAt} · ${record.reason}`,
+      ),
+    );
+    const button = domElement(documentRef, "button", "backup-restore", "Restaurar");
+    button.type = "button";
+    button.addEventListener("click", () => restore(record.backupId));
+    row.append(button);
+    rows.set(record.backupId, row);
+    list.append(row);
+  }
+  container.append(list);
+
+  return { records, restore, confirm };
+}
+
+/** "Perfis": the list, "Usar este" (`/profile <nome>`) and "Criar perfil". */
+export function renderProfilesSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const onCommand = commandOf(handlers);
+  if (view === null || typeof view !== "object") {
+    container.append(domElement(documentRef, "p", "area-note", "carregando perfis…"));
+    return { profiles: [], switchTo: () => null, create: () => null };
+  }
+
+  const profiles = Array.isArray(view.profiles) ? view.profiles : [];
+  const list = domElement(documentRef, "ul", "profile-list");
+  for (const profile of profiles) {
+    if (profile === null || typeof profile !== "object") continue;
+    const name = String(profile.name ?? "");
+    if (name.length === 0) continue;
+    const row = domElement(documentRef, "li", "profile-row");
+    row.append(domElement(documentRef, "strong", "profile-name", name));
+    if (profile.active === true) {
+      row.append(domElement(documentRef, "span", "profile-active", "ativo"));
+    } else {
+      const use = domElement(documentRef, "button", "profile-use", "Usar este");
+      use.type = "button";
+      use.addEventListener("click", () => onCommand(`/profile ${name}`));
+      row.append(use);
+    }
+    list.append(row);
+  }
+  container.append(list);
+
+  const form = domElement(documentRef, "div", "profile-form");
+  const nameInput = domElement(documentRef, "input", "profile-new");
+  nameInput.type = "text";
+  nameInput.placeholder = "nome";
+  const createButton = domElement(documentRef, "button", "profile-create", "Criar perfil");
+  createButton.type = "button";
+  const note = domElement(documentRef, "p", "area-note", "");
+  const create = () => {
+    const name = String(nameInput.value ?? "")
+      .trim()
+      .toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
+      note.textContent = "nome inválido: use letras minúsculas, números e hífen (até 32).";
+      return null;
+    }
+    onCommand(`/profile ${name}`);
+    return `/profile ${name}`;
+  };
+  createButton.addEventListener("click", create);
+  form.append(nameInput, createButton);
+  container.append(form, note);
+
+  return {
+    profiles,
+    switchTo: (name) => {
+      const command = `/profile ${name}`;
+      onCommand(command);
+      return command;
+    },
+    create,
+  };
+}
+
+/** "Orçamento": the saved limits, "Salvar limites" and "Restaurar padrão". */
+export function renderBudgetSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const onCommand = commandOf(handlers);
+  const limits =
+    view !== null && typeof view === "object" && view.limits !== null && typeof view.limits === "object"
+      ? view.limits
+      : { sessionUsd: 0.5, monthUsd: 10 };
+  const defaults =
+    view !== null && typeof view === "object" && view.defaults !== null && typeof view.defaults === "object"
+      ? view.defaults
+      : { sessionUsd: 0.5, monthUsd: 10 };
+
+  const grid = domElement(documentRef, "div", "budget-grid");
+  const sessionInput = domElement(documentRef, "input", "budget-session");
+  sessionInput.type = "number";
+  sessionInput.step = "0.05";
+  sessionInput.min = "0";
+  sessionInput.value = String(limits.sessionUsd ?? defaults.sessionUsd);
+  const monthInput = domElement(documentRef, "input", "budget-month");
+  monthInput.type = "number";
+  monthInput.step = "1";
+  monthInput.min = "0";
+  monthInput.value = String(limits.monthUsd ?? defaults.monthUsd);
+
+  const sessionLabel = domElement(documentRef, "label", "budget-field", "Limite por sessão (US$)");
+  sessionLabel.append(sessionInput);
+  const monthLabel = domElement(documentRef, "label", "budget-field", "Limite por mês (US$)");
+  monthLabel.append(monthInput);
+  grid.append(sessionLabel, monthLabel);
+  container.append(grid);
+
+  const toolbar = domElement(documentRef, "div", "budget-toolbar");
+  const saveButton = domElement(documentRef, "button", "budget-save", "Salvar limites");
+  saveButton.type = "button";
+  const resetButton = domElement(documentRef, "button", "budget-reset", "Restaurar padrão");
+  resetButton.type = "button";
+  container.append(toolbar);
+
+  const save = () => {
+    const commands = [];
+    const session = Number(sessionInput.value);
+    if (Number.isFinite(session) && session >= 0) commands.push(`/budget set session ${session}`);
+    const month = Number(monthInput.value);
+    if (Number.isFinite(month) && month >= 0) commands.push(`/budget set month ${month}`);
+    for (const command of commands) onCommand(command);
+    return commands;
+  };
+  const reset = () => {
+    onCommand("/budget reset");
+    return "/budget reset";
+  };
+  saveButton.addEventListener("click", save);
+  resetButton.addEventListener("click", reset);
+  toolbar.append(saveButton, resetButton);
+
+  container.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      `padrão: sessão US$ ${defaults.sessionUsd} · mês US$ ${defaults.monthUsd}`,
+    ),
+  );
+
+  return { sessionInput, monthInput, save, reset };
+}
+
+/** "Aparência": claro, escuro or igual ao sistema (S-142 `applyTheme`). */
+export function renderAppearanceSection(current, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const select = domElement(documentRef, "select", "theme-select");
+  for (const choice of [
+    { value: "light", label: "claro" },
+    { value: "dark", label: "escuro" },
+    { value: "system", label: "igual ao sistema" },
+  ]) {
+    const option = domElement(documentRef, "option", undefined, choice.label);
+    option.value = choice.value;
+    select.append(option);
+  }
+  select.value = current === "light" || current === "dark" ? current : "system";
+
+  const choose = (choice) => {
+    const value = choice === "light" || choice === "dark" ? choice : "system";
+    select.value = value;
+    if (typeof handlers.theme === "function") handlers.theme(value);
+    else applyTheme(value, documentRef);
+    return value;
+  };
+  select.addEventListener("change", () => choose(select.value));
+  container.append(select);
+  return { select, choose };
+}
+
+function currentTheme(documentRef) {
+  try {
+    const stored =
+      documentRef?.defaultView?.localStorage?.getItem(THEME_KEY) ?? globalThis.localStorage?.getItem(THEME_KEY);
+    return stored === "light" || stored === "dark" ? stored : "system";
+  } catch {
+    return "system";
+  }
+}
+
+/** One toggle per optional feature; the handler is the config features route. */
+export function renderFeatureToggles(features, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const toggles = new Map();
+  const list = withVideoOnDemand(features);
+  if (list.length === 0) {
+    container.append(domElement(documentRef, "p", "area-note", "nenhum opcional disponível."));
+  }
+  for (const feature of list) {
+    if (feature === null || typeof feature !== "object") continue;
+    const row = domElement(documentRef, "label", "toggle");
+    const checkbox = domElement(documentRef, "input", "toggle-input");
+    checkbox.type = "checkbox";
+    checkbox.checked = feature.enabled === true;
+    checkbox.addEventListener("change", () => {
+      const set = handlers.set;
+      if (typeof set !== "function") return;
+      Promise.resolve(set(String(feature.key), checkbox.checked === true)).catch(() => {
+        checkbox.checked = !checkbox.checked;
+      });
+    });
+    row.append(
+      checkbox,
+      domElement(
+        documentRef,
+        "span",
+        "toggle-label",
+        typeof feature.label === "string" && feature.label.length > 0 ? feature.label : String(feature.key ?? ""),
+      ),
+    );
+    toggles.set(String(feature.key), checkbox);
+    container.append(row);
+  }
+  return toggles;
+}
+
+function tokenOf(href) {
+  try {
+    return new URL(href).searchParams.get("t") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function liveContext(documentRef) {
+  const view = documentRef?.defaultView;
+  if (view === null || view === undefined || typeof view.fetch !== "function") return null;
+  const token = tokenOf(view.location?.href ?? "");
+  return token.length === 0 ? null : { view, token };
+}
+
+async function loadViewPayload(documentRef, token, area) {
+  const response = await documentRef.defaultView.fetch(`/api/view/${area}`, {
+    headers: { "X-Learning-OS-Token": token },
+  });
+  if (!response.ok) throw new Error(`vista ${response.status}`);
+  return response.json();
+}
+
+async function sendCommand(documentRef, token, command) {
+  await documentRef.defaultView.fetch("/api/input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+    body: JSON.stringify({ text: command }),
+  });
+}
+
+/**
+ * The Configuração area: model picker, key rows, the V3.2 sections and the
  * optional feature toggles. Pure rendering; `boot()` supplies the fetch-backed
  * handlers. The key value only travels from the field to the handler.
+ *
+ * In a live browser the routine, backup, profile and budget payloads are read
+ * from `/api/view/config.*`; the unit tests pass them in `config` instead.
  */
 export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.replaceChildren();
-  const providerList =
-    config !== null && typeof config === "object" && Array.isArray(config.providers) ? config.providers : [];
-  const featureList =
-    config !== null && typeof config === "object" && Array.isArray(config.features) ? config.features : [];
+  const data = config !== null && typeof config === "object" ? config : {};
+  const providerList = Array.isArray(data.providers) ? data.providers : [];
+  const featureList = Array.isArray(data.features) ? data.features : [];
+  const live = liveContext(documentRef);
+  const onCommand =
+    typeof handlers.onCommand === "function"
+      ? handlers.onCommand
+      : live === null
+        ? () => {}
+        : (command) => void sendCommand(documentRef, live.token, command);
 
   const modelSection = domElement(documentRef, "section", "area-group config-block");
   modelSection.append(domElement(documentRef, "h3", undefined, "Modelo do tutor"));
@@ -318,41 +830,86 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   );
   body.append(keySection);
 
+  const routineSection = domElement(documentRef, "section", "area-group config-block");
+  routineSection.append(domElement(documentRef, "h3", undefined, "Rotina"));
+  const routineBody = domElement(documentRef, "div", "config-routine");
+  routineSection.append(routineBody);
+  body.append(routineSection);
+  const routine = renderRoutineSection(data.routine ?? null, routineBody, documentRef, { onCommand });
+
+  const backupSection = domElement(documentRef, "section", "area-group config-block");
+  backupSection.append(domElement(documentRef, "h3", undefined, "Dados e backups"));
+  const backupBody = domElement(documentRef, "div", "config-backups");
+  backupSection.append(backupBody);
+  body.append(backupSection);
+  const backups = renderBackupsSection(data.backups ?? null, backupBody, documentRef, { onCommand });
+
+  const appearanceSection = domElement(documentRef, "section", "area-group config-block");
+  appearanceSection.append(domElement(documentRef, "h3", undefined, "Aparência"));
+  const appearanceBody = domElement(documentRef, "div", "config-appearance");
+  appearanceSection.append(appearanceBody);
+  body.append(appearanceSection);
+  const appearance = renderAppearanceSection(
+    typeof data.theme === "string" ? data.theme : currentTheme(documentRef),
+    appearanceBody,
+    documentRef,
+    { theme: handlers.theme },
+  );
+
+  const budgetSection = domElement(documentRef, "section", "area-group config-block");
+  budgetSection.append(domElement(documentRef, "h3", undefined, "Orçamento"));
+  const budgetBody = domElement(documentRef, "div", "config-budget");
+  budgetSection.append(budgetBody);
+  body.append(budgetSection);
+  const budget = renderBudgetSection(data.budget ?? null, budgetBody, documentRef, { onCommand });
+
+  const profileSection = domElement(documentRef, "section", "area-group config-block");
+  profileSection.append(domElement(documentRef, "h3", undefined, "Perfis"));
+  const profileBody = domElement(documentRef, "div", "config-profiles");
+  profileSection.append(profileBody);
+  body.append(profileSection);
+  const profiles = renderProfilesSection(data.profiles ?? null, profileBody, documentRef, { onCommand });
+
   const featureSection = domElement(documentRef, "section", "area-group config-block");
   featureSection.append(domElement(documentRef, "h3", undefined, "Opcionais"));
-  const toggles = new Map();
-  if (featureList.length === 0) {
-    featureSection.append(domElement(documentRef, "p", "area-note", "nenhum opcional disponível."));
-  }
-  for (const feature of featureList) {
-    const row = domElement(documentRef, "label", "toggle");
-    const checkbox = domElement(documentRef, "input", "toggle-input");
-    checkbox.type = "checkbox";
-    checkbox.checked = feature !== null && typeof feature === "object" && feature.enabled === true;
-    checkbox.addEventListener("change", () => {
-      const set = handlers.feature?.set;
-      if (typeof set !== "function") return;
-      Promise.resolve(set(String(feature.key), checkbox.checked === true)).catch(() => {
-        checkbox.checked = !checkbox.checked;
-      });
-    });
-    row.append(
-      checkbox,
-      domElement(
-        documentRef,
-        "span",
-        "toggle-label",
-        feature !== null && typeof feature === "object" && typeof feature.label === "string"
-          ? feature.label
-          : String(feature?.key ?? ""),
-      ),
-    );
-    if (feature !== null && typeof feature === "object") toggles.set(String(feature.key), checkbox);
-    featureSection.append(row);
-  }
+  const featureBody = domElement(documentRef, "div", "config-features");
+  featureSection.append(featureBody);
   body.append(featureSection);
+  const toggles = renderFeatureToggles(featureList, featureBody, documentRef, handlers.feature ?? {});
 
-  return { model, keys, toggles };
+  const result = { model, keys, toggles, routine, backups, appearance, budget, profiles };
+
+  if (live !== null) {
+    const refresh = (area, apply) => {
+      void loadViewPayload(documentRef, live.token, area)
+        .then(apply)
+        .catch(() => {
+          // The placeholder stays; the page already says "carregando…".
+        });
+    };
+    if (data.routine === undefined || data.routine === null) {
+      refresh("config.rotina", (payload) => {
+        result.routine = renderRoutineSection(payload, routineBody, documentRef, { onCommand });
+      });
+    }
+    if (data.backups === undefined || data.backups === null) {
+      refresh("config.backups", (payload) => {
+        result.backups = renderBackupsSection(payload, backupBody, documentRef, { onCommand });
+      });
+    }
+    if (data.budget === undefined || data.budget === null) {
+      refresh("config.orcamento", (payload) => {
+        result.budget = renderBudgetSection(payload, budgetBody, documentRef, { onCommand });
+      });
+    }
+    if (data.profiles === undefined || data.profiles === null) {
+      refresh("config.perfis", (payload) => {
+        result.profiles = renderProfilesSection(payload, profileBody, documentRef, { onCommand });
+      });
+    }
+  }
+
+  return result;
 }
 
 /** "modelo: provider/id" for the header chip, or "modelo: —" before the catalog arrives. */
