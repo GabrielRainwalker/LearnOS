@@ -23,12 +23,16 @@ import {
   type ExamProfile,
   type QuestionMeta as ExamQuestionMeta,
   type ExamResult,
+  type ExamRules,
   examProgressText,
   examRemainingMs,
   formatExamClock,
   normalizeChoice,
+  type RuledScore,
   readExamParameters,
+  rulesFrom,
   scoreExam,
+  scoreWithRules,
 } from "../../../../src/core/exam.ts";
 import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import type { ExerciseState, Target } from "../../../../src/core/types.ts";
@@ -811,6 +815,10 @@ async function buildReport(
   }
 
   const score = scoreExam(answers);
+  // S-152: only confirmed rules reach the report; with none, it is exactly as
+  // before. The score is always formative, never an official grade.
+  const rules = confirmedRules(rt, parameters.profileId);
+  const ruled = rules === null ? null : scoreWithRules(answers, parameters.sections ?? {}, rules);
   const submittedAtIso = typeof snapshot.submittedAt === "string" ? snapshot.submittedAt : new Date().toISOString();
   const submittedAt = Date.parse(submittedAtIso);
   const totalElapsed = (Number.isFinite(submittedAt) ? submittedAt : Date.now()) - Date.parse(parameters.startedAt);
@@ -821,6 +829,7 @@ async function buildReport(
     `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
       `não respondidas: ${unanswered} · tempo total: ${formatExamClock(totalElapsed)}` +
       (graded === 0 ? "" : ` · avaliadas por rubrica: ${graded}`),
+    ...ruledScoreLines(ruled),
   ].join("\n");
   const result = buildExamResult({
     examId: snapshot.sessionId,
@@ -834,6 +843,42 @@ async function buildReport(
     reportText: text,
   });
   return { text, result };
+}
+
+/** S-152: the confirmed rules of the profile, or null when it has none. */
+function confirmedRules(rt: LearningOsRuntime, profileId: string | null | undefined): ExamRules | null {
+  if (profileId === null || profileId === undefined) return null;
+  const confirmed = rt.evidence.listExamRules(profileId, { status: "confirmed" });
+  if (confirmed.length === 0) return null;
+  // S-152: a negative section is only allowed when the edital itself says so;
+  // a learner or past-exam rule never lifts the floor.
+  const usable = confirmed.filter((rule) => rule.key !== "allowNegative" || rule.origin.kind === "edital");
+  return rulesFrom(usable.map((rule) => ({ key: rule.key, value: rule.value })));
+}
+
+/** The report's ruled lines; empty when the simulation had no confirmed rules. */
+function ruledScoreLines(ruled: RuledScore | null): string[] {
+  if (ruled === null) return [];
+  const lines = [
+    `Nota formativa, não oficial — bruta: ${ruled.raw} · ` +
+      `ponderada: ${formatPoints(ruled.weighted)}/${formatPoints(ruled.max)}`,
+  ];
+  for (const eliminated of ruled.eliminated) {
+    const section = eliminated.sectionId === "total" ? "total" : eliminated.sectionId;
+    lines.push(
+      `Mínimo eliminatório não atingido — ${section}: ` +
+        `${formatFraction(eliminated.got)} < ${formatFraction(eliminated.min)}`,
+    );
+  }
+  return lines;
+}
+
+function formatPoints(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+}
+
+function formatFraction(value: number): string {
+  return value.toFixed(2);
 }
 
 /** The configured duration; the deadline is the only place the exam carries it. */

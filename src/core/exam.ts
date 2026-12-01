@@ -64,6 +64,64 @@ export interface ExamScore {
   pending: number;
 }
 
+/** S-152 — the question kinds a rule may allow. */
+export type ExamQuestionKind = "multiple_choice" | "true_false" | "short_answer" | "discursive";
+
+/** S-152 — where a confirmed rule came from. */
+export type RuleOrigin =
+  | { kind: "edital"; ref: string }
+  | { kind: "past_exam"; ref: string }
+  | { kind: "learner"; ref: string };
+
+/** S-152 — one eliminatory minimum, per section or for the whole exam. */
+export interface ExamRuleMinimum {
+  sectionId: string | "total";
+  minFraction: number;
+}
+
+/**
+ * S-152 — the exam rules a profile may carry beyond "4 or 5 options". Only
+ * confirmed rules reach scoring; `rulesFrom` fills every missing rule with
+ * today's behaviour (no penalty, equal weights, no minimum). `allowNegative` is
+ * the one exception to clamping a section at zero and is only honoured when a
+ * confirmed `edital` rule names it.
+ */
+export interface ExamRules {
+  kinds: ExamQuestionKind[];
+  optionsPerQuestion: 2 | 3 | 4 | 5;
+  wrongPenalty: number;
+  blankScoresZero: boolean;
+  sectionWeights: Record<string, number>;
+  minimums: ExamRuleMinimum[];
+  allowNegative: boolean;
+}
+
+/** Every rule key; the store and the helper validate against this list. */
+export const EXAM_RULE_KEYS = [
+  "kinds",
+  "optionsPerQuestion",
+  "wrongPenalty",
+  "blankScoresZero",
+  "sectionWeights",
+  "minimums",
+  "allowNegative",
+] as const;
+
+export type ExamRuleKey = (typeof EXAM_RULE_KEYS)[number];
+
+export function isExamRuleKey(value: string): value is ExamRuleKey {
+  return (EXAM_RULE_KEYS as readonly string[]).includes(value);
+}
+
+/** The score with rules; always formative, never an official grade. */
+export interface RuledScore {
+  raw: number;
+  weighted: number;
+  max: number;
+  eliminated: { sectionId: string | "total"; got: number; min: number }[];
+  formative: true;
+}
+
 /** One question as the pure result builder needs it: the learner's answer, verdict and time. */
 export interface ExamItemInput {
   questionId: string;
@@ -222,12 +280,27 @@ export function buildExamResult(input: ExamResultInput): ExamResult {
 /**
  * "c", "C", "c)", "(c)", "letra c", "C." → "C"; anything else → null (kept
  * verbatim as the answer). Letters are limited to the item's option count.
+ * S-152: a `true_false` item also accepts C/E (certo/errado).
  */
-export function normalizeChoice(raw: string, optionCount: number): string | null {
+export function normalizeChoice(
+  raw: string,
+  optionCount: number,
+  kind: "multiple_choice" | "true_false" = "multiple_choice",
+): string | null {
   const withoutPrefix = raw
     .trim()
     .replace(/^letra\s+/i, "")
     .trim();
+
+  if (kind === "true_false") {
+    const word = withoutPrefix.toLowerCase();
+    if (word === "certo" || word === "verdadeiro" || word === "v") return "C";
+    if (word === "errado" || word === "falso" || word === "f") return "E";
+    const truth = /^\(?\s*([A-Za-z])\s*[).]?$/.exec(withoutPrefix);
+    const letter = truth?.[1]?.toUpperCase();
+    return letter === "C" || letter === "E" ? letter : null;
+  }
+
   const match = /^\(?\s*([A-Za-z])\s*[).]?$/.exec(withoutPrefix);
   if (!match) return null;
   const letter = match[1]?.toUpperCase();
@@ -360,6 +433,185 @@ export function scoreExam(answers: readonly ExamAnswer[]): ExamScore {
     else if (answer.ok) correct += 1;
   }
   return { correct, total: answers.length, pending };
+}
+
+/**
+ * S-152 — today's defaults, used for every rule a profile did not confirm.
+ * `kinds` mirrors the S-125 profile sections; scoring itself does not depend on
+ * it. Without any confirmed rule the result is exactly `scoreExam`.
+ */
+export function defaultExamRules(): ExamRules {
+  return {
+    kinds: ["multiple_choice", "discursive"],
+    optionsPerQuestion: 4,
+    wrongPenalty: 0,
+    blankScoresZero: true,
+    sectionWeights: {},
+    minimums: [],
+    allowNegative: false,
+  };
+}
+
+/**
+ * S-152 — turns the confirmed rows into the rules scoring uses. Invalid values
+ * are ignored, so a malformed row can never widen a rule; a missing one keeps
+ * the default.
+ */
+export function rulesFrom(confirmed: readonly { key: keyof ExamRules; value: unknown }[]): ExamRules {
+  const rules = defaultExamRules();
+  for (const rule of confirmed) {
+    const value = readExamRuleValue(rule.key, rule.value);
+    if (value === null) continue;
+    switch (rule.key) {
+      case "kinds":
+        rules.kinds = value as ExamQuestionKind[];
+        break;
+      case "optionsPerQuestion":
+        rules.optionsPerQuestion = value as 2 | 3 | 4 | 5;
+        break;
+      case "wrongPenalty":
+        rules.wrongPenalty = value as number;
+        break;
+      case "blankScoresZero":
+        rules.blankScoresZero = value as boolean;
+        break;
+      case "sectionWeights":
+        rules.sectionWeights = value as Record<string, number>;
+        break;
+      case "minimums":
+        rules.minimums = value as ExamRuleMinimum[];
+        break;
+      case "allowNegative":
+        rules.allowNegative = value as boolean;
+        break;
+    }
+  }
+  return rules;
+}
+
+/**
+ * S-152 — validates one rule value and returns its normalized form, or null
+ * when it is not that rule's shape. Shared by `rulesFrom` and the proposal
+ * helper, so a stored row and a proposed row are read the same way.
+ */
+export function readExamRuleValue(key: keyof ExamRules, value: unknown): unknown | null {
+  switch (key) {
+    case "kinds": {
+      if (!Array.isArray(value) || value.length === 0) return null;
+      const kinds: ExamQuestionKind[] = [];
+      for (const item of value) {
+        if (typeof item !== "string" || !EXAM_QUESTION_KINDS.includes(item as ExamQuestionKind)) return null;
+        const kind = item as ExamQuestionKind;
+        if (!kinds.includes(kind)) kinds.push(kind);
+      }
+      return kinds;
+    }
+    case "optionsPerQuestion":
+      return typeof value === "number" && Number.isInteger(value) && value >= 2 && value <= 5 ? value : null;
+    case "wrongPenalty":
+      return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+    case "blankScoresZero":
+      return typeof value === "boolean" ? value : null;
+    case "sectionWeights": {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+      const weights: Record<string, number> = {};
+      for (const [sectionId, weight] of Object.entries(value as Record<string, unknown>)) {
+        if (sectionId.trim() === "" || typeof weight !== "number" || !Number.isFinite(weight) || weight < 0) {
+          return null;
+        }
+        weights[sectionId] = weight;
+      }
+      return weights;
+    }
+    case "minimums": {
+      if (!Array.isArray(value)) return null;
+      const minimums: ExamRuleMinimum[] = [];
+      for (const item of value) {
+        if (typeof item !== "object" || item === null || Array.isArray(item)) return null;
+        const entry = item as Record<string, unknown>;
+        const sectionId = entry["sectionId"];
+        const minFraction = entry["minFraction"];
+        if (typeof sectionId !== "string" || sectionId.trim() === "") return null;
+        if (typeof minFraction !== "number" || !Number.isFinite(minFraction) || minFraction < 0 || minFraction > 1) {
+          return null;
+        }
+        minimums.push({ sectionId, minFraction });
+      }
+      return minimums;
+    }
+    case "allowNegative":
+      return typeof value === "boolean" ? value : null;
+  }
+}
+
+const EXAM_QUESTION_KINDS: readonly ExamQuestionKind[] = [
+  "multiple_choice",
+  "true_false",
+  "short_answer",
+  "discursive",
+];
+
+/**
+ * S-152 — deterministic scoring under the confirmed rules. The raw count is
+ * what `scoreExam` counts; the weighted score applies the wrong-answer penalty
+ * and the section weights. A section never goes below zero unless a confirmed
+ * rule allows it. An eliminatory minimum is reported as the fraction reached
+ * (`got`) against the fraction required (`min`). Always formative.
+ */
+export function scoreWithRules(
+  answers: readonly ExamAnswer[],
+  sectionOf: Record<string, string>,
+  rules: ExamRules,
+): RuledScore {
+  const sections = new Map<string, { correct: number; wrong: number; blank: number; count: number }>();
+  let raw = 0;
+  for (const answer of answers) {
+    const sectionId = sectionOf[answer.questionId] ?? "";
+    const current = sections.get(sectionId) ?? { correct: 0, wrong: 0, blank: 0, count: 0 };
+    current.count += 1;
+    if (answer.ok === true) {
+      raw += 1;
+      current.correct += 1;
+    } else if (answer.ok === false) {
+      current.wrong += 1;
+    } else {
+      current.blank += 1;
+    }
+    sections.set(sectionId, current);
+  }
+
+  const penalty = Number.isFinite(rules.wrongPenalty) && rules.wrongPenalty > 0 ? rules.wrongPenalty : 0;
+  const scores = new Map<string, { weighted: number; max: number }>();
+  let weighted = 0;
+  let max = 0;
+
+  for (const [sectionId, stat] of sections) {
+    const configured = rules.sectionWeights[sectionId];
+    const weight = configured !== undefined && Number.isFinite(configured) && configured >= 0 ? configured : 1;
+    const counted = rules.blankScoresZero ? stat.count : stat.count - stat.blank;
+    const sectionMax = weight * counted;
+    let sectionWeighted = weight * (stat.correct - stat.wrong * penalty);
+    if (!rules.allowNegative) sectionWeighted = Math.max(0, sectionWeighted);
+    scores.set(sectionId, { weighted: sectionWeighted, max: sectionMax });
+    weighted += sectionWeighted;
+    max += sectionMax;
+  }
+
+  const eliminated: RuledScore["eliminated"] = [];
+  for (const minimum of rules.minimums) {
+    const section = scores.get(minimum.sectionId);
+    const got =
+      minimum.sectionId === "total" ? fraction(weighted, max) : fraction(section?.weighted ?? 0, section?.max ?? 0);
+    if (got < minimum.minFraction - 1e-9) {
+      eliminated.push({ sectionId: minimum.sectionId, got, min: minimum.minFraction });
+    }
+  }
+
+  return { raw, weighted, max, eliminated, formative: true };
+}
+
+function fraction(got: number, max: number): number {
+  return max > 0 ? got / max : 0;
 }
 
 /**
