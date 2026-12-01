@@ -42,6 +42,17 @@ import { dayKey, learnerTimeZone, monthKey, type UsageTotals } from "../../src/c
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { ProfilePaths } from "../../src/state/profiles.ts";
 
+import {
+  type AprofundarCandidateLine,
+  type AprofundarLocator,
+  type AprofundarSection,
+  type AprofundarSourceLine,
+  type AprofundarStatement,
+  type AprofundarSubject,
+  type AprofundarSynthesis,
+  type AprofundarView,
+  aprofundar,
+} from "./aprofundar.ts";
 import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
 import {
   type ConcursosProgressoView,
@@ -100,6 +111,18 @@ import {
   progressoEstudo,
 } from "./progresso.ts";
 
+export type {
+  AprofundarCandidateLine,
+  AprofundarLocator,
+  AprofundarSection,
+  AprofundarSourceLine,
+  AprofundarStatement,
+  AprofundarSubject,
+  AprofundarSynthesis,
+  AprofundarView,
+  CompareSectionKind,
+} from "./aprofundar.ts";
+export { COMPARE_SECTION_LABELS } from "./aprofundar.ts";
 export type {
   FigureLine,
   LibraryChapterLine,
@@ -242,6 +265,15 @@ export function isIdiomasView(value: string): value is IdiomasViewArea {
   return (IDIOMAS_VIEWS as readonly string[]).includes(value);
 }
 
+/** S-160 — Aprofundar: unlocked subjects and comparative syntheses. */
+export const APROFUNDAR_VIEWS = ["aprofundar"] as const;
+
+export type AprofundarViewArea = (typeof APROFUNDAR_VIEWS)[number];
+
+export function isAprofundarView(value: string): value is AprofundarViewArea {
+  return (APROFUNDAR_VIEWS as readonly string[]).includes(value);
+}
+
 export type ViewArea =
   | (typeof VIEW_AREAS)[number]
   | ProvasView
@@ -252,7 +284,8 @@ export type ViewArea =
   | InicioViewArea
   | ConfigViewArea
   | ProgressoView
-  | IdiomasViewArea;
+  | IdiomasViewArea
+  | AprofundarViewArea;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
@@ -265,7 +298,8 @@ export function isViewArea(value: string): value is ViewArea {
     isInicioView(value) ||
     isConfigView(value) ||
     isProgressoView(value) ||
-    isIdiomasView(value)
+    isIdiomasView(value) ||
+    isAprofundarView(value)
   );
 }
 
@@ -471,7 +505,8 @@ export type View =
   | ProgressoConcurso[]
   | IdiomasView
   | IdiomasSessionView
-  | IdiomasEscutaView;
+  | IdiomasEscutaView
+  | AprofundarView;
 
 export interface HarnessState {
   phase: string | null;
@@ -686,6 +721,14 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
         );
       case "idiomas.escuta":
         return idiomasEscuta(databases.learner, databases.evidence, harness, options.id);
+      case "aprofundar":
+        return aprofundar(
+          databases.evidence,
+          databases.learner,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          harness,
+          options.id,
+        );
     }
   } finally {
     databases.close();
