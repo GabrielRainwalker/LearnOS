@@ -135,7 +135,7 @@
 | S-139 | `/library items <fonte> --chapter n`: generate validated reading items and chapter targets | done | S-138 | true |
 | S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | done | S-139 | true |
 | S-141 | The terminal simulation clock ticks every second and warns at 15 and 5 minutes | blocked | — | true |
-| S-142 | Web shell V3.2: the new side menu, three-column layout, design tokens and dark mode | pending | S-140 | true |
+| S-142 | Web shell V3.2: the new side menu, three-column layout, design tokens and dark mode | running | S-140 | true |
 | S-143 | Formulas rendered with KaTeX in the chat, the source viewer and the exam | pending | S-142 | false |
 | S-144 | Estudar area: three-column study screen and the Capítulos, Revisar and Investigar sub-tabs | pending | S-143 | true |
 | S-145 | End-of-activity screen: what was gained, what is scheduled, what to redo | pending | S-144 | true |
