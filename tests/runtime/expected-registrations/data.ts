@@ -3,4 +3,4 @@
  *
  * A spec that adds a data command appends one line here.
  */
-export const DATA_COMMANDS: readonly string[] = ["backup", "profile", "note", "scan", "routine"];
+export const DATA_COMMANDS: readonly string[] = ["backup", "profile", "note", "scan", "routine", "hoje"];
