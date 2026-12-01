@@ -147,7 +147,7 @@
 | S-151 | Progresso sub-tabs (Tudo, Estudo, Concursos, Provas, Mapa), and the discipline filter in Percursos and Revisões | pending | S-146 | true |
 | S-152 | Exam rules with origin: question types, option counts, penalties, weights and eliminatory minimums | done | S-138 | true |
 | S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | pending | S-154, S-151 | true |
-| S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | pending | S-152 | true |
+| S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | running | S-152 | true |
 | S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | pending | S-152 | true |
 | S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | pending | S-155, S-153 | true |
 | S-157 | Video on demand: an optional short video after an attempt, recorded as exposure | pending | S-155, S-154, S-148, S-145 | true |
