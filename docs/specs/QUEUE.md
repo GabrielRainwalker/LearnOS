@@ -133,7 +133,7 @@
 | S-137 | Chapters of a source: proposed from the table of contents, or set by hand | done | — | true |
 | S-138 | Reading pack `reading.generic`: deterministic verifier over harness-held keys (ADR-016) | done | S-137 | true |
 | S-139 | `/library items <fonte> --chapter n`: generate validated reading items and chapter targets | done | S-138 | true |
-| S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | pending | S-139 | true |
+| S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | running | S-139 | true |
 | S-141 | The terminal simulation clock ticks every second and warns at 15 and 5 minutes | blocked | — | true |
 | S-142 | Web shell V3.2: the new side menu, three-column layout, design tokens and dark mode | pending | S-140 | true |
 | S-143 | Formulas rendered with KaTeX in the chat, the source viewer and the exam | pending | S-142 | false |
