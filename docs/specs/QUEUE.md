@@ -146,7 +146,7 @@
 | S-150 | Caderno: the learner's notebook in the web, closed together with the source | pending | S-144 | true |
 | S-151 | Progresso sub-tabs (Tudo, Estudo, Concursos, Provas, Mapa), and the discipline filter in Percursos and Revisões | done | S-146 | true |
 | S-152 | Exam rules with origin: question types, option counts, penalties, weights and eliminatory minimums | done | S-138 | true |
-| S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | running | S-154, S-151 | true |
+| S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | done | S-154, S-151 | true |
 | S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | done | S-152 | true |
 | S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | done | S-152 | true |
 | S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | pending | S-155, S-153 | true |
