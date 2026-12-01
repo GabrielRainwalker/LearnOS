@@ -2,13 +2,46 @@
  * S-147 — the Início area: greeting, today's plan, "Hoje é diferente", the
  * active concurso, where the learner stopped and the week strip.
  *
+ * S-149 adds the guided first use: when a step is still open, the four-step
+ * guide replaces the plan. Completion is derived from the payload (Pi's model
+ * config and the learner/evidence stores); the page stores only the display
+ * preference "dismissed" in `localStorage`.
+ *
  * Every action is an existing command sent through `/api/input`; the page never
  * writes state itself. `renderInicio` is the pure renderer the tests drive;
- * `render` is the router hook and loads the read-only `inicio` view in a live
- * browser session. Outside one it keeps the S-142 placeholder.
+ * `render` is the router hook and loads the read-only views in a live browser
+ * session. Outside one it keeps the S-142 placeholder.
  */
+import { renderKeyRow, renderModelPicker, renderRoutineSection } from "./config.js";
+
 export const AREA_ID = "inicio";
 export const PLACEHOLDER_SPEC = "S-147";
+
+/** S-149 — the only client-side preference of the guide. */
+export const ONBOARDING_DISMISSED_KEY = "learning-os.onboarding.dismissed";
+
+const ONBOARDING_STEPS = {
+  model: {
+    label: "Modelo e chave",
+    title: "Escolha o modelo do tutor",
+    note: "O tutor usa este modelo em todas as sessões. A chave fica só no auth.json local.",
+  },
+  routine: {
+    label: "Sua rotina",
+    title: "Quando você costuma estudar?",
+    note: "O plano do dia, as revisões e o plano dos concursos usam estes horários.",
+  },
+  source: {
+    label: "Primeiro material",
+    title: "Importe seu primeiro PDF",
+    note: "Pelo chat: /library import <arquivo.pdf>. O livro entra na Biblioteca.",
+  },
+  chapter: {
+    label: "Pronto",
+    title: "Divida em capítulos e comece o primeiro",
+    note: "Na Biblioteca, divida o livro em capítulos e abra o primeiro para estudar.",
+  },
+};
 
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -21,6 +54,12 @@ function button(documentRef, label, command, onCommand) {
   const node = element(documentRef, "button", "area-action", label);
   node.type = "button";
   node.addEventListener("click", () => onCommand(command));
+  return node;
+}
+
+function link(documentRef, label, href, className = "area-action") {
+  const node = element(documentRef, "a", className, label);
+  node.href = href;
   return node;
 }
 
@@ -46,6 +85,30 @@ function tokenOf(view) {
   }
 }
 
+function storageOf(documentRef) {
+  try {
+    return documentRef?.defaultView?.localStorage ?? globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readDismissed(documentRef) {
+  try {
+    return storageOf(documentRef)?.getItem(ONBOARDING_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDismissed(documentRef) {
+  try {
+    storageOf(documentRef)?.setItem(ONBOARDING_DISMISSED_KEY, "1");
+  } catch {
+    // A browser with storage disabled still dismisses for this render.
+  }
+}
+
 function renderPlaceholder(body, documentRef) {
   body.replaceChildren();
   const section = element(documentRef, "section", "area-placeholder");
@@ -58,9 +121,10 @@ function renderPlaceholder(body, documentRef) {
 }
 
 /**
- * The router hook. With a live browser session it reads `/api/view/inicio` and
- * paints the screen; without one (no `document.defaultView`) it keeps the
- * placeholder so the shell tests and a bare module import still render.
+ * The router hook. With a live browser session it reads `/api/view/inicio`,
+ * the S-132 model catalog and the S-148 routine grid, then paints the screen;
+ * without one (no `document.defaultView`) it keeps the placeholder so the
+ * shell tests and a bare module import still render.
  */
 export function render(body, documentRef = globalThis.document) {
   const doc = documentRef ?? globalThis.document;
@@ -72,22 +136,87 @@ export function render(body, documentRef = globalThis.document) {
 
   body.replaceChildren();
   body.append(element(doc, "p", "area-note", "carregando…"));
-  void loadView(doc, token)
-    .then((payload) => {
-      renderInicio(payload, body, (command) => void sendCommand(doc, token, command), doc);
-    })
-    .catch((error) => {
-      body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+
+  const reload = async () => {
+    const page = await loadPage(doc, token);
+    renderInicio(withCatalogModel(page.view, page.catalog), body, onCommand, doc, {
+      catalog: page.catalog,
+      routine: page.routine,
+      model: {
+        apply: async (choice) => {
+          const result = await postJson(doc, token, "/api/config/model", choice);
+          await reload();
+          return result;
+        },
+      },
+      key: {
+        save: async (provider, value) => {
+          const result = await postJson(doc, token, "/api/config/key", { provider, key: value });
+          void reload();
+          return result;
+        },
+        remove: async (provider) => {
+          const result = await deleteJson(doc, token, "/api/config/key", { provider });
+          void reload();
+          return result;
+        },
+      },
     });
+  };
+
+  // Every guide action is an existing command; reloading after it keeps the
+  // derived steps honest without a second source of truth.
+  const onCommand = (command) => {
+    void sendCommand(doc, token, command).then(() => reload());
+  };
+
+  void reload().catch((error) => {
+    body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+  });
   return body;
 }
 
-async function loadView(documentRef, token) {
-  const response = await documentRef.defaultView.fetch("/api/view/inicio", {
-    headers: { "X-Learning-OS-Token": token },
+async function loadPage(documentRef, token) {
+  const [view, catalog, routine] = await Promise.all([
+    requestJson(documentRef, token, "/api/view/inicio"),
+    requestJson(documentRef, token, "/api/config/models").catch(() => null),
+    requestJson(documentRef, token, "/api/view/config.rotina").catch(() => null),
+  ]);
+  return { view, catalog, routine };
+}
+
+async function requestJson(documentRef, token, path, init = {}) {
+  const response = await documentRef.defaultView.fetch(path, {
+    ...init,
+    headers: { ...(init.headers ?? {}), "X-Learning-OS-Token": token },
   });
-  if (!response.ok) throw new Error(`vista ${response.status}`);
+  if (!response.ok) {
+    let message = `resposta ${response.status}`;
+    try {
+      const body = await response.json();
+      if (body !== null && typeof body === "object" && typeof body.error === "string") message = body.error;
+    } catch {
+      // Keep the status message when the body is not JSON.
+    }
+    throw new Error(message);
+  }
   return response.json();
+}
+
+function postJson(documentRef, token, path, value) {
+  return requestJson(documentRef, token, path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(value),
+  });
+}
+
+function deleteJson(documentRef, token, path, value) {
+  return requestJson(documentRef, token, path, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(value),
+  });
 }
 
 async function sendCommand(documentRef, token, command) {
@@ -98,11 +227,76 @@ async function sendCommand(documentRef, token, command) {
   });
 }
 
-/** Draws the `inicio` payload with `textContent` only. */
-export function renderInicio(view, body, onCommand, documentRef = globalThis.document) {
-  const doc = documentRef ?? globalThis.document;
-  body.replaceChildren();
+/**
+ * S-149 — an authenticated model is active when the chosen (current or default)
+ * model's provider has a credential in the S-132 catalog. Exported because the
+ * page and the tests share exactly this rule.
+ */
+export function catalogModelActive(catalog) {
+  if (catalog === null || typeof catalog !== "object") return false;
+  const chosen = catalog.current ?? catalog.default;
+  if (chosen === null || typeof chosen !== "object" || typeof chosen.provider !== "string") return false;
+  const providers = Array.isArray(catalog.providers) ? catalog.providers : [];
+  const provider = providers.find(
+    (entry) => entry !== null && typeof entry === "object" && entry.id === chosen.provider,
+  );
+  if (provider === undefined) return true;
+  return provider.keyConfigured === true;
+}
 
+/** The live catalog can see Pi's current model; the server view cannot. */
+function withCatalogModel(view, catalog) {
+  if (view === null || typeof view !== "object") return view;
+  const onboarding = view.onboarding;
+  if (onboarding === null || typeof onboarding !== "object" || !Array.isArray(onboarding.steps)) return view;
+  return {
+    ...view,
+    onboarding: {
+      ...onboarding,
+      steps: onboarding.steps.map((step) =>
+        step !== null && typeof step === "object" && step.id === "model"
+          ? { ...step, done: step.done === true || catalogModelActive(catalog) }
+          : step,
+      ),
+    },
+  };
+}
+
+/** Draws the `inicio` payload with `textContent` only. */
+export function renderInicio(view, body, onCommand, documentRef = globalThis.document, options = {}) {
+  const doc = documentRef ?? globalThis.document;
+  const command = typeof onCommand === "function" ? onCommand : () => {};
+  const skipped = new Set();
+  const steps = Array.isArray(view.onboarding?.steps) ? view.onboarding.steps : [];
+  let dismissed = view.onboarding?.dismissed === true || readDismissed(doc);
+
+  const currentStep = () => steps.find((step) => step.done !== true && !skipped.has(step.id)) ?? null;
+  const guideVisible = () => steps.length > 0 && currentStep() !== null && !dismissed;
+
+  const paint = () => {
+    body.replaceChildren();
+    paintHeader(view, body, doc);
+    if (guideVisible()) {
+      paintOnboarding(view, body, doc, command, options, currentStep(), {
+        skipped,
+        paint,
+        dismiss: () => {
+          dismissed = true;
+          writeDismissed(doc);
+          paint();
+        },
+      });
+    } else {
+      paintPlan(view, body, doc, command);
+    }
+    paintActions(view, body, doc, command);
+  };
+
+  paint();
+  return body;
+}
+
+function paintHeader(view, body, doc) {
   const header = element(doc, "header", "inicio-header");
   header.append(
     element(doc, "h3", undefined, view.greeting ?? "Olá"),
@@ -114,7 +308,9 @@ export function renderInicio(view, body, onCommand, documentRef = globalThis.doc
     ),
   );
   body.append(header);
+}
 
+function paintPlan(view, body, doc, onCommand) {
   const today = element(doc, "section", "inicio-today");
   today.append(
     element(
@@ -150,13 +346,117 @@ export function renderInicio(view, body, onCommand, documentRef = globalThis.doc
   if (resume !== null) body.append(resume);
 
   body.append(weekSection(view.week, doc));
+}
 
+function paintActions(view, body, doc, onCommand) {
   for (const action of view.actions ?? []) {
     if (action !== null && typeof action === "object" && typeof action.command === "string") {
       body.append(button(doc, action.label, action.command, onCommand));
     }
   }
-  return body;
+}
+
+/** S-149 — the four-step guide that replaces the plan while a step is open. */
+function paintOnboarding(view, body, doc, onCommand, options, current, state) {
+  const meta = ONBOARDING_STEPS[current.id] ?? ONBOARDING_STEPS.model;
+  const section = element(doc, "section", "inicio-onboarding");
+  const position = view.onboarding.steps.indexOf(current) + 1;
+  section.append(element(doc, "p", "area-note", `Primeiro uso · passo ${position} de ${view.onboarding.steps.length}`));
+  section.append(element(doc, "h3", undefined, meta.title));
+
+  const list = element(doc, "ol", "onboarding-steps");
+  list.setAttribute("aria-label", "Passos");
+  view.onboarding.steps.forEach((step, index) => {
+    const stepMeta = ONBOARDING_STEPS[step.id] ?? ONBOARDING_STEPS.model;
+    const item = element(
+      doc,
+      "li",
+      step.done === true
+        ? "onboarding-step done"
+        : step.id === current.id
+          ? "onboarding-step current"
+          : "onboarding-step",
+    );
+    item.append(element(doc, "span", "onboarding-step-number", step.done === true ? "✓" : String(index + 1)));
+    item.append(element(doc, "span", "onboarding-step-label", stepMeta.label));
+    if (step.done === true) {
+      item.append(element(doc, "span", "onboarding-step-state", "concluído"));
+    } else if (step.id === current.id) {
+      item.append(element(doc, "span", "onboarding-step-state", "agora"));
+    }
+    list.append(item);
+  });
+  section.append(list);
+  section.append(element(doc, "p", "area-note", meta.note));
+  section.append(onboardingStepBody(current, doc, onCommand, options));
+
+  const footer = element(doc, "div", "onboarding-footer");
+  const skip = element(doc, "button", "area-action", "Pular por enquanto");
+  skip.type = "button";
+  skip.addEventListener("click", () => {
+    state.skipped.add(current.id);
+    state.paint();
+  });
+  const dismiss = element(doc, "button", "area-action", "Dispensar guia");
+  dismiss.type = "button";
+  dismiss.addEventListener("click", () => state.dismiss());
+  footer.append(skip, dismiss);
+  section.append(footer);
+  body.append(section);
+}
+
+/** Each step reuses the screen the learner already knows. */
+function onboardingStepBody(step, doc, onCommand, options) {
+  const box = element(doc, "div", `onboarding-step-body ${step.id}`);
+
+  if (step.id === "model") {
+    if (options.catalog !== null && options.catalog !== undefined) {
+      const picker = element(doc, "div", "onboarding-model-picker");
+      box.append(picker);
+      renderModelPicker(picker, options.catalog, doc, options.model ?? {});
+      for (const provider of onboardingProviders(options.catalog)) {
+        box.append(renderKeyRow(provider, options.key ?? {}, doc).element);
+      }
+    } else {
+      box.append(element(doc, "p", "area-note", "Escolha o modelo e a chave em Configurações."));
+    }
+    box.append(link(doc, "Abrir Configurações", "#/config"));
+    return box;
+  }
+
+  if (step.id === "routine") {
+    if (options.routine !== null && options.routine !== undefined) {
+      const grid = element(doc, "div", "onboarding-routine");
+      box.append(grid);
+      renderRoutineSection(options.routine, grid, doc, { onCommand });
+    } else {
+      box.append(element(doc, "p", "area-note", "A rotina fica em Configurações, na grade da semana."));
+    }
+    box.append(link(doc, "Abrir rotina", "#/config"));
+    return box;
+  }
+
+  if (step.id === "source") {
+    box.append(element(doc, "p", "area-note", "Aceita PDF, EPUB ou digitação. A importação usa o tutor."));
+    box.append(link(doc, "Abrir Biblioteca", "#/biblioteca"));
+    return box;
+  }
+
+  box.append(element(doc, "p", "area-note", "Cada capítulo vira um alvo de estudo com páginas e itens."));
+  box.append(link(doc, "Ver capítulos", "#/biblioteca"));
+  return box;
+}
+
+/** Providers worth showing in the guide: those with a model or a saved key. */
+function onboardingProviders(catalog) {
+  const providers = Array.isArray(catalog?.providers) ? catalog.providers : [];
+  const offered = new Set((Array.isArray(catalog?.models) ? catalog.models : []).map((model) => model.provider));
+  return providers.filter(
+    (provider) =>
+      provider !== null &&
+      typeof provider === "object" &&
+      (provider.keyConfigured === true || offered.has(provider.id)),
+  );
 }
 
 /** "Hoje é diferente": only today's time changes, never the routine. */
