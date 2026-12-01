@@ -825,6 +825,17 @@ footer {
 }
 
 /* — Exam focus mode — */
+/* S-153: while the simulation card is on the page, only the clock, the question
+   and the navigation remain; submission or the deadline restores the columns. */
+body.focus-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.focus-mode #menu,
+body.focus-mode #context-column {
+  display: none;
+}
+
 #conversation.exam-active {
   padding-top: var(--space-3);
 }
