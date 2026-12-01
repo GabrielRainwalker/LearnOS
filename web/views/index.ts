@@ -56,6 +56,7 @@ import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "
 import type { ProfilePaths } from "../../src/state/profiles.ts";
 
 import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
+import { type InicioView, inicioView } from "./inicio.ts";
 
 export type {
   FigureLine,
@@ -65,6 +66,14 @@ export type {
   SynthesisLine,
   VideoLine,
 } from "./biblioteca.ts";
+export type {
+  InicioConcursoLine,
+  InicioResumeLine,
+  InicioRoutineLine,
+  InicioView,
+  InicioWeakestLine,
+  InicioWeekLine,
+} from "./inicio.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -118,7 +127,22 @@ export function isBibliotecaView(value: string): value is BibliotecaView {
   return (BIBLIOTECA_VIEWS as readonly string[]).includes(value);
 }
 
-export type ViewArea = (typeof VIEW_AREAS)[number] | ProvasView | ExamView | StudyView | BibliotecaView;
+/** S-147 — the Início home: today's plan, the concurso and the week. */
+export const INICIO_VIEWS = ["inicio"] as const;
+
+export type InicioViewArea = (typeof INICIO_VIEWS)[number];
+
+export function isInicioView(value: string): value is InicioViewArea {
+  return (INICIO_VIEWS as readonly string[]).includes(value);
+}
+
+export type ViewArea =
+  | (typeof VIEW_AREAS)[number]
+  | ProvasView
+  | ExamView
+  | StudyView
+  | BibliotecaView
+  | InicioViewArea;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
@@ -126,7 +150,8 @@ export function isViewArea(value: string): value is ViewArea {
     isProvasView(value) ||
     isExamView(value) ||
     isStudyView(value) ||
-    isBibliotecaView(value)
+    isBibliotecaView(value) ||
+    isInicioView(value)
   );
 }
 
@@ -408,7 +433,8 @@ export type View =
   | ProvasSimuladoView
   | ProvasDesempenhoView
   | ExamCurrentView
-  | StudyCurrentView;
+  | StudyCurrentView
+  | InicioView;
 
 export interface HarnessState {
   phase: string | null;
@@ -551,6 +577,14 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           databases.evidence,
           harness,
           options.catalog ?? loadCatalogSet(paths.catalogDir),
+        );
+      case "inicio":
+        return inicioView(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          now,
+          timeZone,
         );
     }
   } finally {
