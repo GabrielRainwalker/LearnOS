@@ -19,6 +19,7 @@ import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { restoreExam } from "./commands/adaptive/exam.ts";
 import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
 import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sources/figure.ts";
+import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
@@ -376,5 +377,10 @@ export function register(rt: LearningOsRuntime): void {
     const latest = rt.store.listExercises(1)[0];
     if (!latest || latest.phase === "Advance") return;
     ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /study-resume.`, "info");
+  });
+
+  // S-141: the one-second simulation clock belongs to this session.
+  rt.pi.on("session_shutdown", async () => {
+    stopExamClock();
   });
 }

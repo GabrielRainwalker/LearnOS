@@ -42,6 +42,7 @@ import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.t
 import { DIAGNOSES, type Diagnosis, type ExerciseState, type Target } from "../../../../src/core/types.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
+import { startExamClock, stopExamClock } from "../../exam-clock.ts";
 import { cleanupExports } from "../../figure-exports.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
@@ -319,6 +320,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   ensureHooks(rt);
   if (!diagnostic) armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
   rt.refreshUi(ctx);
+  startExamClock(rt, ctx);
   const first = drawn[0];
   if (diagnostic) {
     ctx.ui.notify(
@@ -427,6 +429,7 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   ensureHooks(rt);
   if (!diagnostic) armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
   rt.refreshUi(ctx);
+  startExamClock(rt, ctx);
   const first = rt.evidence.getQuestion(drawn.questionIds[0] ?? "");
   const lines = [
     diagnostic
@@ -483,7 +486,10 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
   const session = examSessionToRestore(rt);
   if (session === null) return "none";
   const snapshot = session.harness.snapshot();
-  if (snapshot.submittedAt !== null) return "none";
+  if (snapshot.submittedAt !== null) {
+    stopExamClock();
+    return "none";
+  }
 
   rt.session = session;
   const harness = session.harness;
@@ -502,6 +508,7 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
 
   if (deadlinePassed(snapshot)) {
     clearDeadline(rt);
+    stopExamClock();
     const deadline = snapshot.deadlineAt;
     harness.submitExam(deadline === null || deadline === undefined ? undefined : new Date(deadline));
     cleanupExamExports(rt);
@@ -515,6 +522,7 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
     armDeadline(rt, ctx, snapshot.deadlineAt);
   }
   rt.refreshUi(ctx);
+  startExamClock(rt, ctx);
   notifyResumed(rt, ctx, snapshot);
   return "resumed";
 }
@@ -771,6 +779,8 @@ function finishExam(rt: LearningOsRuntime): void {
   // §4); handing the simulation in deletes them, as `/close` does.
   cleanupExamExports(rt);
   clearDeadline(rt);
+  // S-141: the clock ends with the simulation.
+  stopExamClock();
 }
 
 /** `/close` and submission share the disposable `.open/` folder; originals stay. */
