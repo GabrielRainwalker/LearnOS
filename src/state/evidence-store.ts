@@ -99,6 +99,60 @@ export interface SourceChapter {
   origin: ChapterOrigin;
 }
 
+/**
+ * S-138 — the four item kinds `reading.generic` verifies without a model. The
+ * pack lives in `src/packs` and may only import `src/core`, so the store keeps
+ * its own structural copy of the shapes, as it does for `SourceChapter`.
+ */
+export type ReadingItemKind = "multiple_choice" | "true_false" | "short" | "numeric";
+
+export type ReadingItemCategory = "reconhecer" | "aplicar" | "relacionar";
+
+/** The answer the deterministic verifier checks; never a catalog value. */
+export interface ReadingItemKey {
+  kind: ReadingItemKind;
+  answer: string | number | boolean;
+  /** Other accepted forms of a short or multiple-choice answer. */
+  accepted?: string[];
+  /** Numeric answers only. */
+  tolerance?: number;
+}
+
+/** One source citation an item rests on (ADR-016 §2). */
+export interface ReadingCitation {
+  blockId: string;
+  quote: string;
+}
+
+export type ReadingItemStatus = "active" | "retired";
+
+/** One item as `addReadingItems` takes it; a new item is always `active`. */
+export interface ReadingItemInput {
+  itemId: string;
+  sourceId: string;
+  chapterOrd: number;
+  kind: ReadingItemKind;
+  category: ReadingItemCategory;
+  prompt: string;
+  options?: string[];
+  key: ReadingItemKey;
+  citations: ReadingCitation[];
+  /** Who produced it (`ai`, `manual`, …); free text, never a mastery claim. */
+  origin: string;
+}
+
+export interface ReadingItem extends ReadingItemInput {
+  status: ReadingItemStatus;
+  createdAt: string;
+}
+
+/** Narrows `readingItems`; absent fields mean "any". */
+export interface ReadingItemFilter {
+  sourceId?: string;
+  chapterOrd?: number;
+  status?: ReadingItemStatus;
+}
+
 export interface EvidenceBlockInput {
   blockId: string;
   locator: string;
@@ -413,6 +467,13 @@ const CLAIM_RELATIONS: readonly ClaimRelation[] = [
 ];
 const CLAIM_AUTHORS: readonly ClaimAuthor[] = ["rule", "human", "model"];
 const SUPPORT_STRENGTHS: readonly SupportStrength[] = ["weak", "moderate", "strong"];
+const READING_ITEM_KINDS: readonly ReadingItemKind[] = ["multiple_choice", "true_false", "short", "numeric"];
+const READING_ITEM_CATEGORIES: readonly ReadingItemCategory[] = ["reconhecer", "aplicar", "relacionar"];
+const READING_ITEM_STATUSES: readonly ReadingItemStatus[] = ["active", "retired"];
+
+const READING_ITEM_SELECT = `SELECT item_id, source_id, chapter_ord, kind, category, prompt, options_json,
+         key_json, citations_json, origin, status, created_at
+  FROM reading_items`;
 
 const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
          uncertainty, rationale, status, created_at, decided_at, helper_model
@@ -589,6 +650,137 @@ export class SqliteEvidenceStore {
       endPage: Number(row.end_page),
       origin: String(row.origin) as ChapterOrigin,
     }));
+  }
+
+  /**
+   * S-138 — stores reading items, one transaction per batch. Every item is
+   * validated before anything is written, so a bad batch changes nothing. A
+   * re-run updates the item in place; a retired item stays retired, because
+   * only a contest may retire it and nothing here may bring it back.
+   */
+  addReadingItems(items: readonly ReadingItemInput[]): void {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new EvidenceError("invalid_reading_item", "at least one reading item is required");
+    }
+    for (const item of items) this.validateReadingItem(item);
+
+    const createdAt = new Date().toISOString();
+    withTransaction(this.db, () => {
+      const upsert = this.db.prepare(
+        `INSERT INTO reading_items
+           (item_id, source_id, chapter_ord, kind, category, prompt, options_json,
+            key_json, citations_json, origin, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           source_id = excluded.source_id,
+           chapter_ord = excluded.chapter_ord,
+           kind = excluded.kind,
+           category = excluded.category,
+           prompt = excluded.prompt,
+           options_json = excluded.options_json,
+           key_json = excluded.key_json,
+           citations_json = excluded.citations_json,
+           origin = excluded.origin`,
+      );
+      for (const item of items) {
+        upsert.run(
+          item.itemId.trim(),
+          item.sourceId.trim(),
+          item.chapterOrd,
+          item.kind,
+          item.category,
+          item.prompt.trim(),
+          item.options === undefined ? null : JSON.stringify(item.options.map((option: string) => option.trim())),
+          JSON.stringify(item.key),
+          JSON.stringify(item.citations),
+          item.origin.trim(),
+          createdAt,
+        );
+      }
+    });
+  }
+
+  /** S-138 — one item, key included; null when unknown. Callers never show it to the tutor. */
+  readingItem(itemId: string): ReadingItem | null {
+    const row = this.db.prepare(`${READING_ITEM_SELECT} WHERE item_id = ?`).get(itemId);
+    return row ? hydrateReadingItem(row) : null;
+  }
+
+  /**
+   * S-138 — items filtered by source, chapter and/or status, in stable draw
+   * order (`created_at`, then `item_id`). The resolver builds its pool from the
+   * `active` rows of one `(sourceId, chapterOrd, category)`.
+   */
+  readingItems(filter: ReadingItemFilter = {}): ReadingItem[] {
+    const conditions: string[] = [];
+    const values: (string | number)[] = [];
+    if (filter.sourceId !== undefined) {
+      conditions.push("source_id = ?");
+      values.push(filter.sourceId);
+    }
+    if (filter.chapterOrd !== undefined) {
+      conditions.push("chapter_ord = ?");
+      values.push(filter.chapterOrd);
+    }
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, READING_ITEM_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const where = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const rows = this.db.prepare(`${READING_ITEM_SELECT}${where} ORDER BY created_at, item_id`).all(...values) as Row[];
+    return rows.map(hydrateReadingItem);
+  }
+
+  /**
+   * S-138 / ADR-016 §5 — retires one item after an upheld contest. The row, its
+   * key and its citations stay for the audit trail; the draw pool skips it and
+   * the verifier answers `item indisponível` from then on. Retiring twice is
+   * harmless.
+   */
+  retireReadingItem(itemId: string): void {
+    if (this.readingItem(itemId) === null) {
+      throw new EvidenceError("unknown_reading_item", `reading item '${itemId}' does not exist`);
+    }
+    this.db.prepare("UPDATE reading_items SET status = 'retired' WHERE item_id = ?").run(itemId);
+  }
+
+  private validateReadingItem(item: ReadingItemInput): void {
+    requireReadingString(item.itemId, "itemId");
+    requireReadingString(item.sourceId, "sourceId");
+    requireReadingString(item.prompt, "prompt");
+    requireReadingString(item.origin, "origin");
+    if (!Number.isInteger(item.chapterOrd) || item.chapterOrd < 1) {
+      throw invalidReading(`chapterOrd must be a positive integer, got ${item.chapterOrd}`);
+    }
+    if (!READING_ITEM_KINDS.includes(item.kind)) {
+      throw invalidReading(`kind must be one of: ${READING_ITEM_KINDS.join(", ")}`);
+    }
+    if (!READING_ITEM_CATEGORIES.includes(item.category)) {
+      throw invalidReading(`category must be one of: ${READING_ITEM_CATEGORIES.join(", ")}`);
+    }
+    if (!this.getSource(item.sourceId)) {
+      throw new EvidenceError("unknown_source", `source '${item.sourceId}' does not exist`);
+    }
+    if (item.options !== undefined) {
+      if (
+        !Array.isArray(item.options) ||
+        item.options.some((option) => typeof option !== "string" || option.trim() === "")
+      ) {
+        throw invalidReading("options must be a non-empty string array when present");
+      }
+    }
+    if (item.kind === "multiple_choice" && (item.options === undefined || item.options.length < 2)) {
+      throw invalidReading("a multiple_choice item needs at least two options");
+    }
+    if (!Array.isArray(item.citations) || item.citations.length === 0) {
+      throw invalidReading("a reading item must cite at least one source block");
+    }
+    for (const citation of item.citations) {
+      requireReadingString(citation.blockId, "citations[].blockId");
+      requireReadingString(citation.quote, "citations[].quote");
+    }
+    validateReadingKey(item.key, item.kind);
   }
 
   addClaim(claim: ClaimInput): ClaimRecord {
@@ -1796,6 +1988,69 @@ function validateChapterList(chapters: readonly SourceChapter[], pageCount: numb
     }
     previousEnd = chapter.endPage;
   });
+}
+
+function hydrateReadingItem(row: Row): ReadingItem {
+  const options = row["options_json"];
+  return {
+    itemId: String(row["item_id"]),
+    sourceId: String(row["source_id"]),
+    chapterOrd: Number(row["chapter_ord"]),
+    kind: String(row["kind"]) as ReadingItemKind,
+    category: String(row["category"]) as ReadingItemCategory,
+    prompt: String(row["prompt"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+    key: JSON.parse(String(row["key_json"])) as ReadingItemKey,
+    citations: JSON.parse(String(row["citations_json"])) as ReadingCitation[],
+    origin: String(row["origin"]),
+    status: String(row["status"]) as ReadingItemStatus,
+    createdAt: String(row["created_at"]),
+  };
+}
+
+/** S-138 — the key must answer the same kind the item declares, in a type it can compare. */
+function validateReadingKey(key: ReadingItemKey, kind: ReadingItemKind): void {
+  if (typeof key !== "object" || key === null || Array.isArray(key)) {
+    throw invalidReading("key must be an object");
+  }
+  if (key.kind !== kind) {
+    throw invalidReading(`key.kind '${String(key.kind)}' does not match the item kind '${kind}'`);
+  }
+  if (key.accepted !== undefined) {
+    if (!Array.isArray(key.accepted) || key.accepted.some((form) => typeof form !== "string" || form.trim() === "")) {
+      throw invalidReading("key.accepted must be a non-empty string array when present");
+    }
+  }
+  switch (kind) {
+    case "multiple_choice":
+    case "short":
+      requireReadingString(key.answer as string, "key.answer");
+      break;
+    case "true_false":
+      if (typeof key.answer !== "boolean") throw invalidReading("a true_false key needs a boolean answer");
+      break;
+    case "numeric":
+      if (typeof key.answer !== "number" || !Number.isFinite(key.answer)) {
+        throw invalidReading("a numeric key needs a finite number answer");
+      }
+      if (
+        key.tolerance !== undefined &&
+        (typeof key.tolerance !== "number" || !Number.isFinite(key.tolerance) || key.tolerance < 0)
+      ) {
+        throw invalidReading("key.tolerance must be a non-negative finite number when present");
+      }
+      break;
+  }
+}
+
+function requireReadingString(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw invalidReading(`${field} must be a non-empty string`);
+  }
+}
+
+function invalidReading(message: string): EvidenceError {
+  return new EvidenceError("invalid_reading_item", message);
 }
 
 function hydrateBlock(row: Row): EvidenceBlock {

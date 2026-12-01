@@ -9,14 +9,22 @@ import {
   decide,
   openContest,
 } from "../../../src/core/reviews.ts";
+import type { ExerciseState } from "../../../src/core/types.ts";
+import { READING_ID } from "../../../src/packs/reading/index.ts";
+import type { SqliteEvidenceStore } from "../../../src/state/evidence-store.ts";
 import { type ContestGapEffect, syncGapsAfterContest } from "../gaps-sync.ts";
-import type { LearningOsRuntime } from "../runtime.ts";
+import { installReadingResolver, type LearningOsRuntime } from "../runtime.ts";
 import { decidePortfolioContest, openPortfolioContest } from "./adaptive/portfolio.ts";
 import { COMMANDS } from "./names.ts";
 
 const USE_CONTEST = "Uso: /contest <justificativa> [--diagnosis] | /contest <justificativa> --portfolio <countId>";
 
 export function register(rt: LearningOsRuntime): void {
+  // S-138: the reading pack resolves keys through the evidence store. The
+  // runtime opens the stores before commands register, and the resolver reads
+  // `rt.evidence` at call time, so a profile switch keeps it correct.
+  installReadingResolver(rt);
+
   rt.pi.registerCommand(COMMANDS.contest, {
     description:
       "Contestar a verificação ou o diagnóstico da última tentativa: /contest <justificativa> [--diagnosis]. A decisão é uma ação do host.",
@@ -94,6 +102,9 @@ export function register(rt: LearningOsRuntime): void {
         const before = openGaps(recurring(rt.store.closedAttemptsForRecurrence()), rt.store.listGapEvents());
         const result = decide(parsed.contestId, parsed.outcome, parsed.rationale, session.harness.snapshot(), rt.store);
         session.harness.adoptReviewedState(result.state);
+        if (result.contest.outcome === "upheld") {
+          retireContestedReadingItem(rt.evidence, result.state, result.contest.attemptId);
+        }
         const effect =
           result.contest.outcome === "upheld" ? syncGapsAfterContest(rt, before, result.contest.attemptId) : null;
         rt.refreshUi(ctx);
@@ -114,6 +125,22 @@ export function register(rt: LearningOsRuntime): void {
       }
     },
   });
+}
+
+/**
+ * ADR-016 §5 — an upheld contest on a reading item retires it for good: the
+ * credit follows the existing `reapply` rule, and the item leaves the draw pool.
+ * The attempt names the harness item, not the stored key; the key id lives in
+ * the bound item's public parameters, so it is only retired while that item is
+ * still the one the session holds.
+ */
+function retireContestedReadingItem(evidence: SqliteEvidenceStore, state: ExerciseState, attemptId: string): void {
+  if (state.target.domainId !== READING_ID) return;
+  const attempt = state.attempts.find((candidate) => candidate.attemptId === attemptId);
+  if (!attempt || attempt.itemId !== state.currentItem.itemId) return;
+  const itemId = state.currentItem.publicParameters["itemId"];
+  if (typeof itemId !== "string" || itemId.trim() === "") return;
+  if (evidence.readingItem(itemId) !== null) evidence.retireReadingItem(itemId);
 }
 
 /** pt-BR lines the notification adds for the gaps the contest re-evaluated. */
