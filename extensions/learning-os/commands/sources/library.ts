@@ -18,6 +18,11 @@
  * S-137 adds `/library chapters <fonte> [--auto | --set "1|título|1-18" …]`:
  * the chapter list is page-range metadata of the source, proposed from the PDF
  * outline or the table of contents, or set by hand, and never a copy of the PDF.
+ *
+ * S-139 adds `/library items <fonte> --chapter <n>`: the chapter's blocks go to
+ * a helper as quoted data, every proposed item is checked (citation, give-away,
+ * independent solve) and only the kept ones reach the EvidenceStore and the
+ * reading overlay. The chapter text never enters the tutor's context.
  */
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -30,6 +35,7 @@ import { pdfPageCount } from "../../../../src/ingestion/poppler.ts";
 import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
 import { proposeChapters } from "../../chapters-helper.ts";
 import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
+import { READING_ITEMS_USAGE, runReadingItems } from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatFigureLines } from "./figure.ts";
 import { handleReview, REVIEW_USAGE } from "./review.ts";
@@ -84,11 +90,13 @@ export function register(rt: LearningOsRuntime): void {
     description:
       "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
       "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes, " +
-      "revê essas propostas uma a uma ou define os capítulos de uma fonte: " +
+      "revê essas propostas uma a uma, define os capítulos de uma fonte ou gera os itens " +
+      "de um capítulo: " +
       '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
       "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
       "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
-      '/library chapters <fonte> [--auto | --set "1|título|1-18" ...]',
+      '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
+      "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1]",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -108,6 +116,10 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (subcommand === "chapters") {
         await handleChapters(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "items") {
+        await runReadingItems(rt, ctx, rest);
         return;
       }
       if (subcommand === "figures") {
@@ -160,7 +172,8 @@ const USAGE =
   "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
   '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] — ' +
   "ou /library para listar as fontes.\n" +
-  REVIEW_USAGE;
+  REVIEW_USAGE +
+  `\n${READING_ITEMS_USAGE}`;
 
 /**
  * `/library classify`: without `--model` it uses the stored setting; without a
