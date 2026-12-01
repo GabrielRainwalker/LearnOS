@@ -308,6 +308,52 @@ export function modelsFilePath(env: NodeJS.ProcessEnv): string {
 }
 
 /**
+ * S-148 — an optional feature the web layer knows by default, before (or
+ * without) a store row. `defaultEnabled` is the value the page shows when the
+ * feature was never toggled; `feature.videoOnDemand` is off, as S-157 expects.
+ */
+export interface DefaultFeatureFlag {
+  key: string;
+  label: string;
+  defaultEnabled: boolean;
+}
+
+/** The shape `GET/POST /api/config/features` exchanges. */
+export interface FeatureToggleLine {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+/** S-148: "Vídeo sob demanda", off by default and read by S-157. */
+export const VIDEO_ON_DEMAND_FEATURE: DefaultFeatureFlag = {
+  key: "feature.videoOnDemand",
+  label: "Vídeo sob demanda",
+  defaultEnabled: false,
+};
+
+/** The flags the web page adds to the store's own list, in display order. */
+export const WEB_DEFAULT_FEATURES: readonly DefaultFeatureFlag[] = [VIDEO_ON_DEMAND_FEATURE];
+
+/**
+ * Adds the web-layer defaults to the features the route returned. A key the
+ * store already knows wins, so toggling a default feature works as soon as the
+ * store registers it; a missing key is listed with its default (off).
+ */
+export function withFeatureDefaults(
+  features: readonly FeatureToggleLine[],
+  defaults: readonly DefaultFeatureFlag[] = WEB_DEFAULT_FEATURES,
+): FeatureToggleLine[] {
+  const known = new Set(features.map((feature) => feature.key));
+  return [
+    ...features.map((feature) => ({ key: feature.key, label: feature.label, enabled: feature.enabled })),
+    ...defaults
+      .filter((feature) => !known.has(feature.key))
+      .map((feature) => ({ key: feature.key, label: feature.label, enabled: feature.defaultEnabled })),
+  ];
+}
+
+/**
  * Writes JSON through a temporary file in the same directory, then `rename`.
  * A failed write leaves the previous file untouched; the mode is 0o600 where
  * the platform supports it.
