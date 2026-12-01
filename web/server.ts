@@ -29,6 +29,8 @@
  * - /api/config/*            -> S-131 configuration routes: Pi's model catalog,
  *                              the live/default model, API keys in Pi's auth.json
  *                              and the known optional feature toggles;
+ * - GET  /vendor/katex/*     -> S-143 read-only KaTeX assets from the installed
+ *                              package (`node_modules/katex/dist`), fonts included;
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * `POST /api/input` and `POST /api/scan` reach Pi; the `config` routes only edit
@@ -95,6 +97,23 @@ const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
 const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
 
 /**
+ * S-143 — KaTeX is a web-only dependency. The browser never reaches a CDN: the
+ * server exports the package's `dist` folder under this prefix, after the same
+ * session-token and Host checks as every other route. Only the asset kinds a
+ * font-aware stylesheet needs are served.
+ */
+const KATEX_PREFIX = "/vendor/katex/";
+const KATEX_DIST = fileURLToPath(new URL("../node_modules/katex/dist/", import.meta.url));
+const KATEX_TYPES: Readonly<Record<string, string>> = {
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".ttf": "font/ttf",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+/**
  * S-116 — the route table the UAT audit enumerates.
  *
  * Every route the server answers is listed here exactly once. A `read` route
@@ -149,6 +168,9 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/view/provas.desempenho", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/map", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/:area", access: "read", closure: "view" },
+  // S-143: the canonical asset of the KaTeX prefix route (see `KATEX_PREFIX`);
+  // the handler serves the whole `dist` tree, fonts included.
+  { method: "GET", pattern: "/vendor/katex/katex.min.css", access: "read", closure: "none" },
   { method: "GET", pattern: "/*", access: "read", closure: "none" },
 ];
 
@@ -314,6 +336,69 @@ async function serveStatic(res: ServerResponse, publicDir: string, pathname: str
     "Cache-Control": "no-store",
     "Content-Length": content.length,
     "Content-Type": file.contentType,
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(content);
+}
+
+/**
+ * S-143 — one asset of the vendored KaTeX `dist`, read-only. The path is
+ * resolved under the package folder and the extension is on the whitelist, so
+ * the route can serve the stylesheet's fonts without becoming a file browser.
+ *
+ * The stylesheet is the one response this route rewrites: KaTeX points at its
+ * fonts with relative `url(fonts/…)`, and a subresource request does not carry
+ * the page token, so the token is appended here. The file on disk is untouched.
+ */
+async function serveKatex(res: ServerResponse, pathname: string, token: string): Promise<void> {
+  const root = resolve(KATEX_DIST);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.slice(KATEX_PREFIX.length));
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  if (decoded.length === 0 || decoded.includes("\0") || decoded.includes("\\")) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const file = resolve(root, decoded);
+  if (file !== root && !file.startsWith(root + sep)) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const contentType = KATEX_TYPES[extname(file).toLowerCase()];
+  if (contentType === undefined) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+
+  if (contentType.startsWith("text/css")) {
+    let css: string;
+    try {
+      css = await readFile(file, "utf8");
+    } catch {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    const withToken = css.replace(
+      /url\(fonts\/([^)]+)\)/g,
+      (_match: string, font: string) => `url(fonts/${font}?t=${encodeURIComponent(token)})`,
+    );
+    sendContent(res, withToken, contentType);
+    return;
+  }
+
+  await sendFile(res, file, contentType);
+}
+
+function sendContent(res: ServerResponse, content: string, contentType: string): void {
+  if (res.writableEnded || res.destroyed) return;
+  res.writeHead(200, {
+    "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(content),
+    "Content-Type": contentType,
     "X-Content-Type-Options": "nosniff",
   });
   res.end(content);
@@ -1120,6 +1205,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           const message = error instanceof Error ? error.message : "view failed";
           sendJson(res, 500, { error: message });
         }
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith(KATEX_PREFIX)) {
+        await serveKatex(res, url.pathname, token);
         return;
       }
       if (req.method === "GET") {

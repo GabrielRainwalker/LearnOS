@@ -36,6 +36,12 @@ export const PROVAS_TABS = [
 /** The simulation card class that hides the menu and the context column. */
 export const FOCUS_CLASS = "focus-mode";
 
+// S-143 — statements and options carry LaTeX; KaTeX is vendored like every
+// other static file, so the import repeats the session token.
+const SESSION_TOKEN = typeof window === "undefined" ? "" : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const math = await import(`../math.js${MODULE_SUFFIX}`);
+
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
 
@@ -43,6 +49,20 @@ function domElement(documentRef, tag, className, text) {
 
   if (text !== undefined) node.textContent = text;
 
+  return node;
+}
+
+/**
+ * S-143 — writes a statement or option that may contain `$…$`. The plain text
+ * is assigned first (a DOM-free caller keeps the accessible text), then a real
+ * document swaps in the text nodes and KaTeX output.
+ */
+function writeMath(node, text, documentRef) {
+  const value = typeof text === "string" ? text : "";
+  node.textContent = value;
+  if (typeof documentRef.createDocumentFragment === "function") {
+    node.replaceChildren(math.renderMath(value, documentRef));
+  }
   return node;
 }
 
@@ -404,7 +424,7 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
   card.append(header);
 
   if (typeof view?.statement === "string" && view.statement.length > 0) {
-    card.append(domElement(documentRef, "p", "question-statement", view.statement));
+    card.append(writeMath(domElement(documentRef, "p", "question-statement"), view.statement, documentRef));
   }
 
   const figures = Array.isArray(view?.figureIds) ? view.figureIds : [];
@@ -424,7 +444,11 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
     const list = domElement(documentRef, "div", "exam-options");
     options.forEach((option, index) => {
       const letter = questionLetter(view.kind, index);
-      const button = domElement(documentRef, "button", "area-action exam-option", `${letter}) ${option}`);
+      const button = writeMath(
+        domElement(documentRef, "button", "area-action exam-option"),
+        `${letter}) ${option}`,
+        documentRef,
+      );
       button.type = "button";
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => {
@@ -986,12 +1010,12 @@ function renderProvasBanco(view, body, documentRef, handlers) {
   for (const question of view.questions ?? []) {
     const card = domElement(documentRef, "article", "question");
     card.append(domElement(documentRef, "h3", undefined, `${question.questionId} · ${question.kind}`));
-    card.append(domElement(documentRef, "p", "question-statement", question.statement));
+    card.append(writeMath(domElement(documentRef, "p", "question-statement"), question.statement, documentRef));
     if (Array.isArray(question.options) && question.options.length > 0) {
       const list = domElement(documentRef, "ol", "question-options");
       question.options.forEach((option, index) => {
         const letter = questionLetter(question.kind, index);
-        list.append(domElement(documentRef, "li", undefined, `${letter}) ${option}`));
+        list.append(writeMath(domElement(documentRef, "li"), `${letter}) ${option}`, documentRef));
       });
       card.append(list);
     }

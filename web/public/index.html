@@ -48,10 +48,14 @@
       // Static assets need the same session token as the page (S-110).
       const token = new URL(window.location.href).searchParams.get("t") ?? "";
       const suffix = token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
-      const stylesheet = document.createElement("link");
-      stylesheet.rel = "stylesheet";
-      stylesheet.href = `./app.css${suffix}`;
-      document.head.append(stylesheet);
+      // S-143: KaTeX ships the stylesheet for its vendored fonts; both live
+      // behind the same token as every other static file.
+      for (const href of ["./app.css", "./vendor/katex/katex.min.css"]) {
+        const stylesheet = document.createElement("link");
+        stylesheet.rel = "stylesheet";
+        stylesheet.href = `${href}${suffix}`;
+        document.head.append(stylesheet);
+      }
       await import(`./app.js${suffix}`).catch((error) => {
         document.getElementById("connection").textContent = `falha ao carregar a página: ${String(error)}`;
       });

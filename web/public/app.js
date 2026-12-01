@@ -15,6 +15,7 @@ const SESSION_TOKEN = typeof window === "undefined" ? "" : (new URL(window.locat
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 
 const shell = await import(`./shell.js${MODULE_SUFFIX}`);
+const math = await import(`./math.js${MODULE_SUFFIX}`);
 const estudar = await import(`./areas/estudar.js${MODULE_SUFFIX}`);
 const biblioteca = await import(`./areas/biblioteca.js${MODULE_SUFFIX}`);
 const aprofundar = await import(`./areas/aprofundar.js${MODULE_SUFFIX}`);
@@ -110,6 +111,20 @@ function element(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/**
+ * S-143 — every prose block the tutor wrote goes through KaTeX. Markdown has
+ * already decided the structure, so this only rewrites the text of paragraphs
+ * and list items; code blocks keep their literal `$`.
+ */
+function renderMathBlocks(root) {
+  for (const node of root.querySelectorAll("p, li")) {
+    if (node.closest("pre") !== null) continue;
+    const text = node.textContent;
+    if (typeof text !== "string" || !text.includes("$")) continue;
+    node.replaceChildren(math.renderMath(text, document));
+  }
 }
 
 function appendActions(container, actions, onCommand) {
@@ -286,6 +301,7 @@ function boot() {
     }
     for (let index = renderedMessages; index < state.messages.length; index += 1) {
       const rendered = renderMessage(state.messages[index], document);
+      renderMathBlocks(rendered.body);
       conversation.append(rendered.element);
       lastElement = rendered.element;
       lastBody = rendered.body;
@@ -295,6 +311,7 @@ function boot() {
     const last = state.messages[state.messages.length - 1];
     if (last !== undefined && lastBody !== null && lastElement !== null) {
       renderMessageBody(lastBody, last, document);
+      renderMathBlocks(lastBody);
       lastElement.classList.toggle("streaming", last.streaming);
     }
     conversation.scrollTop = conversation.scrollHeight;
