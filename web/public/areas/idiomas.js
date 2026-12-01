@@ -383,12 +383,43 @@ export function render(body, documentRef = globalThis.document) {
     void sendCommand(doc, token, command).then(() => reload());
   };
 
+  const showPortugues = async (sourceId) => {
+    const path =
+      sourceId === undefined
+        ? "/api/view/idiomas.portugues"
+        : `/api/view/idiomas.portugues?source=${encodeURIComponent(sourceId)}`;
+    const view = await requestJson(doc, token, withToken(path, token));
+    renderPortugues(
+      view,
+      body,
+      {
+        onCommand,
+        onSwitch: (next) => {
+          void showPortugues(next).catch((error) => {
+            body.replaceChildren(element(doc, "p", "toast error", `falha ao trocar de texto: ${String(error)}`));
+          });
+        },
+      },
+      doc,
+    );
+  };
+
   const reload = async () => {
     try {
       if (tab === "escuta") {
         const escuta = await requestJson(doc, token, withToken("/api/view/idiomas.escuta", token));
         renderEscuta(escuta, body, { onCommand, player }, doc);
         return;
+      }
+      if (tab === "textos") {
+        // The Portuguese text screen is served when the area is offered; until
+        // then the tab keeps the general Idiomas payload instead of an error.
+        try {
+          await showPortugues();
+          return;
+        } catch {
+          // fall through to the general view
+        }
       }
       const idiomas = await requestJson(doc, token, withToken("/api/view/idiomas", token));
       renderIdiomas(idiomas, body, onCommand, doc);
@@ -398,5 +429,168 @@ export function render(body, documentRef = globalThis.document) {
   };
 
   void reload();
+  return body;
+}
+
+/** S-159 — "Textos": interpretation with the text closed, and the weekly writing. */
+export const PORTUGUES_SPEC = "S-159";
+
+function paragraphList(documentRef, paragraphs) {
+  const list = element(documentRef, "ol", "portugues-paragraphs");
+  for (const paragraph of paragraphs) {
+    const item = element(documentRef, "li", "portugues-paragraph");
+    item.append(
+      element(documentRef, "span", "portugues-locator", `${paragraph.ord}.`),
+      element(documentRef, "span", "portugues-paragraph-text", paragraph.text),
+    );
+    list.append(item);
+  }
+  return list;
+}
+
+/**
+ * Draws one Portuguese text. While the text is open the page shows the numbered
+ * paragraphs and the two actions; "Fechar o texto e responder" hides the text and
+ * shows the first question, one at a time, and the answers leave as one numbered
+ * production (the format the pack parses). The text never comes back inside the
+ * page: only a closed source would be shown again.
+ */
+export function renderPortugues(view, body, handlers = {}, documentRef = globalThis.document) {
+  body.replaceChildren();
+  const onCommand = typeof handlers.onCommand === "function" ? handlers.onCommand : () => {};
+  const onSwitch = typeof handlers.onSwitch === "function" ? handlers.onSwitch : () => {};
+  const questions = Array.isArray(view.questions) ? view.questions : [];
+  const others = Array.isArray(view.others) ? view.others : [];
+  const answers = [];
+  let closed = view.closed === true;
+  let index = 0;
+
+  const section = element(documentRef, "section", "portugues-text-section");
+  const heading = element(documentRef, "div", "portugues-heading");
+  heading.append(
+    sectionTitle(documentRef, "Interpretação · texto de opinião"),
+    element(
+      documentRef,
+      "span",
+      "area-note",
+      `${view.text.title} · ${view.text.paragraphCount} parágrafos · ${view.text.wordCount} palavras · fecha quando você começar a responder`,
+    ),
+  );
+
+  const textBox = element(documentRef, "div", "portugues-body");
+  textBox.append(paragraphList(documentRef, view.text.paragraphs ?? []));
+
+  const controls = element(documentRef, "div", "portugues-controls");
+  const closeButton = button(documentRef, "Fechar o texto e responder", () => {
+    closed = true;
+    paint();
+  });
+  const swapButton = button(documentRef, "Trocar por outro texto", () => {
+    const next = others[0];
+    if (next !== undefined) onSwitch(next.sourceId);
+  });
+  controls.append(closeButton, swapButton);
+
+  section.append(
+    heading,
+    textBox,
+    controls,
+    element(
+      documentRef,
+      "p",
+      "area-note",
+      "Depois: 4 perguntas de interpretação e uma de leitura crítica (qual é a tese e qual argumento é mais fraco).",
+    ),
+  );
+
+  const questionsSection = element(documentRef, "section", "portugues-questions");
+
+  const paintQuestion = () => {
+    questionsSection.replaceChildren();
+    const question = questions[index];
+    if (question === undefined) return;
+    const critical = question.role === "critical";
+    questionsSection.append(
+      element(
+        documentRef,
+        "p",
+        "area-note",
+        `Pergunta ${question.position} de ${questions.length}${critical ? " · leitura crítica" : ""}`,
+      ),
+      element(documentRef, "p", "portugues-question-prompt", question.prompt),
+    );
+    if (Array.isArray(question.options) && question.options.length > 0) {
+      const options = element(documentRef, "ol", "portugues-options");
+      for (const option of question.options) options.append(element(documentRef, "li", undefined, option));
+      questionsSection.append(options);
+    }
+    const answer = element(documentRef, "input", "portugues-answer");
+    answer.type = "text";
+    answer.value = answers[index] ?? "";
+    answer.setAttribute("aria-label", "Resposta");
+    questionsSection.append(answer);
+    const last = index === questions.length - 1;
+    questionsSection.append(
+      button(documentRef, last ? "Responder" : "Próxima pergunta", () => {
+        answers[index] = typeof answer.value === "string" ? answer.value.trim() : "";
+        if (!last) {
+          index += 1;
+          paintQuestion();
+          return;
+        }
+        const written = answers.map((value, position) => `${position + 1}. ${value ?? ""}`).join("\n");
+        onCommand(written);
+      }),
+    );
+    questionsSection.append(
+      element(
+        documentRef,
+        "p",
+        "area-note",
+        "As respostas vão juntas, com o texto fechado; ele só volta depois da correção.",
+      ),
+    );
+  };
+
+  const paint = () => {
+    textBox.hidden = closed;
+    closeButton.hidden = closed;
+    questionsSection.hidden = !closed;
+    if (closed) paintQuestion();
+  };
+
+  const writingSection = element(documentRef, "section", "portugues-writing");
+  const writing = view.writing ?? null;
+  if (writing !== null) {
+    writingSection.append(
+      sectionTitle(documentRef, "Escrita da semana"),
+      element(
+        documentRef,
+        "p",
+        "area-note",
+        `até ${writing.maxLines} linhas · rubrica ${writing.rubricId} (${writing.source === "edital" ? "do edital" : "do pack"})`,
+      ),
+    );
+    if (Array.isArray(writing.criteria) && writing.criteria.length > 0) {
+      const criteria = element(documentRef, "ul", "portugues-criteria");
+      for (const criterion of writing.criteria) {
+        criteria.append(element(documentRef, "li", undefined, criterion.title));
+      }
+      writingSection.append(criteria);
+    }
+    const essay = element(documentRef, "textarea", "portugues-essay");
+    essay.setAttribute("aria-label", "Texto da semana");
+    writingSection.append(essay);
+    writingSection.append(
+      button(documentRef, "Enviar a redação", () => {
+        const written = typeof essay.value === "string" ? essay.value.trim() : "";
+        if (written !== "") onCommand(written);
+      }),
+    );
+    writingSection.append(element(documentRef, "p", "area-note", writing.note ?? "nota formativa, não oficial"));
+  }
+
+  body.append(section, questionsSection, writingSection);
+  paint();
   return body;
 }

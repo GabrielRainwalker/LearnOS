@@ -13,8 +13,16 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { parseRubric, type Rubric } from "../../src/core/rubric.ts";
 import type { Target } from "../../src/core/types.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
+import {
+  type InterpretationParameters,
+  LANGUAGE_PT_ID,
+  readParameters,
+  WRITING_MAX_LINES,
+  writingOpinionRubric,
+} from "../../src/packs/language-pt/index.ts";
 import type { HarnessState, ViewAction } from "./index.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -542,4 +550,255 @@ export function idiomasEscuta(
 
 function normalize(text: string): string {
   return text.normalize("NFKC").replace(/\s+/gu, " ").trim();
+}
+
+// ---- S-159: Português — interpretação, leitura crítica e escrita ------------
+
+export const PORTUGUES_AREA = "idiomas.portugues";
+
+/** One numbered paragraph of the text, verbatim from the evidence store. */
+export interface PortuguesParagraph {
+  /** 1-based, the number the questions cite. */
+  ord: number;
+  locator: string;
+  text: string;
+}
+
+/** One question as the page shows it: prompt and options, never the key. */
+export interface PortuguesQuestionLine {
+  itemId: string;
+  /** 1-based position; the fifth is the critical-reading question. */
+  position: number;
+  role: "interpretation" | "critical";
+  prompt: string;
+  options?: string[];
+}
+
+/** The week's writing: which rubric applies and that the grade is formative. */
+export interface PortuguesWritingLine {
+  rubricId: string;
+  /** `edital` only when a confirmed concurso essay rule names the notice rubric. */
+  source: "edital" | "pack";
+  maxLines: number;
+  label: "formativa";
+  note: string;
+  criteria: { id: string; title: string }[];
+}
+
+export interface PortuguesTextLine {
+  sourceId: string;
+  title: string;
+  paragraphCount: number;
+  wordCount: number;
+  /** Null while the harness hides the text: the learner is answering. */
+  paragraphs: PortuguesParagraph[] | null;
+}
+
+/** S-159 — `idiomas.portugues`: the text, its five questions and the writing. */
+export interface IdiomasPortuguesView {
+  area: "idiomas.portugues";
+  text: PortuguesTextLine;
+  /** True while the text is a closed source: the page shows the questions only. */
+  closed: boolean;
+  questions: PortuguesQuestionLine[];
+  writing: PortuguesWritingLine;
+  /** The other approved texts, so "Trocar por outro texto" never invents one. */
+  others: { sourceId: string; title: string }[];
+  actions: ViewAction[];
+}
+
+/** Raised when the profile has no approved Portuguese text to show. */
+export class PortuguesUnavailableError extends Error {
+  readonly status = 409;
+
+  constructor(message = "nenhum texto aprovado na biblioteca") {
+    super(message);
+    this.name = "PortuguesUnavailableError";
+  }
+}
+
+function tableExists(db: DatabaseSync, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+}
+
+function sourceTitle(evidence: DatabaseSync, sourceId: string): string {
+  const row = evidence.prepare("SELECT title FROM sources WHERE source_id = ?").get(sourceId) as Row | undefined;
+  const title = row?.["title"];
+  return title === null || title === undefined || String(title).trim() === "" ? sourceId : String(title);
+}
+
+/** The source's blocks in reading order, numbered for the questions. */
+function paragraphLines(evidence: DatabaseSync, sourceId: string): PortuguesParagraph[] {
+  if (!tableExists(evidence, "evidence")) return [];
+  const rows = evidence
+    .prepare("SELECT locator, verbatim FROM evidence WHERE source_id = ? ORDER BY rowid")
+    .all(sourceId) as Row[];
+  return rows.map((row, index) => ({
+    ord: index + 1,
+    locator: String(row["locator"]),
+    text: String(row["verbatim"]),
+  }));
+}
+
+/** One reading item as the page shows it; `key_json` is never selected. */
+function questionLine(evidence: DatabaseSync, itemId: string): { prompt: string; options?: string[] } | null {
+  if (!tableExists(evidence, "reading_items")) return null;
+  const row = evidence
+    .prepare("SELECT prompt, options_json FROM reading_items WHERE item_id = ? AND status = 'active'")
+    .get(itemId) as Row | undefined;
+  if (row === undefined) return null;
+  const raw = row["options_json"];
+  if (raw === null || raw === undefined) return { prompt: String(row["prompt"]) };
+  try {
+    const options = JSON.parse(String(raw)) as unknown;
+    return Array.isArray(options)
+      ? {
+          prompt: String(row["prompt"]),
+          options: options.filter((option): option is string => typeof option === "string"),
+        }
+      : { prompt: String(row["prompt"]) };
+  } catch {
+    return { prompt: String(row["prompt"]) };
+  }
+}
+
+/** The catalog targets of approved texts: one `language.pt` interpretation each. */
+function interpretationTargets(catalog: CatalogSet): Target[] {
+  return catalog.targets.filter(
+    (target) => target.domainId === LANGUAGE_PT_ID && target.publicParameters["kind"] === "interpretation",
+  );
+}
+
+function interpretationParameters(target: Target): InterpretationParameters {
+  const parameters = readParameters(target.publicParameters);
+  if (parameters.kind !== "interpretation") {
+    throw new PortuguesUnavailableError("o alvo de português não declara um texto de interpretação");
+  }
+  return parameters;
+}
+
+/**
+ * The edital's rubric, only for a concurso whose essay rule the learner
+ * confirmed (S-152) and that carries an official rubric (S-105). A draft rule or
+ * a notice without a rubric never selects one.
+ */
+function editalEssayRubric(evidence: DatabaseSync): Rubric | null {
+  if (!tableExists(evidence, "exam_rules") || !tableExists(evidence, "rubrics")) return null;
+  const rules = evidence
+    .prepare(
+      "SELECT value_json FROM exam_rules WHERE rule_key = 'kinds' AND status = 'confirmed' AND origin_kind = 'edital'",
+    )
+    .all() as Row[];
+  const hasEssay = rules.some((row) => {
+    try {
+      const value = JSON.parse(String(row["value_json"])) as unknown;
+      return Array.isArray(value) && value.includes("discursive");
+    } catch {
+      return false;
+    }
+  });
+  if (!hasEssay) return null;
+
+  const row = evidence
+    .prepare("SELECT payload_json FROM rubrics WHERE official = 1 ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get() as Row | undefined;
+  if (row === undefined) return null;
+  try {
+    return parseRubric(JSON.parse(String(row["payload_json"])) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+function writingLine(evidence: DatabaseSync): PortuguesWritingLine {
+  const edital = editalEssayRubric(evidence);
+  const choice =
+    edital === null
+      ? { rubric: writingOpinionRubric(), source: "pack" as const }
+      : { rubric: edital, source: "edital" as const };
+  return {
+    rubricId: choice.rubric.rubricId,
+    source: choice.source,
+    maxLines: WRITING_MAX_LINES,
+    label: "formativa",
+    note: "nota formativa, não oficial",
+    criteria: choice.rubric.criteria.map((criterion) => ({ id: criterion.id, title: criterion.title })),
+  };
+}
+
+/**
+ * `idiomas.portugues` — one approved text with numbered paragraphs, its four
+ * interpretation questions plus the critical-reading one, and the week's
+ * writing. The payload never carries a key, and the paragraphs disappear while
+ * the harness keeps the text closed. `id` picks the text (a source id or a
+ * target id); without it the first approved text is shown.
+ */
+export function idiomasPortugues(
+  _learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+  harness: HarnessState,
+  id?: string,
+): IdiomasPortuguesView {
+  if (evidence === null) throw new PortuguesUnavailableError();
+  const targets = interpretationTargets(catalog);
+  if (targets.length === 0) throw new PortuguesUnavailableError();
+
+  const current =
+    id === undefined
+      ? targets[0]
+      : (targets.find((target) => target.publicParameters["sourceId"] === id) ??
+        targets.find((target) => target.targetId === id) ??
+        targets[0]);
+  if (current === undefined) throw new PortuguesUnavailableError();
+
+  const parameters = interpretationParameters(current);
+  const sourceId = parameters.sourceId;
+  const paragraphs = paragraphLines(evidence, sourceId);
+  const closed = harness.sessionId !== null && (harness.phase === null || OPEN_PRODUCTION_PHASES.has(harness.phase));
+
+  const questions: PortuguesQuestionLine[] = [
+    ...parameters.itemIds.map((itemId, index) => portuguesQuestion(evidence, itemId, index + 1, "interpretation")),
+    portuguesQuestion(evidence, parameters.criticalItemId, parameters.itemIds.length + 1, "critical"),
+  ];
+
+  const others = targets
+    .filter((target) => target !== current)
+    .map((target) => {
+      const other = interpretationParameters(target);
+      return { sourceId: other.sourceId, title: sourceTitle(evidence, other.sourceId) };
+    });
+
+  return {
+    area: "idiomas.portugues",
+    text: {
+      sourceId,
+      title: sourceTitle(evidence, sourceId),
+      paragraphCount: paragraphs.length,
+      wordCount: paragraphs.reduce(
+        (total, paragraph) => total + paragraph.text.split(/\s+/u).filter(Boolean).length,
+        0,
+      ),
+      paragraphs: closed ? null : paragraphs,
+    },
+    closed,
+    questions,
+    writing: writingLine(evidence),
+    others,
+    actions: [],
+  };
+}
+
+function portuguesQuestion(
+  evidence: DatabaseSync,
+  itemId: string,
+  position: number,
+  role: "interpretation" | "critical",
+): PortuguesQuestionLine {
+  const line = questionLine(evidence, itemId);
+  return line === null
+    ? { itemId, position, role, prompt: itemId }
+    : line.options === undefined
+      ? { itemId, position, role, prompt: line.prompt }
+      : { itemId, position, role, prompt: line.prompt, options: line.options };
 }
