@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Learning_OS — Estudo do capítulo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F3EC}
+a{color:#2F5D8A;text-decoration:none}a:hover{color:#1E4166}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #22262B; background: #F6F3EC">
+  <nav aria-label="Menu principal" style="flex: 0 0 232px; box-sizing: border-box; padding: 24px 16px; border-right: 1px solid #E2DCCF; display: flex; flex-direction: column; gap: 4px; background: #F1EDE3">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 20px">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2F5D8A" stroke-width="1.6" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5C4.7 20 4 19.3 4 18.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>
+      <span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Learning_OS</span>
+    </div>
+    <a href="Inicio.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Início</a>
+    <a href="Main.dc.html" aria-current="page" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; background: #E4ECF4; color: #1E4166; font-weight: 600">Estudar</a>
+    <a href="Biblioteca-Lista.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Biblioteca</a>
+    <a href="Aprofundar.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Aprofundar</a>
+    <a href="Concurso-Visao.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Concursos</a>
+    <a href="Idiomas.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Idiomas</a>
+    <a href="Percursos.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Percursos</a>
+    <a href="Revisoes.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Revisões <span style="font-size: 12px; background: #F3E2C4; color: #6B4510; padding: 2px 8px; border-radius: 10px">2</span></a>
+    <a href="Progresso.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Progresso</a>
+    <a href="Caderno.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Caderno</a>
+    <div style="flex: 1 1 auto"></div>
+    <a href="Config.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Configurações</a>
+    <div style="margin-top: 8px; padding: 12px; border: 1px solid #E2DCCF; border-radius: 10px; background: #FBF9F4; font-size: 13px; color: #5A5F66">Perfil <strong style="color: #22262B">LearnOS-enade</strong><br>Tutor: Kimi K3 · moonshot</div>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="padding: 22px 40px 14px; border-bottom: 1px solid #E2DCCF">
+      <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px">
+        <h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 26px; font-weight: 600">Capítulo 2 · [Capítulo 2]</h1>
+        <span style="font-size: 14px; color: #5A5F66">[Título do livro A] · reconhecer os conceitos</span>
+      </div>
+      <ol aria-label="Etapas" style="list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 22px"><li style="display: flex; align-items: center; gap: 8px"><span style="width: 26px; height: 26px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; background: #DCE8DF; color: #2D6A4F">1</span><span style="font-size: 14px; color: #3A3F45">Escolher capítulo</span></li><li style="display: flex; align-items: center; gap: 8px"><span style="width: 26px; height: 26px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; background: #DCE8DF; color: #2D6A4F">2</span><span style="font-size: 14px; color: #3A3F45">Ler a fonte</span></li><li style="display: flex; align-items: center; gap: 8px"><span style="width: 26px; height: 26px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; background: #DCE8DF; color: #2D6A4F">3</span><span style="font-size: 14px; color: #3A3F45">Fechar a fonte</span></li><li style="display: flex; align-items: center; gap: 8px"><span style="width: 26px; height: 26px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; background: #2F5D8A; color: #FFFFFF">4</span><span style="font-size: 14px; color: #1E4166; font-weight: 600">Responder</span></li></ol>
+    </header>
+    <section aria-label="Conversa" style="flex: 1 1 auto; padding: 26px 40px; display: flex; flex-direction: column; gap: 16px; max-width: 780px">
+      <div style="align-self: center; font-size: 13px; color: #6B4510; background: #F7EAD2; padding: 6px 14px; border-radius: 20px">Fonte fechada às 14:32 · páginas 39–81 lidas em 24 min</div>
+      <div style="align-self: flex-start; max-width: 640px; padding: 16px 20px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px; line-height: 1.6; font-family: 'Source Serif 4', Georgia, serif; font-size: 17px">Agora, sem olhar o livro: responda à primeira pergunta sobre o que você acabou de ler.</div>
+      <div style="align-self: stretch; padding: 20px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+        <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #5A5F66"><span>Pergunta 1 de 4 · reconhecer</span><span>trecho de origem: p. 52</span></div>
+        <p style="margin: 12px 0 16px; font-family: 'Source Serif 4', Georgia, serif; font-size: 18px; line-height: 1.55">[enunciado da pergunta gerada a partir do capítulo]</p>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <button type="button" style="display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border: 1px solid #D9D2C2; border-radius: 10px; background: #FFFFFF; color: #22262B"><span style="flex: 0 0 30px; height: 30px; border-radius: 15px; background: #F1EDE3; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">A</span><span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 16px">[alternativa A]</span></button>
+          <button type="button" style="display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border: 1px solid #D9D2C2; border-radius: 10px; background: #FFFFFF; color: #22262B"><span style="flex: 0 0 30px; height: 30px; border-radius: 15px; background: #F1EDE3; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">B</span><span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 16px">[alternativa B]</span></button>
+          <button type="button" style="display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border: 1px solid #D9D2C2; border-radius: 10px; background: #FFFFFF; color: #22262B"><span style="flex: 0 0 30px; height: 30px; border-radius: 15px; background: #F1EDE3; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">C</span><span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 16px">[alternativa C]</span></button>
+          <button type="button" style="display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border: 1px solid #D9D2C2; border-radius: 10px; background: #FFFFFF; color: #22262B"><span style="flex: 0 0 30px; height: 30px; border-radius: 15px; background: #F1EDE3; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">D</span><span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 16px">[alternativa D]</span></button>
+          <button type="button" style="display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border: 1px solid #D9D2C2; border-radius: 10px; background: #FFFFFF; color: #22262B"><span style="flex: 0 0 30px; height: 30px; border-radius: 15px; background: #F1EDE3; display: inline-flex; align-items: center; justify-content: center; font-weight: 600">E</span><span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 16px">[alternativa E]</span></button>
+        </div>
+      </div>
+    </section>
+    <form style="margin: 0 40px 28px; max-width: 780px; display: flex; gap: 10px; align-items: flex-end; padding: 10px; background: #FFFFFF; border: 1px solid #D9D2C2; border-radius: 14px">
+      <label for="msg2" style="position: absolute; left: -9999px">Mensagem</label>
+      <textarea id="msg2" rows="1" placeholder="Ou escreva: a letra, uma dúvida, ou / para comandos" style="flex: 1 1 auto; border: 0; resize: none; font: 16px Inter, sans-serif; color: #22262B; background: transparent; padding: 8px; outline: none"></textarea>
+      <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Enviar</button>
+    </form>
+  </main>
+  <aside aria-label="Estado do estudo" style="flex: 0 1 300px; box-sizing: border-box; padding: 24px; border-left: 1px solid #E2DCCF; background: #FBF9F4; display: flex; flex-direction: column; gap: 22px; font-size: 14px">
+    <div>
+      <div style="font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #6A6F76">Fase</div>
+      <div style="margin-top: 6px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Tentativa fechada</div>
+      <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap"><span style="padding: 3px 10px; border-radius: 12px; background: #F7EAD2; color: #6B4510">Fonte fechada</span><span style="padding: 3px 10px; border-radius: 12px; background: #EDE8DD; color: #3A3F45">Sem dica</span></div>
+    </div>
+    <div>
+      <div style="font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #6A6F76">Evidência do capítulo</div>
+      <ul style="list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+        <li style="display: flex; justify-content: space-between"><span>Reconhecer</span><span style="color: #2F5D8A; font-weight: 600">em andamento</span></li>
+        <li style="display: flex; justify-content: space-between"><span>Aplicar</span><span style="color: #6A6F76">depois</span></li>
+        <li style="display: flex; justify-content: space-between"><span>Relacionar</span><span style="color: #6A6F76">depois</span></li>
+        <li style="display: flex; justify-content: space-between"><span>Recuperação em outra sessão</span><span style="color: #6A6F76">agendada</span></li>
+      </ul>
+    </div>
+    <div style="padding: 12px 14px; border-radius: 10px; background: #EEF3F8; color: #1E4166; line-height: 1.5">A fonte só reabre depois das perguntas. Errou duas vezes? O tutor dá uma dica, nunca a resposta.</div>
+    <div>
+      <div style="font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #6A6F76">Orçamento</div>
+      <div style="margin-top: 8px">US$ 0,04 de 0,50 nesta sessão</div>
+      <div role="img" aria-label="8% do orçamento da sessão" style="margin-top: 8px; height: 8px; background: #E9E3D6; border-radius: 4px"><div style="width: 8%; height: 8px; background: #2F5D8A; border-radius: 4px"></div></div>
+    </div>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

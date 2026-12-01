@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Learning_OS — Configurações</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F3EC}
+a{color:#2F5D8A;text-decoration:none}a:hover{color:#1E4166}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 1800px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #22262B; background: #F6F3EC">
+  <nav aria-label="Menu principal" style="flex: 0 0 232px; box-sizing: border-box; padding: 24px 16px; border-right: 1px solid #E2DCCF; display: flex; flex-direction: column; gap: 4px; background: #F1EDE3">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 20px">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2F5D8A" stroke-width="1.6" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5C4.7 20 4 19.3 4 18.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>
+      <span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Learning_OS</span>
+    </div>
+    <a href="Inicio.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Início</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Estudar</a>
+    <a href="Biblioteca-Lista.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Biblioteca</a>
+    <a href="Aprofundar.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Aprofundar</a>
+    <a href="Concurso-Visao.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Concursos</a>
+    <a href="Idiomas.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Idiomas</a>
+    <a href="Percursos.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Percursos</a>
+    <a href="Revisoes.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Revisões <span style="font-size: 12px; background: #F3E2C4; color: #6B4510; padding: 2px 8px; border-radius: 10px">2</span></a>
+    <a href="Progresso.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Progresso</a>
+    <a href="Caderno.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Caderno</a>
+    <div style="flex: 1 1 auto"></div>
+    <a href="Config.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Configurações</a>
+    <div style="margin-top: 8px; padding: 12px; border: 1px solid #E2DCCF; border-radius: 10px; background: #FBF9F4; font-size: 13px; color: #5A5F66">Perfil <strong style="color: #22262B">LearnOS-enade</strong><br>Tutor: Kimi K3 · moonshot</div>
+  </nav>
+  <main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column">
+    <header style="padding: 22px 40px 18px; border-bottom: 1px solid #E2DCCF; display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px">
+      <h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 26px; font-weight: 600">Configurações</h1>
+      <span style="font-size: 14px; color: #5A5F66">tudo fica neste computador; as chaves vão para o arquivo do Pi e nunca voltam à tela</span>
+    </header>
+    <div style="display: flex; flex-wrap: wrap; gap: 28px; padding: 28px 40px">
+      <section aria-label="Modelo do tutor" style="flex: 1 1 460px; min-width: 0; padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+        <h2 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Modelo do tutor</h2>
+        <label for="busca" style="display: block; margin-top: 14px; font-size: 13px; color: #3A3F45">Buscar modelo</label>
+        <input id="busca" type="search" autocomplete="off" placeholder="nome do modelo ou provedor" style="margin-top: 6px; width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid #D9D2C2; border-radius: 10px; font: 15px Inter, sans-serif">
+        <ul style="list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+          <li><button type="button" aria-pressed="true" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 10px; border: 2px solid #2F5D8A; background: #EEF3F8; color: #22262B"><strong style="font-size: 15px">Kimi K3</strong><span style="font-size: 13px; color: #5A5F66">moonshot · openrouter</span><span style="margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #F1EDE3; font-size: 12px; color: #3A3F45">lê imagem</span></button></li>
+          <li><button type="button" aria-pressed="false" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 10px; border: 1px solid #E2DCCF; background: #FFFFFF; color: #22262B"><strong style="font-size: 15px">GPT-6.1 Sol</strong><span style="font-size: 13px; color: #5A5F66">openai</span><span style="margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #F1EDE3; font-size: 12px; color: #3A3F45">lê imagem</span></button></li>
+          <li><button type="button" aria-pressed="false" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 10px; border: 1px solid #E2DCCF; background: #FFFFFF; color: #22262B"><strong style="font-size: 15px">DeepSeek V4.1 Flash</strong><span style="font-size: 13px; color: #5A5F66">opencode-go</span><span style="margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #F1EDE3; font-size: 12px; color: #3A3F45">só texto</span></button></li>
+          <li><button type="button" aria-pressed="false" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; border-radius: 10px; border: 1px solid #E2DCCF; background: #FFFFFF; color: #22262B"><strong style="font-size: 15px">Claude Sonnet 5.5</strong><span style="font-size: 13px; color: #5A5F66">anthropic · openrouter</span><span style="margin-left: auto; padding: 2px 8px; border-radius: 10px; background: #F1EDE3; font-size: 12px; color: #3A3F45">lê imagem</span></button></li>
+        </ul>
+        <div style="margin-top: 16px; padding: 14px; border-radius: 10px; background: #FBF9F4; border: 1px solid #E2DCCF">
+          <label for="prov" style="display: block; font-size: 13px; color: #3A3F45">Kimi K3 está em 2 provedores. Usar por:</label>
+          <select id="prov" style="margin-top: 6px; width: 100%; min-height: 42px; padding: 0 10px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif; background: #FFFFFF"><option>moonshot (chave configurada)</option><option>openrouter (sem chave)</option></select>
+          <label style="margin-top: 12px; display: flex; align-items: center; gap: 10px; font-size: 14px"><input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #2F5D8A"> Usar como padrão também no terminal</label>
+          <button type="button" style="margin-top: 12px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Aplicar</button>
+        </div>
+        <p style="margin: 14px 0 0; font-size: 13px; color: #5A5F66">Não achou o modelo? Digite provedor/modelo na busca. Modelos sem chave aparecem quando o provedor está no seu models.json.</p>
+      </section>
+      <div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+        <section aria-label="Chaves de API" style="padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+          <h2 style="margin: 0 0 6px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Chaves de API</h2>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA">
+          <strong style="flex: 0 0 120px; font-size: 15px">moonshot</strong>
+          <span style="padding: 3px 10px; border-radius: 12px; background: #DCE8DF; color: #2D6A4F; font-size: 13px">configurada · …4417</span>
+          <label style="flex: 1 1 220px; display: block"><span style="position: absolute; left: -9999px">Chave de API de moonshot</span><input type="password" autocomplete="off" placeholder="colar a chave" style="width: 100%; box-sizing: border-box; min-height: 42px; padding: 0 12px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"></label>
+          <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Salvar</button>
+          <button type="button" style="min-height: 44px; padding: 0 16px; border: 1px solid #C9C1B0; border-radius: 10px; background: #FFFFFF; color: #22262B; font-weight: 500">Remover</button>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA">
+          <strong style="flex: 0 0 120px; font-size: 15px">openai</strong>
+          <span style="padding: 3px 10px; border-radius: 12px; background: #EDE8DD; color: #5A5F66; font-size: 13px">não configurada</span>
+          <label style="flex: 1 1 220px; display: block"><span style="position: absolute; left: -9999px">Chave de API de openai</span><input type="password" autocomplete="off" placeholder="colar a chave" style="width: 100%; box-sizing: border-box; min-height: 42px; padding: 0 12px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"></label>
+          <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Salvar</button>
+          
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA">
+          <strong style="flex: 0 0 120px; font-size: 15px">opencode-go</strong>
+          <span style="padding: 3px 10px; border-radius: 12px; background: #DCE8DF; color: #2D6A4F; font-size: 13px">configurada · …9a2c</span>
+          <label style="flex: 1 1 220px; display: block"><span style="position: absolute; left: -9999px">Chave de API de opencode-go</span><input type="password" autocomplete="off" placeholder="colar a chave" style="width: 100%; box-sizing: border-box; min-height: 42px; padding: 0 12px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"></label>
+          <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Salvar</button>
+          <button type="button" style="min-height: 44px; padding: 0 16px; border: 1px solid #C9C1B0; border-radius: 10px; background: #FFFFFF; color: #22262B; font-weight: 500">Remover</button>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA">
+          <strong style="flex: 0 0 120px; font-size: 15px">openrouter</strong>
+          <span style="padding: 3px 10px; border-radius: 12px; background: #EDE8DD; color: #5A5F66; font-size: 13px">não configurada</span>
+          <label style="flex: 1 1 220px; display: block"><span style="position: absolute; left: -9999px">Chave de API de openrouter</span><input type="password" autocomplete="off" placeholder="colar a chave" style="width: 100%; box-sizing: border-box; min-height: 42px; padding: 0 12px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"></label>
+          <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Salvar</button>
+          
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA">
+          <strong style="flex: 0 0 120px; font-size: 15px">anthropic</strong>
+          <span style="padding: 3px 10px; border-radius: 12px; background: #EDE8DD; color: #5A5F66; font-size: 13px">não configurada</span>
+          <label style="flex: 1 1 220px; display: block"><span style="position: absolute; left: -9999px">Chave de API de anthropic</span><input type="password" autocomplete="off" placeholder="colar a chave" style="width: 100%; box-sizing: border-box; min-height: 42px; padding: 0 12px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"></label>
+          <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Salvar</button>
+          
+        </div>
+        </section>
+        <section aria-label="Orçamento" style="padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+          <h2 style="margin: 0 0 6px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Orçamento</h2>
+          <p style="margin: 0 0 12px; font-size: 13px; color: #5A5F66">Quando o limite é atingido, o tutor para e avisa. Modelos sem preço cadastrado não podem ser limitados.</p>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px">
+            <label for="lim-sessao" style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #3A3F45">Limite por sessão (US$)<input id="lim-sessao" type="number" step="0.05" value="0.50" style="min-height: 42px; padding: 0 10px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"><span style="font-size: 12px; color: #5A5F66">padrão: 0,50</span></label>
+            <label for="lim-mes" style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #3A3F45">Limite por mês (US$)<input id="lim-mes" type="number" step="1" value="10" style="min-height: 42px; padding: 0 10px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"><span style="font-size: 12px; color: #5A5F66">padrão: 10,00</span></label>
+            <label for="lim-banco" style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #3A3F45">Montar banco de prova (US$)<input id="lim-banco" type="number" step="0.5" value="2" style="min-height: 42px; padding: 0 10px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"><span style="font-size: 12px; color: #5A5F66">padrão: 2,00</span></label>
+          </div>
+          <div style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+            <button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Salvar limites</button>
+            <button type="button" style="min-height: 44px; padding: 0 16px; border: 1px solid #C9C1B0; border-radius: 10px; background: #FFFFFF; color: #22262B; font-weight: 500">Restaurar padrão</button>
+            <span style="font-size: 13px; color: #5A5F66">gasto neste mês: US$ 3,40</span>
+          </div>
+        </section>
+        <section aria-label="Perfis" style="padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+          <h2 style="margin: 0 0 6px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Perfis</h2>
+          <p style="margin: 0 0 12px; font-size: 13px; color: #5A5F66">Cada perfil tem seu próprio progresso, revisões, bancos e fontes. Trocar de perfil reinicia o tutor.</p>
+          <ul style="list-style: none; margin: 0; padding: 0">
+            <li style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA"><strong style="flex: 1 1 200px; font-size: 15px">LearnOS-enade</strong><span style="padding: 3px 10px; border-radius: 12px; background: #DCE8DF; color: #2D6A4F; font-size: 13px">ativo</span></li>
+            <li style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #ECE6DA"><strong style="flex: 1 1 200px; font-size: 15px">default</strong><span style="font-size: 13px; color: #5A5F66">usado até 24/11</span><button type="button" style="min-height: 44px; padding: 0 16px; border: 1px solid #C9C1B0; border-radius: 10px; background: #FFFFFF; color: #22262B; font-weight: 500">Usar este</button></li>
+          </ul>
+          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end">
+            <label for="novo-perfil" style="flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #3A3F45">Novo perfil<input id="novo-perfil" type="text" placeholder="nome" style="min-height: 42px; padding: 0 10px; border: 1px solid #D9D2C2; border-radius: 8px; font: 15px Inter, sans-serif"></label>
+            <button type="button" style="min-height: 44px; padding: 0 16px; border: 1px solid #C9C1B0; border-radius: 10px; background: #FFFFFF; color: #22262B; font-weight: 500">Criar perfil</button>
+          </div>
+        </section>
+        <section aria-label="Opcionais" style="padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+          <h2 style="margin: 0 0 6px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Opcionais</h2>
+        <label style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #ECE6DA; cursor: pointer">
+          <span style="flex: 1 1 auto"><strong style="display: block; font-size: 15px; font-weight: 600">Fontes para concursos: a IA procura na web</strong><span style="font-size: 13px; color: #5A5F66">desligado, a IA só sugere títulos e você vai atrás · dá para trocar em cada tópico</span></span>
+          <input type="checkbox" role="switch" checked style="width: 44px; height: 24px; accent-color: #2F5D8A">
+        </label>
+        <label style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #ECE6DA; cursor: pointer">
+          <span style="flex: 1 1 auto"><strong style="display: block; font-size: 15px; font-weight: 600">Digitalização (scanner)</strong><span style="font-size: 13px; color: #5A5F66">usa o NAPS2 instalado no PC</span></span>
+          <input type="checkbox" role="switch" checked style="width: 44px; height: 24px; accent-color: #2F5D8A">
+        </label>
+        <label style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #ECE6DA; cursor: pointer">
+          <span style="flex: 1 1 auto"><strong style="display: block; font-size: 15px; font-weight: 600">Roteamento por fase</strong><span style="font-size: 13px; color: #5A5F66">modelo diferente para orientar, corrigir e revisar</span></span>
+          <input type="checkbox" role="switch"  style="width: 44px; height: 24px; accent-color: #2F5D8A">
+        </label>
+        <label style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #ECE6DA; cursor: pointer">
+          <span style="flex: 1 1 auto"><strong style="display: block; font-size: 15px; font-weight: 600">Aviso de limite mensal</strong><span style="font-size: 13px; color: #5A5F66">avisa ao passar de 80% do orçamento do mês</span></span>
+          <input type="checkbox" role="switch" checked style="width: 44px; height: 24px; accent-color: #2F5D8A">
+        </label>
+        <label style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid #ECE6DA; cursor: pointer">
+          <span style="flex: 1 1 auto"><strong style="display: block; font-size: 15px; font-weight: 600">Lembrete de agenda</strong><span style="font-size: 13px; color: #5A5F66">sugere exportar revisões para o calendário</span></span>
+          <input type="checkbox" role="switch"  style="width: 44px; height: 24px; accent-color: #2F5D8A">
+        </label>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

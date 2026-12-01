@@ -1,0 +1,265 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-24T22:05:00Z"
+ },
+ "title": "Learning_OS — UI web (redesenho)",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Estudo — 3 colunas, fórmula renderizada e vídeo opcional",
+   "expand": "fill"
+  },
+  "Biblioteca.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Fonte aberta — PDF lado a lado",
+   "expand": "fill"
+  },
+  "Config.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 2600,
+   "title": "Configurações — modelo, chaves, orçamento, perfis, rotina, backups, aparência",
+   "expand": "fill"
+  },
+  "Biblioteca-Lista.dc.html": {
+   "x": 0,
+   "y": 1820,
+   "w": 1440,
+   "h": 900,
+   "title": "Biblioteca — livros e capítulos",
+   "expand": "fill"
+  },
+  "Capitulos.dc.html": {
+   "x": 1520,
+   "y": 1820,
+   "w": 1440,
+   "h": 900,
+   "title": "Dividir em capítulos — IA ou à mão",
+   "expand": "fill"
+  },
+  "Estudo-Capitulo.dc.html": {
+   "x": 3040,
+   "y": 1820,
+   "w": 1440,
+   "h": 900,
+   "title": "Estudo do capítulo — fonte fechada, primeira pergunta",
+   "expand": "fill"
+  },
+  "Provas.dc.html": {
+   "x": 0,
+   "y": 2840,
+   "w": 1440,
+   "h": 900,
+   "title": "Concurso — provas: bancos e novo simulado ou treino diagnóstico",
+   "expand": "fill"
+  },
+  "Simulado.dc.html": {
+   "x": 1520,
+   "y": 2840,
+   "w": 1440,
+   "h": 900,
+   "title": "Simulado em modo foco — sem menu, relógio ao vivo, teclas A–E",
+   "expand": "fill"
+  },
+  "Progresso.dc.html": {
+   "x": 3040,
+   "y": 2840,
+   "w": 1440,
+   "h": 1100,
+   "title": "Progresso — Tudo (seções expansíveis)",
+   "expand": "fill"
+  },
+  "Revisoes.dc.html": {
+   "x": 0,
+   "y": 3860,
+   "w": 1440,
+   "h": 1100,
+   "title": "Revisões — estudo e concursos (com botão)",
+   "expand": "fill"
+  },
+  "Percursos.dc.html": {
+   "x": 1520,
+   "y": 3860,
+   "w": 1440,
+   "h": 900,
+   "title": "Percursos — ordem de estudo",
+   "expand": "fill"
+  },
+  "Concurso-Visao.dc.html": {
+   "x": 0,
+   "y": 5380,
+   "w": 1440,
+   "h": 900,
+   "title": "Concurso — visão geral e regras da prova com origem",
+   "expand": "fill"
+  },
+  "Concurso-Estudar.dc.html": {
+   "x": 1520,
+   "y": 5380,
+   "w": 1440,
+   "h": 900,
+   "title": "Concurso — estudar pelo edital (tópicos e fontes)",
+   "expand": "fill"
+  },
+  "Concurso-Progresso.dc.html": {
+   "x": 3040,
+   "y": 5380,
+   "w": 1440,
+   "h": 900,
+   "title": "Concurso — progresso separado",
+   "expand": "fill"
+  },
+  "Progresso-Estudo.dc.html": {
+   "x": 4560,
+   "y": 2840,
+   "w": 1440,
+   "h": 900,
+   "title": "Progresso — Estudo (livros e capítulos)",
+   "expand": "fill"
+  },
+  "Idiomas.dc.html": {
+   "x": 4560,
+   "y": 3860,
+   "w": 1440,
+   "h": 900,
+   "title": "Idiomas — aba própria (sessão do dia)",
+   "expand": "fill"
+  },
+  "Aprofundar.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1100,
+   "title": "Aprofundar — síntese comparada (só o que você já domina)",
+   "expand": "fill"
+  },
+  "Inicio.dc.html": {
+   "x": 0,
+   "y": 6680,
+   "w": 1440,
+   "h": 900,
+   "title": "Início — plano de hoje e dia diferente",
+   "expand": "fill"
+  },
+  "Primeiro-Uso.dc.html": {
+   "x": 1520,
+   "y": 6680,
+   "w": 1440,
+   "h": 900,
+   "title": "Primeiro uso guiado — rotina",
+   "expand": "fill"
+  },
+  "Investigacao.dc.html": {
+   "x": 3040,
+   "y": 6680,
+   "w": 1440,
+   "h": 900,
+   "title": "Estudar — investigar",
+   "expand": "fill"
+  },
+  "Caderno.dc.html": {
+   "x": 4560,
+   "y": 6680,
+   "w": 1440,
+   "h": 900,
+   "title": "Caderno pessoal",
+   "expand": "fill"
+  },
+  "Mapa.dc.html": {
+   "x": 0,
+   "y": 7700,
+   "w": 1440,
+   "h": 900,
+   "title": "Progresso — mapa de conceitos",
+   "expand": "fill"
+  },
+  "Idiomas-Escuta.dc.html": {
+   "x": 1520,
+   "y": 7700,
+   "w": 1440,
+   "h": 900,
+   "title": "Idiomas — escuta",
+   "expand": "fill"
+  },
+  "Idiomas-Portugues.dc.html": {
+   "x": 3040,
+   "y": 7700,
+   "w": 1440,
+   "h": 900,
+   "title": "Idiomas — português",
+   "expand": "fill"
+  },
+  "Estudo-Fim.dc.html": {
+   "x": 4560,
+   "y": 7700,
+   "w": 1440,
+   "h": 900,
+   "title": "Fim de atividade",
+   "expand": "fill"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Biblioteca.dc.html",
+  "Config.dc.html",
+  "Biblioteca-Lista.dc.html",
+  "Capitulos.dc.html",
+  "Estudo-Capitulo.dc.html",
+  "Provas.dc.html",
+  "Simulado.dc.html",
+  "Progresso.dc.html",
+  "Revisoes.dc.html",
+  "Percursos.dc.html",
+  "Concurso-Visao.dc.html",
+  "Concurso-Estudar.dc.html",
+  "Concurso-Progresso.dc.html",
+  "Progresso-Estudo.dc.html",
+  "Idiomas.dc.html",
+  "Aprofundar.dc.html",
+  "Inicio.dc.html",
+  "Primeiro-Uso.dc.html",
+  "Investigacao.dc.html",
+  "Caderno.dc.html",
+  "Mapa.dc.html",
+  "Idiomas-Escuta.dc.html",
+  "Idiomas-Portugues.dc.html",
+  "Estudo-Fim.dc.html"
+ ],
+ "notes": {
+  "v32": {
+   "x": 0,
+   "y": 1540,
+   "text": "V3.2 — livro por capítulos, provas e progresso",
+   "kind": "title1",
+   "maxW": 2960
+  },
+  "conc": {
+   "x": 0,
+   "y": 5100,
+   "text": "Concursos — área separada do estudo comum",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "nov": {
+   "x": 0,
+   "y": 6400,
+   "text": "V3.2 — novidades: início, rotina, caderno, mapa, idiomas",
+   "kind": "title1",
+   "maxW": 6000
+  }
+ },
+ "designSystems": []
+}

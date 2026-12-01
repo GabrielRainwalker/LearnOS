@@ -135,6 +135,26 @@
 | S-139 | `/library items <fonte> --chapter n`: generate validated reading items and chapter targets | pending | S-138 | true |
 | S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | pending | S-139 | true |
 | S-141 | The terminal simulation clock ticks every second and warns at 15 and 5 minutes | pending | — | true |
+| S-142 | Web shell V3.2: the new side menu, three-column layout, design tokens and dark mode | pending | S-140 | true |
+| S-143 | Formulas rendered with KaTeX in the chat, the source viewer and the exam | pending | S-142 | false |
+| S-144 | Estudar area: three-column study screen and the Capítulos, Revisar and Investigar sub-tabs | pending | S-143 | true |
+| S-145 | End-of-activity screen: what was gained, what is scheduled, what to redo | pending | S-144 | true |
+| S-146 | Biblioteca: books with chapters, chapter split screen, discipline filter and library gaps | pending | S-142 | true |
+| S-147 | Início: today's plan, "Hoje é diferente" and `/hoje` | pending | S-142 | true |
+| S-148 | Configurações V3.2: Rotina, Dados e backups, Aparência, budget with restore default, Perfis | pending | S-147 | true |
+| S-149 | Primeiro uso guiado: model and key, routine, first source, first chapter | pending | S-148 | true |
+| S-150 | Caderno: the learner's notebook in the web, closed together with the source | pending | S-144 | true |
+| S-151 | Progresso sub-tabs (Tudo, Estudo, Concursos, Provas, Mapa), and the discipline filter in Percursos and Revisões | pending | S-146 | true |
+| S-152 | Exam rules with origin: question types, option counts, penalties, weights and eliminatory minimums | pending | S-138 | true |
+| S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | pending | S-154, S-151 | true |
+| S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | pending | S-152 | true |
+| S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | pending | S-152 | true |
+| S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | pending | S-155, S-153 | true |
+| S-157 | Video on demand: an optional short video after an attempt, recorded as exposure | pending | S-155, S-154, S-148, S-145 | true |
+| S-158 | Idiomas area: languages, today's session, vocabulary, and Escuta with a hidden transcript | pending | S-155, S-142 | true |
+| S-159 | Português: interpretation of real texts, critical reading and weekly writing by rubric | pending | S-158 | true |
+| S-160 | Aprofundar: comparative synthesis for mastered subjects, with books and papers | pending | S-155, S-151 | true |
+| S-161 | UAT V3.2 in `uat:auto` and human item H13 | pending | S-141, S-145, S-149, S-150, S-156, S-157, S-159, S-160 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -161,3 +181,5 @@ V2.4, V2.5 and trilha W (2026-11-22, `docs/plans/learning-os-v2.4-v2.5-w.md`): S
 V3.1 (2026-11-29, `docs/plans/learning-os-v3.1.md`): S-119…S-136, from the ENADE week. Lanes: simulations (S-119→S-122), banks (S-123→S-125), builder (S-126→S-129), models/keys (S-130→S-132), screens (S-133→S-134), then S-136 and the UAT S-135. Reserved migrations: learner 0015 = S-119; evidence 0008 = S-124, 0009 = S-125, 0010 = S-127, 0011 = S-136. ADR-014 (stimulus figures) and ADR-015 (keys in Pi's auth.json). Human merge: S-130, S-131, S-136, S-135. Wave 0 (S-119, S-123, S-130) shares no file.
 
 V3.2 wave A (2026-11-30, `docs/plans/learning-os-v3.2.md`): S-137→S-138→S-139→S-140, the backend for studying a real book by chapter (ADR-016). Reserved migrations: evidence 0012 = S-137, 0013 = S-138. Wave B (redesigned web screens) is written after Gabriel approves the design canvas.
+
+V3.2 wave B (2026-11-30, Gabriel approved the canvas; design copied to `docs/design/v3.2/`, ADR-017): S-142…S-161. S-142 goes first and splits `web/public/app.js` into `web/public/areas/*.js` and `web/views.ts` into `web/views/*.ts`, so screen specs stop colliding (as S-117 did for registrations). Lanes: study (S-143→S-144→S-145, S-150), library and progress (S-146→S-151), home and config (S-147→S-148→S-149), exams (S-152→S-154→S-153→S-156), outside material (S-155 → S-157, S-158→S-159, S-160), then the UAT S-161. Reserved migrations: evidence 0014 = S-152, 0015 = S-155, 0016 = S-158; learner 0016 = S-154, 0017 = S-157. Human merge: S-143 (adds `katex` to package.json) and S-161.
