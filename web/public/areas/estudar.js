@@ -375,3 +375,278 @@ function roleLabel(role) {
 
   return role;
 }
+
+/* — S-144: the Estudar screen — */
+
+/** The three sub-tabs, in the canvas order; Investigar is conditional. */
+export const STUDY_TABS = [
+  { id: "capitulos", label: "Capítulos" },
+  { id: "revisar", label: "Revisar" },
+  { id: "investigar", label: "Investigar" },
+];
+
+export const INVESTIGATION_STAGE_LABELS = {
+  formulate: "formular a pergunta",
+  first_solution: "primeira solução",
+  critique: "crítica",
+  revision: "revisão",
+  evaluation: "avaliação",
+  closed: "encerrada",
+};
+
+export const INVESTIGATION_OUTCOME_LABELS = {
+  sustentada: "sustentada",
+  promissora: "promissora, mas incompleta",
+  refutada: "refutada por erro demonstrável",
+  inconclusiva: "inconclusiva",
+};
+
+/** The existing source route; app.js adds the session token when it renders. */
+export function sourcePageUrl(sourceId, page) {
+  return `/api/source/${encodeURIComponent(sourceId)}/page/${page}.png`;
+}
+
+/**
+ * The pages the source column may draw: the chapter's range while the harness
+ * says the source is visible, and nothing at all while it is hidden. Pure, so
+ * the screen and the test agree on what "emptied" means.
+ */
+export function sourcePages(view) {
+  if (view === null || typeof view !== "object" || view.sourceVisible !== true) return [];
+  const source = view.source;
+  const chapter = view.chapter;
+  if (source === null || source === undefined || chapter === null || chapter === undefined) return [];
+  const start = Number(chapter.startPage);
+  const end = Number(chapter.endPage);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return [];
+
+  const pages = [];
+  for (let page = start; page <= end; page += 1) pages.push(page);
+  return pages;
+}
+
+/** Paints the Capítulos / Revisar / Investigar bar; Investigar starts hidden. */
+export function renderStudyTabs(container, activeTab, investigarUnlocked, documentRef, onSelect) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  for (const tab of STUDY_TABS) {
+    if (tab.id === "investigar" && investigarUnlocked !== true) continue;
+    const button = domElement(doc, "button", `study-tab${tab.id === activeTab ? " active" : ""}`, tab.label);
+    button.type = "button";
+    if (tab.id === activeTab) button.setAttribute("aria-current", "page");
+    button.addEventListener("click", () => {
+      if (typeof onSelect === "function") onSelect(tab.id);
+    });
+    container.append(button);
+  }
+}
+
+/** The books in progress and their chapters; one button per chapter. */
+export function renderCapitulos(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const sources = view !== null && typeof view === "object" && Array.isArray(view.sources) ? view.sources : [];
+  if (sources.length === 0) {
+    container.append(domElement(doc, "p", "area-note", "nenhum capítulo cadastrado."));
+    return;
+  }
+
+  for (const source of sources) {
+    const section = domElement(doc, "section", "estudar-book");
+    section.append(domElement(doc, "h3", "estudar-book-title", source.title ?? source.sourceId));
+    const list = domElement(doc, "ul", "estudar-chapters");
+    const chapters = Array.isArray(source.chapters) ? source.chapters : [];
+    for (const chapter of chapters) {
+      const item = domElement(doc, "li", "estudar-chapter");
+      const line = `Capítulo ${chapter.ord} · ${chapter.title} · pp. ${chapter.startPage}–${chapter.endPage} · ${chapter.met}/${chapter.targets} alvos`;
+      item.append(domElement(doc, "span", "estudar-chapter-line", line));
+      const button = domElement(doc, "button", "area-action", "Estudar");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        if (typeof onCommand === "function") onCommand(`/study ${source.sourceId} --chapter ${chapter.ord}`);
+      });
+      item.append(button);
+      list.append(item);
+    }
+    section.append(list);
+    container.append(section);
+  }
+}
+
+/** The Revisar tab: due retrievals from the reviews payload. */
+export function renderRevisar(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const due = view !== null && typeof view === "object" && Array.isArray(view.due) ? view.due : [];
+  if (due.length === 0) {
+    container.append(domElement(doc, "p", "area-note", "nenhuma recuperação devida."));
+    return;
+  }
+
+  const list = domElement(doc, "ul", "target-list");
+  for (const entry of due) {
+    const item = domElement(doc, "li", "target");
+    item.append(domElement(doc, "span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
+    const actions = Array.isArray(entry.actions) ? [...entry.actions] : [];
+    if (!actions.some((action) => action !== null && typeof action === "object" && action.command === "/retrieve")) {
+      actions.push({ label: "recuperar", command: "/retrieve" });
+    }
+    const buttons = domElement(doc, "span", "target-actions");
+    appendActionButtons(buttons, actions, doc, onCommand);
+    item.append(buttons);
+    list.append(item);
+  }
+  container.append(list);
+}
+
+/**
+ * The Investigar tab. It shows the question, the stage and the four possible
+ * assessment states, marking the active one. It never receives an expected
+ * solution: that note lives in the Pi transcript, not in the learner store.
+ */
+export function renderInvestigar(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const section = domElement(doc, "section", "estudar-investigation");
+
+  if (view === null || typeof view !== "object") {
+    section.append(domElement(doc, "p", "area-note", "investigação indisponível."));
+    container.append(section);
+    return;
+  }
+
+  if (view.unlocked !== true) {
+    section.append(domElement(doc, "p", "area-note", "a investigação abre quando a tentativa em andamento terminar."));
+  }
+
+  const active = view.active ?? null;
+  if (active === null) {
+    section.append(domElement(doc, "p", "area-note", "nenhuma investigação aberta."));
+  } else {
+    section.append(domElement(doc, "h3", "estudar-investigation-question", active.question));
+    const stage = INVESTIGATION_STAGE_LABELS[active.stage] ?? active.stage;
+    section.append(domElement(doc, "p", "estudar-investigation-stage", `fase: ${stage}`));
+    const assessment =
+      typeof active.assessment === "string"
+        ? (INVESTIGATION_OUTCOME_LABELS[active.assessment] ?? active.assessment)
+        : "ainda não avaliada";
+    section.append(domElement(doc, "p", "estudar-investigation-assessment", `avaliação: ${assessment}`));
+  }
+
+  const stages = Array.isArray(view.stages) ? view.stages : [];
+  if (stages.length > 0) {
+    section.append(domElement(doc, "h4", undefined, "Fluxo"));
+    const flow = domElement(doc, "ol", "estudar-investigation-stages");
+    for (const entry of stages) {
+      const label = INVESTIGATION_STAGE_LABELS[entry.phase] ?? entry.phase;
+      const state = entry.current === true ? " · em andamento" : entry.done === true ? " · feita" : "";
+      flow.append(domElement(doc, "li", undefined, `${label}${state}`));
+    }
+    section.append(flow);
+  }
+
+  const outcomes = Array.isArray(view.outcomes) ? view.outcomes : [];
+  if (outcomes.length > 0) {
+    section.append(domElement(doc, "h4", undefined, "Avaliação possível"));
+    const list = domElement(doc, "ul", "estudar-investigation-outcomes");
+    const chosen = active === null ? null : active.assessment;
+    for (const outcome of outcomes) {
+      const label = INVESTIGATION_OUTCOME_LABELS[outcome] ?? outcome;
+      list.append(domElement(doc, "li", outcome === chosen ? "current" : undefined, label));
+    }
+    section.append(list);
+  }
+
+  const actions = domElement(doc, "div", "area-actions");
+  appendActionButtons(actions, Array.isArray(view.actions) ? view.actions : [], doc, onCommand);
+  if (actions.children.length > 0) section.append(actions);
+
+  container.append(section);
+}
+
+/**
+ * The current item pinned above the chat while the attempt is closed. Only the
+ * prompt and the options reach the DOM; a key is never part of this view.
+ */
+export function renderPinnedItem(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const item = view !== null && typeof view === "object" ? view.item : null;
+  if (item === null || item === undefined) {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  const panel = domElement(doc, "section", "study-pinned");
+  panel.append(domElement(doc, "h3", "study-pinned-title", "Pergunta em aberto"));
+  panel.append(domElement(doc, "p", "study-pinned-prompt", item.prompt));
+
+  const options = Array.isArray(item.options) ? item.options : [];
+  if (options.length > 0) {
+    const list = domElement(doc, "ol", "study-pinned-options");
+    options.forEach((option, index) => {
+      const entry = domElement(doc, "li");
+      const button = domElement(doc, "button", "study-option", `${String.fromCharCode(65 + index)}) ${option}`);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        if (typeof onCommand === "function") onCommand(option);
+      });
+      entry.append(button);
+      list.append(entry);
+    });
+    panel.append(list);
+  }
+  container.append(panel);
+}
+
+/**
+ * The source column: the chapter's page images while `study.current` says the
+ * source is visible, "fonte fechada" and no image otherwise. Visibility is
+ * already enforced by the source route; this only honors the view.
+ */
+export function renderSourceColumn(view, container, documentRef, options) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  const pageUrl =
+    options !== null && options !== undefined && typeof options.pageUrl === "function"
+      ? options.pageUrl
+      : sourcePageUrl;
+  container.replaceChildren();
+
+  const host = domElement(doc, "div", "study-source-pages");
+  const pages = sourcePages(view);
+  if (pages.length === 0) {
+    host.hidden = true;
+    container.append(host);
+    container.append(domElement(doc, "p", "study-source-note", "fonte fechada"));
+    return;
+  }
+
+  host.hidden = false;
+  const sourceId = view.source.sourceId;
+  for (const page of pages) {
+    const image = doc.createElement("img");
+    image.className = "source-element";
+    image.src = pageUrl(sourceId, page);
+    image.alt = `página ${page} de ${sourceId}`;
+    image.loading = "eager";
+    host.append(image);
+  }
+  container.append(host);
+  const title = view.source.title ?? sourceId;
+  container.append(
+    domElement(doc, "p", "study-source-note", `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`),
+  );
+}
+
+function appendActionButtons(container, actions, documentRef, onCommand) {
+  for (const action of actions) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const button = domElement(documentRef, "button", "area-action", action.label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (typeof onCommand === "function") onCommand(action.command);
+    });
+    container.append(button);
+  }
+}

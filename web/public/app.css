@@ -972,6 +972,225 @@ body.focus-mode #context-column {
   max-width: 100%;
 }
 
+/* — S-144: the Estudar screen — source, conversation and context columns. — */
+.study-screen {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) var(--context-width);
+  min-height: 0;
+}
+
+.study-source-column,
+.study-conversation-column,
+.study-context-column {
+  min-width: 0;
+}
+
+.study-source-column {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding-right: var(--space-3);
+}
+
+.study-context-column {
+  border-left: 1px solid var(--border);
+  padding-left: var(--space-3);
+}
+
+.study-context-toggle {
+  display: none;
+}
+
+.study-tabs {
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.study-tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+  min-height: 2.75rem;
+  padding: 0 var(--space-4);
+}
+
+.study-tab:hover {
+  color: var(--text);
+}
+
+.study-tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.study-source-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.study-source-pages[hidden] {
+  display: none;
+}
+
+.study-source-note {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: var(--space-2) 0 0;
+}
+
+.study-pinned {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+
+.study-pinned-title {
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  margin: 0 0 var(--space-2);
+  text-transform: uppercase;
+}
+
+.study-pinned-prompt {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  line-height: 1.55;
+  margin: 0 0 var(--space-3);
+}
+
+.study-pinned-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.study-option {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  width: 100%;
+}
+
+.study-option:hover {
+  border-color: var(--accent);
+}
+
+.estudar-book {
+  border-top: 1px solid var(--border);
+  padding: var(--space-3) 0;
+}
+
+.estudar-book:first-of-type {
+  border-top: 0;
+}
+
+.estudar-book-title {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  margin: 0 0 var(--space-2);
+}
+
+.estudar-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.estudar-chapter {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+
+.estudar-chapter-line {
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.estudar-investigation {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+}
+
+.estudar-investigation-question {
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+  line-height: 1.5;
+  margin: 0 0 var(--space-2);
+}
+
+.estudar-investigation-stage,
+.estudar-investigation-assessment {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: var(--space-1) 0;
+}
+
+.estudar-investigation-stages,
+.estudar-investigation-outcomes {
+  margin: var(--space-2) 0 var(--space-3);
+  padding-left: var(--space-4);
+}
+
+.estudar-investigation-outcomes .current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .study-screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .study-source-column,
+  .study-context-column {
+    border-left: 0;
+    border-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .study-context-column {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-3);
+  }
+
+  .study-context-column.collapsed {
+    display: none;
+  }
+
+  .study-context-toggle {
+    display: inline-flex;
+  }
+}
+
 /* — Small screens: the columns stack, the menu becomes a strip. — */
 @media (max-width: 60rem) {
   body {
