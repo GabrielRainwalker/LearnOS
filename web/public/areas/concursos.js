@@ -38,7 +38,10 @@ export const FOCUS_CLASS = "focus-mode";
 
 // S-143 — statements and options carry LaTeX; KaTeX is vendored like every
 // other static file, so the import repeats the session token.
-const SESSION_TOKEN = typeof window === "undefined" ? "" : (new URL(window.location.href).searchParams.get("t") ?? "");
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 const math = await import(`../math.js${MODULE_SUFFIX}`);
 

@@ -14,15 +14,21 @@
  * fetches anything from the network.
  */
 
-const SESSION_TOKEN = typeof window === "undefined" ? "" : (new URL(window.location.href).searchParams.get("t") ?? "");
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
 const VENDOR_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 
 const KATEX_OPTIONS = { throwOnError: false, trust: false, strict: "ignore" };
 const ERROR_COLOR = "#cc0000";
 
+// A browser has a real `document`; the Node tests inject only `window.location`
+// (for hash routing), so they keep resolving the installed package.
+const HAS_DOM = typeof window !== "undefined" && typeof window.document?.createElement === "function";
+
 async function loadKatex() {
-  const module =
-    typeof window === "undefined" ? await import("katex") : await import(`/vendor/katex/katex.mjs${VENDOR_SUFFIX}`);
+  const module = HAS_DOM ? await import(`/vendor/katex/katex.mjs${VENDOR_SUFFIX}`) : await import("katex");
   return module.default ?? module;
 }
 
