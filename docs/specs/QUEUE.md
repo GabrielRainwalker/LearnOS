@@ -137,7 +137,7 @@
 | S-141 | The terminal simulation clock ticks every second and warns at 15 and 5 minutes | done | — | true |
 | S-142 | Web shell V3.2: the new side menu, three-column layout, design tokens and dark mode | done | S-140 | true |
 | S-143 | Formulas rendered with KaTeX in the chat, the source viewer and the exam | done | S-142 | true |
-| S-144 | Estudar area: three-column study screen and the Capítulos, Revisar and Investigar sub-tabs | running | S-143 | true |
+| S-144 | Estudar area: three-column study screen and the Capítulos, Revisar and Investigar sub-tabs | done | S-143 | true |
 | S-145 | End-of-activity screen: what was gained, what is scheduled, what to redo | pending | S-144 | true |
 | S-146 | Biblioteca: books with chapters, chapter split screen, discipline filter and library gaps | done | S-142 | true |
 | S-147 | Início: today's plan, "Hoje é diferente" and `/hoje` | done | S-142 | true |
