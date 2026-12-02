@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H12) keeps the
+ * invents a second assertion language. A `human` item (H1–H13) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H12. */
+  /** H1–H13. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H12 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H13 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The twelve human items of the UAT report, scored 1–5. */
+/** The thirteen human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -90,6 +90,12 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
     id: "H12",
     title:
       "Banco montado com /bank build de uma prova real, simulado pelo site com figura, histórico em Provas › Simulados, troca de modelo e chave em Configuração, retomada após fechar o terminal",
+    requiresLive: true,
+  },
+  {
+    id: "H13",
+    title:
+      "Livro real importado, capítulos pela IA conferidos, itens de um capítulo gerados, estudo pelo site até a primeira pergunta e a tela de fim, treino diagnóstico de 10 questões do ENADE e regras da prova confirmadas",
     requiresLive: true,
   },
 ];
@@ -803,6 +809,52 @@ export const SCENARIOS: readonly UatScenario[] = [
     id: "21.7",
     title: "21.7 Só a figura do livro aprovada como estímulo aparece com a fonte fechada",
     tests: ["21.7 only an approved book figure is visible with the source closed"],
+  },
+  // S-161 — V3.2 checklist, section 22. The S-137…S-160 proofs live in
+  // tests/web, tests/runtime and the area modules; `uat:auto` runs only
+  // tests/runtime and tests/uat, so the whole V3.2 journey is re-asserted in
+  // `tests/uat/v3-2.test.ts` under the exact names of this spec. The model is
+  // scripted and the fixtures are the S-137…S-160 ones. H13 stays human.
+  {
+    id: "22.1",
+    title:
+      "22.1 Estudo de capítulo pela web: abre o capítulo, fecha a fonte, vê a primeira pergunta e chega à tela de fim",
+    tests: ["22.1 chapter study reaches the first question and the end screen"],
+  },
+  {
+    id: "22.2",
+    title: "22.2 O caderno fecha junto com a fonte e durante um simulado",
+    tests: ["22.2 the notebook closes with the source and during a simulation"],
+  },
+  {
+    id: "22.3",
+    title: "22.3 Regras confirmadas aplicam a penalidade; rascunhos não mudam nada",
+    tests: ["22.3 confirmed rules apply the penalty and drafts change nothing"],
+  },
+  {
+    id: "22.4",
+    title: "22.4 Treino diagnóstico para na lacuna, retesta com outra questão e fica fora das médias",
+    tests: ["22.4 diagnostic training retests another question and stays out of averages"],
+  },
+  {
+    id: "22.5",
+    title: "22.5 Nenhuma fonte candidata entra na biblioteca sem aprovação",
+    tests: ["22.5 no candidate source enters the library without approval"],
+  },
+  {
+    id: "22.6",
+    title: "22.6 A escuta esconde a transcrição até a resposta",
+    tests: ["22.6 listening hides the transcript until the answer"],
+  },
+  {
+    id: "22.7",
+    title: "22.7 Aprofundar fica bloqueado para assuntos não fluentes",
+    tests: ["22.7 Aprofundar stays locked for non-fluent subjects"],
+  },
+  {
+    id: "22.8",
+    title: "22.8 Toda rota web nova está classificada e as auditorias de rota passam",
+    tests: ["22.8 every new web route is classified"],
   },
   {
     id: "X.cmd",
