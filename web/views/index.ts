@@ -54,6 +54,7 @@ import {
   aprofundar,
 } from "./aprofundar.ts";
 import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
+import { type CadernoView, caderno } from "./caderno.ts";
 import {
   type ConcursosProgressoView,
   type ConcursosViewArea,
@@ -139,6 +140,13 @@ export type {
   SynthesisLine,
   VideoLine,
 } from "./biblioteca.ts";
+export type {
+  CadernoNoteLine,
+  CadernoTargetInfo,
+  CadernoTargetLine,
+  CadernoView,
+} from "./caderno.ts";
+export { CadernoClosedError } from "./caderno.ts";
 export type {
   BankLine,
   BrowserQuestion,
@@ -249,6 +257,15 @@ export function isBibliotecaView(value: string): value is BibliotecaView {
   return (BIBLIOTECA_VIEWS as readonly string[]).includes(value);
 }
 
+/** S-150 — Caderno: the learner's notebook, closed with the source. */
+export const CADERNO_VIEWS = ["caderno"] as const;
+
+export type CadernoViewArea = (typeof CADERNO_VIEWS)[number];
+
+export function isCadernoView(value: string): value is CadernoViewArea {
+  return (CADERNO_VIEWS as readonly string[]).includes(value);
+}
+
 /** S-147 — the Início home: today's plan, the concurso and the week. */
 export const INICIO_VIEWS = ["inicio"] as const;
 
@@ -304,6 +321,7 @@ export type ViewArea =
   | ExamView
   | StudyView
   | BibliotecaView
+  | CadernoViewArea
   | InicioViewArea
   | ConfigViewArea
   | ProgressoView
@@ -319,6 +337,7 @@ export function isViewArea(value: string): value is ViewArea {
     isExamView(value) ||
     isStudyView(value) ||
     isBibliotecaView(value) ||
+    isCadernoView(value) ||
     isInicioView(value) ||
     isConfigView(value) ||
     isProgressoView(value) ||
@@ -521,6 +540,7 @@ export type View =
   | ConcursosProgressoView
   | ExamCurrentView
   | StudyCurrentView
+  | CadernoView
   | EstudarCapitulosView
   | EstudarInvestigarView
   | InicioView
@@ -555,6 +575,9 @@ export interface LoadViewOptions {
   catalog?: CatalogSet | undefined;
   /** S-133: the bank (`provas.banco`) or exam (`provas.simulado`) to open. */
   id?: string | undefined;
+  /** S-150: the Caderno search (`q`) and target filter (`target`). */
+  query?: string | undefined;
+  targetId?: string | undefined;
 }
 
 const WEB_STATE_FILE = ".web-state.json";
@@ -651,6 +674,18 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           harness,
           options.catalog ?? loadCatalogSet(paths.catalogDir),
           readProfiles(databases.evidence),
+        );
+      case "caderno":
+        return caderno(
+          paths.notesDir,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          harness,
+          simulationState(databases.learner, databases.evidence, harness.sessionId).active,
+          {
+            ...(options.query === undefined ? {} : { query: options.query }),
+            ...(options.targetId === undefined ? {} : { targetId: options.targetId }),
+          },
         );
       case "progress":
         return progressView(

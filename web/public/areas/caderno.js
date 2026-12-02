@@ -1,22 +1,376 @@
 /**
- * S-142 — the Caderno area placeholder.
+ * S-150 — the Caderno area: the learner's notebook (S-58), linked to a target
+ * or chapter, with search, a new note and the Markdown export.
  *
- * The screen itself is S-150; this file only holds the seat so the menu and
- * the router are complete. S-150 replaces the `render` body and nothing else.
+ * The notebook counts as a source (ADR-017 §7). The route refuses with 423
+ * while the source is hidden or a simulation runs, and the page then shows
+ * "o caderno fecha junto com a fonte" instead of a note. The page never writes a
+ * file: a new note is `/note <texto>` through `/api/input`, and the export is
+ * the server's zip of the same daily Markdown files.
+ *
+ * Notes render math through S-143; `renderCaderno` is the pure renderer the
+ * tests drive, and `render` is the router hook that loads `/api/view/caderno`.
  */
+import { renderMath } from "../math.js";
+
 export const AREA_ID = "caderno";
 export const PLACEHOLDER_SPEC = "S-150";
+export const CLOSED_LABEL = "o caderno fecha junto com a fonte";
 
-export function render(body, documentRef = globalThis.document) {
+function element(documentRef, tag, className, text) {
+  const node = documentRef.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(documentRef, label, onClick, className = "area-action") {
+  const node = element(documentRef, "button", className, label);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function textOf(value) {
+  return typeof value === "string" ? value : "";
+}
+
+function tokenOf(view) {
+  try {
+    return new URL(view.location.href).searchParams.get("t") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function withToken(path, token) {
+  if (typeof token !== "string" || token.length === 0) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}`;
+}
+
+function noteKey(note) {
+  return `${textOf(note.at)}\u0000${textOf(note.file)}`;
+}
+
+function noteTitle(note) {
+  const firstLine = textOf(note.text)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (firstLine === undefined) return "nota sem texto";
+  return firstLine.length > 90 ? `${firstLine.slice(0, 87)}…` : firstLine;
+}
+
+function whenLabel(at) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(textOf(at));
+  return match === null ? textOf(at) : `${match[3]}/${match[2]} ${match[4]}:${match[5]}`;
+}
+
+/** `[Livro] · cap. 2 · ENADE · hoje` — the link the note carries. */
+export function noteMeta(note) {
+  const parts = [];
+  const target = note?.target ?? null;
+  if (target !== null && typeof target === "object") {
+    if (typeof target.sourceTitle === "string" && target.sourceTitle.length > 0) {
+      parts.push(`[${target.sourceTitle}]`);
+    }
+    if (typeof target.chapterOrd === "number" && target.chapterOrd >= 1) {
+      parts.push(`cap. ${target.chapterOrd}`);
+    } else if (typeof target.discipline === "string" && target.discipline.length > 0) {
+      parts.push(target.discipline);
+    }
+    if (typeof target.chapterTitle === "string" && target.chapterTitle.length > 0) {
+      parts.push(target.chapterTitle);
+    }
+  } else if (typeof note?.targetId === "string" && note.targetId.length > 0) {
+    parts.push(note.targetId);
+  }
+  if (typeof note?.phase === "string" && note.phase.length > 0) parts.push(note.phase);
+  parts.push(whenLabel(note?.at ?? ""));
+  return parts.join(" · ");
+}
+
+/** The command a new note always is; it never writes the file from the page. */
+export function noteCommand(text) {
+  return `/note ${textOf(text).trim()}`;
+}
+
+/** The authenticated POST /api/input the "Nova nota" button performs. */
+export function sendNote(documentRef, token, text) {
+  return documentRef.defaultView.fetch("/api/input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+    body: JSON.stringify({ text: noteCommand(text) }),
+  });
+}
+
+/**
+ * Draws the `caderno` payload with `textContent` only. `options.token` adds the
+ * session token to the export link; `options.onScan` uses the existing `/scan`
+ * flow (S-115) behind "Anexar foto ou scan".
+ */
+export function renderCaderno(view, body, onCommand, documentRef = globalThis.document, options = {}) {
+  const doc = documentRef ?? globalThis.document;
+  const command = typeof onCommand === "function" ? onCommand : () => {};
+  const notes = Array.isArray(view?.notes) ? view.notes : [];
+  let query = textOf(view?.query);
+  let targetFilter = textOf(view?.targetId);
+  let selectedKey = notes[0] === undefined ? "" : noteKey(notes[0]);
+
+  const visibleNotes = () => {
+    const wanted = query.trim().toLocaleLowerCase();
+    return notes.filter((note) => {
+      if (wanted.length > 0 && !textOf(note.text).toLocaleLowerCase().includes(wanted)) return false;
+      if (targetFilter.length > 0 && textOf(note.targetId) !== targetFilter) return false;
+      return true;
+    });
+  };
+
+  const paint = () => {
+    body.replaceChildren();
+
+    const header = element(doc, "header", "caderno-header");
+    header.append(
+      element(doc, "h3", undefined, "Caderno"),
+      element(doc, "p", "area-note", "suas anotações, ligadas ao que você estuda"),
+    );
+    const search = element(doc, "input", "caderno-search");
+    search.type = "search";
+    search.placeholder = "buscar";
+    search.setAttribute("aria-label", "Buscar no caderno");
+    search.value = query;
+    search.addEventListener("input", () => {
+      query = textOf(search.value);
+      paint();
+    });
+    header.append(search);
+    header.append(
+      targetFilterSelect(doc, view, targetFilter, (value) => {
+        targetFilter = value;
+        paint();
+      }),
+    );
+    body.append(header);
+
+    const layout = element(doc, "div", "caderno-layout");
+    layout.append(
+      notesSection(doc, visibleNotes(), selectedKey, (note) => {
+        selectedKey = noteKey(note);
+        paint();
+      }),
+    );
+    layout.append(
+      noteSection(doc, notes, selectedKey, view, command, options, targetFilter, (value) => {
+        targetFilter = value;
+        paint();
+      }),
+    );
+    body.append(layout);
+
+    if (notes.length === 0) {
+      body.append(element(doc, "p", "area-note", "Ainda não há notas. Escreva a primeira acima."));
+    }
+    body.append(
+      element(
+        doc,
+        "p",
+        "caderno-closure-note",
+        "O caderno conta como fonte: durante uma tentativa com a fonte fechada ou um simulado, ele fecha também.",
+      ),
+    );
+  };
+
+  paint();
+  return body;
+}
+
+function targetFilterSelect(doc, view, current, onChange) {
+  const select = element(doc, "select", "caderno-filter-target");
+  select.setAttribute("aria-label", "Filtrar por assunto");
+  const all = element(doc, "option", undefined, "todos os assuntos");
+  all.value = "";
+  select.append(all);
+  for (const target of Array.isArray(view?.targets) ? view.targets : []) {
+    const option = element(doc, "option", undefined, target.statement || target.targetId);
+    option.value = target.targetId;
+    select.append(option);
+  }
+  select.value = current;
+  select.addEventListener("change", () => onChange(textOf(select.value)));
+  return select;
+}
+
+function notesSection(doc, notes, selectedKey, onSelect) {
+  const section = element(doc, "section", "caderno-recent");
+  section.append(element(doc, "h3", undefined, "Notas recentes"));
+
+  if (notes.length === 0) {
+    section.append(element(doc, "p", "area-note", "Nenhuma nota encontrada."));
+    return section;
+  }
+
+  const list = element(doc, "div", "caderno-notes-list");
+  for (const note of notes) {
+    const item = element(doc, "button", noteKey(note) === selectedKey ? "caderno-note selected" : "caderno-note");
+    item.type = "button";
+    item.append(element(doc, "strong", "caderno-note-title", noteTitle(note)));
+    item.append(element(doc, "span", "caderno-note-meta", noteMeta(note)));
+    item.addEventListener("click", () => onSelect(note));
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFilter, onTarget) {
+  const section = element(doc, "section", "caderno-note-panel");
+  const selected = notes.find((note) => noteKey(note) === selectedKey) ?? notes[0] ?? null;
+
+  if (selected !== null) {
+    section.append(element(doc, "strong", "caderno-note-heading", noteTitle(selected)));
+    section.append(element(doc, "span", "caderno-note-meta", noteMeta(selected)));
+    const text = element(doc, "div", "caderno-note-text");
+    if (typeof renderMath === "function") text.append(renderMath(textOf(selected.text), doc));
+    else text.textContent = textOf(selected.text);
+    section.append(text);
+  }
+
+  const composer = element(doc, "div", "caderno-composer");
+  composer.append(element(doc, "h3", undefined, "Nova nota"));
+
+  const link = element(doc, "select", "caderno-new-target");
+  link.setAttribute("aria-label", "Ligar a um assunto");
+  const none = element(doc, "option", undefined, "sem assunto");
+  none.value = "";
+  link.append(none);
+  for (const target of Array.isArray(view?.targets) ? view.targets : []) {
+    const option = element(doc, "option", undefined, target.statement || target.targetId);
+    option.value = target.targetId;
+    link.append(option);
+  }
+  link.value = textOf(targetFilter);
+  link.addEventListener("change", () => {
+    if (typeof onTarget === "function") onTarget(textOf(link.value));
+  });
+  composer.append(link);
+
+  const textarea = element(doc, "textarea", "caderno-new-text");
+  textarea.setAttribute("aria-label", "Texto da nova nota");
+  textarea.placeholder = "escreva aqui; fórmulas com $…$";
+  composer.append(textarea);
+
+  composer.append(
+    button(doc, "Nova nota", () => {
+      const value = textOf(textarea.value).trim();
+      if (value.length === 0) return;
+      onCommand(noteCommand(value));
+      textarea.value = "";
+    }),
+  );
+
+  composer.append(
+    button(
+      doc,
+      "Anexar foto ou scan",
+      () => {
+        if (typeof options?.onScan === "function") void options.onScan();
+      },
+      "area-action caderno-scan",
+    ),
+  );
+
+  const exportLink = element(doc, "a", "area-action caderno-export", "Exportar (Markdown)");
+  exportLink.href = withToken(textOf(view?.exportPath) || "/api/notebook/export", options?.token);
+  exportLink.setAttribute("download", "caderno.zip");
+  composer.append(exportLink);
+  composer.append(element(doc, "p", "caderno-folder", `pasta: ${textOf(view?.folder)}`));
+
+  section.append(composer);
+  return section;
+}
+
+function renderPlaceholder(body, documentRef) {
   body.replaceChildren();
-  const section = documentRef.createElement("section");
-  section.className = "area-placeholder";
-  const title = documentRef.createElement("h3");
-  title.textContent = "em breve";
-  const note = documentRef.createElement("p");
-  note.className = "area-note";
-  note.textContent = `Esta área ainda não tem tela; a spec ${PLACEHOLDER_SPEC} a preenche.`;
-  section.append(title, note);
+  const section = element(documentRef, "section", "area-placeholder");
+  section.append(
+    element(documentRef, "h3", undefined, "em breve"),
+    element(documentRef, "p", "area-note", `Esta área ainda não tem tela; a spec ${PLACEHOLDER_SPEC} a preenche.`),
+  );
   body.append(section);
   return body;
+}
+
+async function requestJson(documentRef, token, path) {
+  const response = await documentRef.defaultView.fetch(withToken(path, token), {
+    headers: { "X-Learning-OS-Token": token },
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const message =
+      payload !== null && typeof payload === "object" && typeof payload.error === "string"
+        ? payload.error
+        : `resposta ${response.status}`;
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+/** The router hook. Without a live browser session it keeps the placeholder. */
+export function render(body, documentRef = globalThis.document) {
+  const doc = documentRef ?? globalThis.document;
+  const view = doc?.defaultView ?? null;
+  const token = view === null ? "" : tokenOf(view);
+  if (view === null || typeof view.fetch !== "function" || token === "") {
+    return renderPlaceholder(body, doc);
+  }
+
+  body.replaceChildren(element(doc, "p", "area-note", "carregando…"));
+
+  const reload = async () => {
+    try {
+      const payload = await requestJson(doc, token, "/api/view/caderno");
+      renderCaderno(payload, body, onCommand, doc, { token, onScan });
+    } catch (error) {
+      if (error !== null && typeof error === "object" && error.status === 423) {
+        const section = element(doc, "section", "caderno-closed");
+        section.append(element(doc, "h3", undefined, CLOSED_LABEL));
+        body.replaceChildren(section);
+        return;
+      }
+      body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+    }
+  };
+
+  const onCommand = (command) => {
+    void sendCommand(doc, token, command).then(() => reload());
+  };
+
+  const onScan = async () => {
+    try {
+      await doc.defaultView.fetch("/api/scan", {
+        method: "POST",
+        headers: { "X-Learning-OS-Token": token },
+      });
+    } finally {
+      await reload();
+    }
+  };
+
+  void reload();
+  return body;
+}
+
+async function sendCommand(documentRef, token, command) {
+  await documentRef.defaultView.fetch("/api/input", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+    body: JSON.stringify({ text: command }),
+  });
 }
