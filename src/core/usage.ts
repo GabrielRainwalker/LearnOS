@@ -10,7 +10,7 @@
 export interface UsageRecord {
   at: string;
   sessionId: string | null;
-  task: "tutor_turn" | "classify" | "synthesize" | "vision" | "other";
+  task: "tutor_turn" | "classify" | "synthesize" | "vision" | "web_search" | "other";
   provider: string;
   model: string;
   inputTokens: number;

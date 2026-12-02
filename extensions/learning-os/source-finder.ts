@@ -4,18 +4,19 @@
  * A finder is not a tutor (invariant 10): one helper call, no conversation, and
  * everything it returns is data (invariant 8). `suggest` asks the helper model
  * for titles, authors, chapters and where to find them; it never touches the
- * web. `search` asks the active provider's native web search for open links and
- * is only possible when the model entry declares `compat.webSearch: true`.
+ * web. `search` uses the active provider's search adapter and is only possible
+ * when the model entry declares `compat.webSearch: true`; S-162 replaces the
+ * old helper-model link fallback, so a provider with no adapter refuses.
  *
- * Every call passes the budget gate first (S-80) and is recorded in the ledger
- * with `task: "other"`. The provider-specific search adapters are follow-ups;
- * here the flag decides whether the mode exists at all.
+ * Every call passes the budget gate first (S-80). Search fibers are recorded in
+ * the ledger with `task: "web_search"`; suggestions keep `task: "other"`.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { costOf } from "../../src/core/usage.ts";
+import { costOf, type UsagePrices, type UsageTokens } from "../../src/core/usage.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+import { moonshotSearchAdapter } from "./search-moonshot.ts";
 
 /** One result of a finder, before it becomes a candidate. */
 export interface FoundSource {
@@ -33,6 +34,10 @@ export interface SourceFinder {
 
 /** The part of a Pi model entry the flag lives in. */
 export interface WebSearchModel {
+  provider?: string;
+  id?: string;
+  baseUrl?: string;
+  cost?: UsagePrices;
   compat?: { webSearch?: boolean };
 }
 
@@ -81,14 +86,18 @@ export function suggestFinder(rt: LearningOsRuntime, ctx: ExtensionContext): Sou
 
 /**
  * `search` — refused with `web_search_unavailable` when the provider does not
- * declare native search. With the flag set it uses the injected adapter when
- * there is one; otherwise it asks the helper model for open links, because the
- * per-provider adapter is a follow-up and the mode must still work.
+ * declare native search, or when it declares it but has no adapter (S-162).
+ * There is no helper-model fallback: a link the model merely wrote is not a
+ * link that opens.
  */
 export function searchFinder(
   rt: LearningOsRuntime,
   ctx: ExtensionContext,
-  options: { model?: WebSearchModel | undefined; adapter?: SearchAdapter } = {},
+  options: {
+    model?: WebSearchModel | undefined;
+    adapter?: SearchAdapter;
+    fetch?: typeof fetch;
+  } = {},
 ): SourceFinder {
   const model = options.model ?? (ctx.model as unknown as WebSearchModel | undefined);
   return {
@@ -100,17 +109,75 @@ export function searchFinder(
           "web_search_unavailable: busca na web indisponível — o modelo do provedor ativo não declara compat.webSearch: true",
         );
       }
-      requireBudget(rt);
-      if (options.adapter !== undefined) return options.adapter(subject, findCtx);
-      const prompt = buildSearchPrompt(subject, findCtx.exclude);
-      const text = await completeText(rt, ctx, prompt);
-      return parseFoundSources(text);
+      const adapter = options.adapter ?? providerAdapter(rt, ctx, model, options.fetch ?? globalThis.fetch);
+      if (adapter === undefined) {
+        throw new SourceFinderError(
+          "web_search_unavailable",
+          `web_search_unavailable: busca na web indisponível — o provedor '${model?.provider ?? "?"}' não tem adaptador de busca`,
+        );
+      }
+      requireBudget(rt, "web_search");
+      return adapter(subject, findCtx);
     },
   };
 }
 
-function requireBudget(rt: LearningOsRuntime): void {
-  const decision = checkBudget(rt, "other");
+/**
+ * The adapter registry, by provider ID. A new search provider adds one entry;
+ * a provider absent here refuses instead of falling back to the helper model.
+ */
+function providerAdapter(
+  rt: LearningOsRuntime,
+  ctx: ExtensionContext,
+  model: WebSearchModel | undefined,
+  fetchImpl: typeof fetch,
+): SearchAdapter | undefined {
+  const provider = model?.provider;
+  if (provider !== "moonshot" && provider !== "moonshotai" && provider !== "moonshotai-cn") return undefined;
+  if (model?.baseUrl === undefined || model.id === undefined) return undefined;
+
+  return moonshotSearchAdapter({
+    fetch: fetchImpl,
+    baseUrl: model.baseUrl,
+    apiKey: () => apiKeyFor(ctx, provider),
+    modelId: model.id,
+    record: ({ usage }) => recordSearchUsage(rt, model, usage, false),
+    recordChat: (usage) => recordSearchUsage(rt, model, usage, true),
+    beforeFiber: () => requireBudget(rt, "web_search"),
+    onDropped: (dropped) => {
+      if (dropped.length > 0) {
+        ctx.ui.notify(`${dropped.length} links descartados (não abriram)`, "info");
+      }
+    },
+  });
+}
+
+async function apiKeyFor(ctx: ExtensionContext, provider: string): Promise<string | undefined> {
+  const registry = ctx.modelRegistry as unknown as {
+    getApiKeyForProvider?: (id: string) => Promise<string | undefined>;
+  };
+  return registry.getApiKeyForProvider?.(provider);
+}
+
+function recordSearchUsage(rt: LearningOsRuntime, model: WebSearchModel, usage: UsageTokens, chat: boolean): void {
+  // A fiber with no reported price is a zero-cost row, never silently dropped.
+  const costUsd = chat ? (usage.cost?.total ?? costOf(usage, model.cost)) : (usage.cost?.total ?? 0);
+  rt.store.recordModelUsage({
+    at: new Date().toISOString(),
+    sessionId: rt.session?.harness.snapshot().sessionId ?? null,
+    task: "web_search",
+    provider: model.provider ?? "moonshot",
+    model: model.id ?? "",
+    inputTokens: usage.input ?? 0,
+    outputTokens: usage.output ?? 0,
+    cacheReadTokens: usage.cacheRead ?? 0,
+    cacheWriteTokens: usage.cacheWrite ?? 0,
+    costUsd,
+  });
+}
+
+function requireBudget(rt: LearningOsRuntime, task: "other" | "web_search" = "other"): void {
+  const decision = checkBudget(rt, task);
   if (!decision.allowed) {
     throw new SourceFinderError("budget_exhausted", refusalNotice(decision));
   }

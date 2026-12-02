@@ -264,6 +264,30 @@ describe("S-155 runtime — source candidates", () => {
     });
   });
 
+  it("search refuses when the provider has no adapter even with the flag", async () => {
+    await withTempDir(async (dir) => {
+      const rt = openRuntime(dir);
+      const stub = stubContext(true);
+      const network = fakeFetch(() => {
+        throw new Error("a refused search must not open a connection");
+      });
+      try {
+        await run(rt, stub, { fetch: network.fetch }, "find cristalografia --mode search");
+
+        assert.deepEqual(rt.evidence.listSourceCandidates(), []);
+        assert.equal(network.calls.length, 0, "no adapter means no request");
+        const notice = stub.notifications.at(-1) ?? "";
+        assert.match(notice, /web_search_unavailable/);
+        assert.match(notice, /busca na web indisponível/);
+        assert.match(notice, /não tem adaptador de busca/);
+        assert.match(notice, /--mode suggest/);
+      } finally {
+        rt.store.close();
+        rt.evidence.close();
+      }
+    });
+  });
+
   it("approving a direct PDF downloads and imports it with provenance", async () => {
     await withTempDir(async (dir) => {
       const rt = openRuntime(dir);
