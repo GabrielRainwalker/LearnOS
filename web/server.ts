@@ -17,6 +17,8 @@
  * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
  * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
  *                       closed attempt awaiting production (S-115);
+ * - GET  /api/notebook/export -> the Caderno daily Markdown files as a zip,
+ *                              refused with 423 while the notebook is closed (S-150);
  * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
  * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
  * - GET  /api/view/provas.<tab> -> "Provas e concursos" (S-133); `provas.banco`
@@ -41,7 +43,7 @@
  * No runtime dependency: node builtins only.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
@@ -74,6 +76,7 @@ import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
 import {
+  CadernoClosedError,
   type DisciplinesView,
   ExamNotActiveError,
   isProvasView,
@@ -158,6 +161,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/notebook/export", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/study.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.perfis", access: "read", closure: "view" },
@@ -566,6 +570,93 @@ async function sendFile(res: ServerResponse, path: string, contentType: string):
   res.end(content);
 }
 
+/** S-150 — the export is a zip of the daily Markdown files, written by hand. */
+interface ZipEntry {
+  name: string;
+  data: Buffer;
+  mtime: Date;
+}
+
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** The MS-DOS date/time pair a zip local header stores. */
+function dosTimestamp(at: Date): { time: number; date: number } {
+  const year = Math.max(1980, at.getFullYear());
+  return {
+    time: (at.getHours() << 11) | (at.getMinutes() << 5) | Math.floor(at.getSeconds() / 2),
+    date: ((year - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate(),
+  };
+}
+
+/** A stored (uncompressed) zip; the notes are already small Markdown files. */
+function zipStore(entries: readonly ZipEntry[]): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, "utf8");
+    const checksum = crc32(entry.data);
+    const stamp = dosTimestamp(entry.mtime);
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // UTF-8 file names
+    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt16LE(stamp.time, 10);
+    local.writeUInt16LE(stamp.date, 12);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(entry.data.length, 18);
+    local.writeUInt32LE(entry.data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, name, entry.data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(stamp.time, 12);
+    central.writeUInt16LE(stamp.date, 14);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(entry.data.length, 20);
+    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, name);
+
+    offset += local.length + name.length + entry.data.length;
+  }
+
+  const central = Buffer.concat(centralParts);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(0, 4);
+  end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  end.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, central, end]);
+}
+
 export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
   const workspace = resolve(options.workspace ?? DEFAULT_WORKSPACE);
   const publicDir = resolve(options.publicDir ?? defaultPublicDir());
@@ -760,6 +851,54 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const configSettingsPath = settingsFilePath(env);
   const configModelsPath = modelsFilePath(env);
   const learnerDbPath = join(profileDir, "learner.sqlite");
+
+  /**
+   * S-150 — the notebook counts as a source (ADR-017 §7). The export applies
+   * the same closure as the source view: a fresh visible state with a session,
+   * and no active simulation. It answers 423, never a partial file list.
+   */
+  const notebookClosed = async (): Promise<boolean> => {
+    const state = await readState();
+    const simulation = readSimulation(
+      { learnerDb: learnerDbPath, evidenceDb },
+      { sessionId: state?.sessionId ?? null },
+    );
+    return visibilityOf(state) !== "visible" || simulation.active;
+  };
+
+  const handleNotebookExport = async (res: ServerResponse): Promise<void> => {
+    if (await notebookClosed()) {
+      sendJson(res, 423, { error: "o caderno fecha junto com a fonte" });
+      return;
+    }
+
+    const notesDir = join(profileDir, "notes");
+    const entries: ZipEntry[] = [];
+    try {
+      for (const name of readdirSync(notesDir).sort()) {
+        if (!name.endsWith(".md")) continue;
+        const file = join(notesDir, name);
+        const stat = statSync(file);
+        if (!stat.isFile()) continue;
+        entries.push({ name, data: readFileSync(file), mtime: stat.mtime });
+      }
+    } catch {
+      // No notes folder yet: the export is an empty zip, not an error.
+    }
+
+    const zip = zipStore(entries);
+    res.writeHead(200, {
+      "Cache-Control": "no-store",
+      "Content-Disposition": 'attachment; filename="caderno.zip"',
+      "Content-Length": zip.length,
+      "Content-Type": "application/zip",
+      "X-Content-Type-Options": "nosniff",
+      // The page shows the folder path as text; encode it so a Unicode path is
+      // never an invalid header.
+      "X-Notebook-Folder": encodeURIComponent(notesDir),
+    });
+    res.end(zip);
+  };
 
   /**
    * S-131: the catalog is the authenticated RPC list plus every provider and
@@ -1124,6 +1263,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         await serveFigure(res, assetId);
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/notebook/export") {
+        await handleNotebookExport(res);
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/input") {
         await handleInput(req, res);
         return;
@@ -1200,8 +1343,21 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         try {
           const profile = profilePaths(dataDir, activeProfile(dataDir));
-          sendJson(res, 200, loadView(profile, area));
+          const query = url.searchParams.get("q");
+          const targetId = url.searchParams.get("target");
+          sendJson(
+            res,
+            200,
+            loadView(profile, area, {
+              ...(query === null || query.length === 0 ? {} : { query }),
+              ...(targetId === null || targetId.length === 0 ? {} : { targetId }),
+            }),
+          );
         } catch (error) {
+          if (error instanceof CadernoClosedError) {
+            sendJson(res, error.status, { error: error.message });
+            return;
+          }
           const message = error instanceof Error ? error.message : "view failed";
           sendJson(res, 500, { error: message });
         }
