@@ -36,6 +36,18 @@ export const ESTUDAR_FIM_VIEW = "estudar.fim" as const;
 
 export type EstudarFimArea = typeof ESTUDAR_FIM_VIEW;
 
+/** S-157 — the optional video card; it is not one of the three sub-tabs either. */
+export const ESTUDAR_VIDEO_VIEW = "estudar.video" as const;
+
+export type EstudarVideoArea = typeof ESTUDAR_VIDEO_VIEW;
+
+/**
+ * The only origin the card may frame (ADR-017 §3, S-157). The server builds its
+ * `Content-Security-Policy` from this same constant, so the embed and the
+ * `frame-src` allowlist cannot disagree.
+ */
+export const VIDEO_EMBED_ORIGIN = "https://www.youtube-nocookie.com";
+
 /** What this session gained, what is scheduled and what is worth revisiting. */
 export interface EstudarFimView {
   area: EstudarFimArea;
@@ -61,6 +73,42 @@ export interface EstudarFimView {
 export interface EstudarFimOptions {
   /** S-147 may close the session before the target's objective is met. */
   sessionGoalReached?: boolean;
+}
+
+/** One suggestion, already mapped to the card and to the embedded player. */
+export interface EstudarVideoSuggestion {
+  suggestionId: string;
+  title: string;
+  /** Whole seconds of the segment; the card shows it as minutes. */
+  durationSec: number;
+  /** The stored link, opened by `/video open` and never downloaded. */
+  url: string;
+  /** The official embed, limited to `start`/`end`. */
+  embedUrl: string;
+}
+
+/**
+ * S-157 — the optional card after a closed attempt. `visible` is false for a
+ * feature that is off, an open attempt, a running simulation, a hidden source,
+ * or a suggestion already watched/dismissed. `suggestion` is null whenever the
+ * card is not visible, so a stale row never reaches the page.
+ */
+export interface EstudarVideoView {
+  area: EstudarVideoArea;
+  visible: boolean;
+  suggestion: EstudarVideoSuggestion | null;
+  actions: ViewAction[];
+}
+
+export interface EstudarVideoOptions {
+  /** S-148's `feature.videoOnDemand`; off unless the caller says otherwise. */
+  featureOn?: boolean;
+  /** The attempt that just closed; the latest one when omitted. */
+  attemptId?: string | null;
+  /** The harness closed the attempt; a named attempt counts as closed. */
+  attemptClosed?: boolean;
+  /** A simulation is running, so no card may appear. */
+  examActive?: boolean;
 }
 
 export function isEstudarView(value: string): value is EstudarViewArea {
@@ -303,6 +351,130 @@ export function estudarFim(
     next: nextTarget === null ? null : { targetId: nextTarget.targetId, label: targetLabel(nextTarget) },
     actions: endActions(targetId, failed.firstPosition, nextTarget),
   };
+}
+
+/**
+ * S-157 — the optional video card. It reads only the suggestion row and the
+ * harness snapshot: the source must be visible, the attempt closed, no
+ * simulation active and the feature on. A watched or dismissed row is history
+ * and produces no card; the same segment is still available through `/video`.
+ */
+export function estudarVideo(
+  learner: DatabaseSync | null,
+  harness: HarnessState,
+  options: EstudarVideoOptions = {},
+): EstudarVideoView {
+  const featureOn = options.featureOn === true;
+  const attemptClosed = options.attemptClosed ?? (options.attemptId !== null && options.attemptId !== undefined);
+  const examActive = options.examActive === true;
+  const row = learner === null ? undefined : readVideoSuggestion(learner, options.attemptId ?? null, harness.targetId);
+  const suggestion = row === undefined ? null : videoCardOf(row);
+  const visible =
+    suggestion !== null &&
+    String(row?.["status"]) === "suggested" &&
+    featureOn &&
+    attemptClosed &&
+    !examActive &&
+    harness.sourceVisibility === "visible";
+
+  return {
+    area: ESTUDAR_VIDEO_VIEW,
+    visible,
+    suggestion: visible ? suggestion : null,
+    actions: [],
+  };
+}
+
+/**
+ * The official embedded player, limited to the segment. Only an accepted
+ * YouTube link yields an iframe source; any other host returns null and the
+ * card offers no player. Nothing is downloaded.
+ */
+export function videoEmbedUrl(url: string, startSec: number, endSec: number): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  const videoId = youtubeVideoId(parsed);
+  if (videoId === null) return null;
+  if (!Number.isInteger(startSec) || !Number.isInteger(endSec) || startSec < 0 || endSec <= startSec) return null;
+
+  const embed = new URL(`/embed/${encodeURIComponent(videoId)}`, VIDEO_EMBED_ORIGIN);
+  embed.searchParams.set("start", String(startSec));
+  embed.searchParams.set("end", String(endSec));
+  embed.searchParams.set("rel", "0");
+  return embed.toString();
+}
+
+interface VideoSuggestionRow {
+  id: string;
+  title: string;
+  url: string;
+  start_s: number;
+  end_s: number;
+  status: string;
+}
+
+function readVideoSuggestion(
+  learner: DatabaseSync,
+  attemptId: string | null,
+  targetId: string | null,
+): VideoSuggestionRow | undefined {
+  if (attemptId !== null) {
+    return learner
+      .prepare(
+        `SELECT id, title, url, start_s, end_s, status
+           FROM video_suggestions
+          WHERE attempt_id = ?`,
+      )
+      .get(attemptId) as VideoSuggestionRow | undefined;
+  }
+  if (targetId === null) return undefined;
+  return learner
+    .prepare(
+      `SELECT id, title, url, start_s, end_s, status
+         FROM video_suggestions
+        WHERE target_id = ?
+        ORDER BY rowid DESC
+        LIMIT 1`,
+    )
+    .get(targetId) as VideoSuggestionRow | undefined;
+}
+
+function videoCardOf(row: VideoSuggestionRow): EstudarVideoSuggestion | null {
+  const startSec = Number(row.start_s);
+  const endSec = Number(row.end_s);
+  const embedUrl = videoEmbedUrl(String(row.url), startSec, endSec);
+  if (embedUrl === null) return null;
+  return {
+    suggestionId: String(row.id),
+    title: String(row.title),
+    durationSec: Math.max(0, endSec - startSec),
+    url: String(row.url),
+    embedUrl,
+  };
+}
+
+/** The video id of an accepted YouTube URL; `/embed`, `/shorts` and `youtu.be` included. */
+function youtubeVideoId(parsed: URL): string | null {
+  const host = parsed.hostname.toLowerCase();
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    const id = parsed.pathname.split("/").filter((part) => part.length > 0)[0];
+    return id !== undefined && /^[A-Za-z0-9_-]+$/.test(id) ? id : null;
+  }
+  if (!host.endsWith("youtube.com")) return null;
+
+  const watch = parsed.searchParams.get("v");
+  if (watch !== null && /^[A-Za-z0-9_-]+$/.test(watch)) return watch;
+  const parts = parsed.pathname.split("/").filter((part) => part.length > 0);
+  if (parts[0] === "embed" || parts[0] === "shorts" || parts[0] === "live") {
+    const id = parts[1];
+    return id !== undefined && /^[A-Za-z0-9_-]+$/.test(id) ? id : null;
+  }
+  return null;
 }
 
 interface SessionAttempt {
