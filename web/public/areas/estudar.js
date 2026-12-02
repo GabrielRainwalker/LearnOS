@@ -600,6 +600,107 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
   container.append(panel);
 }
 
+/* — S-145: end of activity — */
+
+/** Learner-facing names for the core slot kinds. */
+export const SLOT_LABELS = {
+  closed_production: "produção fechada",
+  new_item_execution: "item novo",
+  later_retrieval: "recuperação",
+};
+
+/**
+ * `qua 02/12, 19:00`, the review line of the design. An invalid ISO date is
+ * shown as it came, because the screen must not invent a date.
+ */
+export function formatReview(iso) {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return iso;
+  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(at).replace(/\.$/u, "");
+  const date = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(at);
+  const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
+  return `${weekday} ${date}, ${time}`;
+}
+
+/** The score in words, with the singular spelled out. */
+export function scoreLine(view) {
+  const correct = Number(view?.correctClosed ?? 0);
+  const total = Number(view?.attemptsClosed ?? 0);
+  const noun = total === 1 ? "certa" : "certas";
+  return `${correct} de ${total} ${noun} com a fonte fechada`;
+}
+
+/**
+ * The end-of-activity screen. It draws only the summary it receives: no item
+ * key, no source text and no invented exercise. The four actions send their
+ * existing commands through `onCommand`; the screen closes the session instead
+ * of offering extra practice.
+ */
+export function renderFim(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  if (view === null || typeof view !== "object" || view.visible !== true) {
+    container.append(domElement(doc, "p", "area-note", "a atividade ainda não terminou."));
+    return;
+  }
+
+  const section = domElement(doc, "section", "estudar-fim");
+  section.setAttribute("aria-label", "Atividade concluída");
+
+  const heading = domElement(doc, "div", "estudar-fim-heading");
+  const chapter = view.chapter ?? null;
+  const where =
+    chapter === null
+      ? ""
+      : `Capítulo ${chapter.ord}${typeof chapter.title === "string" ? ` · ${chapter.title}` : ""} · `;
+  const category = typeof view.category === "string" ? view.category : "concluído";
+  heading.append(domElement(doc, "span", "estudar-fim-chapter", `${where}${category} · concluído`));
+  section.append(heading);
+  section.append(domElement(doc, "h1", "estudar-fim-score", scoreLine(view)));
+
+  const list = domElement(doc, "ul", "estudar-fim-lines");
+  const slots = Array.isArray(view.slotsFilledNow) ? view.slotsFilledNow : [];
+  const gained = slots.length === 0 ? "nenhuma nova" : slots.map((slot) => SLOT_LABELS[slot] ?? slot).join(" · ");
+  list.append(domElement(doc, "li", "estudar-fim-line", `Evidência ganha · ${gained}`));
+  const review = typeof view.nextReview === "string" ? formatReview(view.nextReview) : "não marcada";
+  list.append(domElement(doc, "li", "estudar-fim-line", `Revisão marcada · ${review}`));
+
+  const errors = Array.isArray(view.errors) ? view.errors : [];
+  if (errors.length > 0) {
+    const question = Number.isSafeInteger(view.reviewQuestion) ? view.reviewQuestion : 1;
+    const pages = errors
+      .map((error) => (error !== null && Number.isSafeInteger(error?.page) ? `p. ${error.page}` : "sem página"))
+      .join("; ");
+    const label = errors.length === 1 ? "Erro para rever" : "Erros para rever";
+    list.append(domElement(doc, "li", "estudar-fim-line", `${label} · pergunta ${question} · ${pages}`));
+  }
+  section.append(list);
+
+  const actions = domElement(doc, "div", "estudar-fim-actions");
+  const entries = Array.isArray(view.actions) ? view.actions : [];
+  for (const action of entries) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const primary = typeof action.label === "string" && action.label.startsWith("Próxima");
+    const button = domElement(doc, "button", `area-action${primary ? " primary" : ""}`, action.label);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (typeof onCommand === "function") onCommand(action.command);
+    });
+    actions.append(button);
+  }
+  section.append(actions);
+  section.append(
+    domElement(
+      doc,
+      "p",
+      "estudar-fim-note",
+      "O objetivo da sessão foi cumprido: nada de exercício extra só para encher o tempo.",
+    ),
+  );
+
+  container.append(section);
+}
+
 /**
  * The source column: the chapter's page images while `study.current` says the
  * source is visible, "fonte fechada" and no image otherwise. Visibility is
