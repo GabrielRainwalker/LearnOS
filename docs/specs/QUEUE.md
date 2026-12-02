@@ -155,6 +155,17 @@
 | S-159 | Português: interpretation of real texts, critical reading and weekly writing by rubric | done | S-158 | true |
 | S-160 | Aprofundar: comparative synthesis for mastered subjects, with books and papers | done | S-155, S-151 | true |
 | S-161 | UAT V3.2 in `uat:auto` and human item H13 | done | S-141, S-145, S-149, S-150, S-156, S-157, S-159, S-160 | false |
+| S-162 | Web search through the Moonshot Formula API, with every link checked before it becomes a candidate | pending | — | true |
+| S-163 | Change clock on both databases: every write advances a counter | pending | — | true |
+| S-164 | `/sync export | import | status`: move the progress between two computers without merging | pending | S-163 | true |
+| S-165 | Synced folder: a "newer progress" notice on Início and a Dois computadores section in Configurações | pending | S-164, S-149 | true |
+| S-166 | Edital → concurso: a draft profile with quoted objects, rules proposed in the same pass, reviewed before it exists | pending | — | true |
+| S-167 | Reminders: an .ics calendar file, opening notices in the terminal, and browser notifications while the site is open | pending | — | true |
+| S-168 | Pace in the simulation: live pace warning, and a report of where the time went | pending | — | true |
+| S-169 | Concept map with relations: the AI suggests, the learner validates, and only validated prerequisites count | pending | S-163 | true |
+| S-170 | Editable notebook in the web, and chemistry (mhchem) in KaTeX | pending | — | true |
+| S-171 | Spanish: pack `language.es` in the same format as English | pending | — | true |
+| S-172 | UAT V3.3 in `uat:auto` and human item H14 | pending | S-162, S-165, S-166, S-167, S-168, S-169, S-170, S-171 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -183,3 +194,5 @@ V3.1 (2026-11-29, `docs/plans/learning-os-v3.1.md`): S-119…S-136, from the ENA
 V3.2 wave A (2026-11-30, `docs/plans/learning-os-v3.2.md`): S-137→S-138→S-139→S-140, the backend for studying a real book by chapter (ADR-016). Reserved migrations: evidence 0012 = S-137, 0013 = S-138. Wave B (redesigned web screens) is written after Gabriel approves the design canvas.
 
 V3.2 wave B (2026-11-30, Gabriel approved the canvas; design copied to `docs/design/v3.2/`, ADR-017): S-142…S-161. S-142 goes first and splits `web/public/app.js` into `web/public/areas/*.js` and `web/views.ts` into `web/views/*.ts`, so screen specs stop colliding (as S-117 did for registrations). Lanes: study (S-143→S-144→S-145, S-150), library and progress (S-146→S-151), home and config (S-147→S-148→S-149), exams (S-152→S-154→S-153→S-156), outside material (S-155 → S-157, S-158→S-159, S-160), then the UAT S-161. Reserved migrations: evidence 0014 = S-152, 0015 = S-155, 0016 = S-158; learner 0016 = S-154, 0017 = S-157. Human merge: S-143 (adds `katex` to package.json) and S-161.
+
+V3.3 (2026-12-02, scope chosen by Gabriel; plan `docs/plans/learning-os-v3.3.md`, ADR-018): S-162…S-172. Wave 0: S-162, S-163, S-166, S-167, S-168, S-170, S-171. Reserved migrations: learner 0018 and evidence 0017 = S-163 (change clock; every later table needs its triggers), evidence 0018 = S-169. Human merge: S-172.
