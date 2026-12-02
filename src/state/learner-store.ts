@@ -128,8 +128,38 @@ export type InvestigationResult =
   | { ok: true; investigation: InvestigationRecord }
   | { ok: false; errors: readonly string[] };
 
+/** S-157 — the learner's choice on a video suggestion. It is never a mastery slot. */
+export type VideoSuggestionStatus = "suggested" | "watched" | "dismissed";
+
+/** What a suggestion stores: the segment, the target and the closed attempt it followed. */
+export interface VideoSuggestionInput {
+  suggestionId: string;
+  targetId: string;
+  attemptId: string;
+  url: string;
+  startSec: number;
+  endSec: number;
+  title: string;
+}
+
+/** A stored suggestion, with the decision it reached (if any). */
+export interface VideoSuggestion extends VideoSuggestionInput {
+  status: VideoSuggestionStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** Narrows `listVideoSuggestions`; both fields are optional filters. */
+export interface VideoSuggestionQuery {
+  targetId?: string;
+  attemptId?: string;
+}
+
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
+
+const VIDEO_SUGGESTION_COLUMNS =
+  "id, target_id, attempt_id, url, start_s, end_s, title, status, created_at, decided_at";
 
 /** Settings key of the course chosen by the learner (S-62). */
 const CHOSEN_COURSE_KEY = "chosen_course";
@@ -1145,6 +1175,100 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     return [...ids];
   }
 
+  // ---- video suggestions (S-157) -------------------------------------------
+
+  /**
+   * Stores at most one suggestion per attempt. A second call for the same
+   * attempt returns the row already stored: the card is offered once, and a
+   * repeated render never duplicates it.
+   */
+  addVideoSuggestion(input: VideoSuggestionInput): VideoSuggestion {
+    requireNonEmpty(input.suggestionId, "suggestionId");
+    requireNonEmpty(input.targetId, "targetId");
+    requireNonEmpty(input.attemptId, "attemptId");
+    requireNonEmpty(input.title, "title");
+    requireHttpsUrl(input.url);
+    if (!Number.isInteger(input.startSec) || !Number.isInteger(input.endSec) || input.startSec < 0) {
+      throw new Error("a video suggestion needs whole seconds with 0 ≤ start < end.");
+    }
+    if (input.endSec <= input.startSec) {
+      throw new Error("a video suggestion needs 0 ≤ start < end.");
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO video_suggestions
+           (id, target_id, attempt_id, url, start_s, end_s, title, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'suggested', ?, NULL)
+         ON CONFLICT(attempt_id) DO NOTHING`,
+      )
+      .run(
+        input.suggestionId,
+        input.targetId,
+        input.attemptId,
+        input.url,
+        input.startSec,
+        input.endSec,
+        input.title,
+        new Date().toISOString(),
+      );
+
+    const row = this.db
+      .prepare(`SELECT ${VIDEO_SUGGESTION_COLUMNS} FROM video_suggestions WHERE attempt_id = ?`)
+      .get(input.attemptId);
+    if (!row) throw new Error(`video suggestion for attempt '${input.attemptId}' was not stored`);
+    return hydrateVideoSuggestion(row);
+  }
+
+  /**
+   * Records the learner's choice once. `watched` is an exposure and `dismissed`
+   * closes the card; neither touches a slot or a schedule. A decided suggestion
+   * is evidence and never flips to another status.
+   */
+  decideVideoSuggestion(suggestionId: string, status: "watched" | "dismissed"): VideoSuggestion {
+    const current = this.requireVideoSuggestion(suggestionId);
+    if (current.status === status) return current;
+    if (current.status !== "suggested") {
+      throw new Error(`video suggestion '${suggestionId}' was already ${current.status}.`);
+    }
+    this.db
+      .prepare(
+        `UPDATE video_suggestions
+            SET status = ?, decided_at = ?
+          WHERE id = ? AND status = 'suggested'`,
+      )
+      .run(status, new Date().toISOString(), suggestionId);
+    return this.requireVideoSuggestion(suggestionId);
+  }
+
+  /** Every stored suggestion, oldest first, optionally narrowed by target or attempt. */
+  listVideoSuggestions(query: VideoSuggestionQuery = {}): VideoSuggestion[] {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (query.targetId !== undefined) {
+      clauses.push("target_id = ?");
+      params.push(query.targetId);
+    }
+    if (query.attemptId !== undefined) {
+      clauses.push("attempt_id = ?");
+      params.push(query.attemptId);
+    }
+    const where = clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`;
+    return (
+      this.db
+        .prepare(`SELECT ${VIDEO_SUGGESTION_COLUMNS} FROM video_suggestions${where} ORDER BY created_at, rowid`)
+        .all(...params) as Row[]
+    ).map(hydrateVideoSuggestion);
+  }
+
+  private requireVideoSuggestion(suggestionId: string): VideoSuggestion {
+    const row = this.db
+      .prepare(`SELECT ${VIDEO_SUGGESTION_COLUMNS} FROM video_suggestions WHERE id = ?`)
+      .get(suggestionId);
+    if (!row) throw new Error(`unknown video suggestion '${suggestionId}'`);
+    return hydrateVideoSuggestion(row);
+  }
+
   // ---- contest history (S-08) ---------------------------------------------
 
   saveContest(contest: Contest): void {
@@ -1480,6 +1604,37 @@ function hydrateInvestigationEntry(row: Row): InvestigationEntryRecord {
     text: String(row["text"]),
     at: String(row["at"]),
   };
+}
+
+function hydrateVideoSuggestion(row: Row): VideoSuggestion {
+  return {
+    suggestionId: String(row["id"]),
+    targetId: String(row["target_id"]),
+    attemptId: String(row["attempt_id"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_s"]),
+    endSec: Number(row["end_s"]),
+    title: String(row["title"]),
+    status: String(row["status"]) as VideoSuggestionStatus,
+    createdAt: String(row["created_at"]),
+    decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function requireNonEmpty(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`${field} must be a non-empty string.`);
+  }
+}
+
+function requireHttpsUrl(value: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("url must be a valid https URL.");
+  }
+  if (parsed.protocol !== "https:") throw new Error("url must be a valid https URL.");
 }
 
 function hydrateRemediation(row: Row): RemediationRecord {

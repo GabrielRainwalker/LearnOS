@@ -701,6 +701,82 @@ export function renderFim(view, container, documentRef, onCommand) {
   container.append(section);
 }
 
+/* — S-157: optional video card — */
+
+/** `6 min`, `45 s`; an invalid duration renders no duration at all. */
+export function formatVideoDuration(seconds) {
+  const total = Number(seconds);
+  if (!Number.isFinite(total) || total <= 0) return "";
+  if (total < 60) return `${Math.round(total)} s`;
+  return `${Math.round(total / 60)} min`;
+}
+
+/**
+ * The suggestion card drawn in `Main.dc.html`: thumbnail, title, duration,
+ * "Assistir" and "Agora não". It is optional and only drawn when the view says
+ * it is visible. "Assistir" swaps the card for the official embed, already
+ * limited to the segment; "Agora não" empties the card on the spot and asks the
+ * page to record the dismissal. Neither path reaches the network by itself.
+ */
+export function renderVideoCard(view, container, documentRef, handlers) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+
+  const suggestion = view !== null && typeof view === "object" && view.visible === true ? view.suggestion : null;
+  if (suggestion === null || suggestion === undefined || typeof suggestion.embedUrl !== "string") {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  const card = domElement(doc, "aside", "video-card");
+  card.setAttribute("aria-label", "Sugestão de vídeo");
+
+  const thumb = domElement(doc, "div", "video-card-thumb", "▶");
+  thumb.setAttribute("aria-hidden", "true");
+
+  const text = domElement(doc, "div", "video-card-text");
+  text.append(domElement(doc, "strong", "video-card-title", suggestion.title));
+  const duration = formatVideoDuration(suggestion.durationSec);
+  const note = `${duration === "" ? "vídeo" : `vídeo de ${duration}`} · opcional · só aparece depois da tentativa · conta como exposição, não como domínio`;
+  text.append(domElement(doc, "span", "video-card-note", note));
+
+  const watch = domElement(doc, "button", "area-action primary", "Assistir");
+  watch.type = "button";
+  watch.addEventListener("click", () => {
+    openVideoEmbed(container, suggestion, doc);
+    if (handlers !== null && handlers !== undefined && typeof handlers.onWatch === "function") {
+      handlers.onWatch(suggestion.suggestionId, suggestion.embedUrl);
+    }
+  });
+
+  const dismiss = domElement(doc, "button", "video-card-dismiss", "Agora não");
+  dismiss.type = "button";
+  dismiss.addEventListener("click", () => {
+    container.hidden = true;
+    container.replaceChildren();
+    if (handlers !== null && handlers !== undefined && typeof handlers.onDismiss === "function") {
+      handlers.onDismiss(suggestion.suggestionId);
+    }
+  });
+
+  card.append(thumb, text, watch, dismiss);
+  container.append(card);
+}
+
+/** The official embed, limited to the segment; no download and no extra request. */
+function openVideoEmbed(container, suggestion, documentRef) {
+  const frame = documentRef.createElement("iframe");
+  frame.className = "video-card-player";
+  frame.src = suggestion.embedUrl;
+  frame.title = suggestion.title;
+  frame.setAttribute("allow", "accelerometer; encrypted-media; picture-in-picture");
+  frame.setAttribute("allowfullscreen", "");
+  frame.setAttribute("loading", "lazy");
+  container.hidden = false;
+  container.replaceChildren(frame);
+}
+
 /**
  * The source column: the chapter's page images while `study.current` says the
  * source is visible, "fonte fechada" and no image otherwise. Visibility is

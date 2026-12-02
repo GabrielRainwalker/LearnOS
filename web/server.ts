@@ -75,6 +75,7 @@ import { layoutMap, type MapLayout } from "./map-layout.ts";
 import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
+import { VIDEO_EMBED_ORIGIN } from "./views/estudar.ts";
 import {
   CadernoClosedError,
   type DisciplinesView,
@@ -90,6 +91,15 @@ import {
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
 const DEFAULT_WORKSPACE = "examples/learner-workspace";
+
+/**
+ * S-157 — the only origins an iframe may load. It is the embed origin the
+ * video card builds, so the policy and the player cannot disagree; no wildcard
+ * and no foreign host.
+ */
+export const VIDEO_FRAME_HOSTS: readonly string[] = [VIDEO_EMBED_ORIGIN];
+
+export const CONTENT_SECURITY_POLICY = `frame-src ${VIDEO_FRAME_HOSTS.join(" ")}; object-src 'none'`;
 
 /** S-113: the harness publishes its state here, inside the active profile. */
 export const WEB_STATE_FILE = ".web-state.json";
@@ -1201,6 +1211,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   lastVisibility = visibilityOf(await readState());
 
   const server = createServer((req, res) => {
+    res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
     void (async () => {
       const url = new URL(req.url ?? "/", `http://${LOOPBACK}:${boundPort}`);
       if (!hostAllowed(req.headers.host, boundPort)) {
