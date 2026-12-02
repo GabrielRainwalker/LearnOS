@@ -93,6 +93,14 @@ import {
   configRoutineView,
 } from "./config.ts";
 import {
+  type EstudarCapitulosView,
+  type EstudarInvestigarView,
+  type EstudarViewArea,
+  estudarCapitulos,
+  estudarInvestigar,
+  isEstudarView,
+} from "./estudar.ts";
+import {
   type IdiomasEscutaView,
   type IdiomasSessionView,
   type IdiomasView,
@@ -162,6 +170,15 @@ export type {
   ConfigSubView,
 } from "./config.ts";
 export type {
+  EstudarCapitulosView,
+  EstudarChapterLine,
+  EstudarInvestigarView,
+  EstudarInvestigationLine,
+  EstudarSourceLine,
+  EstudarStageLine,
+  EstudarViewArea,
+} from "./estudar.ts";
+export type {
   EscutaItemLine,
   EscutaSegmentLine,
   EscutaTranscriptBlock,
@@ -216,6 +233,12 @@ export type StudyView = (typeof STUDY_VIEWS)[number];
 export function isStudyView(value: string): value is StudyView {
   return (STUDY_VIEWS as readonly string[]).includes(value);
 }
+
+/**
+ * S-144 — the Estudar sub-tabs. `estudar.revisar` reuses the reviews payload;
+ * the two builders in `views/estudar.ts` serve the other two tabs.
+ */
+export { ESTUDAR_VIEWS, isEstudarView } from "./estudar.ts";
 
 /** S-146 — the Biblioteca list: chapters, items per chapter and library gaps. */
 export const BIBLIOTECA_VIEWS = ["biblioteca.lista"] as const;
@@ -285,7 +308,8 @@ export type ViewArea =
   | ConfigViewArea
   | ProgressoView
   | IdiomasViewArea
-  | AprofundarViewArea;
+  | AprofundarViewArea
+  | EstudarViewArea;
 
 export function isViewArea(value: string): value is ViewArea {
   return (
@@ -299,7 +323,8 @@ export function isViewArea(value: string): value is ViewArea {
     isConfigView(value) ||
     isProgressoView(value) ||
     isIdiomasView(value) ||
-    isAprofundarView(value)
+    isAprofundarView(value) ||
+    isEstudarView(value)
   );
 }
 
@@ -496,6 +521,8 @@ export type View =
   | ConcursosProgressoView
   | ExamCurrentView
   | StudyCurrentView
+  | EstudarCapitulosView
+  | EstudarInvestigarView
   | InicioView
   | ConfigRoutineView
   | ConfigBackupsView
@@ -689,6 +716,21 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           harness,
           options.catalog ?? loadCatalogSet(paths.catalogDir),
         );
+      case "estudar.capitulos":
+        return estudarCapitulos(
+          databases.evidence,
+          databases.learner,
+          (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+        );
+      case "estudar.revisar":
+        return reviewsView(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          now,
+        );
+      case "estudar.investigar":
+        return estudarInvestigar(databases.learner, harness);
       case "inicio":
         return inicioView(
           databases.learner,
