@@ -13,8 +13,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { validateRubricResult } from "../../src/core/rubric.ts";
-import type { Target } from "../../src/core/types.ts";
+import { ACTION_KINDS, HINT_LEVELS, type Target } from "../../src/core/types.ts";
 import { loadCatalog, loadCatalogSet } from "../../src/packs/catalog.ts";
+import { languageEnPack } from "../../src/packs/language-en/index.ts";
 import {
   LANGUAGE_ES_ID,
   LANGUAGE_ES_VERSION,
@@ -72,6 +73,24 @@ describe("S-171 — language.es pack", () => {
     ]);
     assert.deepEqual(languageEsPack.defaultSlots("consultar"), ["closed_production"]);
     assert.deepEqual(languageEsPack.defaultSlots("descartar"), []);
+
+    // The retention policy and the instruction surface are exactly English's:
+    // the Spanish pack mirrors `language.en`, it does not invent a behaviour.
+    for (const retention of ["fluente", "consultar", "descartar"] as const) {
+      assert.deepEqual(
+        languageEsPack.defaultSlots(retention),
+        languageEnPack.defaultSlots(retention),
+        `${retention} grants the same slots as language.en`,
+      );
+    }
+    for (const action of ACTION_KINDS) {
+      for (const hint of HINT_LEVELS) {
+        assert.ok(
+          languageEsPack.canonicalInstruction(action, hint).trim() !== "",
+          `${action}/${hint} has a canonical instruction`,
+        );
+      }
+    }
 
     const { targets } = loadCatalog(LANGUAGE_ES_ID);
     assert.equal(targets.length, 4, "vocabulary, reading, listening and writing targets");
