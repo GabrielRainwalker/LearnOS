@@ -160,7 +160,7 @@
 | S-164 | `/sync export`, `/sync import` and `/sync status`: move the progress between two computers without merging | done | S-163 | true |
 | S-165 | Synced folder: a "newer progress" notice on Início and a Dois computadores section in Configurações | done | S-164, S-149 | true |
 | S-166 | Edital → concurso: a draft profile with quoted objects, rules proposed in the same pass, reviewed before it exists | done | — | true |
-| S-167 | Reminders: an .ics calendar file, opening notices in the terminal, and browser notifications while the site is open | running | — | true |
+| S-167 | Reminders: an .ics calendar file, opening notices in the terminal, and browser notifications while the site is open | done | — | true |
 | S-168 | Pace in the simulation: live pace warning, and a report of where the time went | done | — | true |
 | S-169 | Concept map with relations: the AI suggests, the learner validates, and only validated prerequisites count | done | S-163 | true |
 | S-170 | Editable notebook in the web, and chemistry (mhchem) in KaTeX | done | — | true |
