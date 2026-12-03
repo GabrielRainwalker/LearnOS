@@ -17,9 +17,8 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { readSyncState, type SyncState, syncStatePath } from "../src/state/sync.ts";
-
 import { DEFAULT_REMINDER_SETTINGS, normalizeReminderSettings, type ReminderSettings } from "../src/core/reminders.ts";
+import { readSyncState, type SyncState, syncStatePath } from "../src/state/sync.ts";
 
 export interface CatalogProvider {
   id: string;
