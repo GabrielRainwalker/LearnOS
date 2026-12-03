@@ -309,6 +309,68 @@ export function examHeaderText(view, now = Date.now()) {
 }
 
 /**
+ * S-168 — the duration a pace line needs. The view carries the deadline but not
+ * the start; when it also carries `minutes` (or `startedAt`) those win, otherwise
+ * the first time this page saw the exam counts as its start. Normal web flow
+ * starts the simulation from the page, so the fallback is the real duration.
+ */
+const EXAM_PACE_START = new Map();
+
+function examPaceDuration(view, now) {
+  const deadline = typeof view?.deadlineAt === "string" ? Date.parse(view.deadlineAt) : Number.NaN;
+  const started = typeof view?.startedAt === "string" ? Date.parse(view.startedAt) : Number.NaN;
+  const declared = typeof view?.minutes === "number" && view.minutes > 0 ? view.minutes : null;
+
+  if (Number.isFinite(started)) {
+    const minutes = declared ?? (Number.isFinite(deadline) ? (deadline - started) / 60000 : null);
+    if (minutes === null) return null;
+    return { minutes, elapsedMin: Math.max(0, (now - started) / 60000) };
+  }
+
+  if (!Number.isFinite(deadline)) {
+    if (declared === null) return null;
+    return { minutes: declared, elapsedMin: 0 };
+  }
+
+  const key = typeof view?.examId === "string" ? view.examId : "";
+  let tracked = EXAM_PACE_START.get(key);
+  if (tracked === undefined || tracked.deadlineAt !== view.deadlineAt) {
+    tracked = { deadlineAt: view.deadlineAt, seenAt: now, minutes: Math.max(0, (deadline - now) / 60000) };
+    EXAM_PACE_START.set(key, tracked);
+  }
+  return {
+    minutes: declared ?? tracked.minutes,
+    elapsedMin: Math.max(0, (now - tracked.seenAt) / 60000),
+  };
+}
+
+function paceDecimal(value) {
+  const bounded = Number.isFinite(value) ? Math.max(0, value) : 0;
+  return bounded.toFixed(1).replace(".", ",");
+}
+
+/**
+ * S-168 — the live pace line: `ritmo: 4,2 min/questão · ideal 5,2`. When the
+ * projection for the remaining questions passes the remaining time by more than
+ * 10%, the same line names how long finishing would take.
+ */
+export function examPaceText(view, now = Date.now()) {
+  const duration = examPaceDuration(view, now);
+  const total = Number.isFinite(view?.total) ? Math.max(0, Math.floor(view.total)) : 0;
+  if (duration === null || total === 0) return null;
+  const index = Number.isFinite(view?.index) ? Math.max(1, Math.floor(view.index)) : 1;
+  const answered = Math.min(Math.max(0, index - 1), total);
+  const remaining = Math.max(0, total - answered);
+  const perQuestionMin = answered > 0 ? duration.elapsedMin / answered : 0;
+  const idealMin = duration.minutes / total;
+  const projectedMin = perQuestionMin * remaining;
+  const remainingMin = Math.max(0, duration.minutes - duration.elapsedMin);
+  const line = `ritmo: ${paceDecimal(perQuestionMin)} min/questão · ideal ${paceDecimal(idealMin)}`;
+  if (answered === 0 || remaining === 0 || projectedMin - remainingMin <= remainingMin * 0.1) return line;
+  return `${line} · No ritmo atual faltam ~${Math.max(1, Math.round(projectedMin))} min para terminar`;
+}
+
+/**
  * S-153 — the option count a question shows: its own options, else the S-152
  * `optionsPerQuestion`, capped at the five letters the card draws.
  */
@@ -385,10 +447,15 @@ function bindExamKeys(documentRef, state, handlers) {
   return detach;
 }
 
-/** Updates only the clock line, so typing in the answer area is never lost. */
+/** Updates only the clock and pace lines, so typing in the answer area is never lost. */
 export function updateExamHeader(record, view, now = Date.now()) {
   if (record !== null && typeof record === "object" && record.header !== null && record.header !== undefined) {
     record.header.textContent = examHeaderText(view, now);
+  }
+  if (record !== null && typeof record === "object" && record.pace !== null && record.pace !== undefined) {
+    const pace = examPaceText(view, now);
+    record.pace.textContent = pace === null ? "" : pace;
+    record.pace.hidden = pace === null;
   }
   // S-153 — at the deadline the simulation is over: the menu comes back.
   if (
@@ -424,7 +491,10 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
 
   const card = domElement(documentRef, "section", "exam-card");
   const header = domElement(documentRef, "div", "exam-card-header", examHeaderText(view));
-  card.append(header);
+  const paceText = examPaceText(view);
+  const pace = domElement(documentRef, "div", "exam-card-pace", paceText === null ? "" : paceText);
+  pace.hidden = paceText === null;
+  card.append(header, pace);
 
   if (typeof view?.statement === "string" && view.statement.length > 0) {
     card.append(writeMath(domElement(documentRef, "p", "question-statement"), view.statement, documentRef));
@@ -498,7 +568,7 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
 
   container.append(card);
 
-  const record = { element: card, header, submit, documentRef };
+  const record = { element: card, header, pace, submit, documentRef };
   const state = { view, selected: null, onSelect: null };
   const select = (letter) => {
     state.selected = letter;
@@ -514,6 +584,138 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
 /** The natural review prompt the "Explicar a questão X" buttons send. */
 export function reviewPrompt(index) {
   return `Explique a questão ${index} do simulado.`;
+}
+
+function pacePercent(value) {
+  const bounded = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  return `${Math.round(bounded * 100)}%`;
+}
+
+function paceOutcome(outcome) {
+  if (outcome === "correct") return "acerto";
+  if (outcome === "wrong") return "erro";
+  if (outcome === "unanswered") return "não respondida";
+  if (outcome === "graded") return "avaliada";
+  return "pendente";
+}
+
+function paceCompare(left, right) {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+function paceMedian(sorted) {
+  if (sorted.length === 0) return 0;
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[middle] ?? 0;
+  return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+}
+
+function paceSubject(section) {
+  if (section === null) return { text: "as questões sem seção", plural: true };
+  const key = section.toLowerCase();
+  if (key.includes("discursiv")) return { text: "as discursivas", plural: true };
+  if (key.includes("objetiv")) return { text: "as objetivas", plural: true };
+  return { text: `a seção ${section}`, plural: false };
+}
+
+/**
+ * S-168 — the post-submission block: time per section, the five slowest
+ * questions, accuracy per speed bucket and the costliest section. It reads only
+ * the stored result (`seconds`, outcome, skills, section); the confirmed S-152
+ * weights are not in that payload, so every section weighs the same here.
+ */
+export function examPaceReportLines(report) {
+  const items = Array.isArray(report?.items) ? report.items : [];
+  const measured = items.filter((item) => Number.isFinite(item?.seconds) && item.seconds >= 0);
+  if (measured.length === 0) return [];
+
+  const totalSeconds = measured.reduce((sum, item) => sum + Math.max(0, item.seconds), 0);
+  const order = [];
+  const bySection = new Map();
+  for (const item of measured) {
+    const section = typeof item.section === "string" ? item.section : null;
+    const key = section === null ? "\u0000" : `s:${section}`;
+    if (!bySection.has(key)) {
+      bySection.set(key, { section, seconds: 0 });
+      order.push(key);
+    }
+    bySection.get(key).seconds += Math.max(0, item.seconds);
+  }
+
+  const equalShare = order.length > 0 ? 1 / order.length : 0;
+  const lines = ["Tempo por seção:"];
+  for (const key of order) {
+    const section = bySection.get(key);
+    const share = totalSeconds > 0 ? section.seconds / totalSeconds : 0;
+    lines.push(
+      `  ${section.section ?? "sem seção"} · ${examClockText(section.seconds * 1000)} (${pacePercent(share)}) · ` +
+        `ideal ${pacePercent(equalShare)}`,
+    );
+  }
+
+  const slowest = [...measured]
+    .sort(
+      (left, right) =>
+        Math.max(0, right.seconds) - Math.max(0, left.seconds) ||
+        paceCompare(String(left.questionId), String(right.questionId)),
+    )
+    .slice(0, 5);
+  if (slowest.length > 0) {
+    lines.push("Mais lentas:");
+    slowest.forEach((item, index) => {
+      const skills = Array.isArray(item.skills) && item.skills.length > 0 ? item.skills.join(", ") : "sem habilidade";
+      lines.push(
+        `  ${index + 1}. ${item.questionId} · ${examClockText(Math.max(0, item.seconds) * 1000)} · ` +
+          `${paceOutcome(item.outcome)} · ${skills}`,
+      );
+    });
+  }
+
+  const answered = measured.filter((item) => item.outcome !== "unanswered");
+  const times = answered.map((item) => Math.max(0, item.seconds)).sort((left, right) => left - right);
+  const median = paceMedian(times);
+  const groups = { fast: [], normal: [], slow: [] };
+  for (const item of answered) {
+    const seconds = Math.max(0, item.seconds);
+    const kind = seconds < median ? "fast" : seconds > median ? "slow" : "normal";
+    groups[kind].push(item);
+  }
+  const bucketLine = [
+    ["fast", "rápidas"],
+    ["normal", "normais"],
+    ["slow", "lentas"],
+  ]
+    .map(([kind, label]) => {
+      const group = groups[kind];
+      const decided = group.filter((item) => item.outcome === "correct" || item.outcome === "wrong");
+      const correct = decided.filter((item) => item.outcome === "correct").length;
+      const accuracy = decided.length > 0 ? pacePercent(correct / decided.length) : "—";
+      return `${label}: ${accuracy} (${group.length})`;
+    })
+    .join(" · ");
+  lines.push(`Ritmo: ${bucketLine}`);
+
+  let costliest = null;
+  for (const key of order) {
+    const section = bySection.get(key);
+    const share = totalSeconds > 0 ? section.seconds / totalSeconds : 0;
+    const excess = share - equalShare;
+    if (excess <= 1e-9) continue;
+    if (costliest === null || excess > costliest.excess + 1e-9) {
+      costliest = { section: section.section, share, excess };
+    }
+  }
+  if (costliest !== null) {
+    const subject = paceSubject(costliest.section);
+    const verb = subject.plural ? "levaram" : "levou";
+    const worth = subject.plural ? "valem" : "vale";
+    lines.push(
+      `Custo: ${subject.text} ${verb} ${pacePercent(costliest.share)} do tempo e ${worth} ${pacePercent(equalShare)}`,
+    );
+  }
+  return lines;
 }
 
 /**
@@ -533,6 +735,16 @@ export function renderExamReport(container, report, documentRef, handlers = {}) 
   const text = domElement(documentRef, "pre", "report-text");
   text.textContent = typeof report.reportText === "string" ? report.reportText : "";
   card.append(text);
+
+  // S-168 — a stored result from before this report existed still gets the
+  // time block; a new one already carries it in `reportText`.
+  if (typeof report.reportText !== "string" || !report.reportText.includes("Tempo por seção")) {
+    const paceLines = examPaceReportLines(report);
+    if (paceLines.length > 0) {
+      const pace = domElement(documentRef, "pre", "report-text exam-pace-report", paceLines.join("\n"));
+      card.append(pace);
+    }
+  }
 
   const actions = domElement(documentRef, "div", "exam-report-actions");
   const items = Array.isArray(report.items) ? report.items : [];

@@ -6,10 +6,15 @@
  * This module owns a one-second timer that repaints only the exam line (status
  * bar and the first panel line), warns at 15 and 5 minutes, and never touches a
  * store or a model. The web keeps its own clock (S-134).
+ *
+ * S-168 adds the live pace line to the panel and a warning, once per section,
+ * when the projection for the remaining questions no longer fits the remaining
+ * time. Both come from `paceNow`, pure and model-free.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { examProgressText, examRemainingMs } from "../../src/core/exam.ts";
+import { type ExamParameters, examProgressText, examRemainingMs, readExamParameters } from "../../src/core/exam.ts";
+import { paceNow, paceWarningDue, paceWarningKey } from "../../src/core/pace.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -32,6 +37,8 @@ export interface ExamClockOptions {
 let timer: ReturnType<typeof setInterval> | null = null;
 /** Warnings already shown; kept across a restart of the same simulation. */
 let shownWarnings = new Set<15 | 5>();
+/** S-168 — sections whose pace warning already fired in this simulation. */
+let shownPace = new Set<string>();
 let shownSessionId: string | null = null;
 /**
  * The panel `refreshUi` rendered last and the simulation it belongs to. A tick
@@ -111,6 +118,7 @@ export function startExamClock(rt: LearningOsRuntime, ctx: ExtensionContext, opt
   if (state.sessionId !== shownSessionId) {
     shownSessionId = state.sessionId;
     shownWarnings = new Set<15 | 5>();
+    shownPace = new Set<string>();
   }
   // A start or restart that lands past a threshold never replays it: a
   // ten-minute simulation begins with "faltam 15" behind it.
@@ -146,9 +154,10 @@ function tick(rt: LearningOsRuntime, ctx: ExtensionContext, now: () => Date): vo
     stopExamClock();
     return;
   }
+  const pace = livePace(state, at);
 
   ctx.ui.setStatus(STATUS_KEY, line);
-  ctx.ui.setWidget(WIDGET_KEY, panelWithClock(state, line));
+  ctx.ui.setWidget(WIDGET_KEY, panelWithClock(state, line, pace?.line ?? null));
 
   const remaining = examRemainingMs(state.deadlineAt, at);
   if (remaining <= 0) {
@@ -160,16 +169,72 @@ function tick(rt: LearningOsRuntime, ctx: ExtensionContext, now: () => Date): vo
     shownWarnings.add(minutes);
     ctx.ui.notify(`faltam ${minutes} minutos`, "warning");
   }
+  if (pace !== null && paceWarningDue(shownPace, pace.section, pace.warn)) {
+    shownPace.add(paceWarningKey(pace.section));
+    ctx.ui.notify(`No ritmo atual faltam ~${Math.max(1, Math.round(pace.projectedMin))} min para terminar`, "warning");
+  }
+}
+
+/** S-168 — the pace line and warning data of the running simulation. */
+interface LivePace {
+  line: string;
+  section: string | null;
+  projectedMin: number;
+  warn: boolean;
+}
+
+/**
+ * Pure: the live pace of an exam that has a clock. The duration comes from the
+ * target's start and the deadline, so a restart counts the real elapsed time.
+ */
+function livePace(state: ExerciseState, at: Date): LivePace | null {
+  const parameters = readExamParameters(state.target.publicParameters);
+  if (parameters === null) return null;
+  const started = Date.parse(parameters.startedAt);
+  const deadline =
+    state.deadlineAt === null || state.deadlineAt === undefined ? Number.NaN : Date.parse(state.deadlineAt);
+  if (!Number.isFinite(started) || !Number.isFinite(deadline)) return null;
+  const minutes = (deadline - started) / 60_000;
+  if (!(minutes > 0)) return null;
+
+  const elapsedMin = Math.max(0, (at.getTime() - started) / 60_000);
+  const answered = state.attempts.length;
+  const total = parameters.questionIds?.length ?? parameters.n;
+  const pace = paceNow({ minutes, elapsedMin, answered, total });
+  const remainingMin = Math.max(0, minutes - elapsedMin);
+  return {
+    line: `ritmo: ${decimal(pace.perQuestionMin)} min/questão · ideal ${decimal(pace.idealMin)}`,
+    section: currentSection(parameters, answered),
+    projectedMin: remainingMin + pace.projectedOverrunMin,
+    warn: pace.warn,
+  };
+}
+
+/** The section the current question belongs to, when the simulation is a profile exam. */
+function currentSection(parameters: ExamParameters, answered: number): string | null {
+  const questionId = parameters.questionIds?.[answered];
+  if (questionId === undefined) return null;
+  return parameters.sections?.[questionId] ?? null;
+}
+
+function decimal(value: number): string {
+  return (Number.isFinite(value) ? Math.max(0, value) : 0).toFixed(1).replace(".", ",");
 }
 
 /** The panel with only its first line replaced: the ticker owns the clock, not the rest. */
-function panelWithClock(state: ExerciseState, line: string): string[] {
+function panelWithClock(state: ExerciseState, line: string, paceLine: string | null): string[] {
   const panel = panelLines;
-  if (panel === null || panelSessionId !== state.sessionId) return [line];
-  const first = panel[0] ?? "";
+  const base =
+    panel === null || panelSessionId !== state.sessionId
+      ? [line]
+      : panel.length > 0 && (panel[0] ?? "").startsWith(EXAM_LINE_PREFIX)
+        ? [line, ...panel.slice(1)]
+        : [line];
   // Anything else is not the panel this simulation rendered; never drop it.
-  if (!first.startsWith(EXAM_LINE_PREFIX)) return [line];
-  return [line, ...panel.slice(1)];
+  if (paceLine === null) return base;
+  // The pace line sits under the clock and never replaces the lines `refreshUi`
+  // rendered (GAP, budget, warnings).
+  return [base[0] ?? line, paceLine, ...base.slice(1)];
 }
 
 /** The attached, unsubmitted simulation; null outside one or after submission. */
