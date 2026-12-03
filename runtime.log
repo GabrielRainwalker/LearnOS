@@ -1,0 +1,91 @@
+(node:7215) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-145 — activity summary
+  ✔ reports only slots filled in this session (317.98627ms)
+  ✔ nextReview comes from the schedule and is null for non-fluent targets (337.887825ms)
+  ✔ errors carry the cited page and never the key (656.086753ms)
+  ✔ building a summary writes nothing (292.646195ms)
+✔ S-145 — activity summary (1605.772686ms)
+(node:7217) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-89 runtime — /approve-synthesis
+  ✔ the review lists each statement with status and locators and marks flagged ones (1434.791884ms)
+  ✔ approval without --accept-flagged is refused when a statement is flagged (702.326771ms)
+  ✔ a confirmed approval freezes the version; a second decision is refused (521.528747ms)
+  ✔ reject stores the reason and the version is never approved later (593.803211ms)
+  ✔ while the source is closed the review hides statement text (677.3864ms)
+  ✔ without an id it lists the drafts of the current target, or of every target (657.720148ms)
+✔ S-89 runtime — /approve-synthesis (4588.860351ms)
+(node:7222) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-56 runtime — /backup
+  ✔ /backup then /backup verify reports both databases as verified (746.674647ms)
+  ✔ /backup restore is refused while an exercise is loaded (676.880071ms)
+✔ S-56 runtime — /backup (1425.708369ms)
+(node:7233) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-128 runtime — figures in the bank build
+  ✔ a needsFigure question gets a cropped figure linked in the imported bank (3339.106002ms)
+  ✔ when no box is found the whole page is attached and a problem is reported (1414.107044ms)
+  ✔ questions without needsFigure trigger no vision call (1101.348116ms)
+  ✔ without --max-usd the build stops at US$ 2 (1720.372185ms)
+  ✔ a model without a price says the limit cannot be applied (1213.677291ms)
+✔ S-128 runtime — figures in the bank build (8790.130402ms)
+(node:7243) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-127 runtime — bank build
+  ✔ /bank build imports a bank whose keys come only from the gabarito (2897.62197ms)
+  ✔ a second run resumes from the saved stage without repeating model calls (1251.092746ms)
+  ✔ reaching --max-usd stops and keeps the draft (842.768863ms)
+  ✔ /concurso from-edital drafts, reviews and only then adds the profile (812.949587ms)
+✔ S-127 runtime — bank build (5813.663757ms)
+(node:7250) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-129 runtime — bank generate
+  ✔ a question whose independent solve disagrees with its key is discarded (2676.370234ms)
+  ✔ a near-copy of a reference question is discarded (739.436628ms)
+  ✔ the generated bank is ai_generated and never drawn into an official simulation (675.53139ms)
+  ✔ the reference keys are never sent to the generating model (578.365605ms)
+✔ S-129 runtime — bank generate (4670.96066ms)
+(node:7274) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-123 runtime — /bank management
+  ✔ /bank show never prints a key (1569.838793ms)
+  ✔ /bank remove is refused while a simulation uses the bank (560.18318ms)
+  ✔ a duplicate import without --replace explains how to replace (279.653627ms)
+✔ S-123 runtime — /bank management (2410.839213ms)
+(node:7329) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-103 runtime — the answer key never reaches the tutor
+  ✔ no answer key appears in study_status, tool results or the model context (53522.819362ms)
+✔ S-103 runtime — the answer key never reaches the tutor (53523.912271ms)
+(node:7336) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-148 — /budget reset
+  ✔ /budget reset restores the default limits and records limits_changed (439.940978ms)
+  ✔ edited limits survive a restart (462.880492ms)
+✔ S-148 — /budget reset (904.31452ms)
+(node:7342) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-80 runtime — budget refusal
+  ✔ with the session budget spent, the next learner message makes no model request and the refusal is logged (53039.744259ms)
+  ✔ in ClosedAttempt the attempt is still recorded when the budget refuses the tutor (576.066782ms)
+  ✔ /budget set changes the limits and logs limits_changed (404.384842ms)
+  ✔ the widget shows spent and limits (242.646076ms)
+✔ S-80 runtime — budget refusal (54264.102993ms)
+(node:7352) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-137 runtime — /library chapters
+  ✔ a PDF with an outline gets chapters without a model call (1550.744365ms)
+  ✔ --auto without an outline uses the helper, computes the offset and asks for confirmation (674.728747ms)
+  ✔ --set saves a manual list and /library chapters shows it (556.712651ms)
+  ✔ a budget refusal leaves the chapters unchanged (555.22445ms)
+✔ S-137 runtime — /library chapters (3339.546501ms)
+(node:7359) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+▶ S-84 runtime — /library classify
+  ✔ /library classify stores pending proposals and records the helper's usage as classify (1791.045202ms)
+  ✔ with the budget spent, classify makes no call (989.804422ms)
+  ✔ without a helper model set, classify makes no call and explains how to set one (773.992003ms)
+  ✔ nothing reaches the catalog: loadCatalogSet is unchanged after classify (1171.674146ms)
+✔ S-84 runtime — /library classify (4727.749602ms)
