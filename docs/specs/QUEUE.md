@@ -157,7 +157,7 @@
 | S-161 | UAT V3.2 in `uat:auto` and human item H13 | done | S-141, S-145, S-149, S-150, S-156, S-157, S-159, S-160 | false |
 | S-162 | Web search through the Moonshot Formula API, with every link checked before it becomes a candidate | done | — | true |
 | S-163 | Change clock on both databases: every write advances a counter | done | — | true |
-| S-164 | `/sync export | import | status`: move the progress between two computers without merging | pending | S-163 | true |
+| S-164 | `/sync export`, `/sync import` and `/sync status`: move the progress between two computers without merging | pending | S-163 | true |
 | S-165 | Synced folder: a "newer progress" notice on Início and a Dois computadores section in Configurações | pending | S-164, S-149 | true |
 | S-166 | Edital → concurso: a draft profile with quoted objects, rules proposed in the same pass, reviewed before it exists | running | — | true |
 | S-167 | Reminders: an .ics calendar file, opening notices in the terminal, and browser notifications while the site is open | running | — | true |
