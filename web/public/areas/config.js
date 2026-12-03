@@ -11,6 +11,14 @@
  * nothing. `renderConfigArea` loads the read-only `config.*` views when it
  * runs in a live browser and keeps the placeholders in the unit tests.
  */
+import {
+  browserRemindersEnabled,
+  permissionState,
+  requestReminderPermission,
+  setBrowserRemindersEnabled,
+  startBrowserReminders,
+  stopBrowserReminders,
+} from "../notify.js";
 import { applyTheme } from "../shell.js";
 
 function domElement(documentRef, tag, className, text) {
@@ -816,6 +824,86 @@ function currentTheme(documentRef) {
   }
 }
 
+/**
+ * S-167 — "Lembretes": the generated .ics file, the automatic rewrite and the
+ * browser permission. The page writes nothing itself: `ics` and `auto` are
+ * slash commands, and the browser permission is display only.
+ */
+export function renderRemindersSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const onCommand = commandOf(handlers);
+  const data = view !== null && typeof view === "object" ? view : {};
+  const viewRef = documentRef?.defaultView ?? globalThis;
+  const path = typeof data.path === "string" && data.path.length > 0 ? data.path : "learning-os.ics";
+  const settings = data.settings !== null && typeof data.settings === "object" ? data.settings : {};
+
+  container.append(domElement(documentRef, "p", "area-note", `arquivo do calendário: ${path}`));
+
+  const autoRow = domElement(documentRef, "label", "toggle reminder-auto");
+  const autoBox = domElement(documentRef, "input", "toggle-input");
+  autoBox.type = "checkbox";
+  autoBox.checked = settings.icsAuto === true;
+  autoBox.addEventListener("change", () => {
+    onCommand(`/remind auto ${autoBox.checked === true ? "on" : "off"}`);
+  });
+  autoRow.append(autoBox, domElement(documentRef, "span", "toggle-label", "Reescrever o .ics a cada sessão"));
+  container.append(autoRow);
+
+  const toolbar = domElement(documentRef, "div", "reminder-toolbar");
+  const generate = domElement(documentRef, "button", "reminder-generate", "Gerar arquivo .ics agora");
+  generate.type = "button";
+  generate.addEventListener("click", () => onCommand("/remind ics"));
+  const browserButton = domElement(documentRef, "button", "reminder-browser", "");
+  browserButton.type = "button";
+  const status = domElement(documentRef, "p", "area-note", "");
+  toolbar.append(generate, browserButton);
+  container.append(toolbar, status);
+
+  const setBrowserLabel = () => {
+    const on = browserRemindersEnabled(viewRef);
+    browserButton.textContent = on ? "Desativar lembretes no navegador" : "Ativar lembretes no navegador";
+    if (!on) status.textContent = "";
+  };
+
+  const enable = async () => {
+    const permission =
+      typeof handlers.permission === "function"
+        ? await handlers.permission()
+        : await requestReminderPermission(viewRef);
+    if (permission !== "granted") {
+      status.textContent = "permissão não concedida — o navegador não mostrará lembretes.";
+      return permission;
+    }
+    setBrowserRemindersEnabled(viewRef, true);
+    if (typeof handlers.start === "function") await handlers.start();
+    else await startBrowserReminders(viewRef);
+    status.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
+    setBrowserLabel();
+    return permission;
+  };
+
+  const disable = () => {
+    setBrowserRemindersEnabled(viewRef, false);
+    if (typeof handlers.stop === "function") handlers.stop();
+    else stopBrowserReminders();
+    setBrowserLabel();
+    status.textContent = "lembretes do navegador desligados.";
+    return false;
+  };
+
+  browserButton.addEventListener("click", () => {
+    if (browserRemindersEnabled(viewRef)) disable();
+    else void enable();
+  });
+
+  setBrowserLabel();
+  if (browserRemindersEnabled(viewRef) && permissionState(viewRef) === "granted") {
+    status.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
+  }
+
+  return { auto: autoBox, generate, browser: browserButton, status, enable, disable };
+}
+
 /** One toggle per optional feature; the handler is the config features route. */
 export function renderFeatureToggles(features, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -936,6 +1024,16 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(routineSection);
   const routine = renderRoutineSection(data.routine ?? null, routineBody, documentRef, { onCommand });
 
+  const reminderSection = domElement(documentRef, "section", "area-group config-block");
+  reminderSection.append(domElement(documentRef, "h3", undefined, "Lembretes"));
+  const reminderBody = domElement(documentRef, "div", "config-reminders");
+  reminderSection.append(reminderBody);
+  body.append(reminderSection);
+  const reminders = renderRemindersSection(data.reminders ?? null, reminderBody, documentRef, {
+    onCommand,
+    ...(handlers.reminder ?? {}),
+  });
+
   const backupSection = domElement(documentRef, "section", "area-group config-block");
   backupSection.append(domElement(documentRef, "h3", undefined, "Dados e backups"));
   const backupBody = domElement(documentRef, "div", "config-backups");
@@ -983,7 +1081,7 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(featureSection);
   const toggles = renderFeatureToggles(featureList, featureBody, documentRef, handlers.feature ?? {});
 
-  const result = { model, keys, toggles, routine, backups, sync, appearance, budget, profiles };
+  const result = { model, keys, toggles, routine, reminders, backups, sync, appearance, budget, profiles };
 
   if (live !== null) {
     const refresh = (area, apply) => {
