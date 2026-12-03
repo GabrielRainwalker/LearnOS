@@ -23,6 +23,7 @@ import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+import { checkSyncAtStart, exportSyncAtShutdown } from "./sync-notice.ts";
 import { refreshUi } from "./widget.ts";
 
 const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
@@ -370,6 +371,9 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.on("session_start", async (_event, ctx) => {
     // A restart must not leave yesterday's temporary copies behind.
     cleanupExports(rt.paths.figuresDir);
+    // S-165: a newer bundle from the other computer raises the notice; a
+    // failure left by the previous shutdown is shown once, before anything else.
+    checkSyncAtStart(rt, ctx);
     // S-121: an interrupted simulation comes back before the generic notice.
     if (restoreExam(rt, ctx) !== "none") return;
     refreshUi(rt, ctx);
@@ -380,7 +384,9 @@ export function register(rt: LearningOsRuntime): void {
   });
 
   // S-141: the one-second simulation clock belongs to this session.
+  // S-165: with autoExport on, the bundle is written before the session closes.
   rt.pi.on("session_shutdown", async () => {
     stopExamClock();
+    exportSyncAtShutdown(rt);
   });
 }
