@@ -24,7 +24,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type BackupReason, type BackupRecord, backupFile, verifyBackup } from "./backup.ts";
+import { type BackupRecord, backupFile, verifyBackup } from "./backup.ts";
 import { readClock } from "./change-clock.ts";
 
 /** One value per database; the same shape as `SyncManifest["clock"]`. */
@@ -326,10 +326,8 @@ export function applyImport(paths: SyncPaths, bundle: Bundle, now: Date = new Da
   verifyBundle(bundle);
 
   const backups = [
-    // S-164 adds the `pre-sync` reason. `backup.ts` owns the shared union; this
-    // spec only writes the record, and the S-56 writer keeps the reason string.
-    backupFile(paths.learnerDb, "learner", paths.backupsDir, "pre-sync" as BackupReason, now),
-    backupFile(paths.evidenceDb, "evidence", paths.backupsDir, "pre-sync" as BackupReason, now),
+    backupFile(paths.learnerDb, "learner", paths.backupsDir, "pre-sync", now),
+    backupFile(paths.evidenceDb, "evidence", paths.backupsDir, "pre-sync", now),
   ];
   for (const backup of backups) {
     const problems = verifyBackup(backup);
@@ -356,8 +354,8 @@ export function preserveBundle(
   now: Date = new Date(),
 ): BackupRecord[] {
   const records = [
-    backupFile(join(bundle.directory, LEARNER_FILE), "learner", paths.backupsDir, "pre-sync" as BackupReason, now),
-    backupFile(join(bundle.directory, EVIDENCE_FILE), "evidence", paths.backupsDir, "pre-sync" as BackupReason, now),
+    backupFile(join(bundle.directory, LEARNER_FILE), "learner", paths.backupsDir, "pre-sync", now),
+    backupFile(join(bundle.directory, EVIDENCE_FILE), "evidence", paths.backupsDir, "pre-sync", now),
   ];
   for (const record of records) {
     const problems = verifyBackup(record);

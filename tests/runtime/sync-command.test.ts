@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 
 import type { ExerciseState, Target } from "../../src/core/types.ts";
 import { crystallographyPack } from "../../src/packs/crystallography/index.ts";
+import { listBackups } from "../../src/state/backup.ts";
 import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 
@@ -252,6 +253,12 @@ describe("S-164 runtime — /sync", () => {
         for (const record of records) {
           assert.ok(existsSync(record.file), `${record.kind} backup exists on disk`);
         }
+        const listed = listBackups(join(second, "backups"));
+        assert.deepEqual(
+          listed.map((record) => record.reason),
+          ["pre-sync", "pre-sync"],
+          "the S-56 machinery lists both pre-sync backups",
+        );
         assert.notDeepEqual(readFileSync(destination.rt.paths.learnerDb), before, "the learner file was swapped");
       } finally {
         closeRuntime(destination.rt);
@@ -265,11 +272,11 @@ describe("S-164 runtime — /sync", () => {
       const folder = join(root, "drive");
       const source = await openRuntime(first);
       try {
-        const secret = "SENTINELA_FICTICIA_nao_e_uma_chave";
-        writeFileSync(join(first, "auth.json"), JSON.stringify({ key: secret }));
+        const SENTINELA_FICTICIA = "SENTINELA_FICTICIA_nao_e_uma_chave";
+        writeFileSync(join(first, "auth.json"), JSON.stringify({ key: SENTINELA_FICTICIA }));
         writeFileSync(join(first, "models.json"), JSON.stringify({ model: "stub" }));
         mkdirSync(join(first, "notes"), { recursive: true });
-        writeFileSync(join(first, "notes", "lembretes.md"), secret);
+        writeFileSync(join(first, "notes", "lembretes.md"), SENTINELA_FICTICIA);
         writeFileSync(join(first, "paper.pdf"), "not really a pdf");
 
         source.rt.store.save(exercise("session-1", "attempt-1"));
@@ -282,7 +289,7 @@ describe("S-164 runtime — /sync", () => {
           assert.ok(!name.endsWith(".pdf"), `${name} is not a PDF`);
         }
         const manifest = readFileSync(join(bundle, "manifest.json"), "utf8");
-        assert.ok(!manifest.includes(secret), "the manifest carries no key");
+        assert.ok(!manifest.includes(SENTINELA_FICTICIA), "the manifest carries no key");
       } finally {
         closeRuntime(source.rt);
       }
