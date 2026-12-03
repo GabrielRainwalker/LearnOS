@@ -360,10 +360,11 @@ describe("S-158 — Idiomas area", () => {
 
       assert.deepEqual(
         view.languages.map((language) => language.id),
-        ["en", "pt"],
+        ["en", "pt", "es"],
       );
       assert.equal(view.languages[0]?.label, "Inglês");
       assert.equal(view.languages[1]?.label, "Português");
+      assert.equal(view.languages[2]?.label, "Espanhol");
       assert.equal(view.addLanguageLabel, "+ adicionar idioma");
 
       installGlobals();

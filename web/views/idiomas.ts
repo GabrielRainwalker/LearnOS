@@ -31,6 +31,7 @@ type Row = Record<string, SQLOutputValue>;
 const BASE_LANGUAGES: readonly { id: string; label: string; packId: string }[] = [
   { id: "en", label: "Inglês", packId: "language.en" },
   { id: "pt", label: "Português", packId: "language.pt" },
+  { id: "es", label: "Espanhol", packId: "language.es" },
 ];
 
 const LANGUAGE_LABELS: Readonly<Record<string, string>> = {

@@ -75,8 +75,8 @@ describe("S-62 — catalog disciplines, deps and courses", () => {
       assert.equal(target.discipline, "Aritmética", `${target.targetId} belongs to Aritmética`);
     }
 
-    assert.equal(courses.length, 3, "one course per repository pack that declares one");
-    assert.equal(new Set(courses.map((course) => course.courseId)).size, 3);
+    assert.equal(courses.length, 4, "one course per repository pack that declares one");
+    assert.equal(new Set(courses.map((course) => course.courseId)).size, 4);
 
     const crystallographyCourse = courses.find((course) => course.discipline === "Cristalografia");
     assert.ok(crystallographyCourse, "the crystallography course is present");
@@ -127,14 +127,14 @@ describe("S-62 — catalog disciplines, deps and courses", () => {
         assert.deepEqual(added.sourceIds, ["source-local-1"]);
         assert.equal(
           targets.length,
-          10,
-          "three crystallography + three arithmetic + one derivation + two language.en + one overlay target",
+          14,
+          "three crystallography + three arithmetic + one derivation + two language.en + four language.es + one overlay target",
         );
 
         const course = courses.find((candidate) => candidate.courseId === "overlay-course");
         assert.ok(course, "the overlay course is loaded");
         assert.deepEqual(course.targets, ["ponder-bragg-2theta", "overlay-bragg-400"]);
-        assert.equal(courses.length, 4, "one repository course per pack that declares one plus the overlay course");
+        assert.equal(courses.length, 5, "one repository course per pack that declares one plus the overlay course");
       },
     );
   });

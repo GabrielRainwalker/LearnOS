@@ -1,0 +1,24 @@
+{
+  "source": {
+    "sourceId": "a2-rutina",
+    "title": "La rutina de Marta",
+    "origin": "written for Learning_OS (S-171)"
+  },
+  "blocks": [
+    {
+      "blockId": "b1",
+      "locator": "p. 1, §1",
+      "verbatim": "Marta se levanta a las siete y abre la ventana. Desayuna pan con queso y un café, y luego revisa su agenda."
+    },
+    {
+      "blockId": "b2",
+      "locator": "p. 1, §2",
+      "verbatim": "Va al trabajo en bicicleta porque su oficina está cerca. Cuando llueve, toma el autobús y llega un poco más tarde."
+    },
+    {
+      "blockId": "b3",
+      "locator": "p. 1, §3",
+      "verbatim": "Por la noche lee un libro o escucha música. Antes de dormir prepara la ropa del día siguiente."
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "rubricId": "writing-b1",
+  "official": false,
+  "criteria": [
+    {
+      "id": "tarefa",
+      "title": "Tarefa",
+      "levels": [
+        { "score": 0, "descriptor": "Não responde ao que foi pedido em espanhol." },
+        { "score": 1, "descriptor": "Responde em parte, com trechos vagos ou fora do tema." },
+        { "score": 2, "descriptor": "Responde ao que foi pedido, com informação suficiente e pertinente." }
+      ]
+    },
+    {
+      "id": "organizacao",
+      "title": "Organização",
+      "levels": [
+        { "score": 0, "descriptor": "Sem ordem reconhecível." },
+        { "score": 1, "descriptor": "Ordem parcial; as ligações entre as frases são pouco claras." },
+        { "score": 2, "descriptor": "Ordem clara, com abertura, desenvolvimento e fecho." }
+      ]
+    },
+    {
+      "id": "vocabulario",
+      "title": "Vocabulário",
+      "levels": [
+        { "score": 0, "descriptor": "Palavras insuficientes para dizer o que pretende." },
+        { "score": 1, "descriptor": "Vocabulário limitado, com repetições e escolhas imprecisas." },
+        { "score": 2, "descriptor": "Vocabulário variado e adequado ao nível B1." }
+      ]
+    },
+    {
+      "id": "lingua",
+      "title": "Língua",
+      "levels": [
+        { "score": 0, "descriptor": "Os erros impedem a compreensão." },
+        { "score": 1, "descriptor": "Erros frequentes, mas o texto continua compreensível." },
+        { "score": 2, "descriptor": "Poucos erros; estruturas e tempos verbais adequados ao nível." }
+      ]
+    }
+  ]
+}
