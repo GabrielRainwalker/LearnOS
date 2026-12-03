@@ -10,9 +10,10 @@ import { register as registerNoteCommand } from "./note.ts";
 import { register as registerProfileCommand } from "./profile.ts";
 import { register as registerRoutineCommand } from "./routine.ts";
 import { register as registerScanCommand } from "./scan.ts";
+import { register as registerSyncCommand } from "./sync.ts";
 import { register as registerTodayCommand } from "./today.ts";
 
-export const DATA_COMMANDS: readonly string[] = ["backup", "profile", "note", "scan", "routine", "hoje"];
+export const DATA_COMMANDS: readonly string[] = ["backup", "profile", "note", "scan", "routine", "hoje", "sync"];
 
 export function registerDataCommands(rt: LearningOsRuntime): void {
   registerBackupCommand(rt);
@@ -21,4 +22,5 @@ export function registerDataCommands(rt: LearningOsRuntime): void {
   registerScanCommand(rt);
   registerRoutineCommand(rt);
   registerTodayCommand(rt);
+  registerSyncCommand(rt);
 }
