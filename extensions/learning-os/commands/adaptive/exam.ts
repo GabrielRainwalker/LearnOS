@@ -38,6 +38,7 @@ import {
   scoreExam,
   scoreWithRules,
 } from "../../../../src/core/exam.ts";
+import { formatPaceReport, paceReport } from "../../../../src/core/pace.ts";
 import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import { DIAGNOSES, type Diagnosis, type ExerciseState, type Target } from "../../../../src/core/types.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
@@ -910,15 +911,6 @@ async function buildReport(
   const submittedAtIso = typeof snapshot.submittedAt === "string" ? snapshot.submittedAt : new Date().toISOString();
   const submittedAt = Date.parse(submittedAtIso);
   const totalElapsed = (Number.isFinite(submittedAt) ? submittedAt : Date.now()) - Date.parse(parameters.startedAt);
-  const text = [
-    `Learning_OS: resultado do simulado — ${examTitle(bank, profile)}`,
-    ...rows,
-    ...gradeLines,
-    `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
-      `não respondidas: ${unanswered} · tempo total: ${formatExamClock(totalElapsed)}` +
-      (graded === 0 ? "" : ` · avaliadas por rubrica: ${graded}`),
-    ...ruledScoreLines(ruled),
-  ].join("\n");
   const result = buildExamResult({
     examId: snapshot.sessionId,
     bankId: parameters.bankId,
@@ -928,8 +920,21 @@ async function buildReport(
     minutes: examMinutes(parameters.startedAt, snapshot.deadlineAt),
     skills: parameters.skills ?? null,
     questions: items,
-    reportText: text,
+    reportText: "",
   });
+  // S-168: where the time went, from the same seconds the result stores.
+  const pace = paceReport(result, rules?.sectionWeights);
+  const text = [
+    `Learning_OS: resultado do simulado — ${examTitle(bank, profile)}`,
+    ...rows,
+    ...gradeLines,
+    `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
+      `não respondidas: ${unanswered} · tempo total: ${formatExamClock(totalElapsed)}` +
+      (graded === 0 ? "" : ` · avaliadas por rubrica: ${graded}`),
+    ...ruledScoreLines(ruled),
+    ...formatPaceReport(pace),
+  ].join("\n");
+  result.reportText = text;
   return { text, result };
 }
 

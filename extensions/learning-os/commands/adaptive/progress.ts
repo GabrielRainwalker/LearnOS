@@ -9,7 +9,8 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import type { ExamGap, ExamItemResult, ExamResult } from "../../../../src/core/exam.ts";
+import { type ExamGap, type ExamItemResult, type ExamResult, rulesFrom } from "../../../../src/core/exam.ts";
+import { formatPaceReport, paceReport } from "../../../../src/core/pace.ts";
 import { formatProgress, summarizeProgress } from "../../../../src/core/progress.ts";
 import { type Recurrence, recurring } from "../../../../src/core/recurrence.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
@@ -62,6 +63,7 @@ export function register(rt: LearningOsRuntime): void {
       const simulations = results.filter((result) => result.mode !== "diagnostic");
       const summary = summarizeProgress(simulations, recurring(rt.store.closedAttemptsForRecurrence()));
       const diagnosticSection = diagnosticLines(diagnostics);
+      const paceSection = simulationPaceLines(rt, simulations);
       if (summary.examCount === 0) {
         // Preserve S-70 exactly while there is no stored simulation: an empty
         // recurrence list keeps its original wording.
@@ -78,7 +80,7 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
       }
-      ctx.ui.notify([formatProgress(summary), ...diagnosticSection].join("\n"), "info");
+      ctx.ui.notify([formatProgress(summary), ...paceSection, ...diagnosticSection].join("\n"), "info");
     },
   });
 }
@@ -127,6 +129,36 @@ function recurrenceLines(recurrences: readonly Recurrence[]): string {
         `${entry.skill} · ${entry.diagnosis} · ${entry.attempts.length} tentativas em ${entry.sessions} sessões (hipótese)`,
     )
     .join("\n");
+}
+
+/**
+ * S-168 — the pace block of the newest simulation: time per section, slowest
+ * questions, accuracy per speed bucket and the costliest section. Its confirmed
+ * S-152 weights, when the profile has them, give the ideal share.
+ */
+function simulationPaceLines(rt: LearningOsRuntime, results: readonly ExamResult[]): string[] {
+  const newest = [...results].sort((left, right) => {
+    if (left.submittedAt < right.submittedAt) return 1;
+    if (left.submittedAt > right.submittedAt) return -1;
+    if (left.examId < right.examId) return 1;
+    if (left.examId > right.examId) return -1;
+    return 0;
+  })[0];
+  if (newest === undefined) return [];
+
+  const weights = sectionWeightsOf(rt, newest.profileId);
+  const report = paceReport(newest, weights);
+  return [`Pace do último simulado (${newest.submittedAt.slice(0, 10)}):`, ...formatPaceReport(report)];
+}
+
+/** The confirmed S-152 section weights of a profile, or undefined when it has none. */
+function sectionWeightsOf(rt: LearningOsRuntime, profileId: string | null): Record<string, number> | undefined {
+  if (profileId === null) return undefined;
+  const confirmed = rt.evidence
+    .listExamRules(profileId, { status: "confirmed" })
+    .filter((rule) => rule.key !== "allowNegative" || rule.origin.kind === "edital");
+  const weights = rulesFrom(confirmed.map((rule) => ({ key: rule.key, value: rule.value }))).sectionWeights;
+  return Object.keys(weights).length === 0 ? undefined : weights;
 }
 
 /** S-154 — the diagnostic trainings, apart from the simulation averages. */
