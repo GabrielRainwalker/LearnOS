@@ -26,6 +26,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { type BackupRecord, backupFile, verifyBackup } from "./backup.ts";
 import { readClock } from "./change-clock.ts";
+import { type DatabaseKind, openDatabase } from "./db.ts";
 
 /** One value per database; the same shape as `SyncManifest["clock"]`. */
 export interface SyncClock {
@@ -128,7 +129,7 @@ export function decideImport(
   // A device that never synced has no base, so both clocks are compared with
   // the migration baseline instead. The manifest's own base is kept for
   // traceability; it is not the common base when the local side is behind.
-  const commonBase = local.base ?? INITIAL_CLOCK;
+  const commonBase = local.base ?? migrationBaseline();
   const localChanged = clockChanged(local.clock, commonBase);
   const remoteChanged = clockChanged(remote.clock, commonBase);
 
@@ -439,11 +440,30 @@ function clockOf(clock: { learner: number; evidence: number }): SyncClock {
 
 /**
  * The clock a database reads right after its migrations and before any learner
- * write: applying migration 0018/0017 inserts one bookkeeping row and advances
- * the clock once. A device that never synced is compared with this baseline,
- * so a fresh database is not mistaken for a side that changed.
+ * write: every migration applied after the one that creates `change_clock`
+ * inserts one bookkeeping row and advances the clock once. A device that never
+ * synced is compared with this baseline, so a fresh database is not mistaken
+ * for a side that changed.
+ *
+ * It is read from a throwaway in-memory database instead of hardcoded: a
+ * migration added later (as evidence 0018 was) would otherwise turn every
+ * never-synced device into a false conflict.
  */
-const INITIAL_CLOCK: SyncClock = { learner: 1, evidence: 1 };
+function migrationBaseline(): SyncClock {
+  return {
+    learner: freshClock("learner"),
+    evidence: freshClock("evidence"),
+  };
+}
+
+function freshClock(kind: DatabaseKind): number {
+  const db = openDatabase(":memory:", kind);
+  try {
+    return readClock(db);
+  } finally {
+    db.close();
+  }
+}
 
 function clockChanged(clock: SyncClock, base: SyncClock): boolean {
   return clock.learner !== base.learner || clock.evidence !== base.evidence;
