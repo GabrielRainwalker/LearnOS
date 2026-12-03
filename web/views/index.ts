@@ -115,9 +115,11 @@ import {
   type ProgressoConcept,
   type ProgressoConcurso,
   type ProgressoProvas,
+  type ProgressoRelation,
   progressoConcepts,
   progressoConcursos,
   progressoEstudo,
+  progressoRelations,
 } from "./progresso.ts";
 
 export type {
@@ -216,6 +218,7 @@ export type {
   ProgressoConcurso,
   ProgressoConcursoObject,
   ProgressoProvas,
+  ProgressoRelation,
   ReadingCategory,
 } from "./progresso.ts";
 
@@ -435,6 +438,8 @@ export interface ProgressView {
   provas: ProgressoProvas;
   /** S-151 — Mapa details: mark, gaps and the prerequisite to study first. */
   concepts: ProgressoConcept[];
+  /** S-169 — proposed and approved relations drawn on the Mapa tab. */
+  relations: ProgressoRelation[];
   /** S-151 — the courses the Mapa can draw with `/api/view/map`. */
   mapCourses: { courseId: string; title: string; discipline: string }[];
   actions: ViewAction[];
@@ -1360,6 +1365,7 @@ function progressView(
       text: formatProgress(summary),
     },
     concepts: progressoConcepts(catalog.targets, filledSlots(learner), gapList),
+    relations: progressoRelations(evidence),
     mapCourses: catalog.courses.map((course) => ({
       courseId: course.courseId,
       title: course.title,

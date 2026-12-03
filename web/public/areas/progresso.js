@@ -300,7 +300,73 @@ function renderMapNodes(layout, selectedId, onSelect) {
   return container;
 }
 
-function paintMap(container, map, view, selected) {
+const RELATION_KIND_LABEL = {
+  prerequisite: "pré-requisito",
+  deepening: "aprofundamento",
+  application: "aplicação",
+};
+
+/** Top-level `relations` plus the ones a concept may carry; one line per id. */
+function gatherRelations(view) {
+  const direct = Array.isArray(view?.relations) ? view.relations : [];
+  const nested = Array.isArray(view?.concepts)
+    ? view.concepts.flatMap((concept) => (Array.isArray(concept?.relations) ? concept.relations : []))
+    : [];
+  const byId = new Map();
+  for (const relation of [...direct, ...nested]) {
+    if (relation?.relationId !== undefined && !byId.has(relation.relationId)) byId.set(relation.relationId, relation);
+  }
+  return [...byId.values()].filter(
+    (relation) => relation.status === undefined || relation.status === "proposed" || relation.status === "approved",
+  );
+}
+
+/**
+ * S-169 — proposed relations are dashed and carry Aceitar/Recusar; approved
+ * prerequisites are solid. A relation without a quote says "sem citação".
+ */
+function renderRelations(relations, onCommand) {
+  if (relations.length === 0) return null;
+
+  const section = element("section", "concept-relations");
+  section.append(element("h3", undefined, "Relações"));
+  const list = element("ul", "relation-list");
+
+  for (const relation of relations) {
+    const status = relation.status === "approved" ? "approved" : "proposed";
+    const line = element("li", `concept-relation ${status} ${status === "proposed" ? "dashed" : "solid"}`);
+    line.setAttribute("data-relation", relation.relationId);
+    line.setAttribute("data-status", status);
+    line.setAttribute("style", `border-style: ${status === "proposed" ? "dashed" : "solid"}`);
+    if (line.style !== undefined) line.style.borderStyle = status === "proposed" ? "dashed" : "solid";
+
+    line.append(element("span", "relation-path", `${relation.from} → ${relation.to}`));
+    line.append(element("span", "relation-kind", RELATION_KIND_LABEL[relation.kind] ?? relation.kind));
+    line.append(element("span", "relation-justification", relation.justification ?? ""));
+    if (typeof relation.quote === "string" && relation.quote.length > 0) {
+      const locator = typeof relation.locator === "string" ? ` (${relation.locator})` : "";
+      line.append(element("span", "relation-quote", `«${relation.quote}»${locator}`));
+    } else {
+      line.append(element("span", "relation-quote", "sem citação"));
+    }
+
+    if (status === "proposed" && typeof onCommand === "function") {
+      const accept = element("button", "relation-action accept", "Aceitar");
+      accept.type = "button";
+      accept.addEventListener("click", () => onCommand(`/map relations approve ${relation.relationId}`));
+      const reject = element("button", "relation-action reject", "Recusar");
+      reject.type = "button";
+      reject.addEventListener("click", () => onCommand(`/map relations reject ${relation.relationId}`));
+      line.append(accept, reject);
+    }
+    list.append(line);
+  }
+
+  section.append(list);
+  return section;
+}
+
+function paintMap(container, map, view, selected, onCommand) {
   container.replaceChildren();
   const layout = map?.layout ?? { nodes: [], edges: [] };
   const concepts = Array.isArray(view?.concepts) ? view.concepts : [];
@@ -326,6 +392,9 @@ function paintMap(container, map, view, selected) {
       aside.append(element("p", "area-note", "selecione um conceito para ver o estado, as lacunas e o pré-requisito."));
       wrap.append(aside);
     }
+
+    const relations = renderRelations(gatherRelations(view), onCommand);
+    if (relations !== null) wrap.append(relations);
     container.append(wrap);
   };
   paint();
@@ -339,9 +408,9 @@ async function fetchMap(courseId) {
   return response.json();
 }
 
-function mountMap(container, view, deps) {
+function mountMap(container, view, deps, onCommand) {
   if (deps?.map !== undefined) {
-    paintMap(container, deps.map, view, deps.selected ?? null);
+    paintMap(container, deps.map, view, deps.selected ?? null, onCommand);
     return;
   }
   const courses = Array.isArray(view?.mapCourses) ? view.mapCourses : [];
@@ -355,7 +424,7 @@ function mountMap(container, view, deps) {
   if (typeof deps?.loadMap === "function") {
     deps.loadMap(course.courseId).then(
       (map) => {
-        paintMap(container, map, view, null);
+        paintMap(container, map, view, null, onCommand);
       },
       () => {
         container.replaceChildren(emptyNote("mapa indisponível."));
@@ -365,7 +434,7 @@ function mountMap(container, view, deps) {
   }
   fetchMap(course.courseId).then(
     (map) => {
-      paintMap(container, map, view, null);
+      paintMap(container, map, view, null, onCommand);
     },
     () => {
       container.replaceChildren(emptyNote("mapa indisponível."));
@@ -373,8 +442,8 @@ function mountMap(container, view, deps) {
   );
 }
 
-function renderMapa(view, container, deps) {
-  mountMap(container, view, deps);
+function renderMapa(view, container, deps, onCommand) {
+  mountMap(container, view, deps, onCommand);
 }
 
 /* -------------------------------------------------------------- Tudo -- */
@@ -392,7 +461,7 @@ function section(title, detail, render) {
   return box;
 }
 
-function renderTudo(view, body, deps) {
+function renderTudo(view, body, deps, onCommand) {
   const estudo = Array.isArray(view.estudo) ? view.estudo : [];
   const concursos = Array.isArray(view.concursos) ? view.concursos : [];
 
@@ -413,25 +482,25 @@ function renderTudo(view, body, deps) {
   );
   body.append(
     section("Mapa", "mapa de conceitos", (content) => {
-      renderMapa(view, content, deps);
+      renderMapa(view, content, deps, onCommand);
     }),
   );
 }
 
 /* ----------------------------------------------------------- entry point -- */
 
-export function renderProgress(view, body, _onCommand, deps = {}) {
+export function renderProgress(view, body, onCommand, deps = {}) {
   if (typeof body.replaceChildren === "function") body.replaceChildren();
 
   const tab = progressTab(currentHash());
   body.append(tabNav(tab));
 
   const container = element("div", `progress-tab-content ${tab}`);
-  if (tab === "tudo") renderTudo(view ?? {}, container, deps);
+  if (tab === "tudo") renderTudo(view ?? {}, container, deps, onCommand);
   else if (tab === "estudo") renderEstudo(Array.isArray(view?.estudo) ? view.estudo : [], container);
   else if (tab === "concursos") renderConcursos(Array.isArray(view?.concursos) ? view.concursos : [], container);
   else if (tab === "provas") renderProvas(view?.provas ?? {}, container);
-  else if (tab === "mapa") renderMapa(view ?? {}, container, deps);
+  else if (tab === "mapa") renderMapa(view ?? {}, container, deps, onCommand);
   body.append(container);
 
   // The S-112 registries stay available at the bottom of the area.

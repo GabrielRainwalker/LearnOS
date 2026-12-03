@@ -16,12 +16,59 @@ import type { Target } from "./types.ts";
 
 export type MapMark = "met" | "open" | "gap";
 
+/** S-169 — the relation kinds the map may hold. Prerequisites join `deps`. */
+export type ConceptRelationKind = "prerequisite" | "deepening" | "application";
+
+/** S-169 — a relation is proposed until the learner decides. Only approved rows count. */
+export type ConceptRelationStatus = "proposed" | "approved" | "rejected";
+
+/**
+ * S-169 — one suggested relation between two catalog targets. `from` is the
+ * prerequisite (or the source of the deepening/application) and `to` is the
+ * dependent target, exactly like a `deps` entry points from prerequisite to
+ * dependant. A quote is kept only when it is verbatim text of the source.
+ */
+export interface ConceptRelation {
+  relationId: string;
+  from: string;
+  to: string;
+  kind: ConceptRelationKind;
+  justification: string;
+  quote?: string;
+  locator?: unknown;
+  sourceId?: string;
+  status: ConceptRelationStatus;
+}
+
 export interface MapNode {
   targetId: string;
   statement: string;
   mark: MapMark;
   children: MapNode[];
   also: { kind: "deepening" | "application"; target: string }[];
+}
+
+/**
+ * S-169 — would adding `from` as a prerequisite of `to` create a cycle?
+ *
+ * The relation is read like a `deps` entry: `from` must be studied first, so it
+ * becomes one of `to`'s dependencies. A cycle exists when `to` is already in
+ * the dependency closure of `from` (or when both ends are the same target).
+ */
+export function wouldCycle(deps: ReadonlyMap<string, readonly string[]>, from: string, to: string): boolean {
+  if (from === to) return true;
+
+  const queue = [from];
+  const visited = new Set<string>();
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === undefined) continue;
+    if (current === to) return true;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    queue.push(...(deps.get(current) ?? []));
+  }
+  return false;
 }
 
 const MARK_GLYPH: Record<MapMark, string> = {

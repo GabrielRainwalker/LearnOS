@@ -11,7 +11,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { ExamProfile, ExamResultSummary } from "../../src/core/exam.ts";
 import { blockingGaps, type Gap } from "../../src/core/gaps.ts";
-import type { MapMark } from "../../src/core/map.ts";
+import type { ConceptRelationKind, MapMark } from "../../src/core/map.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
 
@@ -60,6 +60,23 @@ export interface ProgressoConcept {
   gaps: { skill: string; diagnosis: Gap["diagnosis"] }[];
   /** The prerequisite to study first: a blocked dependency, else the first one. */
   prerequisite: string | null;
+}
+
+/**
+ * S-169 — one relation line for the Mapa tab. Proposed rows are drawn dashed
+ * with Aceitar/Recusar; approved prerequisites are drawn solid. Rejected rows
+ * are not shown at all: the learner already said no.
+ */
+export interface ProgressoRelation {
+  relationId: string;
+  from: string;
+  to: string;
+  kind: ConceptRelationKind;
+  justification: string;
+  quote?: string;
+  locator?: unknown;
+  sourceId?: string;
+  status: "proposed" | "approved";
 }
 
 /** The S-120 summary, unchanged, for the Provas tab. */
@@ -154,6 +171,46 @@ export function progressoConcursos(
       }),
     };
   });
+}
+
+/**
+ * S-169 — the Mapa relations from the evidence database. A profile opened
+ * before the S-169 migration has no table yet, so a missing table means "no
+ * relations", never a failed view. Proposed and approved rows are returned;
+ * a rejected row stays stored but is never shown again.
+ */
+export function progressoRelations(evidence: DatabaseSync | null): ProgressoRelation[] {
+  if (evidence === null || !hasTable(evidence, "concept_relations")) return [];
+
+  const rows = evidence
+    .prepare(
+      `SELECT relation_id, from_target, to_target, kind, justification, quote, locator_json, source_id, status
+         FROM concept_relations
+        WHERE status IN ('proposed', 'approved')
+        ORDER BY created_at, relation_id`,
+    )
+    .all() as Row[];
+
+  return rows.map((row): ProgressoRelation => {
+    const quote = row["quote"];
+    const locator = row["locator_json"];
+    const sourceId = row["source_id"];
+    return {
+      relationId: String(row["relation_id"]),
+      from: String(row["from_target"]),
+      to: String(row["to_target"]),
+      kind: String(row["kind"]) as ConceptRelationKind,
+      justification: String(row["justification"]),
+      ...(quote === null || quote === undefined ? {} : { quote: String(quote) }),
+      ...(locator === null || locator === undefined ? {} : { locator: JSON.parse(String(locator)) as unknown }),
+      ...(sourceId === null || sourceId === undefined ? {} : { sourceId: String(sourceId) }),
+      status: String(row["status"]) as "proposed" | "approved",
+    };
+  });
+}
+
+function hasTable(db: DatabaseSync, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
 }
 
 /**
