@@ -12,6 +12,9 @@
  * static file); Node, where the tests run, resolves the package directly.
  * KaTeX is configured with `trust: false` and `strict: "ignore"` and never
  * fetches anything from the network.
+ *
+ * S-170 — `mhchem` ships inside the `katex` package; loading its contrib adds
+ * `\ce{…}` and `\pu{…}` to the same KaTeX instance. No new dependency.
  */
 
 const SESSION_TOKEN =
@@ -28,7 +31,17 @@ const ERROR_COLOR = "#cc0000";
 const HAS_DOM = typeof window !== "undefined" && typeof window.document?.createElement === "function";
 
 async function loadKatex() {
-  const module = HAS_DOM ? await import(`/vendor/katex/katex.mjs${VENDOR_SUFFIX}`) : await import("katex");
+  if (HAS_DOM) {
+    // The contrib imports `../katex.mjs`; the server appends the session token
+    // to that relative import, so the browser loads the same module instance.
+    const [module] = await Promise.all([
+      import(`/vendor/katex/katex.mjs${VENDOR_SUFFIX}`),
+      import(`/vendor/katex/contrib/mhchem.mjs${VENDOR_SUFFIX}`),
+    ]);
+    return module.default ?? module;
+  }
+  await import("katex/contrib/mhchem");
+  const module = await import("katex");
   return module.default ?? module;
 }
 

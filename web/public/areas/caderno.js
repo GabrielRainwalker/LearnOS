@@ -104,6 +104,26 @@ export function sendNote(documentRef, token, text) {
   });
 }
 
+/** S-170 — the command "Editar" sends; the id is the one in the Markdown header. */
+export function editCommand(id, text) {
+  return `/note edit ${textOf(id)} ${textOf(text).trim()}`;
+}
+
+/** S-170 — the command "Apagar" sends after confirmation. */
+export function deleteCommand(id) {
+  return `/note delete ${textOf(id)}`;
+}
+
+function noteId(note) {
+  return textOf(note?.id);
+}
+
+function confirmDelete(documentRef, title) {
+  const view = documentRef?.defaultView;
+  if (view === null || view === undefined || typeof view.confirm !== "function") return true;
+  return view.confirm(`Apagar "${title}"? Uma cópia fica na lixeira por 30 dias.`);
+}
+
 /**
  * Draws the `caderno` payload with `textContent` only. `options.token` adds the
  * session token to the export link; `options.onScan` uses the existing `/scan`
@@ -116,6 +136,7 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
   let query = textOf(view?.query);
   let targetFilter = textOf(view?.targetId);
   let selectedKey = notes[0] === undefined ? "" : noteKey(notes[0]);
+  let editingKey = "";
 
   const visibleNotes = () => {
     const wanted = query.trim().toLocaleLowerCase();
@@ -160,10 +181,42 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
       }),
     );
     layout.append(
-      noteSection(doc, notes, selectedKey, view, command, options, targetFilter, (value) => {
-        targetFilter = value;
-        paint();
-      }),
+      noteSection(
+        doc,
+        notes,
+        selectedKey,
+        view,
+        command,
+        options,
+        targetFilter,
+        (value) => {
+          targetFilter = value;
+          paint();
+        },
+        {
+          editingKey,
+          onEdit: (note) => {
+            editingKey = noteKey(note);
+            paint();
+          },
+          onCancel: () => {
+            editingKey = "";
+            paint();
+          },
+          onSave: (note, text) => {
+            const id = noteId(note);
+            const value = textOf(text).trim();
+            if (id.length === 0 || value.length === 0) return;
+            editingKey = "";
+            command(editCommand(id, value));
+          },
+          onDelete: (note) => {
+            const id = noteId(note);
+            if (id.length === 0) return;
+            if (confirmDelete(doc, noteTitle(note))) command(deleteCommand(id));
+          },
+        },
+      ),
     );
     body.append(layout);
 
@@ -222,17 +275,50 @@ function notesSection(doc, notes, selectedKey, onSelect) {
   return section;
 }
 
-function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFilter, onTarget) {
+function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFilter, onTarget, edit = {}) {
   const section = element(doc, "section", "caderno-note-panel");
   const selected = notes.find((note) => noteKey(note) === selectedKey) ?? notes[0] ?? null;
 
   if (selected !== null) {
     section.append(element(doc, "strong", "caderno-note-heading", noteTitle(selected)));
     section.append(element(doc, "span", "caderno-note-meta", noteMeta(selected)));
-    const text = element(doc, "div", "caderno-note-text");
-    if (typeof renderMath === "function") text.append(renderMath(textOf(selected.text), doc));
-    else text.textContent = textOf(selected.text);
-    section.append(text);
+
+    const canEdit = noteId(selected).length > 0;
+    if (canEdit && edit.editingKey === noteKey(selected)) {
+      const textarea = element(doc, "textarea", "caderno-edit-text");
+      textarea.setAttribute("aria-label", "Editar a nota");
+      textarea.value = textOf(selected.text);
+      section.append(textarea);
+
+      const actions = element(doc, "div", "caderno-note-actions");
+      actions.append(
+        button(doc, "Salvar", () => {
+          if (typeof edit.onSave === "function") edit.onSave(selected, textarea.value);
+        }),
+        button(doc, "Cancelar", () => {
+          if (typeof edit.onCancel === "function") edit.onCancel();
+        }),
+      );
+      section.append(actions);
+    } else {
+      const text = element(doc, "div", "caderno-note-text");
+      if (typeof renderMath === "function") text.append(renderMath(textOf(selected.text), doc));
+      else text.textContent = textOf(selected.text);
+      section.append(text);
+
+      if (canEdit) {
+        const actions = element(doc, "div", "caderno-note-actions");
+        actions.append(
+          button(doc, "Editar", () => {
+            if (typeof edit.onEdit === "function") edit.onEdit(selected);
+          }),
+          button(doc, "Apagar", () => {
+            if (typeof edit.onDelete === "function") edit.onDelete(selected);
+          }),
+        );
+        section.append(actions);
+      }
+    }
   }
 
   const composer = element(doc, "div", "caderno-composer");

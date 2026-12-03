@@ -56,6 +56,7 @@ import type { Phase } from "../src/core/types.ts";
 import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
 import { SqliteLearnerStore } from "../src/state/learner-store.ts";
+import { readNotes } from "../src/state/notebook.ts";
 import { activeProfile, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
 import {
   authFilePath,
@@ -110,6 +111,8 @@ export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
 
 const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
 const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
+/** S-170 — `/note edit` and `/note delete` change the day's file. */
+const NOTE_MUTATION = /^\/note[ \t]+(?:edit|delete)(?:[ \t]|$)/;
 
 /**
  * S-143 — KaTeX is a web-only dependency. The browser never reaches a CDN: the
@@ -311,6 +314,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * S-170 — the Caderno payload carries the stable id so the page can send
+ * `/note edit <id>` or `/note delete <id>` through `/api/input`. The view shape
+ * (S-150) is unchanged: the ids are merged here, in the same order `readNotes`
+ * produced the notes the view already lists.
+ */
+function attachNoteIds(view: unknown, notesDir: string, options: { query?: string; targetId?: string }): void {
+  if (!isRecord(view) || !Array.isArray(view["notes"])) return;
+  const stored = readNotes(notesDir, {
+    ...(options.query === undefined ? {} : { query: options.query }),
+    ...(options.targetId === undefined ? {} : { targetId: options.targetId }),
+    limit: view["notes"].length,
+  });
+  view["notes"].forEach((note, index) => {
+    if (isRecord(note)) note["id"] = stored[index]?.id ?? null;
+  });
+}
+
 /** Reads a JSON file that may legitimately be missing; malformed counts as missing. */
 async function readOptionalJson(path: string): Promise<unknown> {
   try {
@@ -402,6 +423,27 @@ async function serveKatex(res: ServerResponse, pathname: string, token: string):
     const withToken = css.replace(
       /url\(fonts\/([^)]+)\)/g,
       (_match: string, font: string) => `url(fonts/${font}?t=${encodeURIComponent(token)})`,
+    );
+    sendContent(res, withToken, contentType);
+    return;
+  }
+
+  // S-170 — `contrib/mhchem.mjs` imports `../katex.mjs` relatively. A module
+  // subresource carries no page token, so append it to every relative script
+  // import here, exactly as the stylesheet's font URLs are rewritten above.
+  if (contentType.startsWith("text/javascript")) {
+    let script: string;
+    try {
+      script = await readFile(file, "utf8");
+    } catch {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    const encoded = encodeURIComponent(token);
+    const withToken = script.replace(
+      /((?:from|import)\s*\(?\s*["'])(\.{1,2}\/[^"'?]+\.m?js)(["'])/g,
+      (_match: string, before: string, specifier: string, quote: string) =>
+        `${before}${specifier}?t=${encoded}${quote}`,
     );
     sendContent(res, withToken, contentType);
     return;
@@ -809,6 +851,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     const text = (body as Record<string, unknown>)["text"];
     if (typeof text !== "string" || text.trim().length === 0) {
       sendJson(res, 400, { error: "text must be a non-empty string" });
+      return;
+    }
+    // S-170 — changing a note obeys the same closure as the Caderno view; a
+    // new `/note <texto>` keeps working in every phase (S-58).
+    if (NOTE_MUTATION.test(text.trim()) && (await notebookClosed())) {
+      sendJson(res, 423, { error: "o caderno fecha junto com a fonte" });
       return;
     }
     try {
@@ -1436,14 +1484,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           const profile = profilePaths(dataDir, activeProfile(dataDir));
           const query = url.searchParams.get("q");
           const targetId = url.searchParams.get("target");
-          sendJson(
-            res,
-            200,
-            loadView(profile, area, {
-              ...(query === null || query.length === 0 ? {} : { query }),
-              ...(targetId === null || targetId.length === 0 ? {} : { targetId }),
-            }),
-          );
+          const options = {
+            ...(query === null || query.length === 0 ? {} : { query }),
+            ...(targetId === null || targetId.length === 0 ? {} : { targetId }),
+          };
+          const view = loadView(profile, area, options);
+          if (area === "caderno") attachNoteIds(view, profile.notesDir, options);
+          sendJson(res, 200, view);
         } catch (error) {
           if (error instanceof CadernoClosedError) {
             sendJson(res, error.status, { error: error.message });
