@@ -18,7 +18,11 @@ import {
   type RuleOrigin,
   readExamRuleValue,
 } from "../core/exam.ts";
+import { type ConceptRelation, type ConceptRelationKind, type ConceptRelationStatus, wouldCycle } from "../core/map.ts";
 import { parseRubric, type Rubric } from "../core/rubric.ts";
+
+export type { ConceptRelation, ConceptRelationKind, ConceptRelationStatus } from "../core/map.ts";
+
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
@@ -592,6 +596,34 @@ export interface SourceCandidateFilter {
   status?: SourceCandidateStatus;
 }
 
+/** S-169 — one relation as the suggestion stores it; a new row is always `proposed`. */
+export interface ConceptRelationInput {
+  /** Optional id, for a deterministic import; otherwise the store generates one. */
+  relationId?: string;
+  from: string;
+  to: string;
+  kind: ConceptRelationKind;
+  justification: string;
+  /** Verbatim source text; absent when the library had no supporting quote. */
+  quote?: string;
+  /** Locator of the block the quote came from; stored as JSON. */
+  locator?: unknown;
+  sourceId?: string;
+}
+
+/** Narrows `listConceptRelations`; absent fields mean "any". */
+export interface ConceptRelationFilter {
+  status?: ConceptRelationStatus;
+  from?: string;
+  to?: string;
+}
+
+/** What `decideConceptRelation` may use to refuse a cycle. */
+export interface ConceptRelationDecision {
+  /** The catalog's `deps` before this relation; defaults to the approved rows. */
+  deps?: ReadonlyMap<string, readonly string[]>;
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -660,6 +692,13 @@ const EXAM_RULE_SELECT = `SELECT profile_id, rule_key, value_json, origin_kind, 
 const SOURCE_CANDIDATE_SELECT = `SELECT candidate_id, subject, profile_id, mode, title, author,
          locator, url, status, created_at, decided_at
   FROM source_candidates`;
+
+const CONCEPT_RELATION_SELECT = `SELECT relation_id, from_target, to_target, kind, justification,
+         quote, locator_json, source_id, status, created_at, decided_at
+  FROM concept_relations`;
+
+const CONCEPT_RELATION_KINDS: readonly ConceptRelationKind[] = ["prerequisite", "deepening", "application"];
+const CONCEPT_RELATION_STATUSES: readonly ConceptRelationStatus[] = ["proposed", "approved", "rejected"];
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -1903,6 +1942,224 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-169 — stores the helper's suggestions as `proposed`. A relation naming an
+   * unknown target, or pointing at itself, is dropped. A pair that already has
+   * a row (whatever its status) is skipped: that is how a rejected relation is
+   * never proposed again. Nothing here changes a `deps` or a schedule.
+   */
+  addConceptRelations(inputs: readonly ConceptRelationInput[], knownTargetIds?: Iterable<string>): ConceptRelation[] {
+    if (inputs.length === 0) return [];
+    const known = knownTargetIds === undefined ? null : new Set(knownTargetIds);
+    const now = new Date().toISOString();
+    const inserted: string[] = [];
+    const seenPairs = new Set<string>();
+
+    withTransaction(this.db, () => {
+      const insert = this.db.prepare(
+        `INSERT INTO concept_relations
+           (relation_id, from_target, to_target, kind, justification, quote, locator_json,
+            source_id, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, NULL)`,
+      );
+      for (const input of inputs) {
+        this.validateConceptRelation(input);
+        if (known !== null && (!known.has(input.from) || !known.has(input.to))) continue;
+        if (input.from === input.to) continue;
+
+        const pair = `${input.from}\u0000${input.to}`;
+        if (seenPairs.has(pair) || this.conceptRelationExists(input.from, input.to)) continue;
+        seenPairs.add(pair);
+
+        const relationId = input.relationId?.trim() || `rel-${randomUUID()}`;
+        if (this.getConceptRelation(relationId) !== null) continue;
+        const stored = this.quotedRelation(input);
+        insert.run(
+          relationId,
+          input.from,
+          input.to,
+          input.kind,
+          stored.justification,
+          stored.quote ?? null,
+          stored.locator === undefined ? null : JSON.stringify(stored.locator),
+          stored.sourceId ?? null,
+          now,
+        );
+        inserted.push(relationId);
+      }
+    });
+
+    return inserted.flatMap((relationId) => {
+      const relation = this.getConceptRelation(relationId);
+      return relation === null ? [] : [relation];
+    });
+  }
+
+  /** S-169 — alias kept for callers that name the table rather than the concept. */
+  addRelations(inputs: readonly ConceptRelationInput[], knownTargetIds?: Iterable<string>): ConceptRelation[] {
+    return this.addConceptRelations(inputs, knownTargetIds);
+  }
+
+  /** S-169 — relations filtered by status, from target or to target, oldest first. */
+  listConceptRelations(filter: ConceptRelationFilter | ConceptRelationStatus = {}): ConceptRelation[] {
+    const normalized: ConceptRelationFilter = typeof filter === "string" ? { status: filter } : filter;
+    const conditions: string[] = [];
+    const values: string[] = [];
+    if (normalized.status !== undefined) {
+      assertOneOf(normalized.status, CONCEPT_RELATION_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(normalized.status);
+    }
+    if (normalized.from !== undefined) {
+      conditions.push("from_target = ?");
+      values.push(normalized.from);
+    }
+    if (normalized.to !== undefined) {
+      conditions.push("to_target = ?");
+      values.push(normalized.to);
+    }
+    const where = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
+    const rows = this.db
+      .prepare(`${CONCEPT_RELATION_SELECT}${where} ORDER BY created_at, relation_id`)
+      .all(...values) as Row[];
+    return rows.map(hydrateConceptRelation);
+  }
+
+  /** S-169 — alias for `listConceptRelations`. */
+  listRelations(filter: ConceptRelationFilter | ConceptRelationStatus = {}): ConceptRelation[] {
+    return this.listConceptRelations(filter);
+  }
+
+  /** S-169 — one relation, or null. */
+  getConceptRelation(relationId: string): ConceptRelation | null {
+    const row = this.db.prepare(`${CONCEPT_RELATION_SELECT} WHERE relation_id = ?`).get(relationId);
+    return row ? hydrateConceptRelation(row) : null;
+  }
+
+  /** S-169 — alias for `getConceptRelation`. */
+  getRelation(relationId: string): ConceptRelation | null {
+    return this.getConceptRelation(relationId);
+  }
+
+  /**
+   * S-169 — records the learner's decision. Only a `proposed` relation may be
+   * decided and the decision cannot be changed later. Approving a prerequisite
+   * that would create a cycle is refused with `relation_cycle`: the catalog's
+   * `deps` may be supplied, otherwise the already approved relations are used.
+   */
+  decideConceptRelation(
+    relationId: string,
+    decision: "approved" | "rejected",
+    options: ConceptRelationDecision = {},
+  ): ConceptRelation {
+    const relation = this.getConceptRelation(relationId);
+    if (relation === null) {
+      throw new EvidenceError("unknown_relation", `relation '${relationId}' does not exist`);
+    }
+    if (relation.status === decision) return relation;
+    if (relation.status !== "proposed") {
+      throw new EvidenceError(
+        "relation_decided",
+        `relation '${relationId}' is already ${relation.status}; a decision cannot be changed`,
+      );
+    }
+
+    if (decision === "approved" && relation.kind === "prerequisite") {
+      const deps = options.deps ?? this.approvedPrerequisiteDeps();
+      if (wouldCycle(deps, relation.from, relation.to)) {
+        throw new EvidenceError(
+          "relation_cycle",
+          `approving '${relation.from}' before '${relation.to}' would create a dependency cycle`,
+        );
+      }
+    }
+
+    this.db
+      .prepare("UPDATE concept_relations SET status = ?, decided_at = ? WHERE relation_id = ? AND status = 'proposed'")
+      .run(decision, new Date().toISOString(), relationId);
+    const updated = this.getConceptRelation(relationId);
+    if (updated === null) throw new EvidenceError("unknown_relation", `relation '${relationId}' disappeared`);
+    return updated;
+  }
+
+  /** S-169 — the two decisions as named methods, for the command. */
+  approveConceptRelation(relationId: string, options: ConceptRelationDecision = {}): ConceptRelation {
+    return this.decideConceptRelation(relationId, "approved", options);
+  }
+
+  rejectConceptRelation(relationId: string): ConceptRelation {
+    return this.decideConceptRelation(relationId, "rejected");
+  }
+
+  /** S-169 — alias for `decideConceptRelation`. */
+  decideRelation(
+    relationId: string,
+    decision: "approved" | "rejected",
+    options: ConceptRelationDecision = {},
+  ): ConceptRelation {
+    return this.decideConceptRelation(relationId, decision, options);
+  }
+
+  /**
+   * S-169 — a quote survives only when it is verbatim text of an imported
+   * source. The block supplies the locator and the source id, never the model
+   * reply. A quote that does not check out is dropped and the justification
+   * keeps the "sem citação" marker.
+   */
+  private quotedRelation(input: ConceptRelationInput): {
+    justification: string;
+    quote?: string;
+    locator?: unknown;
+    sourceId?: string;
+  } {
+    const justification = input.justification.trim();
+    const quote = input.quote?.trim();
+    if (quote === undefined || quote === "") return { justification };
+
+    const sourceId = input.sourceId?.trim();
+    const sourceIds = sourceId ? [sourceId] : this.listSources().map((source) => source.sourceId);
+    for (const candidate of sourceIds) {
+      for (const block of this.listBlocks(candidate)) {
+        if (!block.verbatim.includes(quote)) continue;
+        return { justification, quote, locator: block.locator, sourceId: block.sourceId };
+      }
+    }
+    return {
+      justification: justification.includes("sem citação") ? justification : `${justification} (sem citação)`,
+    };
+  }
+
+  private validateConceptRelation(input: ConceptRelationInput): void {
+    requireNonEmpty(input.from, "from");
+    requireNonEmpty(input.to, "to");
+    requireNonEmpty(input.justification, "justification");
+    assertOneOf(input.kind, CONCEPT_RELATION_KINDS, "kind");
+    for (const field of [input.quote, input.sourceId]) {
+      if (field !== undefined && field.trim() === "") {
+        throw new EvidenceError("invalid_relation", "optional relation fields must be non-empty when present");
+      }
+    }
+  }
+
+  private conceptRelationExists(from: string, to: string): boolean {
+    return (
+      this.db.prepare("SELECT 1 FROM concept_relations WHERE from_target = ? AND to_target = ?").get(from, to) !==
+      undefined
+    );
+  }
+
+  /** The already approved prerequisite rows as a `deps` map, for the cycle guard. */
+  private approvedPrerequisiteDeps(): Map<string, string[]> {
+    const deps = new Map<string, string[]>();
+    for (const relation of this.listConceptRelations("approved")) {
+      if (relation.kind !== "prerequisite") continue;
+      const list = deps.get(relation.to) ?? [];
+      list.push(relation.from);
+      deps.set(relation.to, list);
+    }
+    return deps;
+  }
+
+  /**
    * S-152 — stores proposed rules as drafts. Every rule must name a profile that
    * exists, a known key, a valid value for that key and an origin with a
    * non-empty reference. An `edital` rule is stored only when its quoted line
@@ -2656,6 +2913,24 @@ function hydrateBlock(row: Row): EvidenceBlock {
     locator: String(row["locator"]),
     verbatim: String(row["verbatim"]),
     extractionConfidence: String(row["extraction_confidence"]) as ExtractionConfidence,
+  };
+}
+
+/** S-169 — the locator is JSON in the column and comes back as the value it was. */
+function hydrateConceptRelation(row: Row): ConceptRelation {
+  const quote = row["quote"];
+  const locator = row["locator_json"];
+  const sourceId = row["source_id"];
+  return {
+    relationId: String(row["relation_id"]),
+    from: String(row["from_target"]),
+    to: String(row["to_target"]),
+    kind: String(row["kind"]) as ConceptRelationKind,
+    justification: String(row["justification"]),
+    ...(quote === null || quote === undefined ? {} : { quote: String(quote) }),
+    ...(locator === null || locator === undefined ? {} : { locator: JSON.parse(String(locator)) as unknown }),
+    ...(sourceId === null || sourceId === undefined ? {} : { sourceId: String(sourceId) }),
+    status: String(row["status"]) as ConceptRelationStatus,
   };
 }
 

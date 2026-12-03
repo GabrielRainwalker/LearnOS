@@ -12,6 +12,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { type ConceptRelation, wouldCycle } from "../core/map.ts";
 import type { Course, RelationKind, Retention, SlotKind, Target, TargetRelation } from "../core/types.ts";
 import type { DomainPack } from "./pack.ts";
 import { getPack, registeredPacks } from "./registry.ts";
@@ -127,8 +128,13 @@ export function loadCatalog(packId: string): { targets: Target[] } {
  * schema, `packId` naming a registered pack). Refuses duplicate target or
  * course ids across files, a dep or course entry naming an unknown target, a
  * dependency cycle and a course that mixes disciplines.
+ *
+ * S-169: `approvedRelations` adds the learner-approved prerequisites to the
+ * targets' `deps`, so every reader of `deps` (map, gaps, course order, review)
+ * sees them. Only `approved` `prerequisite` rows join; a proposed relation is
+ * display-only, and a relation that would create a cycle is ignored here.
  */
-export function loadCatalogSet(overlayDir?: string): CatalogSet {
+export function loadCatalogSet(overlayDir?: string, approvedRelations?: readonly ConceptRelation[]): CatalogSet {
   const documents: CatalogDocument[] = registeredPacks().map((pack) => {
     const { url, label } = catalogLocation(pack.id);
     const raw: unknown = JSON.parse(readFileSync(url, "utf8"));
@@ -162,6 +168,9 @@ export function loadCatalogSet(overlayDir?: string): CatalogSet {
     ),
   );
 
+  const relatedTargets =
+    approvedRelations === undefined ? targets : mergeValidatedRelations(targets, approvedRelations);
+
   const courseIds = new Set<string>();
   const courses: Course[] = [];
   for (const document of documents) {
@@ -175,10 +184,44 @@ export function loadCatalogSet(overlayDir?: string): CatalogSet {
     });
   }
 
-  validateCourses(courses, targets);
-  validateDependencyCycles(targets);
+  validateCourses(courses, relatedTargets);
+  validateDependencyCycles(relatedTargets);
 
-  return { targets, courses };
+  return { targets: relatedTargets, courses };
+}
+
+/**
+ * S-169 — merges the approved prerequisite relations into `deps`. Unknown
+ * targets, self-relations and relations that would close a cycle are ignored;
+ * an already present dep is not repeated. Returns an unchanged copy when
+ * nothing changes, so an unmodified catalog is not rewritten in place.
+ */
+export function mergeValidatedRelations(targets: readonly Target[], relations: readonly ConceptRelation[]): Target[] {
+  const known = new Set(targets.map((target) => target.targetId));
+  const deps = new Map<string, string[]>(targets.map((target) => [target.targetId, [...(target.deps ?? [])]]));
+  const added = new Map<string, string[]>();
+
+  for (const relation of relations) {
+    if (relation.status !== "approved" || relation.kind !== "prerequisite") continue;
+    if (!known.has(relation.from) || !known.has(relation.to)) continue;
+    if (relation.from === relation.to) continue;
+
+    const current = deps.get(relation.to) ?? [];
+    if (current.includes(relation.from)) continue;
+    if (wouldCycle(deps, relation.from, relation.to)) continue;
+
+    current.push(relation.from);
+    deps.set(relation.to, current);
+    const extra = added.get(relation.to) ?? [];
+    extra.push(relation.from);
+    added.set(relation.to, extra);
+  }
+
+  if (added.size === 0) return [...targets];
+  return targets.map((target) => {
+    const extra = added.get(target.targetId);
+    return extra === undefined ? target : { ...target, deps: [...(target.deps ?? []), ...extra] };
+  });
 }
 
 /**

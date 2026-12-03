@@ -266,7 +266,7 @@ describe("S-55 — migrations as files", () => {
 
         assert.deepEqual(
           versions(check, "evidence_migrations"),
-          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
         );
         assert.deepEqual(
           versions(check, "migrations"),
@@ -297,6 +297,7 @@ describe("S-55 — migrations as files", () => {
           "change_clock",
           "claim_evidence",
           "claims",
+          "concept_relations",
           "evidence",
           "evidence_migrations",
           "exam_profiles",
@@ -320,7 +321,7 @@ describe("S-55 — migrations as files", () => {
         ]);
         assert.deepEqual(
           versions(db, "evidence_migrations"),
-          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
         );
       } finally {
         db.close();
@@ -388,7 +389,7 @@ describe("S-55 — migrations as files", () => {
       // The learner bookkeeping is not evidence bookkeeping.
       assert.deepEqual(
         pendingMigrations(db, "evidence").map((migration) => migration.version),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
       );
     } finally {
       db.close();
