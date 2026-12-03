@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H13) keeps the
+ * invents a second assertion language. A `human` item (H1–H14) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H13. */
+  /** H1–H14. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H13 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H14 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The thirteen human items of the UAT report, scored 1–5. */
+/** The fourteen human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -96,6 +96,12 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
     id: "H13",
     title:
       "Livro real importado, capítulos pela IA conferidos, itens de um capítulo gerados, estudo pelo site até a primeira pergunta e a tela de fim, treino diagnóstico de 10 questões do ENADE e regras da prova confirmadas",
+    requiresLive: true,
+  },
+  {
+    id: "H14",
+    title:
+      "Estudo no PC, troca para o notebook pela pasta sincronizada e continuação do ponto exato; busca de fontes pelo Kimi com links que abrem; edital real virando concurso revisado; lembrete no calendário do celular",
     requiresLive: true,
   },
 ];
@@ -855,6 +861,51 @@ export const SCENARIOS: readonly UatScenario[] = [
     id: "22.8",
     title: "22.8 Toda rota web nova está classificada e as auditorias de rota passam",
     tests: ["22.8 every new web route is classified"],
+  },
+  // S-172 — V3.3 checklist, section 23. The S-162…S-171 proofs live in their
+  // own runtime and core tests; `uat:auto` runs only `tests/runtime` and
+  // `tests/uat`, so the whole V3.3 journey is re-asserted in
+  // `tests/uat/v3-3.test.ts` under the exact names of this spec. The network,
+  // the helper model and Pi are scripted. H14 stays human.
+  {
+    id: "23.1",
+    title: "23.1 Exportar no PC e importar no notebook traz tentativas e slots; mudança nos dois lados vira conflito",
+    tests: ["23.1 sync carries attempts and slots and a two-sided change is a conflict"],
+  },
+  {
+    id: "23.2",
+    title: "23.2 A busca na web roda ferramentas, fibras e a resposta; link morto nunca vira candidato",
+    tests: ["23.2 web search drops dead links before candidates"],
+  },
+  {
+    id: "23.3",
+    title: "23.3 Edital em partes vira rascunho; objeto com citação falsa é descartado; nada existe antes de aceitar",
+    tests: ["23.3 an edital draft drops fake quotes and adds nothing before accept"],
+  },
+  {
+    id: "23.4",
+    title: "23.4 O arquivo .ics cobre 14 dias com alarmes e sem o texto da pergunta",
+    tests: ["23.4 the ics file has alarms and no question text"],
+  },
+  {
+    id: "23.5",
+    title: "23.5 Simulado lento avisa uma vez e o relatório nomeia a seção mais cara",
+    tests: ["23.5 pace warns once and names the costliest section"],
+  },
+  {
+    id: "23.6",
+    title: "23.6 Relação proposta não muda nada; pré-requisito aprovado muda a ordem do percurso; ciclo é recusado",
+    tests: ["23.6 only approved prerequisites change the course order"],
+  },
+  {
+    id: "23.7",
+    title: "23.7 Nota é editada e apagada, e o caderno fica fechado durante uma tentativa",
+    tests: ["23.7 notes are editable and closed during an attempt"],
+  },
+  {
+    id: "23.8",
+    title: "23.8 Leitura em espanhol é verificada pela chave guardada",
+    tests: ["23.8 Spanish reading is verified by the stored key"],
   },
   {
     id: "X.cmd",
