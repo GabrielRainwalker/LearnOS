@@ -163,7 +163,7 @@
 | S-167 | Reminders: an .ics calendar file, opening notices in the terminal, and browser notifications while the site is open | running | — | true |
 | S-168 | Pace in the simulation: live pace warning, and a report of where the time went | done | — | true |
 | S-169 | Concept map with relations: the AI suggests, the learner validates, and only validated prerequisites count | done | S-163 | true |
-| S-170 | Editable notebook in the web, and chemistry (mhchem) in KaTeX | running | — | true |
+| S-170 | Editable notebook in the web, and chemistry (mhchem) in KaTeX | done | — | true |
 | S-171 | Spanish: pack `language.es` in the same format as English | done | — | true |
 | S-172 | UAT V3.3 in `uat:auto` and human item H14 | pending | S-162, S-165, S-166, S-167, S-168, S-169, S-170, S-171 | false |
 
