@@ -164,7 +164,7 @@
 | S-168 | Pace in the simulation: live pace warning, and a report of where the time went | running | — | true |
 | S-169 | Concept map with relations: the AI suggests, the learner validates, and only validated prerequisites count | done | S-163 | true |
 | S-170 | Editable notebook in the web, and chemistry (mhchem) in KaTeX | pending | — | true |
-| S-171 | Spanish: pack `language.es` in the same format as English | running | — | true |
+| S-171 | Spanish: pack `language.es` in the same format as English | done | — | true |
 | S-172 | UAT V3.3 in `uat:auto` and human item H14 | pending | S-162, S-165, S-166, S-167, S-168, S-169, S-170, S-171 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
