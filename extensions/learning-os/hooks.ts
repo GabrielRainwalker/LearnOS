@@ -12,12 +12,16 @@ import { hiddenKinds, shouldDrop } from "../../src/core/context.ts";
 import { type Harness, HarnessError } from "../../src/core/controller.ts";
 import type { InvestigationPhase } from "../../src/core/investigation.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
+import { sessionReminderLine } from "../../src/core/reminders.ts";
+import { slotsOn } from "../../src/core/routine.ts";
 import { stimulusFigureRefusal } from "../../src/core/tutor-turn.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
+import { dayKey, learnerTimeZone } from "../../src/core/usage.ts";
 import { getPack } from "../../src/packs/registry.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { restoreExam } from "./commands/adaptive/exam.ts";
 import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
+import { rewriteAutoCalendar } from "./commands/data/remind.ts";
 import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sources/figure.ts";
 import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
@@ -227,6 +231,35 @@ function stimulusFigureLines(rt: LearningOsRuntime): string[] {
   ];
 }
 
+/**
+ * S-167 — the one opening line: due reviews, today's routine and the concurso
+ * countdown. Display only; it reads the stores and writes nothing.
+ */
+function openingReminderLine(rt: LearningOsRuntime, now: Date): string {
+  const routine = rt.store.getRoutine();
+  const timeZone = routine?.timeZone ?? learnerTimeZone();
+  const date = dayKey(now.toISOString(), timeZone);
+  const slots = slotsOn(routine ?? { week: {}, timeZone }, rt.store.routineExceptions(), date);
+  const profile = rt.evidence.listProfiles()[0] ?? null;
+  const concurso =
+    profile === null
+      ? null
+      : {
+          title: profile.title,
+          ...(profile.examDate === undefined ? {} : { examDate: profile.examDate }),
+        };
+  return sessionReminderLine({ date, dueCount: rt.store.due(now).length, slots, concurso });
+}
+
+/** S-167: a malformed routine must not stop the session from opening. */
+function showOpeningReminder(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  try {
+    ctx.ui.notify(openingReminderLine(rt, new Date()), "info");
+  } catch {
+    // `/routine` reports the malformed week when the learner asks for it.
+  }
+}
+
 export function register(rt: LearningOsRuntime): void {
   // S-82: exploration is memory-only; a fresh runtime starts outside it.
   if (rt.exploring === undefined) rt.exploring = null;
@@ -377,6 +410,14 @@ export function register(rt: LearningOsRuntime): void {
     // S-121: an interrupted simulation comes back before the generic notice.
     if (restoreExam(rt, ctx) !== "none") return;
     refreshUi(rt, ctx);
+    // S-167: one opening line, and the optional .ics rewrite, before any
+    // exercise reminder. A simulation above returns first and stays quiet.
+    showOpeningReminder(rt, ctx);
+    try {
+      rewriteAutoCalendar(rt);
+    } catch {
+      // A calendar that cannot be written never blocks the session.
+    }
     if (rt.session) return;
     const latest = rt.store.listExercises(1)[0];
     if (!latest || latest.phase === "Advance") return;

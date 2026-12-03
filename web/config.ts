@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { DEFAULT_REMINDER_SETTINGS, normalizeReminderSettings, type ReminderSettings } from "../src/core/reminders.ts";
 import { readSyncState, type SyncState, syncStatePath } from "../src/state/sync.ts";
 
 export interface CatalogProvider {
@@ -308,6 +309,22 @@ export function settingsFilePath(env: NodeJS.ProcessEnv): string {
 
 export function modelsFilePath(env: NodeJS.ProcessEnv): string {
   return join(agentDirectory(env), "models.json");
+}
+
+/** The file the reminder settings live in, next to the learner data. */
+export const REMINDER_SETTINGS_FILE = "reminders.json";
+
+/** S-167 — "Lembretes" defaults; both options start off. */
+export const DEFAULT_REMINDERS: ReminderSettings = { ...DEFAULT_REMINDER_SETTINGS };
+
+/** Reads a stored `reminders` object; malformed values fall back per field. */
+export function reminderSettingsFrom(value: unknown): ReminderSettings {
+  return normalizeReminderSettings(value);
+}
+
+/** Applies one toggle, keeping the other reminder option as it was. */
+export function mergeReminderSettings(existing: unknown, patch: Partial<ReminderSettings>): ReminderSettings {
+  return normalizeReminderSettings({ ...normalizeReminderSettings(existing), ...patch });
 }
 
 /**
