@@ -43,10 +43,10 @@
  * No runtime dependency: node builtins only.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, resolve, sep } from "node:path";
+import { basename, extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -90,6 +90,8 @@ import {
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
+/** S-166 — an edital PDF is larger than an ordinary JSON body, and it is a file upload. */
+const MAX_EDITAL_BYTES = 25_000_000;
 const DEFAULT_WORKSPACE = "examples/learner-workspace";
 
 /**
@@ -171,6 +173,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "POST", pattern: "/api/concurso/edital", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/notebook/export", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/study.current", access: "read", closure: "view" },
@@ -291,13 +294,13 @@ function writeSse(res: ServerResponse, event: string, payload: unknown): void {
   res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readJsonBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new Error("request body is too large");
+    if (size > limitBytes) throw new Error("request body is too large");
     chunks.push(buffer);
   }
   const text = Buffer.concat(chunks).toString("utf8");
@@ -521,6 +524,16 @@ export function awaitingProduction(state: WebState | null, now: number = Date.no
   const updated = Date.parse(state.updatedAt);
   if (!Number.isFinite(updated) || now - updated > WEB_STATE_STALE_MS) return false;
   return true;
+}
+
+/** S-166 — a plain file/draft id from the uploaded edital's name. */
+function editalSlug(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9._-]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "");
 }
 
 /** One URL path segment after decoding; null for anything that could escape a folder. */
@@ -847,6 +860,69 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     try {
       const result = await pi.prompt(`/scan ${scanned.file}`);
       sendJson(res, 202, { ok: true, file: scanned.file, disposition: result.disposition ?? null });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the prompt";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
+  /**
+   * S-166 — the browser uploads an edital as base64; the server writes it under
+   * `<dataDir>/editais/` and sends `/concurso from-edital <file> --id <slug>` to
+   * Pi. The route is `access: "pi"`: it changes nothing itself, the harness
+   * reads the PDF and leaves only a draft for review.
+   */
+  const handleEditalUpload = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = await readJsonBody(req, MAX_EDITAL_BYTES);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "invalid JSON body";
+      sendJson(res, 400, { error: message });
+      return;
+    }
+    if (!isRecord(body)) {
+      sendJson(res, 400, { error: "expected a JSON object with filename and data" });
+      return;
+    }
+    const filename = typeof body["filename"] === "string" ? body["filename"].trim() : "";
+    const data = typeof body["data"] === "string" ? body["data"] : "";
+    const extension = extname(filename).toLowerCase();
+    if (filename.length === 0 || (extension !== ".pdf" && extension !== ".txt")) {
+      sendJson(res, 400, { error: "filename must end in .pdf or .txt" });
+      return;
+    }
+    if (data.trim().length === 0) {
+      sendJson(res, 400, { error: "data must be a non-empty base64 string" });
+      return;
+    }
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.length === 0) {
+      sendJson(res, 400, { error: "data must be a non-empty base64 string" });
+      return;
+    }
+
+    const base = basename(filename, extname(filename));
+    const draftId = editalSlug(base);
+    if (draftId.length === 0) {
+      sendJson(res, 400, { error: "filename must name a concurso" });
+      return;
+    }
+    const folder = join(dataDir, "editais");
+    const file = join(folder, `${draftId}${extension}`);
+    try {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(file, bytes);
+      const result = await pi.prompt(`/concurso from-edital "${file}" --id ${draftId}`);
+      sendJson(res, 202, { ok: true, file, draftId, disposition: result.disposition ?? null });
     } catch (error) {
       if (error instanceof PiProcessExitedError || pi.exited) {
         sendJson(res, 503, { error: "pi process has exited" });
@@ -1280,6 +1356,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "POST" && url.pathname === "/api/input") {
         await handleInput(req, res);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/concurso/edital") {
+        await handleEditalUpload(req, res);
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/view/map") {

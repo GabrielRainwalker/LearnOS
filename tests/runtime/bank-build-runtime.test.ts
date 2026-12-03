@@ -320,35 +320,55 @@ describe("S-127 runtime — bank build", () => {
     });
   });
 
-  it("/concurso from-edital adds a validated profile and lists missing fields", async () => {
+  it("/concurso from-edital drafts, reviews and only then adds the profile", async () => {
     await withRuntime(async ({ rt, commands, ui, stub, dir }) => {
       const edital = join(dir, "edital.txt");
       writeFileSync(edital, "Edital 2026 — prova com 2 seções e 240 minutos.", "utf8");
       stub.setResponses([
         JSON.stringify({
-          profileId: "enade-2026",
-          title: "ENADE 2026",
-          board: "INEP",
-          year: 2026,
-          durationMinutes: 240,
-          // optionsPerQuestion is absent on purpose: the parser reports it and falls back to 5.
-          sections: [
-            { id: "fg", label: "Formação Geral", kind: "multiple_choice", count: 2 },
-            { id: "disc", label: "Discursiva", kind: "discursive", count: 1 },
+          fields: {
+            title: "ENADE 2026",
+            board: "INEP",
+            year: 2026,
+            durationMinutes: 240,
+            // optionsPerQuestion is absent on purpose: accept falls back to 5.
+            sections: [
+              { id: "fg", label: "Formação Geral", kind: "multiple_choice", count: 2 },
+              { id: "disc", label: "Discursiva", kind: "discursive", count: 1 },
+            ],
+          },
+          objects: [
+            {
+              skill: "fg_formacao_geral",
+              label: "Formação Geral",
+              quote: "240 minutos",
+              page: 1,
+            },
           ],
-          knowledge: [{ skill: "fg_formacao_geral", label: "Formação Geral" }],
         }),
+        JSON.stringify([]),
       ]);
 
       await command(commands, "concurso").handler(`from-edital "${edital}" --id edital-2026`, ui.ctx);
 
+      assert.equal(rt.evidence.getProfile("edital-2026"), null, "the draft is not a profile yet");
+      assert.match(ui.notifications.at(-1) ?? "", /rascunho 'edital-2026'/);
+      const draftPath = join(dir, "drafts", "edital-2026.json");
+      assert.ok(existsSync(draftPath), "the draft lives beside the PDF");
+
+      await command(commands, "concurso").handler("from-edital review edital-2026", ui.ctx);
+      const review = ui.notifications.at(-1) ?? "";
+      assert.match(review, /240 minutos/);
+      assert.match(review, /página 1/);
+
+      await command(commands, "concurso").handler("from-edital accept edital-2026", ui.ctx);
+
       const profile = rt.evidence.getProfile("edital-2026");
-      assert.ok(profile, "the profile was added");
+      assert.ok(profile, "accept added the profile");
       assert.equal(profile.optionsPerQuestion, 5, "the missing field falls back to 5");
+      assert.equal(profile.knowledge[0]?.quote, "240 minutos", "the object keeps its edital evidence");
       assert.ok(existsSync(join(dir, "edital-2026.json")), "the profile file is written next to the edital");
-      const notice = ui.notifications.at(-1) ?? "";
-      assert.match(notice, /edital-2026/);
-      assert.match(notice, /optionsPerQuestion/, "the missing field is listed");
+      assert.match(ui.notifications.at(-1) ?? "", /edital-2026/);
     });
   });
 });

@@ -7,6 +7,8 @@
  * stay as aliases so an old link keeps answering. Every function is read-only:
  * the caller owns the database handles and this module opens none.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { concursoPlan, type ObjectStanding } from "../../src/core/concurso-plan.ts";
@@ -19,8 +21,8 @@ import { progressoConcursos } from "./progresso.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
-/** The two views this area adds; the `provas.*` ids below are its aliases. */
-export const CONCURSOS_VIEWS = ["concursos.visao", "concursos.progresso"] as const;
+/** The views this area adds; the `provas.*` ids below are its aliases. */
+export const CONCURSOS_VIEWS = ["concursos.visao", "concursos.progresso", "concursos.edital-draft"] as const;
 
 export type ConcursosViewArea = (typeof CONCURSOS_VIEWS)[number];
 
@@ -325,6 +327,186 @@ export function concursosProgresso(
             { label: "treino diagnóstico", command: `/exam --profile ${profile.profileId} --diagnostic` },
           ],
   };
+}
+
+/** S-166 — one knowledge object of the draft, with the quote and page it rests on. */
+export interface EditalDraftObjectLine {
+  skill: string;
+  label: string;
+  description: string | null;
+  quote: string;
+  page: number;
+}
+
+/** S-166 — the review screen: what the import read, before anything is stored. */
+export interface ConcursosEditalDraftView {
+  area: "concursos.edital-draft";
+  draftId: string | null;
+  title: string | null;
+  board: string | null;
+  year: number | null;
+  examDate: string | null;
+  durationMinutes: number | null;
+  optionsPerQuestion: 4 | 5 | null;
+  conflicts: string[];
+  objects: EditalDraftObjectLine[];
+  dropped: EditalDraftObjectLine[];
+  rules: ConcursoRuleLine[];
+  droppedRules: { key: string; reason: string }[];
+  profiles: ConcursoSelectorLine[];
+  actions: ViewAction[];
+}
+
+const EDITAL_DRAFT_INDEX = "edital-drafts.json";
+
+interface StoredEditalDraft {
+  version?: unknown;
+  draftId?: unknown;
+  fields?: Record<string, unknown>;
+  objects?: unknown[];
+  dropped?: unknown[];
+  conflicts?: unknown[];
+  rules?: unknown[];
+  droppedRules?: unknown[];
+}
+
+/**
+ * S-166 — reads the draft the import left beside its PDF, through the small
+ * per-profile index `edital-drafts.json`. Read-only: nothing is created when
+ * the index or the draft is missing, and no row of the store is consulted.
+ */
+export function concursosEditalDraft(
+  evidence: DatabaseSync | null,
+  profileDir: string,
+  draftId?: string,
+): ConcursosEditalDraftView {
+  const profiles = selectorOf(readProfiles(evidence));
+  const empty: ConcursosEditalDraftView = {
+    area: "concursos.edital-draft",
+    draftId: null,
+    title: null,
+    board: null,
+    year: null,
+    examDate: null,
+    durationMinutes: null,
+    optionsPerQuestion: null,
+    conflicts: [],
+    objects: [],
+    dropped: [],
+    rules: [],
+    droppedRules: [],
+    profiles,
+    actions: [],
+  };
+  if (draftId === undefined || draftId.trim() === "") return empty;
+
+  const draft = readEditalDraft(profileDir, draftId);
+  if (draft === null) return empty;
+
+  const fields = draft.fields ?? {};
+  const id = typeof draft.draftId === "string" ? draft.draftId : draftId;
+  return {
+    area: "concursos.edital-draft",
+    draftId: id,
+    title: draftText(fields["title"]),
+    board: draftText(fields["board"]),
+    year: typeof fields["year"] === "number" ? fields["year"] : null,
+    examDate: draftText(fields["examDate"]),
+    durationMinutes: typeof fields["durationMinutes"] === "number" ? fields["durationMinutes"] : null,
+    optionsPerQuestion:
+      fields["optionsPerQuestion"] === 4 || fields["optionsPerQuestion"] === 5 ? fields["optionsPerQuestion"] : null,
+    conflicts: readStringArray(draft.conflicts),
+    objects: readDraftObjectLines(draft.objects),
+    dropped: readDraftObjectLines(draft.dropped),
+    rules: readDraftRuleLines(draft.rules),
+    droppedRules: readDroppedRuleLines(draft.droppedRules),
+    profiles,
+    actions: [{ label: "aceitar", command: `/concurso from-edital accept ${id}` }],
+  };
+}
+
+function readEditalDraft(profileDir: string, draftId: string): StoredEditalDraft | null {
+  const path = readDraftIndex(profileDir)[draftId];
+  if (path === undefined || !existsSync(path)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const draft = parsed as StoredEditalDraft;
+    return draft.version === 1 ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+function readDraftIndex(profileDir: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(readFileSync(join(profileDir, EDITAL_DRAFT_INDEX), "utf8")) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const index: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "string" && value.endsWith(".json")) index[key] = value;
+    }
+    return index;
+  } catch {
+    return {};
+  }
+}
+
+function readDraftObjectLines(value: unknown): EditalDraftObjectLine[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): EditalDraftObjectLine[] => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+    const raw = entry as Record<string, unknown>;
+    if (typeof raw["skill"] !== "string" || typeof raw["label"] !== "string") return [];
+    return [
+      {
+        skill: raw["skill"],
+        label: raw["label"],
+        description: draftText(raw["description"]),
+        quote: typeof raw["quote"] === "string" ? raw["quote"] : "",
+        page: typeof raw["page"] === "number" ? raw["page"] : 0,
+      },
+    ];
+  });
+}
+
+function readDraftRuleLines(value: unknown): ConcursoRuleLine[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): ConcursoRuleLine[] => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+    const raw = entry as Record<string, unknown>;
+    if (typeof raw["key"] !== "string") return [];
+    const origin = raw["origin"];
+    if (typeof origin !== "object" || origin === null || Array.isArray(origin)) return [];
+    const originRaw = origin as Record<string, unknown>;
+    if (typeof originRaw["kind"] !== "string" || typeof originRaw["ref"] !== "string") return [];
+    return [
+      {
+        key: raw["key"] as ExamRuleKey,
+        value: raw["value"],
+        origin: ruleOrigin(originRaw["kind"], originRaw["ref"]),
+        status: "draft",
+      },
+    ];
+  });
+}
+
+function readDroppedRuleLines(value: unknown): { key: string; reason: string }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): { key: string; reason: string }[] => {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+    const raw = entry as Record<string, unknown>;
+    if (typeof raw["key"] !== "string" || typeof raw["reason"] !== "string") return [];
+    return [{ key: raw["key"], reason: raw["reason"] }];
+  });
+}
+
+function readStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+function draftText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 /** S-156 — an approved source that covers one edital object. */
