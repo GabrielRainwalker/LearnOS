@@ -550,6 +550,105 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   return { records, restore, confirm };
 }
 
+/**
+ * S-165 — "Dois computadores": this device, the saved folder, "Exportar ao
+ * sair", the last sync, the `/sync status` state and the two existing commands.
+ * The folder and the checkbox are saved in the S-62 settings table through the
+ * `save` handler; every other button is a command like the other sections.
+ */
+export function renderSyncSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const onCommand = commandOf(handlers);
+  const note = domElement(documentRef, "p", "area-note", "");
+  if (view === null || typeof view !== "object") {
+    container.append(domElement(documentRef, "p", "area-note", "carregando dois computadores…"));
+    return { folderInput: null, autoExportInput: null, save: () => null };
+  }
+
+  const device =
+    typeof view.deviceName === "string" && view.deviceName.length > 0 ? view.deviceName : "este computador";
+  const folder = typeof view.folder === "string" ? view.folder : "";
+  const autoExport = view.autoExport === true;
+
+  container.append(domElement(documentRef, "p", "area-note", `este computador: ${device}`));
+  container.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      `último sync: ${typeof view.lastSync === "string" && view.lastSync.length > 0 ? view.lastSync : "nunca"}`,
+    ),
+  );
+  container.append(
+    domElement(
+      documentRef,
+      "p",
+      "sync-status",
+      `estado: ${typeof view.statusText === "string" ? view.statusText : "—"}`,
+    ),
+  );
+
+  const folderLabel = domElement(documentRef, "label", "sync-field", "Pasta sincronizada");
+  const folderInput = domElement(documentRef, "input", "sync-folder");
+  folderInput.type = "text";
+  folderInput.placeholder = "por exemplo, uma pasta do OneDrive ou do Google Drive";
+  folderInput.value = folder;
+  folderLabel.append(folderInput);
+  container.append(folderLabel);
+
+  const toggle = domElement(documentRef, "label", "toggle sync-auto-export");
+  const autoExportInput = domElement(documentRef, "input", "toggle-input");
+  autoExportInput.type = "checkbox";
+  autoExportInput.checked = autoExport;
+  toggle.append(autoExportInput, domElement(documentRef, "span", "toggle-label", "Exportar ao sair"));
+  container.append(toggle);
+
+  const toolbar = domElement(documentRef, "div", "sync-toolbar");
+  const saveButton = domElement(documentRef, "button", "sync-save", "Salvar");
+  saveButton.type = "button";
+  const save = () => {
+    const settings = {
+      folder: String(folderInput.value ?? "").trim(),
+      autoExport: autoExportInput.checked === true,
+    };
+    if (typeof handlers.save !== "function") {
+      note.textContent = "a pasta não foi salva.";
+      return null;
+    }
+    try {
+      const result = handlers.save(settings);
+      if (result !== null && typeof result === "object" && typeof result.then === "function") {
+        result.catch((error) => {
+          note.textContent = `falha ao salvar: ${String(error)}`;
+        });
+      }
+      note.textContent = "pasta e exportação ao sair salvos.";
+      return settings;
+    } catch (error) {
+      note.textContent = `falha ao salvar: ${String(error)}`;
+      return null;
+    }
+  };
+  saveButton.addEventListener("click", save);
+  toolbar.append(saveButton);
+
+  const actions = Array.isArray(view.actions) ? view.actions : [];
+  for (const action of actions) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const button = domElement(documentRef, "button", "sync-action", action.label);
+    button.type = "button";
+    button.addEventListener("click", () => onCommand(action.command));
+    toolbar.append(button);
+  }
+  container.append(toolbar, note);
+
+  if (typeof view.error === "string" && view.error.length > 0) {
+    container.append(domElement(documentRef, "p", "area-note toast error", view.error));
+  }
+
+  return { folderInput, autoExportInput, save };
+}
+
 /** "Perfis": the list, "Usar este" (`/profile <nome>`) and "Criar perfil". */
 export function renderProfilesSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -844,6 +943,13 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(backupSection);
   const backups = renderBackupsSection(data.backups ?? null, backupBody, documentRef, { onCommand });
 
+  const syncSection = domElement(documentRef, "section", "area-group config-block");
+  syncSection.append(domElement(documentRef, "h3", undefined, "Dois computadores"));
+  const syncBody = domElement(documentRef, "div", "config-sync");
+  syncSection.append(syncBody);
+  body.append(syncSection);
+  const sync = renderSyncSection(data.sync ?? null, syncBody, documentRef, { onCommand, save: handlers.sync?.save });
+
   const appearanceSection = domElement(documentRef, "section", "area-group config-block");
   appearanceSection.append(domElement(documentRef, "h3", undefined, "Aparência"));
   const appearanceBody = domElement(documentRef, "div", "config-appearance");
@@ -877,7 +983,7 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(featureSection);
   const toggles = renderFeatureToggles(featureList, featureBody, documentRef, handlers.feature ?? {});
 
-  const result = { model, keys, toggles, routine, backups, appearance, budget, profiles };
+  const result = { model, keys, toggles, routine, backups, sync, appearance, budget, profiles };
 
   if (live !== null) {
     const refresh = (area, apply) => {
@@ -895,6 +1001,11 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
     if (data.backups === undefined || data.backups === null) {
       refresh("config.backups", (payload) => {
         result.backups = renderBackupsSection(payload, backupBody, documentRef, { onCommand });
+      });
+    }
+    if (data.sync === undefined || data.sync === null) {
+      refresh("config.sync", (payload) => {
+        result.sync = renderSyncSection(payload, syncBody, documentRef, { onCommand, save: handlers.sync?.save });
       });
     }
     if (data.budget === undefined || data.budget === null) {

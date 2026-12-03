@@ -12,9 +12,12 @@
  * typed provider/model pair when the learner knows one that is not listed.
  */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+
+import { readSyncState, type SyncState, syncStatePath } from "../src/state/sync.ts";
 
 export interface CatalogProvider {
   id: string;
@@ -351,6 +354,69 @@ export function withFeatureDefaults(
       .filter((feature) => !known.has(feature.key))
       .map((feature) => ({ key: feature.key, label: feature.label, enabled: feature.defaultEnabled })),
   ];
+}
+
+/**
+ * S-165 — the synced-folder choice. Both values live in the S-62 `settings`
+ * table, next to every other learner preference; no schema change is needed.
+ * `autoExport` is off until the learner turns it on, so a fresh profile never
+ * writes a bundle behind their back.
+ */
+export interface SyncSettings {
+  folder: string;
+  autoExport: boolean;
+}
+
+export const SYNC_FOLDER_SETTING = "sync.folder";
+export const SYNC_AUTO_EXPORT_SETTING = "sync.autoExport";
+
+const DEFAULT_SYNC_SETTINGS: SyncSettings = { folder: "", autoExport: false };
+
+/** Reads `{ folder, autoExport }`; a missing or unreadable table means the defaults. */
+export function readSyncSettings(db: Pick<DatabaseSync, "prepare"> | null): SyncSettings {
+  if (db === null) return { ...DEFAULT_SYNC_SETTINGS };
+  try {
+    const rows = db
+      .prepare("SELECT key, value FROM settings WHERE key IN (?, ?)")
+      .all(SYNC_FOLDER_SETTING, SYNC_AUTO_EXPORT_SETTING) as Array<Record<string, unknown>>;
+    const settings = { ...DEFAULT_SYNC_SETTINGS };
+    for (const row of rows) {
+      const key = String(row["key"]);
+      const value = String(row["value"]);
+      if (key === SYNC_FOLDER_SETTING) settings.folder = value.trim();
+      if (key === SYNC_AUTO_EXPORT_SETTING) settings.autoExport = value === "true" || value === "1";
+    }
+    return settings;
+  } catch {
+    return { ...DEFAULT_SYNC_SETTINGS };
+  }
+}
+
+/**
+ * Writes only the fields the learner changed. The settings table is the sole
+ * source of truth, so the start check, the shutdown export and the web page all
+ * read the same values.
+ */
+export function saveSyncSettings(
+  db: Pick<DatabaseSync, "prepare">,
+  settings: { folder?: string; autoExport?: boolean },
+): SyncSettings {
+  const write = db.prepare(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  );
+  if (settings.folder !== undefined) write.run(SYNC_FOLDER_SETTING, settings.folder.trim());
+  if (settings.autoExport !== undefined) write.run(SYNC_AUTO_EXPORT_SETTING, settings.autoExport ? "true" : "false");
+  return readSyncSettings(db);
+}
+
+/**
+ * S-165 — reads `sync.json` only when it already exists. The read-only views
+ * must not create a device identity just because a page was opened; the first
+ * export or import creates it.
+ */
+export function readSyncStateIfPresent(dataDir: string): SyncState | null {
+  return existsSync(syncStatePath(dataDir)) ? readSyncState(dataDir) : null;
 }
 
 /**

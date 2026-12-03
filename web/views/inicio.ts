@@ -8,6 +8,7 @@
  * week are display text — no pedagogical state changes here.
  */
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { ExamProfile } from "../../src/core/exam.ts";
@@ -26,8 +27,12 @@ import {
 import type { SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey } from "../../src/core/usage.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { readClock } from "../../src/state/change-clock.ts";
+import { resolveDataDir } from "../../src/state/data-dir.ts";
+import { activeProfile } from "../../src/state/profiles.ts";
+import { decideImport, newestBundle, type SyncManifest } from "../../src/state/sync.ts";
 
-import { authFilePath, providerEnv, settingsFilePath } from "../config.ts";
+import { authFilePath, providerEnv, readSyncSettings, readSyncStateIfPresent, settingsFilePath } from "../config.ts";
 import type { ViewAction } from "./index.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -86,6 +91,18 @@ export interface InicioOnboarding {
   dismissed: boolean;
 }
 
+/**
+ * S-165 — "Há progresso mais novo do <aparelho>". The start check never
+ * imports; the page only sends the learner's explicit choice.
+ */
+export interface InicioSyncNotice {
+  kind: "import" | "conflict";
+  deviceName: string;
+  exportedAt: string;
+  message: string;
+  actions: ViewAction[];
+}
+
 export interface InicioView {
   area: "inicio";
   date: string;
@@ -104,6 +121,8 @@ export interface InicioView {
    * plan and this stays absent; optional so pre-S-149 fixtures still type-check.
    */
   onboarding?: InicioOnboarding;
+  /** S-165 — present only when the other computer has a newer bundle. */
+  sync?: InicioSyncNotice;
   actions: ViewAction[];
 }
 
@@ -216,6 +235,9 @@ export function inicioView(
   );
 
   const sources = sourceState(evidence);
+  // S-165: the notice is derived from the saved folder and the newest manifest;
+  // the page never sees a bundle that the start check did not also see.
+  const sync = syncNoticeFor(learner, evidence, env);
   // A learner who already studied is past first use: the guide would only get
   // in the way of the plan they already know how to use.
   const firstUse = !hasExercises(learner);
@@ -254,11 +276,86 @@ export function inicioView(
           } satisfies InicioOnboarding,
         }
       : {}),
+    ...(sync === null ? {} : { sync }),
     actions: [
       { label: "revisões", command: "/progress" },
       { label: "rotina", command: "/routine" },
     ],
   };
+}
+
+/**
+ * S-165 — reads the saved folder and compares the newest manifest with this
+ * side. The view never imports: `decideImport` only classifies the bundle.
+ */
+function syncNoticeFor(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  env: NodeJS.ProcessEnv,
+): InicioSyncNotice | null {
+  if (learner === null) return null;
+  const settings = readSyncSettings(learner);
+  const folder = settings.folder === "" ? (env["LEARNING_OS_SYNC_DIR"]?.trim() ?? "") : settings.folder;
+  if (folder === "") return null;
+
+  let manifest: SyncManifest;
+  try {
+    const bundle = newestBundle(folder);
+    if (bundle === null) return null;
+    manifest = bundle.manifest;
+  } catch {
+    return null;
+  }
+
+  const dataDir = resolveDataDir(env);
+  let base: SyncManifest["base"] = null;
+  try {
+    base = readSyncStateIfPresent(dataDir)?.base ?? null;
+  } catch {
+    base = null;
+  }
+
+  const pinned = env["LEARNING_OS_PROFILE_DIR"]?.trim();
+  const profile = pinned === undefined || pinned === "" ? activeProfile(dataDir) : basename(pinned);
+  const decision = decideImport(
+    {
+      clock: { learner: readClock(learner), evidence: evidence === null ? 0 : readClock(evidence) },
+      base,
+      profile,
+    },
+    manifest,
+  );
+
+  if (decision.kind === "import") {
+    return {
+      kind: "import",
+      deviceName: manifest.deviceName,
+      exportedAt: manifest.exportedAt,
+      message: `Há progresso mais novo do ${manifest.deviceName} (${dateOfManifest(manifest.exportedAt)}). Trazer agora?`,
+      actions: [{ label: "Trazer", command: "/sync import" }],
+    };
+  }
+
+  if (decision.kind === "conflict") {
+    return {
+      kind: "conflict",
+      deviceName: manifest.deviceName,
+      exportedAt: manifest.exportedAt,
+      message: `Conflito: este computador e o ${manifest.deviceName} mudaram desde o último sync.`,
+      actions: [
+        { label: "Manter este computador", command: "/sync import --keep local" },
+        { label: "Trazer o outro computador", command: "/sync import --keep remote" },
+      ],
+    };
+  }
+
+  return null;
+}
+
+function dateOfManifest(value: string): string {
+  const at = new Date(value);
+  if (!Number.isFinite(at.getTime())) return value;
+  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(at);
 }
 
 /** S-149: first use is the profile before any exercise was saved. */

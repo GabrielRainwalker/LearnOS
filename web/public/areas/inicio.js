@@ -276,6 +276,8 @@ export function renderInicio(view, body, onCommand, documentRef = globalThis.doc
   const paint = () => {
     body.replaceChildren();
     paintHeader(view, body, doc);
+    // S-165 — the synced-folder notice comes before the plan and the guide.
+    paintSyncNotice(view, body, doc, command);
     if (guideVisible()) {
       paintOnboarding(view, body, doc, command, options, currentStep(), {
         skipped,
@@ -308,6 +310,34 @@ function paintHeader(view, body, doc) {
     ),
   );
   body.append(header);
+}
+
+/**
+ * S-165 — "Há progresso mais novo do <aparelho>". "Trazer" sends the command
+ * the learner chose; "Agora não" only dismisses this render, never a state.
+ */
+function paintSyncNotice(view, body, doc, onCommand) {
+  const notice = view.sync;
+  if (notice === null || typeof notice !== "object" || typeof notice.message !== "string") return;
+
+  const section = element(doc, "section", "inicio-sync");
+  section.append(element(doc, "h3", undefined, "Dois computadores"));
+  section.append(element(doc, "p", "inicio-sync-message", notice.message));
+
+  const actions = element(doc, "div", "inicio-sync-actions");
+  for (const action of Array.isArray(notice.actions) ? notice.actions : []) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    actions.append(button(doc, action.label, action.command, onCommand));
+  }
+  const later = element(doc, "button", "area-action", "Agora não");
+  later.type = "button";
+  later.addEventListener("click", () => {
+    if (typeof section.remove === "function") section.remove();
+    else section.hidden = true;
+  });
+  actions.append(later);
+  section.append(actions);
+  body.append(section);
 }
 
 function paintPlan(view, body, doc, onCommand) {

@@ -11,6 +11,7 @@
  * same page needs (the profile list and the saved limits) so the browser does
  * not have to guess them. All four are read-only.
  */
+import { hostname } from "node:os";
 import { dirname } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
@@ -19,7 +20,9 @@ import type { Routine, RoutineException, Slot, Weekday } from "../../src/core/ro
 import { dayKey } from "../../src/core/usage.ts";
 import { type BackupRecord, listBackups } from "../../src/state/backup.ts";
 import { listProfiles, type ProfilePaths } from "../../src/state/profiles.ts";
+import { decideImport, newestBundle, readLocalClock, type SyncDecision } from "../../src/state/sync.ts";
 
+import { readSyncSettings, readSyncStateIfPresent } from "../config.ts";
 import type { ViewAction } from "./index.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -108,7 +111,37 @@ export interface ConfigBudgetView {
   actions: ViewAction[];
 }
 
-export type ConfigSubView = ConfigRoutineView | ConfigBackupsView | ConfigProfilesView | ConfigBudgetView;
+/** S-165 — the `/sync status` state, as the "Dois computadores" section shows it. */
+export type ConfigSyncStatus =
+  | "no_folder"
+  | "no_bundle"
+  | "import"
+  | "nothing_new"
+  | "local_newer"
+  | "conflict"
+  | "foreign_profile"
+  | "error";
+
+export interface ConfigSyncView {
+  area: "config.sync";
+  /** `sync.json`'s device name; the hostname before the first export or import. */
+  deviceName: string;
+  folder: string;
+  autoExport: boolean;
+  /** Newest bundle's `exportedAt`, or null when the folder has no bundle yet. */
+  lastSync: string | null;
+  status: ConfigSyncStatus;
+  statusText: string;
+  error: string | null;
+  actions: ViewAction[];
+}
+
+export type ConfigSubView =
+  | ConfigRoutineView
+  | ConfigBackupsView
+  | ConfigProfilesView
+  | ConfigBudgetView
+  | ConfigSyncView;
 
 /** The minutes grid, Monday first, with the exceptions from today on. */
 export function configRoutineView(
@@ -193,6 +226,88 @@ export function configBudgetView(learner: DatabaseSync | null): ConfigBudgetView
       { label: "Restaurar padrão", command: "/budget reset" },
     ],
   };
+}
+
+/**
+ * S-165 — "Dois computadores": this device, the saved folder, the last bundle
+ * and the same classification `/sync status` prints. Read-only: the page saves
+ * the settings through the S-62 table and every action is an existing command.
+ */
+export function configSyncView(
+  learner: DatabaseSync | null,
+  paths: Pick<ProfilePaths, "dir" | "profile" | "learnerDb" | "evidenceDb">,
+  env: NodeJS.ProcessEnv = process.env,
+): ConfigSyncView {
+  const settings = readSyncSettings(learner);
+  const folder = settings.folder === "" ? (env["LEARNING_OS_SYNC_DIR"]?.trim() ?? "") : settings.folder;
+  const dataDir = dataDirectory(paths);
+  let state: ReturnType<typeof readSyncStateIfPresent> = null;
+  try {
+    state = readSyncStateIfPresent(dataDir);
+  } catch {
+    state = null;
+  }
+
+  let bundle: ReturnType<typeof newestBundle> = null;
+  let status: ConfigSyncStatus = folder === "" ? "no_folder" : "no_bundle";
+  let error: string | null = null;
+  if (folder !== "") {
+    try {
+      bundle = newestBundle(folder);
+      if (bundle !== null) {
+        const decision: SyncDecision = decideImport(
+          { clock: readLocalClock(paths), base: state?.base ?? null, profile: paths.profile },
+          bundle.manifest,
+        );
+        status = decision.kind;
+      }
+    } catch (caught) {
+      status = "error";
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+  }
+
+  return {
+    area: "config.sync",
+    deviceName: state?.deviceName ?? hostname(),
+    folder,
+    autoExport: settings.autoExport,
+    lastSync: bundle?.manifest.exportedAt ?? null,
+    status,
+    statusText: syncStatusText(status),
+    error,
+    actions: [
+      { label: "Exportar agora", command: `/sync export${folderCommand(folder)}` },
+      { label: "Importar agora", command: `/sync import${folderCommand(folder)}` },
+    ],
+  };
+}
+
+function syncStatusText(status: ConfigSyncStatus): string {
+  switch (status) {
+    case "no_folder":
+      return "pasta de sync não configurada";
+    case "no_bundle":
+      return "nenhum pacote na pasta";
+    case "import":
+      return "só o outro lado mudou (importe para trazer)";
+    case "nothing_new":
+      return "nada mudou desde o último sync";
+    case "local_newer":
+      return "só este lado mudou";
+    case "conflict":
+      return "os dois lados mudaram (conflito)";
+    case "foreign_profile":
+      return "o pacote é de outro perfil";
+    case "error":
+      return "não foi possível ler a pasta de sync";
+  }
+}
+
+/** The folder argument stays one token even when the path has spaces. */
+function folderCommand(folder: string): string {
+  if (folder === "") return "";
+  return /\s/.test(folder) ? ` "${folder.replaceAll('"', '\\"')}"` : ` ${folder}`;
 }
 
 /** `<dataDir>/profiles/<name>` → `<dataDir>`. */
