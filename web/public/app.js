@@ -149,7 +149,7 @@ export function renderAreaView(view, body, actions, onCommand, loadMap) {
 
   if (view.area === "disciplines") renderDisciplines(view, body, onCommand, loadMap);
   else if (view.area === "library") renderLibrary(view, body, onCommand);
-  else if (view.area === "progress") renderProgress(view, body);
+  else if (view.area === "progress") renderProgress(view, body, onCommand);
   else if (view.area === "reviews") renderReviews(view, body, onCommand);
   else body.append(element("p", "area-note", "vista desconhecida."));
 
