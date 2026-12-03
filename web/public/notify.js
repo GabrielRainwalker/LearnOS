@@ -10,7 +10,7 @@
  */
 
 /** localStorage flag set by "Ativar lembretes no navegador". */
-export const REMINDER_BROWSER_KEY = "learning-os.reminders.browser";
+export const REMINDER_STORAGE_FLAG = "learning-os.reminders.browser";
 
 export const SLOT_NOTICE_TITLE = "Hora de estudar";
 export const REVIEW_NOTICE_TITLE = "Revisões esperando";
@@ -42,7 +42,7 @@ export async function requestReminderPermission(view = globalThis) {
 
 export function browserRemindersEnabled(view = globalThis) {
   try {
-    return view?.localStorage?.getItem(REMINDER_BROWSER_KEY) === "on";
+    return view?.localStorage?.getItem(REMINDER_STORAGE_FLAG) === "on";
   } catch {
     return false;
   }
@@ -51,8 +51,8 @@ export function browserRemindersEnabled(view = globalThis) {
 export function setBrowserRemindersEnabled(view = globalThis, enabled = true) {
   try {
     const storage = view?.localStorage;
-    if (enabled) storage?.setItem(REMINDER_BROWSER_KEY, "on");
-    else storage?.removeItem(REMINDER_BROWSER_KEY);
+    if (enabled) storage?.setItem(REMINDER_STORAGE_FLAG, "on");
+    else storage?.removeItem(REMINDER_STORAGE_FLAG);
   } catch {
     // A browser that refuses storage simply keeps the default: off.
   }
