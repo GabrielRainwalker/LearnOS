@@ -28,6 +28,7 @@ export const CONCURSO_COMMAND = "concurso";
 
 const USAGE =
   "Uso: /concurso add <arquivo.json> [--replace] — /concurso from-edital <pdf> [--id <perfil>] — " +
+  "/concurso from-edital review <id> — /concurso from-edital accept <id> [--remove <skill>] — " +
   "/concurso list — /concurso show <id> — /concurso link <perfil> <banco> — " +
   "/concurso study <perfil> <skill> — " +
   "/concurso rules propose <perfil> [notas] — /concurso rules confirm <perfil> [<regra> …] — " +

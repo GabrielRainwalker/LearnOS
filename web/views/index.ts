@@ -56,9 +56,11 @@ import {
 import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
 import { type CadernoView, caderno } from "./caderno.ts";
 import {
+  type ConcursosEditalDraftView,
   type ConcursosProgressoView,
   type ConcursosViewArea,
   type ConcursosVisaoView,
+  concursosEditalDraft,
   concursosProgresso,
   concursosVisao,
   isConcursosView,
@@ -543,6 +545,7 @@ export type View =
   | ProvasDesempenhoView
   | ConcursosVisaoView
   | ConcursosProgressoView
+  | ConcursosEditalDraftView
   | ExamCurrentView
   | StudyCurrentView
   | CadernoView
@@ -747,6 +750,8 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
           options.id,
         );
+      case "concursos.edital-draft":
+        return concursosEditalDraft(databases.evidence, paths.dir, options.id);
       case "exam.current":
         return examCurrentView(databases.learner, databases.evidence, harness.sessionId);
       case "study.current":

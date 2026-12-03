@@ -569,8 +569,246 @@ function percentBar(documentRef, label, value, detail) {
   return row;
 }
 
+/**
+ * S-166 — `/concurso from-edital accept` for the objects the learner kept.
+ * `remove` names the skills taken out on the review screen; `rename` carries
+ * only labels that changed. The server applies both before `addProfile`.
+ */
+export function editalAcceptCommand(profileId, edits = {}) {
+  const id = typeof profileId === "string" ? profileId.trim() : "";
+  const parts = ["/concurso", "from-edital", "accept"];
+  if (id.length > 0) parts.push(id);
+  const removed = [...new Set((edits.remove ?? []).map((skill) => String(skill).trim()))]
+    .filter((skill) => skill.length > 0)
+    .sort();
+  for (const skill of removed) parts.push("--remove", skill);
+  const renamed =
+    edits.rename !== null && typeof edits.rename === "object" && !Array.isArray(edits.rename)
+      ? Object.entries(edits.rename)
+          .map(([skill, label]) => [String(skill).trim(), String(label).trim()])
+          .filter(([skill, label]) => skill.length > 0 && label.length > 0)
+          .sort(([left], [right]) => left.localeCompare(right))
+      : [];
+  for (const [skill, label] of renamed) parts.push("--rename", `"${skill}=${label}"`);
+  return parts.join(" ");
+}
+
+/**
+ * S-166 — the review screen. Every object shows the edital's own words and the
+ * page they came from; the learner may rename it or remove it before accepting.
+ * Removing only marks the card and the accepted command; nothing is written.
+ */
+function renderEditalDraft(view, body, documentRef, handlers) {
+  const draftId = typeof view?.draftId === "string" ? view.draftId : "";
+  if (draftId.length === 0) {
+    body.append(domElement(documentRef, "p", "area-note", "rascunho não encontrado."));
+    return;
+  }
+
+  const panel = domElement(documentRef, "section", "area-group edital-draft");
+  panel.append(domElement(documentRef, "h2", "concurso-title", view.title ?? `Rascunho · ${draftId}`));
+  const facts = [
+    view.board,
+    view.year === null || view.year === undefined ? "" : String(view.year),
+    typeof view.examDate === "string" ? view.examDate.slice(0, 10) : "",
+    view.durationMinutes === null || view.durationMinutes === undefined ? "" : `${view.durationMinutes} min`,
+    view.optionsPerQuestion === null || view.optionsPerQuestion === undefined
+      ? ""
+      : `${view.optionsPerQuestion} alternativas`,
+  ].filter((entry) => typeof entry === "string" && entry.length > 0);
+  panel.append(domElement(documentRef, "p", "area-note edital-draft-facts", facts.join(" · ")));
+  panel.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "Nada foi guardado ainda. Revise os objetos, tire o que não quiser e aceite para criar o concurso.",
+    ),
+  );
+
+  const conflicts = Array.isArray(view.conflicts) ? view.conflicts : [];
+  if (conflicts.length > 0) {
+    panel.append(
+      domElement(documentRef, "p", "area-note edital-conflicts", `Conflitos entre trechos: ${conflicts.join(", ")}`),
+    );
+  }
+
+  const removed = new Set();
+  const renames = {};
+  const objects = Array.isArray(view.objects) ? view.objects : [];
+  const list = domElement(documentRef, "div", "edital-object-list");
+  for (const object of objects) {
+    const card = domElement(documentRef, "article", "edital-object");
+    const label = domElement(documentRef, "input", "edital-object-label");
+    label.type = "text";
+    label.value = typeof object.label === "string" ? object.label : "";
+    label.addEventListener("input", () => {
+      const next = label.value.trim();
+      if (next.length > 0 && next !== object.label) renames[object.skill] = next;
+      else delete renames[object.skill];
+    });
+    card.append(label);
+    const page = domElement(documentRef, "span", "edital-page", `página ${object.page}`);
+    card.append(page);
+    const quote = domElement(documentRef, "blockquote", "edital-quote", object.quote);
+    card.append(quote);
+    if (typeof object.description === "string" && object.description.length > 0) {
+      card.append(domElement(documentRef, "p", "area-note", object.description));
+    }
+    const remove = domElement(documentRef, "button", "area-action edital-object-remove", "remover");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      removed.add(object.skill);
+      delete renames[object.skill];
+      card.hidden = true;
+    });
+    card.append(remove);
+    list.append(card);
+  }
+  if (objects.length === 0) list.append(domElement(documentRef, "p", "area-note", "nenhum objeto válido."));
+  panel.append(list);
+
+  const dropped = Array.isArray(view.dropped) ? view.dropped : [];
+  if (dropped.length > 0) {
+    panel.append(domElement(documentRef, "h3", undefined, "Descartados"));
+    panel.append(
+      domElement(
+        documentRef,
+        "p",
+        "area-note edital-dropped",
+        dropped.map((object) => `${object.skill} (página ${object.page})`).join(" · "),
+      ),
+    );
+  }
+
+  const rules = Array.isArray(view.rules) ? view.rules : [];
+  if (rules.length > 0) {
+    panel.append(domElement(documentRef, "h3", undefined, "Regras propostas"));
+    const ruleList = domElement(documentRef, "ul", "rule-list");
+    for (const rule of rules) {
+      const item = domElement(documentRef, "li", "concurso-rule");
+      item.append(domElement(documentRef, "span", "rule-text", `${rule.key} · ${ruleValueText(rule.value)}`));
+      item.append(domElement(documentRef, "span", "rule-origin", ruleOriginLabel(rule.origin)));
+      item.append(domElement(documentRef, "span", "rule-status", "rascunho"));
+      ruleList.append(item);
+    }
+    panel.append(ruleList);
+  }
+
+  const accept = domElement(documentRef, "button", "area-action primary edital-accept", "aceitar concurso");
+  accept.type = "button";
+  accept.addEventListener("click", () => {
+    if (typeof handlers.onCommand !== "function") return;
+    handlers.onCommand(editalAcceptCommand(draftId, { remove: [...removed], rename: renames }));
+  });
+  panel.append(accept);
+  body.append(panel);
+}
+
+/**
+ * S-166 — "Novo concurso a partir do edital": upload, progress, then the review
+ * screen. The upload sends the PDF as base64 to the `pi` route, which asks the
+ * harness to read it; the page waits for the draft instead of inventing one.
+ */
+function renderEditalImport(body, documentRef, handlers) {
+  const panel = domElement(documentRef, "section", "area-group edital-import");
+  panel.append(domElement(documentRef, "h3", undefined, "Novo concurso a partir do edital"));
+  panel.append(
+    domElement(documentRef, "p", "area-note", "Envie o PDF do edital. A leitura é revisada antes de criar o concurso."),
+  );
+  const input = domElement(documentRef, "input", "edital-file");
+  input.type = "file";
+  input.accept = ".pdf,.txt";
+  const button = domElement(documentRef, "button", "area-action edital-upload", "Ler edital");
+  button.type = "button";
+  const progress = domElement(documentRef, "p", "area-note edital-progress", "");
+  progress.hidden = true;
+
+  button.addEventListener("click", () => {
+    const file = input.files?.[0];
+    if (file === null || file === undefined) return;
+    if (typeof handlers.onEditalFile === "function") {
+      handlers.onEditalFile(file);
+      return;
+    }
+    progress.hidden = false;
+    progress.textContent = "enviando o edital…";
+    void uploadEdital(documentRef, file, handlers).then(
+      (draftId) => {
+        progress.textContent = "lendo o edital… o revisor abre quando o rascunho estiver pronto.";
+        waitForEditalDraft(documentRef, draftId, handlers, progress);
+      },
+      (error) => {
+        progress.textContent = `falha ao ler o edital: ${String(error?.message ?? error)}`;
+      },
+    );
+  });
+
+  panel.append(input, button, progress);
+  body.append(panel);
+}
+
+async function uploadEdital(documentRef, file, handlers) {
+  const token =
+    typeof handlers.token === "string"
+      ? handlers.token
+      : (new URL(documentRef.defaultView.location.href).searchParams.get("t") ?? "");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const response = await documentRef.defaultView.fetch("/api/concurso/edital", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+    body: JSON.stringify({ filename: file.name, data: btoa(binary) }),
+  });
+  if (!response.ok) {
+    let message = `resposta ${response.status}`;
+    try {
+      const body = await response.json();
+      if (body !== null && typeof body === "object" && typeof body.error === "string") message = body.error;
+    } catch {
+      // Keep the status message when the body is not JSON.
+    }
+    throw new Error(message);
+  }
+  const payload = await response.json();
+  return typeof payload.draftId === "string" ? payload.draftId : "";
+}
+
+function waitForEditalDraft(documentRef, draftId, handlers, progress) {
+  if (typeof draftId !== "string" || draftId.length === 0) return;
+  const token =
+    typeof handlers.token === "string"
+      ? handlers.token
+      : (new URL(documentRef.defaultView.location.href).searchParams.get("t") ?? "");
+  let attempts = 0;
+  const tick = async () => {
+    attempts += 1;
+    try {
+      const response = await documentRef.defaultView.fetch(
+        `/api/view/concursos.edital-draft?id=${encodeURIComponent(draftId)}`,
+        { headers: { "X-Learning-OS-Token": token } },
+      );
+      if (response.status === 200) {
+        const view = await response.json();
+        if (view !== null && typeof view === "object" && typeof view.draftId === "string") {
+          handlers.open?.("concursos.edital-draft", draftId);
+          return;
+        }
+      }
+    } catch {
+      // The draft may not exist yet while the helper reads the PDF.
+    }
+    if (attempts < 60) globalThis.setTimeout(() => void tick(), 2000);
+    else if (progress !== null && progress !== undefined) progress.textContent = "o rascunho não ficou pronto.";
+  };
+  void tick();
+}
+
 /** S-153 — Visão geral: board, date, time, sections, objects and the rules. */
 function renderVisao(view, body, documentRef, handlers) {
+  renderEditalImport(body, documentRef, handlers);
+
   const profile = view?.profile;
   if (profile === null || profile === undefined) {
     body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
@@ -1136,6 +1374,7 @@ function concursoTabFor(area) {
   if (area === "concursos.visao" || area === "concursos.estudar" || area === "concursos.progresso") {
     return area.slice("concursos.".length);
   }
+  if (area === "concursos.edital-draft") return "visao";
   return typeof area === "string" && area.startsWith("provas.") ? "provas" : "visao";
 }
 
@@ -1227,6 +1466,7 @@ export function renderConcursosView(view, body, actions, documentRef, handlers =
   }
 
   if (view.area === "concursos.visao") renderVisao(view, body, documentRef, handlers);
+  else if (view.area === "concursos.edital-draft") renderEditalDraft(view, body, documentRef, handlers);
   else if (view.area === "concursos.estudar") renderEstudar(view, body, documentRef, handlers);
   else if (view.area === "concursos.progresso") renderProgresso(view, body, documentRef, handlers);
   else if (typeof view.area === "string" && view.area.startsWith("provas.")) {

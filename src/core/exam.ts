@@ -26,6 +26,10 @@ export interface ExamProfileKnowledge {
   skill: string;
   label: string;
   description?: string;
+  /** S-166 — the verbatim edital line the object was read from, when imported. */
+  quote?: string;
+  /** S-166 — the page that quote comes from. */
+  page?: number;
 }
 
 /**

@@ -1223,7 +1223,10 @@ describe("S-161 — V3.2 in uat:auto", () => {
         assert.notEqual(route.closure, undefined);
       } else {
         assert.equal(route.access, "pi", `${key} reaches Pi`);
-        assert.ok(route.pattern === "/api/input" || route.pattern === "/api/scan", `${key} is a Pi action`);
+        assert.ok(
+          route.pattern === "/api/input" || route.pattern === "/api/scan" || route.pattern === "/api/concurso/edital",
+          `${key} is a Pi action`,
+        );
         assert.equal(route.closure, "none");
       }
     }
