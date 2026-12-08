@@ -8,6 +8,7 @@
 -- (`tablesWithoutClock`) fails otherwise.
 -- Additive and idempotent so older databases open and reopen.
 
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); -- legacy DBs recorded version 5 before 0005 was settings
       CREATE TABLE IF NOT EXISTS change_clock (
         counter INTEGER NOT NULL
       );
