@@ -9,6 +9,8 @@
  * A warning is logged once per session and period; a refusal is logged every
  * time a call is refused. The pedagogical state is never touched here.
  */
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+
 import {
   type BudgetDecision,
   type BudgetLimits,
@@ -17,11 +19,46 @@ import {
   formatLimit,
   formatUsd,
 } from "../../src/core/budget.ts";
-import { learnerTimeZone, monthKey, type UsageRecord } from "../../src/core/usage.ts";
+import { hasPrices, learnerTimeZone, monthKey, type UsagePrices, type UsageRecord } from "../../src/core/usage.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Warnings already logged, per runtime and `session:period`. */
 const warned = new WeakMap<LearningOsRuntime, Set<string>>();
+
+/** Unpriced-model notices already shown, per runtime and `session:model`. */
+const unpricedWarned = new WeakMap<LearningOsRuntime, Set<string>>();
+
+type PricedModel = { provider: string; id: string; cost?: UsagePrices };
+
+/**
+ * The learner-facing explanation of an unpriced model: its calls still enter
+ * the ledger with tokens, but the budget cannot count them as money.
+ */
+export function unpricedModelNotice(model: { provider: string; id: string }): string {
+  return `o modelo ${model.provider}/${model.id} não tem preço configurado; o orçamento não está contando o gasto dele`;
+}
+
+/**
+ * Shows the unpriced notice once per session and model. `false` means the
+ * model has a price or the learner already saw this warning.
+ */
+export function warnUnpricedModelOnce(
+  rt: LearningOsRuntime,
+  ctx: Pick<ExtensionCommandContext, "ui">,
+  model: PricedModel,
+): boolean {
+  if (hasPrices(model.cost)) return false;
+
+  const sessionId = rt.session?.harness.snapshot().sessionId ?? "no-exercise";
+  const key = `${sessionId}:${model.provider}/${model.id}`;
+  const seen = unpricedWarned.get(rt) ?? new Set<string>();
+  if (seen.has(key)) return false;
+  seen.add(key);
+  unpricedWarned.set(rt, seen);
+
+  ctx.ui.notify(`Learning_OS: ${unpricedModelNotice(model)}.`, "info");
+  return true;
+}
 
 export interface BudgetStatus {
   limits: BudgetLimits;
