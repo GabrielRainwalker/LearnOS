@@ -26,7 +26,7 @@ import { DatabaseSync } from "node:sqlite";
 
 export type BackupKind = "learner" | "evidence";
 
-export type BackupReason = "manual" | "pre-migration" | "pre-restore" | "pre-profile-move" | "pre-sync";
+export type BackupReason = "manual" | "pre-migration" | "pre-repair" | "pre-restore" | "pre-profile-move" | "pre-sync";
 
 export interface BackupRecord {
   /** `"<kind>-<UTC yyyymmddThhmmssZ>[-<reason>]"`; a clash gets `-2`, `-3`, … */
@@ -41,7 +41,14 @@ export interface BackupRecord {
   reason: BackupReason;
 }
 
-const REASONS: readonly BackupReason[] = ["manual", "pre-migration", "pre-restore", "pre-profile-move", "pre-sync"];
+const REASONS: readonly BackupReason[] = [
+  "manual",
+  "pre-migration",
+  "pre-repair",
+  "pre-restore",
+  "pre-profile-move",
+  "pre-sync",
+];
 
 /**
  * Consistent copy with `VACUUM INTO` (works while `db` is open), then writes
