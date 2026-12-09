@@ -39,3 +39,6 @@ uat-results/
 # OS
 Thumbs.db
 .DS_Store
+
+# Pi local state
+**/.pi/git/
