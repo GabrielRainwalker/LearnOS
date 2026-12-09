@@ -264,8 +264,11 @@ export function canonicalInstruction(action: ActionKind, hint: HintLevel): strin
 
 /**
  * The next active item of the same `(sourceId, chapterOrd, category)` pool, by
- * seed. When the pool has no other active item, the summary reports the
- * exhaustion and the least recent item is repeated. The key never appears here.
+ * seed. S-184: the isomorph must have a different verified key from the item
+ * just answered; an item with the same key is a repetition, not a new item.
+ * When no such item exists, the summary says so (the tutor tells the learner
+ * and the slot waits) instead of pretending the pool produced a new question.
+ * The key never appears here.
  */
 export function varyItem(
   base: Readonly<Record<string, unknown>>,
@@ -273,7 +276,14 @@ export function varyItem(
 ): { publicParameters: Record<string, unknown>; summary: string } {
   const parameters = readParameters(base);
   const pool = activeResolver?.pool(parameters.sourceId, parameters.chapterOrd, parameters.category) ?? [];
-  const others = pool.filter((itemId) => itemId !== parameters.itemId);
+  const baseKey = activeResolver?.key(parameters.itemId) ?? null;
+  const baseSignature = baseKey === null ? null : keySignature(baseKey);
+  const others = pool.filter((itemId) => {
+    if (itemId === parameters.itemId) return false;
+    if (baseSignature === null) return true;
+    const key = activeResolver?.key(itemId) ?? null;
+    return key !== null && keySignature(key) !== baseSignature;
+  });
   const normalizedSeed = Math.abs(Math.floor(Number.isFinite(seed) ? seed : 0));
 
   if (others.length === 0) {
@@ -283,7 +293,9 @@ export function varyItem(
       summary:
         pool.length === 0
           ? "Sem itens ativos nesta categoria: repete o item atual."
-          : "Pool de itens esgotado: repete o item mais antigo do capítulo.",
+          : baseSignature === null
+            ? "Pool de itens esgotado: repete o item mais antigo do capítulo."
+            : "Pool de itens esgotado: nenhum item novo tem chave diferente da atual; diga isso ao aprendiz e a recuperação fica aguardando.",
     };
   }
 
@@ -293,6 +305,13 @@ export function varyItem(
     publicParameters: { ...base, itemId: next },
     summary: `Novo item do capítulo ${parameters.chapterOrd} (${parameters.category}).`,
   };
+}
+
+/** S-184 — the identity of a verified answer, kind included. */
+function keySignature(key: ReadingKey): string {
+  if (typeof key.answer === "boolean") return `${key.kind}:${key.answer ? "true" : "false"}`;
+  if (typeof key.answer === "number") return `${key.kind}:${String(key.answer)}`;
+  return `${key.kind}:${normalizeReadingAnswer(key.answer)}`;
 }
 
 export const readingPack: DomainPack = {

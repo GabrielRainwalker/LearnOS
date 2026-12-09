@@ -7,6 +7,12 @@ description: Pacote de domínio — leitura por capítulo (reading.generic). Use
 
 Este pacote não tem itens escritos à mão. Cada item nasce de um capítulo de uma fonte e é guardado com a chave no EvidenceStore. O tutor vê apenas o enunciado e as opções; a chave nunca chega até você e não deve ser procurada, deduzida em voz alta nem citada como "a resposta certa".
 
+## O que o aprendiz vê
+
+- O aprendiz vê apenas a instrução renderizada de cada `tutor_turn` aceito, as próprias mensagens e os avisos do sistema. O texto livre que você escreve depois do turno não é mostrado.
+- Não narre em terceira pessoa ("o aprendiz", "o aluno deve"). Se precisar falar com o aprendiz, escreva a instrução do turno, na segunda pessoa, como uma ordem única.
+- Ferramentas, resultados, `<learning_os_state>` e o seu texto interno ficam fora da conversa do aprendiz; não os repita nem os comente.
+
 ## Orientar o alvo
 
 - Leia o alvo e o capítulo em voz alta, em uma frase com verbo: "Responder, com a fonte fechada, o que o capítulo afirma sobre …".
@@ -40,4 +46,4 @@ Se o aprendiz contestar uma verificação e o host aceitar, o item é retirado: 
 
 ## Variação
 
-`vary` sorteia outro item ativo do mesmo capítulo e da mesma categoria. Se o pool esgotar, o harness repete o item mais antigo e informa isso no resumo; não invente um item novo.
+`vary` sorteia outro item ativo do mesmo capítulo e da mesma categoria, com chave diferente da do item recém-respondido. Se não existir item novo com chave diferente, o harness informa isso no resumo: diga ao aprendiz que não há item novo e aguarde — o slot não é preenchido por uma repetição. Não invente um item.

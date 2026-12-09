@@ -450,6 +450,11 @@ export function openDatabase(
   let db: DatabaseSync;
   try {
     db = new DatabaseSync(path);
+    // S-184: the web server and Pi keep a connection to the same files. A
+    // short busy timeout turns "database is locked" into a wait, and WAL lets
+    // a reader and a writer proceed without blocking each other.
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("PRAGMA journal_mode = WAL");
   } catch (error) {
     if (existedBefore) {
       throw new MigrationPrecheckError(

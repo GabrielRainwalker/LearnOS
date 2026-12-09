@@ -41,6 +41,7 @@ export function applyInitialTheme(doc = globalThis.document) {
 if (typeof document !== "undefined") applyInitialTheme(document);
 
 const math = await import(`./math.js${MODULE_SUFFIX}`);
+const markdown = await import(`./markdown.js${MODULE_SUFFIX}`);
 const widgetCard = await import(`./widget-card.js${MODULE_SUFFIX}`);
 const estudar = await import(`./areas/estudar.js${MODULE_SUFFIX}`);
 const biblioteca = await import(`./areas/biblioteca.js${MODULE_SUFFIX}`);
@@ -85,6 +86,84 @@ export const errorHint = estudar.errorHint;
 export const markdownBlocks = estudar.markdownBlocks;
 export const renderMarkdown = estudar.renderMarkdown;
 export const renderMessageBody = estudar.renderMessageBody;
+
+/** S-184 — the only text that replaces an entry carrying source blocks. */
+export const SOURCE_MASK = "trecho da fonte (fechado)";
+
+/** S-184 — the internals stay behind this label, off by default. */
+export const TECHNICAL_LABEL = "detalhes técnicos";
+
+const ACCEPTED_INSTRUCTION = /ACCEPTED\b[\s\S]*?Rendered to learner:\s*"([^"]*)"/u;
+
+/**
+ * S-184 — the harness writes the rendered instruction into the accepted
+ * `tutor_turn` result. That result is an internal entry; the learner view keeps
+ * only the instruction quoted after "Rendered to learner:".
+ */
+export function instructionFromToolResult(text) {
+  if (typeof text !== "string") return null;
+  const match = ACCEPTED_INSTRUCTION.exec(text);
+  const instruction = match?.[1]?.trim() ?? "";
+  return instruction.length > 0 ? instruction : null;
+}
+
+/**
+ * S-184 — the learner sees the accepted turn's rendered instruction, the
+ * learner's own messages and system notices. Tool results, assistant narration
+ * (including the `<learning_os_state>` block) and custom entries are internal.
+ */
+export function learnerTranscript(state) {
+  const messages = state !== null && typeof state === "object" && Array.isArray(state.messages) ? state.messages : [];
+  const visible = [];
+  const technical = [];
+  const accepted = messages.some(
+    (message) =>
+      message !== null &&
+      typeof message === "object" &&
+      message.role === "toolResult" &&
+      instructionFromToolResult(message.text) !== null,
+  );
+
+  for (const message of messages) {
+    if (message === null || typeof message !== "object") continue;
+    if (message.role === "learner") {
+      visible.push(message);
+      continue;
+    }
+    const text = typeof message.text === "string" ? message.text : "";
+    if (message.role === "system" && !text.includes("<learning_os_state>")) {
+      visible.push(message);
+      continue;
+    }
+    if (message.role === "tutor" && !accepted) {
+      // Before the first accepted turn there is nothing rendered yet; the
+      // tutor's opening text is all the learner has to read.
+      visible.push(message);
+      continue;
+    }
+
+    technical.push(message);
+    if (message.role === "toolResult") {
+      const instruction = instructionFromToolResult(text);
+      if (instruction !== null) visible.push({ role: "tutor", text: instruction, streaming: false, error: null });
+    }
+  }
+
+  return { visible, technical };
+}
+
+/**
+ * S-184 — an entry carrying source blocks is replaced while the source is
+ * hidden and comes back when it is visible again. The stored text is never
+ * destroyed, so the restore needs no second copy.
+ */
+export function transcriptText(message, sourceVisibility) {
+  const text = message !== null && typeof message === "object" && typeof message.text === "string" ? message.text : "";
+  if (message !== null && typeof message === "object" && message.source === true && sourceVisibility !== "visible") {
+    return SOURCE_MASK;
+  }
+  return text;
+}
 
 /** S-181 — the system's own messages are labelled in pt-BR, not "system". */
 const ROLE_LABELS = { learner: "você", tutor: "tutor", system: "sistema" };
@@ -362,12 +441,23 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
   return container;
 }
 
+/** Inserts `node` immediately before `reference`, with or without `before()`. */
+function placeBefore(reference, node) {
+  if (typeof reference.before === "function") {
+    reference.before(node);
+    return;
+  }
+  const parent = reference.parentNode;
+  if (parent !== null && parent !== undefined) {
+    if (typeof parent.insertBefore === "function") parent.insertBefore(node, reference);
+    else if (typeof parent.appendChild === "function") parent.appendChild(node);
+  }
+}
+
 function boot() {
   const token = new URL(window.location.href).searchParams.get("t") ?? "";
   let state = initialState();
-  let renderedMessages = 0;
-  let lastElement = null;
-  let lastBody = null;
+  let showTechnical = false;
 
   const conversation = document.getElementById("conversation");
   const widget = document.getElementById("widget");
@@ -415,7 +505,35 @@ function boot() {
   examHost.id = "exam-card";
   examHost.className = "exam-card-host";
   examHost.hidden = true;
-  conversation.append(examHost);
+
+  // S-184 — the chat column has its own host so the exam card and the end
+  // screen keep their place when the transcript is rebuilt.
+  const messagesHost = document.createElement("section");
+  messagesHost.id = "conversation-messages";
+  conversation.append(messagesHost, examHost);
+
+  // S-184 — internals are off by default; the toggle only controls the view,
+  // never what Pi or the harness record.
+  const detailsToggle = ui.button(document, {
+    label: TECHNICAL_LABEL,
+    kind: "quiet",
+    className: "details-toggle",
+    onClick: () => {
+      showTechnical = !showTechnical;
+      detailsToggle.setAttribute("aria-pressed", String(showTechnical));
+      renderConversation();
+    },
+  });
+  detailsToggle.id = "details-toggle";
+  detailsToggle.setAttribute("aria-pressed", "false");
+  placeBefore(conversation, detailsToggle);
+
+  // S-184 — the pinned question (and the Gate summary) live above the input.
+  const studyHost = document.createElement("section");
+  studyHost.id = "study-current";
+  studyHost.setAttribute("aria-label", "pergunta em aberto");
+  studyHost.hidden = true;
+  placeBefore(form, studyHost);
 
   const setConnection = (text) => {
     connection.textContent = text;
@@ -567,28 +685,52 @@ function boot() {
     });
   }
 
-  const renderConversation = () => {
-    if (state.messages.length < renderedMessages) {
-      conversation.replaceChildren();
-      conversation.append(examHost);
-      renderedMessages = 0;
-      lastElement = null;
-      lastBody = null;
-    }
-    for (let index = renderedMessages; index < state.messages.length; index += 1) {
-      const rendered = renderMessageWithLevel(state.messages[index], document);
-      renderMathBlocks(rendered.body);
-      conversation.append(rendered.element);
-      lastElement = rendered.element;
-      lastBody = rendered.body;
-    }
-    renderedMessages = state.messages.length;
+  /** S-184 — a technical role, in the learner's language. */
+  const technicalLabel = (role) => {
+    if (role === "toolResult") return "ferramenta";
+    if (role === "custom") return "interno";
+    if (role === "tutor") return "tutor";
+    return roleLabel(role);
+  };
 
-    const last = state.messages[state.messages.length - 1];
-    if (last !== undefined && lastBody !== null && lastElement !== null) {
-      renderMessageBody(lastBody, last, document);
-      renderMathBlocks(lastBody);
-      lastElement.classList.toggle("streaming", last.streaming);
+  /**
+   * S-184 — one transcript entry. Visible text is markdown rendered with
+   * `textContent`; source-bearing entries are replaced while the source is
+   * hidden. The stored text is untouched, so the next render restores it.
+   */
+  const renderTranscriptEntry = (message, technical) => {
+    const article = document.createElement("article");
+    article.className = `message ${message.role}${technical ? " technical" : ""}${message.error ? " error" : ""}`;
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = technical ? technicalLabel(message.role) : roleLabel(message.role);
+    const body = document.createElement("div");
+    body.className = "body";
+    article.append(who, body);
+
+    if (message.error !== null && message.error !== undefined) {
+      renderMessageBody(body, message, document);
+    } else {
+      markdown.renderMarkdown(body, transcriptText(message, state.sourceVisibility), document);
+      renderMathBlocks(body);
+    }
+    return article;
+  };
+
+  const renderConversation = () => {
+    const transcript = learnerTranscript(state);
+    messagesHost.replaceChildren();
+    for (const message of transcript.visible) {
+      messagesHost.append(renderTranscriptEntry(message, false));
+    }
+    if (showTechnical && transcript.technical.length > 0) {
+      const technical = document.createElement("section");
+      technical.className = "technical-entries";
+      technical.setAttribute("aria-label", TECHNICAL_LABEL);
+      for (const message of transcript.technical) {
+        technical.append(renderTranscriptEntry(message, true));
+      }
+      messagesHost.append(technical);
     }
     conversation.scrollTop = conversation.scrollHeight;
   };
@@ -701,6 +843,48 @@ function boot() {
     } catch (error) {
       notifyLocally(`falha ao enviar: ${String(error)}`, "error");
       cancelButton.hidden = true;
+    }
+  };
+
+  /**
+   * S-184 — the page reads `study.current` after every change. During a closed
+   * attempt (or `Vary`) the item is pinned with its options; at `Gate` the
+   * S-145 end screen replaces it. A reading error only hides the host: the
+   * chat keeps working with whatever Pi already sent.
+   */
+  const refreshStudy = async () => {
+    try {
+      const response = await fetch("/api/view/study.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) {
+        studyHost.hidden = true;
+        studyHost.replaceChildren();
+        return;
+      }
+      const view = await response.json();
+      if (view !== null && typeof view === "object" && view.phase === "Gate" && view.fim !== null) {
+        if (view.fim.visible === true) {
+          estudar.renderFim(view.fim, studyHost, document, (command) => void send(command));
+          studyHost.hidden = false;
+          return;
+        }
+      }
+      if (view !== null && typeof view === "object" && (view.phase === "ClosedAttempt" || view.phase === "Vary")) {
+        estudar.renderPinnedItem(view, studyHost, document, (letter) => void send(letter));
+        for (const node of studyHost.querySelectorAll(".study-pinned-prompt, .study-option")) {
+          const text = node.textContent;
+          if (typeof text === "string" && text.includes("$")) {
+            node.replaceChildren(math.renderMath(text, document));
+          }
+        }
+        return;
+      }
+      studyHost.hidden = true;
+      studyHost.replaceChildren();
+    } catch {
+      studyHost.hidden = true;
+      studyHost.replaceChildren();
     }
   };
 
@@ -1108,6 +1292,7 @@ function boot() {
     state = applyPiRecord(state, record);
     render();
     void refreshExam();
+    void refreshStudy();
   });
   stream.addEventListener("visibility", (message) => {
     let payload;
@@ -1122,6 +1307,7 @@ function boot() {
     }
     renderSources();
     void refreshExam();
+    void refreshStudy();
   });
   stream.addEventListener("pi_exit", () => {
     stream.close();
@@ -1162,6 +1348,7 @@ function boot() {
   void loadScanner();
   void refreshCatalog();
   void refreshExam();
+  void refreshStudy();
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {

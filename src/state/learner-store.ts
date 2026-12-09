@@ -195,6 +195,13 @@ const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
 export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {
   private readonly db: DatabaseSync;
 
+  /**
+   * S-184 — a usage row that could not be written (the database was locked)
+   * waits here. It is retried on the next write instead of being dropped: the
+   * ledger is what the budget screen reads, so losing a row hides real spend.
+   */
+  private pendingUsage: UsageRecord[] = [];
+
   /** `":memory:"` is allowed for tests. */
   constructor(path: string) {
     this.db = openDatabase(path);
@@ -328,6 +335,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   }
 
   save(state: ExerciseState): void {
+    // S-184 — any write is an opportunity to drain a usage row that met a lock.
+    this.flushPendingUsage();
     withTransaction(this.db, () => {
       const now = new Date().toISOString();
       this.db
@@ -621,6 +630,12 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   }
 
   close(): void {
+    this.flushPendingUsage();
+    if (this.pendingUsage.length > 0) {
+      console.warn(
+        `Learning_OS: ${this.pendingUsage.length} registro(s) de uso do modelo não puderam ser gravados antes de fechar.`,
+      );
+    }
     this.db.close();
   }
 
@@ -926,6 +941,30 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
 
   /** Appends one assistant message. There is deliberately no update or delete counterpart. */
   recordModelUsage(record: UsageRecord): void {
+    this.pendingUsage.push(record);
+    this.flushPendingUsage();
+  }
+
+  /** Retries every queued usage row in order; keeps the rest on a later failure. */
+  private flushPendingUsage(): void {
+    while (this.pendingUsage.length > 0) {
+      const next = this.pendingUsage[0];
+      if (next === undefined) return;
+      try {
+        this.insertUsage(next);
+        this.pendingUsage.shift();
+      } catch (error) {
+        // The row stays in memory for the next write; the warning keeps the
+        // loss visible instead of silently under-reporting the budget.
+        console.warn(
+          `Learning_OS: não foi possível registrar o uso do modelo (${messageOf(error)}); nova tentativa no próximo registro.`,
+        );
+        return;
+      }
+    }
+  }
+
+  private insertUsage(record: UsageRecord): void {
     this.db
       .prepare(
         `INSERT INTO model_usage
@@ -1786,4 +1825,8 @@ function hydrateVerification(json: string): VerifyResult {
     })),
     failedFields: parsed.failedFields,
   };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
