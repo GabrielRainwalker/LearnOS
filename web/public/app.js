@@ -27,6 +27,7 @@ const progresso = await import(`./areas/progresso.js${MODULE_SUFFIX}`);
 const caderno = await import(`./areas/caderno.js${MODULE_SUFFIX}`);
 const inicio = await import(`./areas/inicio.js${MODULE_SUFFIX}`);
 const config = await import(`./areas/config.js${MODULE_SUFFIX}`);
+const commandPalette = await import(`./command-palette.js${MODULE_SUFFIX}`);
 
 /** The V3.2 menu, re-exported so a page can read it without importing the shell. */
 export const MENU = shell.MENU;
@@ -179,6 +180,18 @@ function boot() {
   ) {
     return;
   }
+
+  // S-175 — typing `/` opens Pi's command list; choosing only completes the
+  // text, the learner still presses Enter to send it.
+  commandPalette.attachCommandPalette(
+    field,
+    async () => {
+      const response = await fetch("/api/commands", { headers: { "X-Learning-OS-Token": token } });
+      if (!response.ok) return { commands: [] };
+      return response.json();
+    },
+    document,
+  );
 
   // S-113: index.html is fixed, so the viewer owns a section it creates itself.
   let viewer = document.getElementById("source-viewer");

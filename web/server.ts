@@ -12,6 +12,7 @@
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
  *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
+ * - GET  /api/commands      -> the commands Pi reports for the palette (S-175);
  * - GET  /api/source/<sourceId>/page/<n>.png -> rendered page, only while visible (S-113);
  * - GET  /api/figure/<assetId>               -> original figure, only while visible (S-113);
  * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
@@ -165,6 +166,7 @@ export interface WebRoute {
 export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/events", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/widget", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/commands", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/scan", access: "read", closure: "none" },
   { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
@@ -780,6 +782,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   // reconnects, so it does not have to replay the event stream.
   let widgetLines: string[] = [];
   let statusText: string | null = null;
+  // S-175 — the palette is display-only and changes nothing; the list is asked
+  // from Pi once and kept until that child restarts.
+  let commandsCache: unknown[] | null = null;
 
   const trackExtensionUi = (record: PiRecord): void => {
     if (record["type"] !== "extension_ui_request") return;
@@ -800,6 +805,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     for (const client of sseClients) writeSse(client, "pi", record);
   });
   const removeExit = pi.onExit(() => {
+    commandsCache = null;
     for (const client of sseClients) {
       writeSse(client, "pi_exit", {});
       client.end();
@@ -829,6 +835,31 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     };
     req.on("close", remove);
     res.on("close", remove);
+  };
+
+  /**
+   * S-175 — the browser asks for the palette list. The payload is exactly the
+   * `commands` array from Pi's `get_commands` (extension commands, prompt
+   * templates and skills), cached until the child restarts.
+   */
+  const handleCommands = async (res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      commandsCache = null;
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    try {
+      commandsCache = commandsCache ?? (await pi.getCommands());
+      sendJson(res, 200, { commands: commandsCache });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        commandsCache = null;
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "get_commands failed";
+      sendJson(res, 502, { error: message });
+    }
   };
 
   const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -1107,6 +1138,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
    */
   const restartPi = async (): Promise<void> => {
     await pi.restart();
+    // S-175 — a restarted child may load different extensions, prompts or skills.
+    commandsCache = null;
     const pending = pendingModel;
     if (pending !== null) {
       try {
@@ -1393,6 +1426,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "GET" && url.pathname === "/api/widget") {
         sendJson(res, 200, { widget: widgetLines, status: statusText });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/commands") {
+        await handleCommands(res);
         return;
       }
       if (url.pathname.startsWith("/api/config/")) {
