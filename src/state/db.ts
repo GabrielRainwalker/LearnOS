@@ -134,6 +134,263 @@ export function missingTables(db: DatabaseSync, kind: DatabaseKind): string[] {
 /** Learner migrations 1–4. Stores and tests import it; the source is the files. */
 export const MIGRATIONS: readonly Migration[] = loadMigrations("learner");
 
+/** Evidence migrations, loaded once so the cached schema has a stable key. */
+const EVIDENCE_MIGRATIONS: readonly Migration[] = loadMigrations("evidence");
+
+/** The file list `openDatabase` uses when no synthetic list is passed. */
+function defaultMigrations(kind: DatabaseKind): readonly Migration[] {
+  return kind === "learner" ? MIGRATIONS : EVIDENCE_MIGRATIONS;
+}
+
+/** A column the migrations produce, as `PRAGMA table_info` reports it. */
+interface ExpectedColumn {
+  readonly name: string;
+  readonly type: string;
+  readonly notNull: boolean;
+  readonly defaultValue: string | null;
+  readonly primaryKey: boolean;
+}
+
+interface ExpectedTable {
+  readonly name: string;
+  readonly sql: string;
+  readonly columns: readonly ExpectedColumn[];
+}
+
+interface ExpectedNamed {
+  readonly name: string;
+  readonly sql: string;
+}
+
+/** The schema the migration files produce for `kind`. */
+interface ExpectedSchema {
+  readonly tables: readonly ExpectedTable[];
+  readonly indexes: readonly ExpectedNamed[];
+  readonly triggers: readonly ExpectedNamed[];
+}
+
+/** One schema difference found on open (S-177). */
+export interface SchemaColumnDiff {
+  table: string;
+  column: string;
+  /** False for a primary key or `NOT NULL` without a default: SQLite cannot add it. */
+  addable: boolean;
+}
+
+/** What `db` lacks compared with the schema the migrations of `kind` produce. */
+export interface SchemaDiff {
+  tables: string[];
+  columns: SchemaColumnDiff[];
+  indexes: string[];
+  triggers: string[];
+}
+
+/**
+ * S-177 — the expected schema, built once per database kind by running the
+ * migration files against an in-memory database. The cache is the reason a
+ * normal open costs one comparison; the files stay the only source of truth.
+ */
+const EXPECTED_SCHEMA = new Map<DatabaseKind, ExpectedSchema>();
+
+function expectedSchema(kind: DatabaseKind): ExpectedSchema {
+  const cached = EXPECTED_SCHEMA.get(kind);
+  if (cached) return cached;
+  const schema = buildExpectedSchema(kind, defaultMigrations(kind));
+  EXPECTED_SCHEMA.set(kind, schema);
+  return schema;
+}
+
+/** Runs the migration list in memory and reads the objects it created. */
+function buildExpectedSchema(kind: DatabaseKind, migrations: readonly Migration[]): ExpectedSchema {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS ${BOOKKEEPING_TABLE[kind]} (version INTEGER PRIMARY KEY)`);
+    for (const migration of migrations) db.exec(migration.sql);
+
+    const tables = db
+      .prepare(
+        `SELECT name, sql FROM sqlite_master
+         WHERE type = 'table' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+         ORDER BY rowid`,
+      )
+      .all()
+      .map((row) => {
+        const name = String(row["name"]);
+        return { name, sql: String(row["sql"]), columns: expectedColumns(db, name) };
+      });
+    const objects = (type: "index" | "trigger"): ExpectedNamed[] =>
+      db
+        .prepare(
+          `SELECT name, sql FROM sqlite_master
+           WHERE type = ? AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+           ORDER BY rowid`,
+        )
+        .all(type)
+        .map((row) => ({ name: String(row["name"]), sql: String(row["sql"]) }));
+
+    return { tables, indexes: objects("index"), triggers: objects("trigger") };
+  } finally {
+    db.close();
+  }
+}
+
+function expectedColumns(db: DatabaseSync, table: string): ExpectedColumn[] {
+  return db
+    .prepare(`PRAGMA table_info(${quoteIdentifier(table)})`)
+    .all()
+    .map((row) => ({
+      name: String(row["name"]),
+      type: row["type"] === null ? "" : String(row["type"]),
+      notNull: Number(row["notnull"]) === 1,
+      defaultValue: row["dflt_value"] === null ? null : String(row["dflt_value"]),
+      primaryKey: Number(row["pk"]) > 0,
+    }));
+}
+
+/** Names every table, index and trigger `db` holds. */
+function objectNames(db: DatabaseSync, type: "table" | "index" | "trigger"): Set<string> {
+  return new Set(
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = ?")
+      .all(type)
+      .map((row) => String(row["name"])),
+  );
+}
+
+/** S-177 — compares `db` with the schema the migration files of `kind` produce. */
+export function schemaDiff(db: DatabaseSync, kind: DatabaseKind): SchemaDiff {
+  return diffAgainst(db, expectedSchema(kind));
+}
+
+function diffAgainst(db: DatabaseSync, expected: ExpectedSchema): SchemaDiff {
+  const actualTables = objectNames(db, "table");
+  const actualIndexes = objectNames(db, "index");
+  const actualTriggers = objectNames(db, "trigger");
+
+  const tables: string[] = [];
+  const columns: SchemaColumnDiff[] = [];
+  for (const table of expected.tables) {
+    if (!actualTables.has(table.name)) {
+      tables.push(table.name);
+      continue;
+    }
+    const present = new Set(expectedColumns(db, table.name).map((column) => column.name));
+    for (const column of table.columns) {
+      if (present.has(column.name)) continue;
+      columns.push({
+        table: table.name,
+        column: column.name,
+        addable: !column.primaryKey && (!column.notNull || column.defaultValue !== null),
+      });
+    }
+  }
+
+  // A `change_clock` table without its single row is an uninitialised clock. It
+  // is repaired like the table itself, so it is named in `tables` only when the
+  // table exists and needs its row.
+  if (
+    expected.tables.some((table) => table.name === "change_clock") &&
+    actualTables.has("change_clock") &&
+    Number(db.prepare("SELECT COUNT(*) AS count FROM change_clock").get()?.["count"]) === 0
+  ) {
+    tables.push("change_clock");
+  }
+
+  return {
+    tables,
+    columns,
+    indexes: expected.indexes.map((index) => index.name).filter((name) => !actualIndexes.has(name)),
+    triggers: expected.triggers.map((trigger) => trigger.name).filter((name) => !actualTriggers.has(name)),
+  };
+}
+
+function isEmptyDiff(diff: SchemaDiff): boolean {
+  return (
+    diff.tables.length === 0 && diff.columns.length === 0 && diff.indexes.length === 0 && diff.triggers.length === 0
+  );
+}
+
+/**
+ * S-177 — adds what `db` lacks compared with the migrations of `kind`: missing
+ * tables, columns, indexes and triggers, plus the `change_clock` row. A
+ * `pre-repair` backup is taken first and the writes run in one transaction;
+ * nothing is ever dropped or rewritten.
+ *
+ * Columns SQLite cannot add (a primary key, or `NOT NULL` without a default)
+ * are named in the error before anything is written. Returns what was added.
+ */
+export function repairSchema(db: DatabaseSync, kind: DatabaseKind, backupsDir: string): SchemaDiff {
+  return repairAgainst(db, kind, expectedSchema(kind), backupsDir);
+}
+
+function repairAgainst(db: DatabaseSync, kind: DatabaseKind, expected: ExpectedSchema, backupsDir: string): SchemaDiff {
+  const diff = diffAgainst(db, expected);
+  if (isEmptyDiff(diff)) return diff;
+
+  const blocked = diff.columns.filter((column) => !column.addable).map((column) => `${column.table}.${column.column}`);
+  if (blocked.length > 0) {
+    throw new Error(
+      `cannot repair the ${kind} database schema: column(s) ${blocked.join(", ")} cannot be added ` +
+        "(a primary key or NOT NULL without a default); the database was not changed",
+    );
+  }
+
+  backupDatabase(db, kind, backupsDir, "pre-repair");
+  withTransaction(db, () => applyDiff(db, expected, diff));
+  console.warn(`esquema reparado: ${diffSize(diff)} itens`);
+  return diff;
+}
+
+/** Applies a non-empty diff: tables, then columns, then indexes and triggers. */
+function applyDiff(db: DatabaseSync, expected: ExpectedSchema, diff: SchemaDiff): void {
+  const tables = objectNames(db, "table");
+  for (const name of diff.tables) {
+    if (tables.has(name)) continue;
+    const table = expected.tables.find((candidate) => candidate.name === name);
+    if (!table) continue;
+    db.exec(table.sql);
+    tables.add(name);
+  }
+
+  for (const change of diff.columns) {
+    const table = expected.tables.find((candidate) => candidate.name === change.table);
+    const column = table?.columns.find((candidate) => candidate.name === change.column);
+    if (!table || !column) continue;
+    db.exec(`ALTER TABLE ${quoteIdentifier(table.name)} ADD COLUMN ${columnDeclaration(column)}`);
+  }
+
+  for (const name of diff.indexes) {
+    const index = expected.indexes.find((candidate) => candidate.name === name);
+    if (index) db.exec(index.sql);
+  }
+
+  for (const name of diff.triggers) {
+    const trigger = expected.triggers.find((candidate) => candidate.name === name);
+    if (trigger) db.exec(trigger.sql);
+  }
+
+  if (tables.has("change_clock")) {
+    const count = Number(db.prepare("SELECT COUNT(*) AS count FROM change_clock").get()?.["count"] ?? 0);
+    if (count === 0) db.prepare("INSERT INTO change_clock (counter) VALUES (0)").run();
+  }
+}
+
+function columnDeclaration(column: ExpectedColumn): string {
+  const parts = [quoteIdentifier(column.name)];
+  if (column.type.length > 0) parts.push(column.type);
+  if (column.notNull) parts.push("NOT NULL");
+  if (column.defaultValue !== null) parts.push(`DEFAULT ${column.defaultValue}`);
+  return parts.join(" ");
+}
+
+function diffSize(diff: SchemaDiff): number {
+  return diff.tables.length + diff.columns.length + diff.indexes.length + diff.triggers.length;
+}
+
+function quoteIdentifier(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
 /**
  * Versions of `kind` not yet applied to `db`. Reads only that database's own
  * bookkeeping table and creates nothing, so S-56 can back up the file before
@@ -183,7 +440,7 @@ export class MigrationPrecheckError extends Error {
 export function openDatabase(
   path: string,
   kind: DatabaseKind = "learner",
-  migrations: readonly Migration[] = loadMigrations(kind),
+  migrations: readonly Migration[] = defaultMigrations(kind),
 ): DatabaseSync {
   const existedBefore = path !== ":memory:" && existsSync(path);
   if (path !== ":memory:") {
@@ -221,6 +478,15 @@ export function openDatabase(
       precheckMigration(db, path, kind);
     }
     migrate(db, kind, migrations);
+    // S-177: a file that recorded a version without running its SQL still gets
+    // every missing object. The expected schema follows the migration list
+    // actually used, so a synthetic list in a test is not "repaired" with the
+    // real files.
+    const expected =
+      migrations === defaultMigrations(kind) ? expectedSchema(kind) : buildExpectedSchema(kind, migrations);
+    const backupsDir = join(dirname(resolve(path)), "backups");
+    repairAgainst(db, kind, expected, backupsDir);
+
     const missing = missingTablesOf(db, kind, migrations);
     if (missing.length > 0) {
       throw new Error(
