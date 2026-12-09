@@ -163,7 +163,7 @@ export function switchControl(
     text.append(element(doc, "span", "switch__description", description));
   }
   wrapper.append(control, text);
-  wrapper.control = control;
+  Object.defineProperty(wrapper, "control", { value: control }); // label.control is a getter: assigning it throws
   wrapper.input = control;
   return wrapper;
 }
@@ -201,7 +201,7 @@ export function radioCard(
     text.append(element(doc, "span", "radio-card__description", description));
   }
   wrapper.append(control, text);
-  wrapper.control = control;
+  Object.defineProperty(wrapper, "control", { value: control }); // label.control is a getter: assigning it throws
   wrapper.input = control;
   return wrapper;
 }
