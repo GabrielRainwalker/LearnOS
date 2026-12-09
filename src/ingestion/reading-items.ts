@@ -651,6 +651,7 @@ export function citationProblem(
   if (item.citations.length === 0) return "sem citação";
 
   const byId = new Map(blocks.map((block) => [block.blockId, block]));
+  const pageTexts = new Map<number, string>();
   const starts = chapter.startPage;
   const ends = chapter.endPage;
 
@@ -663,10 +664,39 @@ export function citationProblem(
 
     const quote = normalizeReadingQuote(citation.quote);
     if (quote === "") return `citação vazia no bloco ${citation.blockId}`;
-    if (!normalizeReadingQuote(block.text).includes(quote)) return `citação não encontrada: "${citation.quote}"`;
+    if (
+      !normalizeReadingQuote(block.text).includes(quote) &&
+      !pageText(pageTexts, blocks, block.page).includes(quote)
+    ) {
+      return `citação não encontrada: "${citation.quote}"`;
+    }
   }
 
   return null;
+}
+
+/**
+ * S-185 — real PDFs split a sentence across consecutive blocks of the same
+ * page. A quote may therefore match the concatenation of the cited block and
+ * its same-page neighbours, taken in reading order (the order of `blocks`).
+ * The cache keeps the per-page concatenation out of the per-citation path.
+ */
+function pageText(
+  cache: Map<number, string>,
+  blocks: readonly { blockId: string; page: number; text: string }[],
+  page: number,
+): string {
+  const cached = cache.get(page);
+  if (cached !== undefined) return cached;
+  // Normalize after joining: the seam must follow the same rules as the quote.
+  const text = normalizeReadingQuote(
+    blocks
+      .filter((block) => block.page === page)
+      .map((block) => block.text)
+      .join(" "),
+  );
+  cache.set(page, text);
+  return text;
 }
 
 function matchesAccepted(key: ReadingKey, raw: string): boolean {

@@ -111,6 +111,8 @@ const MARKDOWN_URL = new URL("../../web/public/markdown.js", import.meta.url).hr
 interface AppModule {
   reduce(state: Record<string, unknown>, event: Record<string, unknown>): Record<string, unknown>;
   initialState(): Record<string, unknown>;
+  applyPiRecord(state: Record<string, unknown>, record: Record<string, unknown>): Record<string, unknown>;
+  echoLearnerCommand(state: Record<string, unknown>, text: string): Record<string, unknown>;
   learnerTranscript(state: Record<string, unknown>): { visible: ViewMessage[]; technical: ViewMessage[] };
   transcriptText(message: ViewMessage, sourceVisibility: string): string;
   SOURCE_MASK: string;
@@ -120,6 +122,8 @@ interface ViewMessage {
   role: string;
   text: string;
   source?: boolean;
+  plain?: boolean;
+  details?: unknown;
 }
 
 interface EstudarModule {
@@ -389,12 +393,13 @@ describe("S-184 — web study cycle", () => {
       type: "message_end",
       message: { role: "assistant", content: [{ type: "text", text: "O aprendiz deve responder agora." }] },
     });
-    state = appModule.reduce(state, {
+    state = appModule.applyPiRecord(state, {
       type: "message_end",
       message: {
         role: "toolResult",
         toolName: "tutor_turn",
         content: [{ type: "text", text: `ACCEPTED (accepted). Rendered to learner: "${INSTRUCTION}". fase=Vary` }],
+        details: { rendered: INSTRUCTION },
       },
     });
     state = appModule.reduce(state, {
@@ -438,6 +443,91 @@ describe("S-184 — web study cycle", () => {
     const fenced = fakeNode("div");
     markdownModule.renderMarkdown(fenced, "```\n<b>literal</b>\n```", doc);
     assert.equal(textOf(fenced).includes("<b>literal</b>"), true);
+  });
+
+  it("a rendered instruction with inner quotes is shown whole", async () => {
+    const appModule = await loadApp();
+    const instruction = 'Pergunta condutora: "o que é difusão…"';
+    let state = appModule.initialState();
+    state = appModule.applyPiRecord(state, {
+      type: "message_end",
+      message: {
+        role: "toolResult",
+        toolName: "tutor_turn",
+        content: [{ type: "text", text: `ACCEPTED (accepted). Rendered to learner: "${instruction}". fase=Vary` }],
+        details: { rendered: instruction },
+      },
+    });
+
+    const transcript = appModule.learnerTranscript(state);
+    assert.deepEqual(
+      transcript.visible.map((message) => message.text),
+      [instruction],
+      "the structured field carries the whole instruction, quotes included",
+    );
+    assert.equal(transcript.visible[0]?.text.includes("Pergunta condutora:"), true);
+    assert.equal(transcript.visible[0]?.text.includes("difusão…"), true);
+  });
+
+  it("a learner message appears once", async () => {
+    const appModule = await loadApp();
+    const text = "110 h";
+    let state = appModule.initialState();
+    state = appModule.echoLearnerCommand(state, text);
+    state = appModule.reduce(state, {
+      type: "message_start",
+      message: { role: "user", content: [{ type: "text", text }] },
+    });
+    state = appModule.reduce(state, {
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text }] },
+    });
+
+    const transcript = appModule.learnerTranscript(state);
+    const learnerMessages = transcript.visible.filter((message) => message.role === "learner");
+    assert.equal(learnerMessages.length, 1, "the S-181 echo and the transcript record are one entry");
+    assert.equal(learnerMessages[0]?.text, text);
+  });
+
+  it("attempt and schedule notices are shown in pt-BR with local time", async () => {
+    const appModule = await loadApp();
+    const dueAt = "2026-12-10T21:10:51Z";
+    const notice = "[attempt recorded under hint none; verifier: ok; slot filled: new_item_execution]";
+    const schedule = `[retrieval scheduled for ${dueAt}]`;
+    const text = `A\n\n${notice}\n\n${schedule}`;
+
+    let state = appModule.initialState();
+    state = appModule.applyPiRecord(state, {
+      type: "message_end",
+      message: {
+        role: "user",
+        content: [{ type: "text", text }],
+        details: {
+          learningOsNotices: {
+            appended: `${notice}\n\n${schedule}`,
+            attempt: { hintLevel: "none", verifierOk: true, failedFields: [], slot: "new_item_execution" },
+            schedule: { dueAt },
+          },
+        },
+      },
+    });
+
+    const transcript = appModule.learnerTranscript(state);
+    const visibleText = transcript.visible.map((message) => message.text).join("\n");
+    assert.match(visibleText, /resposta conferida: certa · sem ajuda · vaga preenchida: item novo/);
+    assert.equal(visibleText.includes("new_item_execution"), false, "no internal id reaches the learner");
+    assert.equal(visibleText.includes("attempt recorded under hint"), false);
+
+    const at = new Date(dueAt);
+    const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(at).replace(/\.$/u, "");
+    const date = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(at);
+    const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
+    assert.match(visibleText, new RegExp(`revisão marcada: ${weekday} ${date}, ${time}`), "the review uses local time");
+    assert.equal(visibleText.includes(dueAt), false, "the raw ISO timestamp stays out of the learner view");
+
+    const technicalText = transcript.technical.map((message) => message.text).join("\n");
+    assert.match(technicalText, /attempt recorded under hint none/, "the original line stays behind detalhes técnicos");
+    assert.match(technicalText, new RegExp(`retrieval scheduled for ${dueAt}`));
   });
 
   it("Gate shows the end screen with the first retrieval date", async () => {

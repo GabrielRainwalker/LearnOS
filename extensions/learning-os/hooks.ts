@@ -39,6 +39,29 @@ const lastFiguresDir = new WeakMap<LearningOsRuntime, string>();
 const scanSubmissions = new WeakSet<LearningOsRuntime>();
 
 /**
+ * S-185 — the structured copy of the notice lines appended to a learner message.
+ * The model still receives the same text; the page reads this copy and shows
+ * learner-facing pt-BR notices instead of the internal English lines.
+ */
+export interface LearningOsAttemptNotice {
+  hintLevel: string;
+  verifierOk: boolean;
+  failedFields: string[];
+  slot: string | null;
+}
+
+export interface LearningOsNotices {
+  /** The exact text appended to the learner's message, so the page can strip it. */
+  appended: string;
+  attempt?: LearningOsAttemptNotice;
+  schedule?: { dueAt: string };
+  unrecorded?: boolean;
+}
+
+/** The notices waiting for the next user `message_end`. */
+const pendingNotices = new WeakMap<LearningOsRuntime, LearningOsNotices>();
+
+/**
  * S-92: `/scan confirm` records the attempt itself and then hands the tutor the
  * transformed text through `pi.sendUserMessage`. The `input` hook fires for that
  * extension message too; this one-shot mark stops it from capturing the same
@@ -68,10 +91,23 @@ export function captureAttempt(rt: LearningOsRuntime, ctx: ExtensionContext, tex
     const v = outcome.verification;
     const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : `failed ${v.failedFields.join(", ")}`}; slot filled: ${outcome.slotFilled ?? "none"}]`;
     const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
-    return `${text}\n\n${summary}${scheduleNote}`;
+    const appended = `${summary}${scheduleNote}`;
+    pendingNotices.set(rt, {
+      appended,
+      attempt: {
+        hintLevel: outcome.attempt.hintLevel,
+        verifierOk: v.ok,
+        failedFields: [...v.failedFields],
+        slot: outcome.slotFilled ?? null,
+      },
+      ...(scheduled ? { schedule: { dueAt: scheduled.dueAt } } : {}),
+    });
+    return `${text}\n\n${appended}`;
   } catch (err) {
     if (err instanceof HarnessError && err.code === "format_error") {
-      return `${text}\n\n[not recorded as an attempt: ${err.message}]`;
+      const appended = `[not recorded as an attempt: ${err.message}]`;
+      pendingNotices.set(rt, { appended, unrecorded: true });
+      return `${text}\n\n${appended}`;
     }
     if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
     return null;
@@ -399,6 +435,26 @@ export function register(rt: LearningOsRuntime): void {
     }
 
     return attemptText === null ? undefined : { action: "transform", text: attemptText };
+  });
+
+  /**
+   * S-185 — the notice lines above stay in the message the model reads; the
+   * page gets a structured copy on the finalized user message. The lookup is
+   * one-shot: the next message that ends consumes the pending notices.
+   */
+  rt.pi.on("message_end", async (event) => {
+    const notices = pendingNotices.get(rt);
+    if (notices === undefined) return undefined;
+    pendingNotices.delete(rt);
+    const message = event.message as { role?: unknown; details?: unknown };
+    if (message.role !== "user") return undefined;
+    const details =
+      message.details !== null && typeof message.details === "object"
+        ? (message.details as Record<string, unknown>)
+        : {};
+    return {
+      message: { ...event.message, details: { ...details, learningOsNotices: notices } } as typeof event.message,
+    };
   });
 
   rt.pi.on("session_start", async (_event, ctx) => {

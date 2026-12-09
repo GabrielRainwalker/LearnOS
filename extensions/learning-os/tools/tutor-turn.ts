@@ -97,7 +97,9 @@ export function register(rt: LearningOsRuntime): void {
                 text: `ACCEPTED (${decision.status}). Rendered to learner: "${decision.instruction}". ${stateLine(rt)}${newItemLine}`,
               },
             ],
-            details: { decision },
+            // S-185: the page reads the instruction from this structured field,
+            // so an instruction with inner quotes is not cut at the first quote.
+            details: { decision, rendered: decision.instruction },
           };
         }
         case "rejected":
@@ -220,7 +222,7 @@ function investigationTurn(
         }.`,
       },
     ],
-    details: { investigation: updated },
+    details: { investigation: updated, rendered: instruction },
   };
 }
 
