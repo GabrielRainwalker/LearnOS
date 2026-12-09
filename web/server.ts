@@ -13,6 +13,8 @@
  *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
  * - GET  /api/commands      -> the commands Pi reports for the palette (S-175);
+ * - GET  /api/ui-pending    -> dialogs Pi is still waiting on, oldest first (S-180);
+ * - POST /api/ui-response   -> answers one pending dialog and unblocks Pi (S-180);
  * - GET  /api/source/<sourceId>/page/<n>.png -> rendered page, only while visible (S-113);
  * - GET  /api/figure/<assetId>               -> original figure, only while visible (S-113);
  * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
@@ -74,7 +76,7 @@ import {
   writeJsonAtomic,
 } from "./config.ts";
 import { layoutMap, type MapLayout } from "./map-layout.ts";
-import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
+import { PiProcessExitedError, type PiRecord, PiRpc, type UiResponsePayload } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
 import { VIDEO_EMBED_ORIGIN } from "./views/estudar.ts";
@@ -167,6 +169,8 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/events", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/widget", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/commands", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/ui-pending", access: "read", closure: "none" },
+  { method: "POST", pattern: "/api/ui-response", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/scan", access: "read", closure: "none" },
   { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
@@ -314,6 +318,17 @@ async function readJsonBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * S-180 — the three response shapes Pi documents. Anything else is refused
+ * before the bridge sees it; `cancelled` wins when more than one field is sent.
+ */
+function uiResponsePayload(body: Record<string, unknown>): UiResponsePayload | null {
+  if (body["cancelled"] === true) return { cancelled: true };
+  if (typeof body["confirmed"] === "boolean") return { confirmed: body["confirmed"] };
+  if (typeof body["value"] === "string") return { value: body["value"] };
+  return null;
 }
 
 /**
@@ -860,6 +875,43 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       const message = error instanceof Error ? error.message : "get_commands failed";
       sendJson(res, 502, { error: message });
     }
+  };
+
+  /**
+   * S-180 — a page answers one dialog. The bridge accepts only an id Pi is
+   * still blocked on; the server never invents an answer of its own.
+   */
+  const handleUiResponse = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = await readJsonBody(req);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "invalid JSON body";
+      sendJson(res, 400, { error: message });
+      return;
+    }
+    if (!isRecord(body) || typeof body["id"] !== "string") {
+      sendJson(res, 400, { error: "expected a JSON object with an id" });
+      return;
+    }
+    const payload = uiResponsePayload(body);
+    if (payload === null) {
+      sendJson(res, 400, { error: "expected confirmed, value or cancelled" });
+      return;
+    }
+    const id = body["id"];
+    try {
+      pi.respondUi(id, payload);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown dialog";
+      sendJson(res, 404, { error: message });
+      return;
+    }
+    sendJson(res, 200, { ok: true, id });
   };
 
   const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -1430,6 +1482,14 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "GET" && url.pathname === "/api/commands") {
         await handleCommands(res);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/ui-pending") {
+        sendJson(res, 200, { dialogs: pi.pendingUi() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/ui-response") {
+        await handleUiResponse(req, res);
         return;
       }
       if (url.pathname.startsWith("/api/config/")) {

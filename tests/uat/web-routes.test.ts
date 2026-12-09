@@ -649,7 +649,10 @@ describe("S-116 — trilha W routes", () => {
       } else {
         assert.equal(route.access, "pi", `${key} reaches Pi`);
         assert.ok(
-          route.pattern === "/api/input" || route.pattern === "/api/scan" || route.pattern === "/api/concurso/edital",
+          route.pattern === "/api/input" ||
+            route.pattern === "/api/scan" ||
+            route.pattern === "/api/concurso/edital" ||
+            route.pattern === "/api/ui-response",
           `${key} is one of the actions the harness accepts`,
         );
         assert.equal(route.closure, "none", `${key} carries no source material`);
@@ -660,8 +663,8 @@ describe("S-116 — trilha W routes", () => {
         .map((route) => route.pattern)
         .sort()
         .join(","),
-      "/api/concurso/edital,/api/input,/api/scan",
-      "the only actions outside the config exception are the edital upload and the two Pi actions",
+      "/api/concurso/edital,/api/input,/api/scan,/api/ui-response",
+      "the only actions outside the config exception are the edital upload and the Pi actions",
     );
     assert.deepEqual(
       WEB_ROUTES.filter((route) => route.access === "config" && route.method !== "GET")
