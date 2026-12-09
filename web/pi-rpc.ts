@@ -35,6 +35,11 @@ const NEWLINE = 0x0a;
 const REPO_ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 /** S-174 — never wait forever for a running agent to settle before a restart. */
 const SETTLE_TIMEOUT_MS = 30_000;
+/**
+ * S-175 — an older Pi (or a test double) that does not know `get_commands`
+ * never answers. The palette can open with an empty list instead of hanging.
+ */
+const GET_COMMANDS_TIMEOUT_MS = 3_000;
 
 function readJsonFile(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -263,6 +268,26 @@ export class PiRpc {
     const data = await this.#command({ type: "get_available_models" });
     const models = data?.["models"];
     return Array.isArray(models) ? models : [];
+  }
+
+  /**
+   * S-175: `get_commands` lists extension commands, prompt templates and skills
+   * (docs/rpc-commands.md). A Pi that does not answer this command yields an
+   * empty list after a short wait, never a stuck request.
+   */
+  async getCommands(): Promise<unknown[]> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), GET_COMMANDS_TIMEOUT_MS);
+      timer.unref();
+    });
+    try {
+      const data = await Promise.race([this.#command({ type: "get_commands" }), timeout]);
+      const commands = data?.["commands"];
+      return Array.isArray(commands) ? commands : [];
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   /** S-131: the model the session is actually using, when Pi reports one. */
