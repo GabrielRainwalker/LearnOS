@@ -11,7 +11,18 @@
  * Notes render math through S-143; `renderCaderno` is the pure renderer the
  * tests drive, and `render` is the router hook that loads `/api/view/caderno`.
  */
-import { renderMath } from "../math.js";
+// S-173 — a static relative import carries no session token: the browser would
+// ask for `math.js` without one and receive 401. Load the sibling dynamically
+// with the same `?t=` suffix the shell uses, and load `module-suffix.js` the
+// same way so it can build that suffix for the area.
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const locationRef = typeof window === "undefined" ? undefined : window.location;
+const { moduleSuffix } = await import(`../module-suffix.js${MODULE_SUFFIX}`);
+const { renderMath } = await import(`../math.js${moduleSuffix(locationRef)}`);
 
 export const AREA_ID = "caderno";
 export const PLACEHOLDER_SPEC = "S-150";

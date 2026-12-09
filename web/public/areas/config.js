@@ -11,15 +11,26 @@
  * nothing. `renderConfigArea` loads the read-only `config.*` views when it
  * runs in a live browser and keeps the placeholders in the unit tests.
  */
-import {
+// S-173 — a static relative import carries no session token: the browser would
+// ask for `notify.js` and `shell.js` without one and receive 401. Load both
+// dynamically with the same `?t=` suffix the shell uses, and load
+// `module-suffix.js` the same way so it can build that suffix for the area.
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const locationRef = typeof window === "undefined" ? undefined : window.location;
+const { moduleSuffix } = await import(`../module-suffix.js${MODULE_SUFFIX}`);
+const {
   browserRemindersEnabled,
   permissionState,
   requestReminderPermission,
   setBrowserRemindersEnabled,
   startBrowserReminders,
   stopBrowserReminders,
-} from "../notify.js";
-import { applyTheme } from "../shell.js";
+} = await import(`../notify.js${moduleSuffix(locationRef)}`);
+const { applyTheme } = await import(`../shell.js${moduleSuffix(locationRef)}`);
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);

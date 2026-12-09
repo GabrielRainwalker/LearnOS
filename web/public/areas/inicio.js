@@ -12,7 +12,20 @@
  * `render` is the router hook and loads the read-only views in a live browser
  * session. Outside one it keeps the S-142 placeholder.
  */
-import { renderKeyRow, renderModelPicker, renderRoutineSection } from "./config.js";
+// S-173 — a static relative import carries no session token: the browser would
+// ask for `config.js` without one and receive 401. Load the sibling dynamically
+// with the same `?t=` suffix the shell uses, and load `module-suffix.js` the
+// same way so it can build that suffix for the area.
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const locationRef = typeof window === "undefined" ? undefined : window.location;
+const { moduleSuffix } = await import(`../module-suffix.js${MODULE_SUFFIX}`);
+const { renderKeyRow, renderModelPicker, renderRoutineSection } = await import(
+  `./config.js${moduleSuffix(locationRef)}`
+);
 
 export const AREA_ID = "inicio";
 export const PLACEHOLDER_SPEC = "S-147";
