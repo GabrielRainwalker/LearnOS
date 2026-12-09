@@ -280,10 +280,13 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
     const value = typeof input.value === "string" ? input.value : "";
     if (value.trim().length === 0) return null;
     save.disabled = true;
-    note.textContent = "";
+    // S-174 — the server restarts Pi before answering, so this note marks the
+    // window in which the new key is not usable yet.
+    note.textContent = "reiniciando o Pi para usar a nova chave…";
     try {
       const result = typeof handlers.save === "function" ? await handlers.save(String(current.id), value) : null;
       input.value = "";
+      note.textContent = "";
       const hint =
         result !== null && typeof result === "object" && typeof result.keyHint === "string" ? result.keyHint : "…";
       current = { ...current, keyConfigured: true, keyHint: hint };
@@ -299,10 +302,11 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
 
   const removeValue = async () => {
     remove.disabled = true;
-    note.textContent = "";
+    note.textContent = "reiniciando o Pi para atualizar as chaves…";
     try {
       const result = typeof handlers.remove === "function" ? await handlers.remove(String(current.id)) : null;
       input.value = "";
+      note.textContent = "";
       current = { ...current, keyConfigured: false, keyHint: null };
       status.textContent = keyStatus(current);
       return result;
@@ -966,6 +970,35 @@ function liveContext(documentRef) {
   return token.length === 0 ? null : { view, token };
 }
 
+/**
+ * S-174 — the shell owns the main SSE stream, but it is not the Configuração
+ * area's file. The area therefore listens on its own stream for
+ * `models_changed` and re-renders the model list when Pi has restarted with a
+ * new key. One stream per page; the callback follows the latest render.
+ */
+let modelsStream = null;
+let modelsChanged = null;
+
+function watchModels(documentRef, onChange) {
+  modelsChanged = onChange;
+  if (modelsStream !== null) return;
+  const view = documentRef?.defaultView;
+  if (view === null || view === undefined || typeof view.EventSource !== "function") return;
+  const token = tokenOf(view.location?.href ?? "");
+  if (token.length === 0) return;
+  const stream = new view.EventSource(`/api/events?t=${encodeURIComponent(token)}`);
+  modelsStream = stream;
+  stream.addEventListener("models_changed", (message) => {
+    let payload;
+    try {
+      payload = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    if (payload !== null && typeof payload === "object" && typeof modelsChanged === "function") modelsChanged(payload);
+  });
+}
+
 async function loadViewPayload(documentRef, token, area) {
   const response = await documentRef.defaultView.fetch(`/api/view/${area}`, {
     headers: { "X-Learning-OS-Token": token },
@@ -1005,7 +1038,9 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
 
   const modelSection = domElement(documentRef, "section", "area-group config-block");
   modelSection.append(domElement(documentRef, "h3", undefined, "Modelo do tutor"));
-  const model = renderModelPicker(modelSection, config, documentRef, handlers.model ?? {});
+  const modelBody = domElement(documentRef, "div", "config-model");
+  modelSection.append(modelBody);
+  let model = renderModelPicker(modelBody, config, documentRef, handlers.model ?? {});
   body.append(modelSection);
 
   const keySection = domElement(documentRef, "section", "area-group config-block");
@@ -1095,6 +1130,13 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   const result = { model, keys, toggles, routine, reminders, backups, sync, appearance, budget, profiles };
 
   if (live !== null) {
+    // S-174 — after a key restart the server publishes the new catalog.
+    watchModels(documentRef, (next) => {
+      if (next === null || typeof next !== "object") return;
+      model = renderModelPicker(modelBody, next, documentRef, handlers.model ?? {});
+      result.model = model;
+    });
+
     const refresh = (area, apply) => {
       void loadViewPayload(documentRef, live.token, area)
         .then(apply)

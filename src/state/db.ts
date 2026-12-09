@@ -28,6 +28,8 @@ export interface Migration {
 
 /** `0001-initial.sql`, `0002-current-item.sql`, … */
 const MIGRATION_FILE = /^\d{4}-[a-z0-9-]+\.sql$/;
+/** One `CREATE TABLE [IF NOT EXISTS] <name>` statement of a migration file. */
+const CREATE_TABLE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?/gi;
 
 /**
  * Bookkeeping table of each database. The evidence database keeps its versions
@@ -90,6 +92,43 @@ export function loadMigrationsFrom(dir: string | URL): readonly Migration[] {
 /** Lists `src/state/migrations/<kind>/`, keeps `NNNN-<name>.sql`, sorted by number. */
 export function loadMigrations(kind: DatabaseKind): readonly Migration[] {
   return loadMigrationsFrom(new URL(`./migrations/${kind}/`, import.meta.url));
+}
+
+/**
+ * S-174 — tables a migration set creates, plus the bookkeeping table the runner
+ * owns. The regex reads the migration SQL instead of a second hand-kept list, so
+ * a new migration can never leave this check behind.
+ */
+function expectedTables(kind: DatabaseKind, migrations: readonly Migration[]): readonly string[] {
+  const names = new Set<string>([BOOKKEEPING_TABLE[kind]]);
+  for (const migration of migrations) {
+    for (const match of migration.sql.matchAll(CREATE_TABLE)) {
+      const name = match[1];
+      if (name !== undefined) names.add(name);
+    }
+  }
+  return [...names];
+}
+
+function missingTablesOf(db: DatabaseSync, kind: DatabaseKind, migrations: readonly Migration[]): string[] {
+  const present = new Set(
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => String(row["name"])),
+  );
+  return expectedTables(kind, migrations)
+    .filter((name) => !present.has(name))
+    .sort();
+}
+
+/**
+ * S-174 — names every table the migrations of `kind` create (and the runner's
+ * bookkeeping table) that `db` lacks. Read-only and never migrates: callers use
+ * it to report a legacy file by table name instead of failing on an SQL error.
+ */
+export function missingTables(db: DatabaseSync, kind: DatabaseKind): string[] {
+  return missingTablesOf(db, kind, loadMigrations(kind));
 }
 
 /** Learner migrations 1–4. Stores and tests import it; the source is the files. */
@@ -182,6 +221,13 @@ export function openDatabase(
       precheckMigration(db, path, kind);
     }
     migrate(db, kind, migrations);
+    const missing = missingTablesOf(db, kind, migrations);
+    if (missing.length > 0) {
+      throw new Error(
+        `database '${path}' is missing table(s) its migrations create: ${missing.join(", ")}; ` +
+          "remove it to rebuild the schema or restore a backup",
+      );
+    }
     return db;
   } catch (error) {
     try {

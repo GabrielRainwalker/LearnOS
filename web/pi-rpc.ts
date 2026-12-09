@@ -33,6 +33,8 @@ import { resolvePiCommand } from "./pi-command.ts";
 const RPC_ARGS = ["--mode", "rpc", "--no-session", "--approve"] as const;
 const NEWLINE = 0x0a;
 const REPO_ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
+/** S-174 — never wait forever for a running agent to settle before a restart. */
+const SETTLE_TIMEOUT_MS = 30_000;
 
 function readJsonFile(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -88,13 +90,19 @@ export class PiProcessExitedError extends Error {
 }
 
 export class PiRpc {
-  readonly #child: ChildProcessWithoutNullStreams;
+  #child: ChildProcessWithoutNullStreams;
+  readonly #spawnCommand: { file: string; args: string[] };
+  readonly #workspace: string;
+  readonly #env: NodeJS.ProcessEnv;
   readonly #eventListeners = new Set<(record: PiRecord) => void>();
   readonly #exitListeners = new Set<() => void>();
   readonly #pending = new Map<string, PendingCommand>();
   #buffer: Buffer = Buffer.alloc(0);
   #nextId = 0;
   #exited = false;
+  #agentRunning = false;
+  #suppressExit = false;
+  #restarting: Promise<void> | null = null;
 
   constructor(options: PiRpcOptions) {
     const env = launchEnv(
@@ -105,24 +113,101 @@ export class PiRpc {
     );
     const args = [...RPC_ARGS, ...extensionArgs(REPO_ROOT, readPiSettings(options.workspace))];
     const resolutionEnv = options.bin === undefined ? env : { ...env, LEARNING_OS_PI_BIN: options.bin };
-    const command = resolvePiCommand(args, resolutionEnv, process.platform, existsSync, readJsonFile);
-    this.#child = spawn(command.file, command.args, {
-      cwd: options.workspace,
-      env,
+    this.#spawnCommand = resolvePiCommand(args, resolutionEnv, process.platform, existsSync, readJsonFile);
+    this.#workspace = options.workspace;
+    this.#env = env;
+    this.#child = this.#spawnChild();
+  }
+
+  /**
+   * S-174 — same executable, arguments, working folder and environment as the
+   * constructor. A restart requested while one is running shares that restart.
+   */
+  restart(): Promise<void> {
+    if (this.#restarting !== null) return this.#restarting;
+    const tracked = this.#doRestart().finally(() => {
+      if (this.#restarting === tracked) this.#restarting = null;
+    });
+    this.#restarting = tracked;
+    return tracked;
+  }
+
+  async #doRestart(): Promise<void> {
+    if (!this.#exited) {
+      await this.#waitForSettle();
+      // Pi reads auth.json and the model catalog at startup; an intentional stop
+      // must not look like a crash to the SSE clients.
+      this.#suppressExit = true;
+      try {
+        await this.#stop(this.#child);
+      } finally {
+        this.#suppressExit = false;
+      }
+    }
+    this.#child = this.#spawnChild();
+  }
+
+  /** Waits for `agent_settled` only when a prompt started an agent run. */
+  async #waitForSettle(): Promise<void> {
+    if (!this.#agentRunning || this.#exited) return;
+    await new Promise<void>((resolveSettle) => {
+      let timer: NodeJS.Timeout | undefined;
+      let off = (): void => undefined;
+      const finish = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        off();
+        resolveSettle();
+      };
+      off = this.onEvent((record) => {
+        if (record.type === "agent_settled") finish();
+      });
+      timer = setTimeout(finish, SETTLE_TIMEOUT_MS);
+      timer.unref();
+    });
+  }
+
+  #spawnChild(): ChildProcessWithoutNullStreams {
+    const child = spawn(this.#spawnCommand.file, this.#spawnCommand.args, {
+      cwd: this.#workspace,
+      env: this.#env,
       stdio: ["pipe", "pipe", "pipe"],
       shell: false,
     });
+    this.#exited = false;
+    this.#buffer = Buffer.alloc(0);
 
-    this.#child.stdout.on("data", (chunk: Buffer) => this.#consume(chunk));
-    this.#child.stderr.on("data", (chunk: Buffer) => {
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (child === this.#child) this.#consume(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trimEnd();
       if (text.length > 0) process.stderr.write(`pi: ${text}\n`);
     });
-    this.#child.on("error", (error: Error) => {
+    child.on("error", (error: Error) => {
       process.stderr.write(`pi: failed to start: ${error.message}\n`);
-      this.#handleExit();
+      this.#handleExit(child);
     });
-    this.#child.on("exit", () => this.#handleExit());
+    child.on("exit", () => this.#handleExit(child));
+    return child;
+  }
+
+  /** Closes stdin, then kills the child if it does not exit in time. */
+  async #stop(child: ChildProcessWithoutNullStreams): Promise<void> {
+    if (child.exitCode !== null) return;
+    await new Promise<void>((resolveStop) => {
+      let timer: NodeJS.Timeout | undefined;
+      const finish = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        child.off("exit", finish);
+        resolveStop();
+      };
+      child.once("exit", finish);
+      timer = setTimeout(() => {
+        child.kill("SIGKILL");
+      }, 2000);
+      timer.unref();
+      if (child.stdin.writable) child.stdin.end();
+    });
   }
 
   get exited(): boolean {
@@ -151,7 +236,15 @@ export class PiRpc {
 
   /** Sends the RPC `prompt` command and waits for its matching response. */
   async prompt(text: string): Promise<PromptResult> {
-    return (await this.#command({ type: "prompt", message: text })) as PromptResult;
+    this.#agentRunning = true;
+    try {
+      const result = (await this.#command({ type: "prompt", message: text })) as PromptResult;
+      if (result.disposition !== "started") this.#agentRunning = false;
+      return result;
+    } catch (error) {
+      this.#agentRunning = false;
+      throw error;
+    }
   }
 
   /**
@@ -194,20 +287,15 @@ export class PiRpc {
 
   /** Closes stdin for an orderly shutdown, and kills Pi only if it does not exit. */
   async dispose(): Promise<void> {
+    if (this.#restarting !== null) {
+      try {
+        await this.#restarting;
+      } catch {
+        // The restart failed; dispose still stops whatever child is current.
+      }
+    }
     if (this.#exited) return;
-    let timer: NodeJS.Timeout | undefined;
-    const exited = new Promise<void>((resolve) => {
-      const off = this.onExit(() => {
-        if (timer !== undefined) clearTimeout(timer);
-        off();
-        resolve();
-      });
-      timer = setTimeout(() => {
-        this.#child.kill("SIGKILL");
-      }, 2000);
-    });
-    if (this.#child.stdin.writable) this.#child.stdin.end();
-    await exited;
+    await this.#stop(this.#child);
   }
 
   #write(data: string): Promise<void> {
@@ -246,7 +334,10 @@ export class PiRpc {
     if (typeof typed.type !== "string") return;
 
     if (typed.type === "response") this.#handleResponse(typed);
-    else this.#emitEvent(typed);
+    else {
+      if (typed.type === "agent_settled") this.#agentRunning = false;
+      this.#emitEvent(typed);
+    }
   }
 
   #handleResponse(record: PiRecord): void {
@@ -268,11 +359,15 @@ export class PiRpc {
     for (const listener of this.#eventListeners) listener(record);
   }
 
-  #handleExit(): void {
+  #handleExit(child: ChildProcessWithoutNullStreams): void {
+    if (child !== this.#child) return;
     if (this.#exited) return;
     this.#exited = true;
+    this.#agentRunning = false;
     for (const pending of this.#pending.values()) pending.reject(new PiProcessExitedError());
     this.#pending.clear();
+    // S-174: an intentional stop for a restart is not an exit for the clients.
+    if (this.#suppressExit) return;
     for (const listener of this.#exitListeners) listener();
     this.#exitListeners.clear();
   }

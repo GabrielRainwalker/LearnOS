@@ -985,6 +985,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const configSettingsPath = settingsFilePath(env);
   const configModelsPath = modelsFilePath(env);
   const learnerDbPath = join(profileDir, "learner.sqlite");
+  /** S-174 — a default model that could not be applied until the key restart. */
+  let pendingModel: ModelRef | null = null;
 
   /**
    * S-150 — the notebook counts as a source (ADR-017 §7). The export applies
@@ -1097,6 +1099,29 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     return view;
   };
 
+  /**
+   * S-174 — a saved or removed key changes what Pi can authenticate, and Pi
+   * reads auth.json only at startup. Restart the child with the same arguments,
+   * apply a model that was waiting for that credential, then publish the new
+   * catalog over SSE so the open page refreshes without a reload.
+   */
+  const restartPi = async (): Promise<void> => {
+    await pi.restart();
+    const pending = pendingModel;
+    if (pending !== null) {
+      try {
+        await pi.setModel(pending.provider, pending.id);
+        const settings = await readOptionalJson(configSettingsPath);
+        writeJsonAtomic(configSettingsPath, mergeDefaultModel(settings, pending.provider, pending.id));
+        pendingModel = null;
+      } catch {
+        // Still unavailable: keep it pending for the next restart.
+      }
+    }
+    const catalog = await loadCatalogView();
+    for (const client of sseClients) writeSse(client, "models_changed", catalog);
+  };
+
   const readConfigBody = async (req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | null> => {
     let body: unknown;
     try {
@@ -1159,6 +1184,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           sendJson(res, 503, { error: "pi process has exited" });
           return;
         }
+        if (makeDefault === true) pendingModel = { provider, id: modelId };
         const message = error instanceof Error ? error.message : "pi rejected the model";
         sendJson(res, 502, { error: message });
       }
@@ -1183,10 +1209,17 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         try {
           const existing = await readOptionalJson(configAuthPath);
           writeJsonAtomic(configAuthPath, mergeAuth(existing, provider, provided));
-          sendJson(res, 200, { ok: true, keyHint: keyHint(provided) });
         } catch {
           sendJson(res, 500, { error: "could not write auth.json" });
+          return;
         }
+        try {
+          await restartPi();
+        } catch {
+          sendJson(res, 500, { error: "auth.json was saved but Pi did not restart" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, keyHint: keyHint(provided) });
         return;
       }
       if (req.method === "DELETE") {
@@ -1206,10 +1239,17 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         try {
           writeJsonAtomic(configAuthPath, mergeAuth(existing, provider, null));
-          sendJson(res, 200, { ok: true });
         } catch {
           sendJson(res, 500, { error: "could not write auth.json" });
+          return;
         }
+        try {
+          await restartPi();
+        } catch {
+          sendJson(res, 500, { error: "auth.json was saved but Pi did not restart" });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
         return;
       }
       sendJson(res, 405, { error: "method not allowed" });
