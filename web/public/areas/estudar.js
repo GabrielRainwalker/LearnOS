@@ -17,7 +17,7 @@ const ui = await import(`../ui.js${MODULE_SUFFIX}`);
 
 /**
  * @typedef {{ message: string, hint: string | null }} ProviderError
- * @typedef {{ role: string, text: string, streaming: boolean, error: ProviderError | null }} ViewMessage
+ * @typedef {{ role: string, text: string, streaming: boolean, error: ProviderError | null, source?: boolean }} ViewMessage
  * @typedef {{ id: number, message: string, type: string }} Toast
  * @typedef {{ kind: "page", sourceId: string, page: number, src: string }
  *   | { kind: "figure", assetId: string, src: string }} SourceElement
@@ -112,6 +112,23 @@ function roleOf(message) {
 }
 
 /**
+ * S-184 — a message that carries source text (a `source_read` result or a
+ * context block) must be maskable while the source is hidden. The tool records
+ * the marker in `details`; older readers only have the `[fonte …]` header.
+ */
+function carriesSourceMessage(message) {
+  if (message === null || typeof message !== "object") return false;
+  const details = message.details;
+  if (details !== null && typeof details === "object") {
+    if (details.learningOsSource === true) return true;
+    const hidden = details.learningOsHidden;
+    if (hidden !== null && typeof hidden === "object" && hidden.kind === "source") return true;
+  }
+  const text = messageText(message);
+  return /\[fonte\s/u.test(text) || text.includes("<learning_os_source");
+}
+
+/**
  * The provider failure carried by an assistant message, if any.
  *
  * Pi 1.5.2 `docs/message-types.md`: `AssistantMessage.stopReason` is
@@ -142,7 +159,10 @@ function startMessage(state, message) {
   const error = assistantError(message);
   return {
     ...state,
-    messages: [...state.messages, { role, text, streaming: role === "tutor" && error === null, error }],
+    messages: [
+      ...state.messages,
+      { role, text, streaming: role === "tutor" && error === null, error, source: carriesSourceMessage(message) },
+    ],
   };
 }
 
@@ -183,11 +203,12 @@ function endMessage(state, message) {
       text: text.length > 0 ? text : last.text,
       streaming: false,
       error,
+      source: last.source === true || carriesSourceMessage(message),
     };
     return { ...state, messages };
   }
   if (text.length === 0 && error === null) return state;
-  messages.push({ role, text, streaming: false, error });
+  messages.push({ role, text, streaming: false, error, source: carriesSourceMessage(message) });
   return { ...state, messages };
 }
 
@@ -579,12 +600,17 @@ export function renderInvestigar(view, container, documentRef, onCommand) {
 /**
  * The current item pinned above the chat while the attempt is closed. Only the
  * prompt and the options reach the DOM; a key is never part of this view.
+ *
+ * S-184: the pin exists only in `ClosedAttempt` and `Vary`, and each option is a
+ * button A–E that sends its letter (the pack verifies multiple choice by letter
+ * or text, and the learner answers with one keystroke).
  */
 export function renderPinnedItem(view, container, documentRef, onCommand) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
   container.replaceChildren();
+  const phase = view !== null && typeof view === "object" ? view.phase : null;
   const item = view !== null && typeof view === "object" ? view.item : null;
-  if (item === null || item === undefined) {
+  if ((phase !== "ClosedAttempt" && phase !== "Vary") || item === null || item === undefined) {
     container.hidden = true;
     return;
   }
@@ -598,12 +624,13 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
   if (options.length > 0) {
     const list = domElement(doc, "ol", "study-pinned-options");
     options.forEach((option, index) => {
+      const letter = String.fromCharCode(65 + index);
       const entry = domElement(doc, "li");
       const node = ui.button(doc, {
-        label: `${String.fromCharCode(65 + index)}) ${option}`,
+        label: `${letter}) ${option}`,
         className: "study-option",
         onClick: () => {
-          if (typeof onCommand === "function") onCommand(option);
+          if (typeof onCommand === "function") onCommand(letter);
         },
       });
       entry.append(node);

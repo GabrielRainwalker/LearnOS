@@ -694,6 +694,34 @@ export function normalizeItemPrompt(prompt: string): string {
   return normalizeReadingAnswer(prompt);
 }
 
+/**
+ * S-184 — the identity of an answer, so two items in the same category cannot
+ * ask the same thing under different prompts. The kind is part of the value: a
+ * short answer "verdadeiro" is not a true/false key.
+ */
+export function normalizeReadingKey(key: ReadingKey): string {
+  if (typeof key.answer === "boolean") return `${key.kind}:${key.answer ? "true" : "false"}`;
+  if (typeof key.answer === "number") return `${key.kind}:${String(key.answer)}`;
+  return `${key.kind}:${normalizeReadingAnswer(key.answer)}`;
+}
+
+/**
+ * S-184 — "duplicate_key" when `item` repeats a key already present in its
+ * category; null when the key is new. The generation run discards the candidate
+ * with that reason instead of storing a second item with the same answer.
+ */
+export function duplicateKeyProblem(
+  item: Pick<GeneratedItem, "category" | "key">,
+  existing: readonly Pick<GeneratedItem, "category" | "key">[],
+): string | null {
+  const key = normalizeReadingKey(item.key);
+  for (const other of existing) {
+    if (other.category !== item.category) continue;
+    if (normalizeReadingKey(other.key) === key) return "duplicate_key";
+  }
+  return null;
+}
+
 function isReadingKind(value: unknown): value is ReadingKind {
   return typeof value === "string" && (READING_KINDS as readonly string[]).includes(value);
 }

@@ -99,9 +99,11 @@ import {
 } from "./config.ts";
 import {
   type EstudarCapitulosView,
+  type EstudarFimView,
   type EstudarInvestigarView,
   type EstudarViewArea,
   estudarCapitulos,
+  estudarFim,
   estudarInvestigar,
   isEstudarView,
 } from "./estudar.ts";
@@ -188,6 +190,7 @@ export type {
 export type {
   EstudarCapitulosView,
   EstudarChapterLine,
+  EstudarFimView,
   EstudarInvestigarView,
   EstudarInvestigationLine,
   EstudarSourceLine,
@@ -521,6 +524,8 @@ export interface StudyCurrentView {
   sourceVisible: boolean;
   item: { prompt: string; options?: string[] } | null;
   slots: { slot: string; filled: boolean }[];
+  /** S-184 — the S-145 end screen, only once the phase is Gate. */
+  fim: EstudarFimView | null;
 }
 
 /** Raised by `loadView("study.current")` when the harness names no session. */
@@ -618,8 +623,8 @@ export function openReadOnlyDatabases(paths: Pick<ProfilePaths, "learnerDb" | "e
   let learner: DatabaseSync | null = null;
   let evidence: DatabaseSync | null = null;
   try {
-    if (existsSync(paths.learnerDb)) learner = new DatabaseSync(paths.learnerDb, { readOnly: true });
-    if (existsSync(paths.evidenceDb)) evidence = new DatabaseSync(paths.evidenceDb, { readOnly: true });
+    if (existsSync(paths.learnerDb)) learner = readOnlyConnection(paths.learnerDb);
+    if (existsSync(paths.evidenceDb)) evidence = readOnlyConnection(paths.evidenceDb);
   } catch (error) {
     learner?.close();
     evidence?.close();
@@ -636,6 +641,22 @@ export function openReadOnlyDatabases(paths: Pick<ProfilePaths, "learnerDb" | "e
       evidence = null;
     },
   };
+}
+
+/**
+ * S-184 — a read-only handle that waits out a short write lock instead of
+ * failing. The caller closes it after one view (`buildView` does so in a
+ * `finally`), so the page never keeps a connection open between requests.
+ */
+function readOnlyConnection(path: string): DatabaseSync {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 /** Reads `.web-state.json`; missing, malformed or stale means hidden (fail closed). */
@@ -1075,6 +1096,8 @@ function studyCurrentView(
     sourceVisible,
     item: sourceVisible ? null : readCurrentItem(evidence, row, target),
     slots: (target?.requiredSlots ?? []).map((slot) => ({ slot, filled: filled.includes(slot) })),
+    fim:
+      phase === "Gate" && harness.sessionId !== null ? estudarFim(evidence, learner, catalog.targets, harness) : null,
   };
 }
 
