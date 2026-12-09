@@ -93,24 +93,153 @@ export const SOURCE_MASK = "trecho da fonte (fechado)";
 /** S-184 — the internals stay behind this label, off by default. */
 export const TECHNICAL_LABEL = "detalhes técnicos";
 
-const ACCEPTED_INSTRUCTION = /ACCEPTED\b[\s\S]*?Rendered to learner:\s*"([^"]*)"/u;
-
 /**
- * S-184 — the harness writes the rendered instruction into the accepted
- * `tutor_turn` result. That result is an internal entry; the learner view keeps
- * only the instruction quoted after "Rendered to learner:".
+ * S-185 — the harness writes the rendered instruction into the accepted
+ * `tutor_turn` result's structured `details`. The page reads that field, so an
+ * instruction with inner quotes reaches the learner whole; the prose line stays
+ * in the tool result for the model.
  */
-export function instructionFromToolResult(text) {
-  if (typeof text !== "string") return null;
-  const match = ACCEPTED_INSTRUCTION.exec(text);
-  const instruction = match?.[1]?.trim() ?? "";
+export function renderedInstruction(message) {
+  const details = message !== null && typeof message === "object" ? message.details : null;
+  const rendered = details !== null && typeof details === "object" ? details.rendered : null;
+  const instruction = typeof rendered === "string" ? rendered.trim() : "";
   return instruction.length > 0 ? instruction : null;
 }
 
+/** S-185 — the view role that corresponds to a Pi record role. */
+function viewRole(role) {
+  if (role === "user") return "learner";
+  if (role === "assistant") return "tutor";
+  return typeof role === "string" ? role : null;
+}
+
 /**
- * S-184 — the learner sees the accepted turn's rendered instruction, the
+ * S-185 — `reduce` builds the learner-facing projection, which has no room for
+ * tool details. The SSE path copies the record's structured `details` onto the
+ * message it produced, so the page reads `details.rendered` and the harness
+ * notices instead of parsing prose.
+ */
+export function carryMessageDetails(state, record) {
+  if (record === null || typeof record !== "object") return state;
+  const message = record.message;
+  if (message === null || typeof message !== "object") return state;
+  const details = message.details;
+  if (details === null || typeof details !== "object") return state;
+  const role = viewRole(message.role);
+  const messages = state !== null && typeof state === "object" && Array.isArray(state.messages) ? state.messages : [];
+  const last = messages[messages.length - 1];
+  if (role === null || last === undefined || last === null || typeof last !== "object" || last.role !== role) {
+    return state;
+  }
+  const next = messages.slice();
+  next[messages.length - 1] = { ...last, details };
+  return { ...state, messages: next };
+}
+
+/** S-185 — the learner-facing name of the hint an attempt was recorded under. */
+const ATTEMPT_HINT_LABELS = {
+  none: "sem ajuda",
+  H0: "sem ajuda",
+  H1: "pista 1",
+  H2: "pista 2",
+  H3: "pista 3",
+  H4: "pista 4",
+  reveal: "com a resposta revelada",
+};
+
+/** S-185 — the learner-facing name of a filled mastery slot. */
+const SLOT_NOTICE_LABELS = {
+  closed_production: "produção fechada",
+  new_item_execution: "item novo",
+  later_retrieval: "recuperação",
+};
+
+/** S-185 — "resposta conferida: certa · sem ajuda · vaga preenchida: item novo". */
+export function attemptNoticeText(attempt) {
+  if (attempt === null || typeof attempt !== "object") return null;
+  const verifier = attempt.verifierOk === true ? "certa" : "incorreta";
+  const parts = [`resposta conferida: ${verifier}`];
+  const hint = ATTEMPT_HINT_LABELS[attempt.hintLevel];
+  parts.push(typeof hint === "string" ? hint : "sem ajuda");
+  if (typeof attempt.slot === "string" && attempt.slot.length > 0) {
+    parts.push(`vaga preenchida: ${SLOT_NOTICE_LABELS[attempt.slot] ?? attempt.slot}`);
+  }
+  return parts.join(" · ");
+}
+
+/** S-185 — "revisão marcada: qui 10/12, 18:10", in the learner's local time. */
+export function scheduleNoticeText(schedule) {
+  const dueAt = schedule !== null && typeof schedule === "object" ? schedule.dueAt : null;
+  if (typeof dueAt !== "string" || dueAt.length === 0) return null;
+  return `revisão marcada: ${estudar.formatReview(dueAt)}`;
+}
+
+/** S-185 — the learner-facing notices the harness attached to a message. */
+export function noticesFromDetails(details) {
+  const notices = details !== null && typeof details === "object" ? details.learningOsNotices : null;
+  if (notices === null || typeof notices !== "object") return [];
+  const entries = [];
+  if (notices.unrecorded === true) {
+    entries.push({
+      role: "system",
+      text: "resposta não registrada como tentativa",
+      plain: true,
+      level: "warning",
+      streaming: false,
+      error: null,
+    });
+  }
+  const attempt = attemptNoticeText(notices.attempt);
+  if (attempt !== null) {
+    entries.push({ role: "system", text: attempt, plain: true, level: "info", streaming: false, error: null });
+  }
+  const schedule = scheduleNoticeText(notices.schedule);
+  if (schedule !== null) {
+    entries.push({ role: "system", text: schedule, plain: true, level: "info", streaming: false, error: null });
+  }
+  return entries;
+}
+
+/** S-185 — the learner's own text, without the internal notice lines appended. */
+export function learnerTextWithoutNotices(message) {
+  const text = message !== null && typeof message === "object" && typeof message.text === "string" ? message.text : "";
+  const details = message !== null && typeof message === "object" ? message.details : null;
+  const notices = details !== null && typeof details === "object" ? details.learningOsNotices : null;
+  const appended = notices !== null && typeof notices === "object" ? notices.appended : null;
+  if (typeof appended !== "string" || appended.length === 0 || !text.endsWith(appended)) return text;
+  return text.slice(0, text.length - appended.length).trimEnd();
+}
+
+/** S-185 — "Novo item (isomorfo): sourceId = …" is an internal line. */
+const NEW_ITEM_NOTICE = /^Novo item \([^)]*\):/u;
+
+function systemNoticePtBr(text) {
+  return NEW_ITEM_NOTICE.test(text) ? "nova pergunta do mesmo capítulo" : null;
+}
+
+/**
+ * S-185 — the echo is dropped once Pi's own record of the same message arrives.
+ * The comparison uses the learner's text without the appended notices, because
+ * the record carries them and the echo does not.
+ */
+function echoRepeatsLater(messages, index) {
+  const echo = messages[index];
+  const text = learnerTextWithoutNotices(echo);
+  for (let later = index + 1; later < messages.length; later += 1) {
+    const message = messages[later];
+    if (message !== null && typeof message === "object" && message.role === "learner") {
+      if (learnerTextWithoutNotices(message) === text) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * S-184/S-185 — the learner sees the accepted turn's rendered instruction, the
  * learner's own messages and system notices. Tool results, assistant narration
  * (including the `<learning_os_state>` block) and custom entries are internal.
+ * Internal attempt/schedule lines become pt-BR notices; their originals stay in
+ * the technical list.
  */
 export function learnerTranscript(state) {
   const messages = state !== null && typeof state === "object" && Array.isArray(state.messages) ? state.messages : [];
@@ -121,33 +250,58 @@ export function learnerTranscript(state) {
       message !== null &&
       typeof message === "object" &&
       message.role === "toolResult" &&
-      instructionFromToolResult(message.text) !== null,
+      renderedInstruction(message) !== null,
   );
 
-  for (const message of messages) {
-    if (message === null || typeof message !== "object") continue;
+  messages.forEach((message, index) => {
+    if (message === null || typeof message !== "object") return;
     if (message.role === "learner") {
-      visible.push(message);
-      continue;
+      // S-185 — one entry per message: the S-181 echo and the transcript record
+      // are the same line, so the record wins when it arrives.
+      if (message.echo === true && echoRepeatsLater(messages, index)) return;
+      const notices = noticesFromDetails(message.details);
+      const text = learnerTextWithoutNotices(message);
+      if (notices.length === 0 && text === message.text) {
+        visible.push(message);
+        return;
+      }
+      if (text.length > 0) visible.push({ ...message, text });
+      for (const notice of notices) visible.push(notice);
+      // The original English lines stay available under "detalhes técnicos".
+      technical.push({ ...message, plain: true });
+      return;
     }
     const text = typeof message.text === "string" ? message.text : "";
     if (message.role === "system" && !text.includes("<learning_os_state>")) {
+      const translated = systemNoticePtBr(text);
+      if (translated !== null) {
+        technical.push({ ...message, plain: true });
+        visible.push({
+          role: "system",
+          text: translated,
+          plain: true,
+          level: message.level,
+          streaming: false,
+          error: null,
+        });
+        return;
+      }
       visible.push(message);
-      continue;
+      return;
     }
     if (message.role === "tutor" && !accepted) {
       // Before the first accepted turn there is nothing rendered yet; the
       // tutor's opening text is all the learner has to read.
       visible.push(message);
-      continue;
+      return;
     }
 
     technical.push(message);
     if (message.role === "toolResult") {
-      const instruction = instructionFromToolResult(text);
+      const instruction = renderedInstruction(message);
       if (instruction !== null) visible.push({ role: "tutor", text: instruction, streaming: false, error: null });
     }
-  }
+  });
 
   return { visible, technical };
 }
@@ -184,6 +338,20 @@ export function renderMessage(message, documentRef) {
   return rendered;
 }
 
+/**
+ * S-185 — notices are plain text: markdown must not eat identifiers such as
+ * `new_item_execution`, and an internal line must stay readable as it was
+ * written. One paragraph per line keeps the breaks.
+ */
+function renderPlainText(body, text, documentRef) {
+  body.replaceChildren();
+  for (const line of String(text ?? "").split(/\r?\n/u)) {
+    const node = documentRef.createElement("p");
+    node.textContent = line;
+    body.append(node);
+  }
+}
+
 function whoNode(article) {
   if (article === null || typeof article !== "object") return null;
   for (const child of article.children ?? []) {
@@ -206,7 +374,9 @@ export function echoLearnerCommand(state, text) {
   if (last !== undefined && last.role === "learner" && last.text === command) return state;
   return {
     ...state,
-    messages: [...state.messages, { role: "learner", text: command, streaming: false, error: null }],
+    // S-185 — the echo is flagged so the transcript can drop it once Pi's own
+    // record of the same message arrives.
+    messages: [...state.messages, { role: "learner", text: command, streaming: false, error: null, echo: true }],
   };
 }
 
@@ -221,7 +391,7 @@ function notifyLevel(type) {
  * in the chat as a system message with their level.
  */
 export function applyPiRecord(state, record) {
-  const next = reduce(state, record);
+  const next = carryMessageDetails(reduce(state, record), record);
   if (
     record === null ||
     typeof record !== "object" ||
@@ -710,6 +880,8 @@ function boot() {
 
     if (message.error !== null && message.error !== undefined) {
       renderMessageBody(body, message, document);
+    } else if (message.plain === true) {
+      renderPlainText(body, transcriptText(message, state.sourceVisibility), document);
     } else {
       markdown.renderMarkdown(body, transcriptText(message, state.sourceVisibility), document);
       renderMathBlocks(body);
