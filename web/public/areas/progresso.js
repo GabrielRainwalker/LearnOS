@@ -11,6 +11,8 @@ const SESSION_TOKEN =
   typeof window === "undefined" || typeof window.location?.href !== "string"
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
 
 const TABS = [
   { id: "tudo", label: "Tudo", hash: "#/progresso" },
@@ -68,15 +70,12 @@ function percent(value) {
 }
 
 function tabNav(active) {
-  const nav = element("nav", "progress-tabs");
-  nav.setAttribute("aria-label", "Seções do progresso");
-  for (const tab of TABS) {
-    const link = element("a", "progress-tab", tab.label);
-    link.href = tab.hash;
-    if (tab.id === active) link.setAttribute("aria-current", "page");
-    nav.append(link);
-  }
-  return nav;
+  return ui.tabs(document, {
+    items: TABS.map((tab) => ({ id: tab.id, label: tab.label, href: tab.hash, className: "progress-tab" })),
+    active,
+    ariaLabel: "Seções do progresso",
+    className: "progress-tabs",
+  });
 }
 
 function line(head, detail) {
@@ -286,15 +285,15 @@ function renderMapNodes(layout, selectedId, onSelect) {
 
   const nodes = Array.isArray(layout?.nodes) ? layout.nodes : [];
   for (const node of nodes) {
-    const button = element("button", `concept-node ${node.mark}`);
-    button.type = "button";
-    button.setAttribute("data-target", node.targetId);
-    button.setAttribute("aria-pressed", String(node.targetId === selectedId));
-    if (node.targetId === selectedId) button.className = `${button.className} selected`;
-    button.setAttribute("style", `left: ${Number(node.x ?? 0)}px; top: ${Number(node.y ?? 0)}px`);
-    button.textContent = `${MARK_GLYPH[node.mark] ?? MARK_GLYPH.open} ${node.targetId}`;
-    button.addEventListener("click", () => onSelect(node.targetId));
-    container.append(button);
+    const item = ui.button(document, {
+      label: `${MARK_GLYPH[node.mark] ?? MARK_GLYPH.open} ${node.targetId}`,
+      className: `concept-node ${node.mark}${node.targetId === selectedId ? " selected" : ""}`,
+      onClick: () => onSelect(node.targetId),
+    });
+    item.setAttribute("data-target", node.targetId);
+    item.setAttribute("aria-pressed", String(node.targetId === selectedId));
+    item.setAttribute("style", `left: ${Number(node.x ?? 0)}px; top: ${Number(node.y ?? 0)}px`);
+    container.append(item);
   }
   if (nodes.length === 0) container.append(emptyNote("mapa sem conceitos."));
   return container;
@@ -351,12 +350,16 @@ function renderRelations(relations, onCommand) {
     }
 
     if (status === "proposed" && typeof onCommand === "function") {
-      const accept = element("button", "relation-action accept", "Aceitar");
-      accept.type = "button";
-      accept.addEventListener("click", () => onCommand(`/map relations approve ${relation.relationId}`));
-      const reject = element("button", "relation-action reject", "Recusar");
-      reject.type = "button";
-      reject.addEventListener("click", () => onCommand(`/map relations reject ${relation.relationId}`));
+      const accept = ui.button(document, {
+        label: "Aceitar",
+        className: "relation-action accept",
+        onClick: () => onCommand(`/map relations approve ${relation.relationId}`),
+      });
+      const reject = ui.button(document, {
+        label: "Recusar",
+        className: "relation-action reject",
+        onClick: () => onCommand(`/map relations reject ${relation.relationId}`),
+      });
       line.append(accept, reject);
     }
     list.append(line);
@@ -420,7 +423,9 @@ function mountMap(container, view, deps, onCommand) {
   }
   const requested = queryParam(currentHash(), "course");
   const course = courses.find((entry) => entry.courseId === requested) ?? courses[0];
-  container.append(emptyNote("carregando mapa…"));
+  container.append(
+    ui.loading(document, { label: "carregando mapa…", onRetry: () => mountMap(container, view, deps, onCommand) }),
+  );
   if (typeof deps?.loadMap === "function") {
     deps.loadMap(course.courseId).then(
       (map) => {

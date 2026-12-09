@@ -10,6 +10,13 @@
 export const AREA_ID = "idiomas";
 export const PLACEHOLDER_SPEC = "S-158";
 
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+
 /** The rate "Mais devagar" applies. Lower is slower; the link never changes. */
 export const SLOW_RATE = 0.8;
 
@@ -96,10 +103,7 @@ function element(documentRef, tag, className, text) {
 }
 
 function button(documentRef, label, onClick) {
-  const node = element(documentRef, "button", "area-action", label);
-  node.type = "button";
-  node.addEventListener("click", onClick);
-  return node;
+  return ui.button(documentRef, { label, className: "area-action", onClick });
 }
 
 function link(documentRef, label, href, className = "area-action") {
@@ -137,8 +141,7 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   body.replaceChildren();
 
   const header = element(documentRef, "div", "idiomas-header");
-  const label = element(documentRef, "label", undefined, "Idioma");
-  const select = element(documentRef, "select", "idiomas-language");
+  const select = ui.select(documentRef, { className: "select idiomas-language", ariaLabel: "Idioma" });
   for (const language of view.languages ?? []) {
     const option = element(documentRef, "option", undefined, language.label);
     option.value = language.id;
@@ -148,7 +151,7 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   const add = element(documentRef, "option", undefined, view.addLanguageLabel ?? ADD_LANGUAGE_LABEL);
   add.value = "__add";
   select.append(add);
-  header.append(label, select);
+  header.append(ui.field(documentRef, { label: "Idioma", control: select }));
 
   if (typeof view.streakDays === "number" && view.streakDays > 0) {
     header.append(element(documentRef, "span", "idiomas-streak", `${view.streakDays} dias seguidos`));
@@ -284,10 +287,8 @@ export function renderEscuta(view, body, handlers = {}, documentRef = globalThis
     questionSection.append(options);
   }
 
-  const answer = element(documentRef, "input", "escuta-answer");
-  answer.type = "text";
-  answer.setAttribute("aria-label", "Resposta");
-  questionSection.append(answer);
+  const answer = ui.input(documentRef, { type: "text", className: "input escuta-answer", ariaLabel: "Resposta" });
+  questionSection.append(ui.field(documentRef, { label: "Resposta", control: answer }));
   questionSection.append(
     button(documentRef, "Responder e ver a legenda", () => {
       const written = typeof answer.value === "string" ? answer.value.trim() : "";
@@ -376,7 +377,7 @@ export function render(body, documentRef = globalThis.document) {
     return renderPlaceholder(body, doc);
   }
 
-  body.replaceChildren(element(doc, "p", "area-note", "carregando…"));
+  body.replaceChildren(ui.loading(doc, { onRetry: () => void reload() }));
   const tab = currentTab(doc);
   const player = { playbackRate: 1, currentTime: 0 };
   const onCommand = (command) => {
@@ -524,11 +525,13 @@ export function renderPortugues(view, body, handlers = {}, documentRef = globalT
       for (const option of question.options) options.append(element(documentRef, "li", undefined, option));
       questionsSection.append(options);
     }
-    const answer = element(documentRef, "input", "portugues-answer");
-    answer.type = "text";
-    answer.value = answers[index] ?? "";
-    answer.setAttribute("aria-label", "Resposta");
-    questionsSection.append(answer);
+    const answer = ui.input(documentRef, {
+      type: "text",
+      className: "input portugues-answer",
+      value: answers[index] ?? "",
+      ariaLabel: "Resposta",
+    });
+    questionsSection.append(ui.field(documentRef, { label: "Resposta", control: answer }));
     const last = index === questions.length - 1;
     questionsSection.append(
       button(documentRef, last ? "Responder" : "Próxima pergunta", () => {
@@ -578,9 +581,11 @@ export function renderPortugues(view, body, handlers = {}, documentRef = globalT
       }
       writingSection.append(criteria);
     }
-    const essay = element(documentRef, "textarea", "portugues-essay");
-    essay.setAttribute("aria-label", "Texto da semana");
-    writingSection.append(essay);
+    const essay = ui.textarea(documentRef, {
+      className: "textarea portugues-essay",
+      ariaLabel: "Texto da semana",
+    });
+    writingSection.append(ui.field(documentRef, { label: "Texto da semana", control: essay }));
     writingSection.append(
       button(documentRef, "Enviar a redação", () => {
         const written = typeof essay.value === "string" ? essay.value.trim() : "";

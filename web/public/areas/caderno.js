@@ -23,6 +23,7 @@ const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSIO
 const locationRef = typeof window === "undefined" ? undefined : window.location;
 const { moduleSuffix } = await import(`../module-suffix.js${MODULE_SUFFIX}`);
 const { renderMath } = await import(`../math.js${moduleSuffix(locationRef)}`);
+const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
 
 export const AREA_ID = "caderno";
 export const PLACEHOLDER_SPEC = "S-150";
@@ -36,10 +37,7 @@ function element(documentRef, tag, className, text) {
 }
 
 function button(documentRef, label, onClick, className = "area-action") {
-  const node = element(documentRef, "button", className, label);
-  node.type = "button";
-  node.addEventListener("click", onClick);
-  return node;
+  return ui.button(documentRef, { label, className, onClick });
 }
 
 function textOf(value) {
@@ -166,16 +164,18 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
       element(doc, "h3", undefined, "Caderno"),
       element(doc, "p", "area-note", "suas anotações, ligadas ao que você estuda"),
     );
-    const search = element(doc, "input", "caderno-search");
-    search.type = "search";
-    search.placeholder = "buscar";
-    search.setAttribute("aria-label", "Buscar no caderno");
-    search.value = query;
-    search.addEventListener("input", () => {
-      query = textOf(search.value);
-      paint();
+    const search = ui.input(doc, {
+      type: "search",
+      className: "input caderno-search",
+      placeholder: "buscar",
+      ariaLabel: "Buscar no caderno",
+      value: query,
+      onInput: () => {
+        query = textOf(search.value);
+        paint();
+      },
     });
-    header.append(search);
+    header.append(ui.field(doc, { label: "Buscar no caderno", control: search }));
     header.append(
       targetFilterSelect(doc, view, targetFilter, (value) => {
         targetFilter = value;
@@ -249,8 +249,7 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
 }
 
 function targetFilterSelect(doc, view, current, onChange) {
-  const select = element(doc, "select", "caderno-filter-target");
-  select.setAttribute("aria-label", "Filtrar por assunto");
+  const select = ui.select(doc, { className: "select caderno-filter-target", ariaLabel: "Filtrar por assunto" });
   const all = element(doc, "option", undefined, "todos os assuntos");
   all.value = "";
   select.append(all);
@@ -261,7 +260,7 @@ function targetFilterSelect(doc, view, current, onChange) {
   }
   select.value = current;
   select.addEventListener("change", () => onChange(textOf(select.value)));
-  return select;
+  return ui.field(doc, { label: "Filtrar por assunto", control: select });
 }
 
 function notesSection(doc, notes, selectedKey, onSelect) {
@@ -275,11 +274,13 @@ function notesSection(doc, notes, selectedKey, onSelect) {
 
   const list = element(doc, "div", "caderno-notes-list");
   for (const note of notes) {
-    const item = element(doc, "button", noteKey(note) === selectedKey ? "caderno-note selected" : "caderno-note");
-    item.type = "button";
+    const item = ui.button(doc, {
+      label: "",
+      className: noteKey(note) === selectedKey ? "caderno-note selected" : "caderno-note",
+      onClick: () => onSelect(note),
+    });
     item.append(element(doc, "strong", "caderno-note-title", noteTitle(note)));
     item.append(element(doc, "span", "caderno-note-meta", noteMeta(note)));
-    item.addEventListener("click", () => onSelect(note));
     list.append(item);
   }
   section.append(list);
@@ -296,10 +297,12 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
 
     const canEdit = noteId(selected).length > 0;
     if (canEdit && edit.editingKey === noteKey(selected)) {
-      const textarea = element(doc, "textarea", "caderno-edit-text");
-      textarea.setAttribute("aria-label", "Editar a nota");
-      textarea.value = textOf(selected.text);
-      section.append(textarea);
+      const textarea = ui.textarea(doc, {
+        className: "textarea caderno-edit-text",
+        ariaLabel: "Editar a nota",
+        value: textOf(selected.text),
+      });
+      section.append(ui.field(doc, { label: "Editar a nota", control: textarea }));
 
       const actions = element(doc, "div", "caderno-note-actions");
       actions.append(
@@ -335,8 +338,7 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   const composer = element(doc, "div", "caderno-composer");
   composer.append(element(doc, "h3", undefined, "Nova nota"));
 
-  const link = element(doc, "select", "caderno-new-target");
-  link.setAttribute("aria-label", "Ligar a um assunto");
+  const link = ui.select(doc, { className: "select caderno-new-target", ariaLabel: "Ligar a um assunto" });
   const none = element(doc, "option", undefined, "sem assunto");
   none.value = "";
   link.append(none);
@@ -349,12 +351,14 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   link.addEventListener("change", () => {
     if (typeof onTarget === "function") onTarget(textOf(link.value));
   });
-  composer.append(link);
+  composer.append(ui.field(doc, { label: "Ligar a um assunto", control: link }));
 
-  const textarea = element(doc, "textarea", "caderno-new-text");
-  textarea.setAttribute("aria-label", "Texto da nova nota");
-  textarea.placeholder = "escreva aqui; fórmulas com $…$";
-  composer.append(textarea);
+  const textarea = ui.textarea(doc, {
+    className: "textarea caderno-new-text",
+    ariaLabel: "Texto da nova nota",
+    placeholder: "escreva aqui; fórmulas com $…$",
+  });
+  composer.append(ui.field(doc, { label: "Texto da nova nota", control: textarea }));
 
   composer.append(
     button(doc, "Nova nota", () => {
@@ -376,7 +380,7 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
     ),
   );
 
-  const exportLink = element(doc, "a", "area-action caderno-export", "Exportar (Markdown)");
+  const exportLink = element(doc, "a", "btn btn--secondary area-action caderno-export", "Exportar (Markdown)");
   exportLink.href = withToken(textOf(view?.exportPath) || "/api/notebook/export", options?.token);
   exportLink.setAttribute("download", "caderno.zip");
   composer.append(exportLink);
@@ -428,7 +432,7 @@ export function render(body, documentRef = globalThis.document) {
     return renderPlaceholder(body, doc);
   }
 
-  body.replaceChildren(element(doc, "p", "area-note", "carregando…"));
+  body.replaceChildren(ui.loading(doc, { onRetry: () => void reload() }));
 
   const reload = async () => {
     try {

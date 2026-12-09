@@ -31,6 +31,7 @@ const {
   stopBrowserReminders,
 } = await import(`../notify.js${moduleSuffix(locationRef)}`);
 const { applyTheme } = await import(`../shell.js${moduleSuffix(locationRef)}`);
+const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -140,20 +141,22 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   let selectedId = initialModelId(groups, catalog);
 
   container.replaceChildren();
-  const search = domElement(documentRef, "input", "model-search");
-  search.type = "search";
-  search.placeholder = "buscar modelo";
-  search.autocomplete = "off";
+  const search = ui.input(documentRef, {
+    type: "search",
+    className: "input model-search",
+    placeholder: "buscar modelo",
+    autocomplete: "off",
+  });
   const list = domElement(documentRef, "div", "model-list");
   const note = domElement(documentRef, "p", "area-note", "");
-  const defaultToggle = domElement(documentRef, "input", "model-default");
-  defaultToggle.type = "checkbox";
-  const defaultLabel = domElement(documentRef, "label", "model-default-label");
-  defaultLabel.append(defaultToggle, domElement(documentRef, "span", undefined, "usar como padrão"));
-  const applyButton = domElement(documentRef, "button", "model-apply", "Aplicar");
-  applyButton.type = "button";
+  const defaultToggle = ui.switchControl(documentRef, {
+    label: "usar como padrão",
+    className: "model-default-label",
+    inputClassName: "model-default",
+  });
+  const applyButton = ui.button(documentRef, { label: "Aplicar", kind: "primary", className: "model-apply" });
   const footer = domElement(documentRef, "div", "model-footer");
-  footer.append(defaultLabel, applyButton);
+  footer.append(defaultToggle, applyButton);
 
   const renderList = () => {
     list.replaceChildren();
@@ -161,22 +164,23 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     selects.clear();
     const visible = filterModelGroups(groups, search.value);
     for (const group of visible) {
-      const row = domElement(documentRef, "div", "model-row");
-      const radio = domElement(documentRef, "input", "model-radio");
-      radio.type = "radio";
-      radio.name = "model-choice";
-      radio.value = group.id;
-      radio.checked = group.id === selectedId;
-      radio.addEventListener("change", () => {
-        selectedId = group.id;
-        note.textContent = "";
+      const row = ui.radioCard(documentRef, {
+        label: `${group.label} · ${group.id}`,
+        name: "model-choice",
+        value: group.id,
+        checked: group.id === selectedId,
+        className: "model-row",
+        inputClassName: "model-radio",
+        onChange: () => {
+          selectedId = group.id;
+          note.textContent = "";
+        },
       });
-      radios.set(group.id, radio);
-      row.append(radio, domElement(documentRef, "span", "model-name", `${group.label} · ${group.id}`));
+      radios.set(group.id, row.control);
       if (group.image) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
 
       if (group.providers.length > 1) {
-        const select = domElement(documentRef, "select", "model-provider");
+        const select = ui.select(documentRef, { className: "model-provider" });
         for (const entry of group.providers) {
           const option = domElement(documentRef, "option", undefined, `${entry.label} (${entry.provider})`);
           option.value = entry.provider;
@@ -216,7 +220,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       note.textContent = "escolha um provedor.";
       return null;
     }
-    const choice = { provider, modelId: group.id, makeDefault: defaultToggle.checked === true };
+    const choice = { provider, modelId: group.id, makeDefault: defaultToggle.control.checked === true };
     note.textContent = "aplicando…";
     try {
       const result = typeof handlers.apply === "function" ? await handlers.apply(choice) : undefined;
@@ -233,7 +237,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     void apply();
   });
   renderList();
-  container.append(search, list, footer, note);
+  container.append(ui.field(documentRef, { label: "Buscar modelo", control: search }), list, footer, note);
 
   return { groups, select, apply };
 }
@@ -264,17 +268,17 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
   const status = domElement(documentRef, "span", "key-status", keyStatus(current));
   head.append(status);
 
-  const input = domElement(documentRef, "input", "key-input");
-  input.type = "password";
-  input.autocomplete = "off";
-  input.placeholder =
-    typeof current.env === "string" && current.env.length > 0 ? `nova chave (${current.env})` : "nova chave";
-  const save = domElement(documentRef, "button", "key-save", "Salvar");
-  save.type = "button";
-  const remove = domElement(documentRef, "button", "key-remove", "Remover");
-  remove.type = "button";
+  const input = ui.input(documentRef, {
+    type: "password",
+    className: "input key-input",
+    autocomplete: "off",
+    placeholder:
+      typeof current.env === "string" && current.env.length > 0 ? `nova chave (${current.env})` : "nova chave",
+  });
+  const save = ui.button(documentRef, { label: "Salvar", className: "key-save" });
+  const remove = ui.button(documentRef, { label: "Remover", className: "key-remove" });
   const note = domElement(documentRef, "p", "area-note", "");
-  element.append(head, input, save, remove, note);
+  element.append(head, ui.field(documentRef, { label: "Nova chave", control: input }), save, remove, note);
 
   const saveValue = async () => {
     const value = typeof input.value === "string" ? input.value : "";
@@ -368,7 +372,7 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   const onCommand = commandOf(handlers);
   const days = new Map();
   if (view === null || typeof view !== "object") {
-    container.append(domElement(documentRef, "p", "area-note", "carregando rotina…"));
+    container.append(ui.loading(documentRef, { label: "carregando rotina…" }));
     return { days, addException: () => null };
   }
 
@@ -383,15 +387,19 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
     const key = typeof day.key === "string" && day.key.length > 0 ? day.key : fallback.key;
     const row = domElement(documentRef, "div", "routine-day");
-    const startInput = domElement(documentRef, "input", "routine-start");
-    startInput.type = "text";
-    startInput.value = typeof day.start === "string" ? day.start : "19:00";
-    startInput.placeholder = "HH:MM";
-    const minutesInput = domElement(documentRef, "input", "routine-minutes");
-    minutesInput.type = "number";
-    minutesInput.min = "0";
-    minutesInput.step = "5";
-    minutesInput.value = String(typeof day.minutes === "number" ? day.minutes : 0);
+    const startInput = ui.input(documentRef, {
+      type: "text",
+      className: "input routine-start",
+      value: typeof day.start === "string" ? day.start : "19:00",
+      placeholder: "HH:MM",
+    });
+    const minutesInput = ui.input(documentRef, {
+      type: "number",
+      className: "input routine-minutes",
+      min: 0,
+      step: 5,
+      value: String(typeof day.minutes === "number" ? day.minutes : 0),
+    });
 
     const save = () => {
       const minutes = Math.max(0, Math.round(Number(minutesInput.value)));
@@ -412,9 +420,8 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     startInput.addEventListener("change", save);
     row.append(
       domElement(documentRef, "span", "routine-day-label", typeof day.label === "string" ? day.label : key),
-      startInput,
-      minutesInput,
-      domElement(documentRef, "span", "routine-day-unit", "min"),
+      ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
+      ui.field(documentRef, { label: "Minutos", control: minutesInput, className: "routine-minutes-field" }),
     );
     grid.append(row);
     days.set(key, { row, startInput, minutesInput, save });
@@ -429,18 +436,20 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   container.append(exceptions);
 
   const form = domElement(documentRef, "div", "routine-exception-form");
-  const dateInput = domElement(documentRef, "input", "exception-date");
-  dateInput.type = "date";
-  const exceptionStart = domElement(documentRef, "input", "exception-start");
-  exceptionStart.type = "text";
-  exceptionStart.value = "19:00";
-  const exceptionMinutes = domElement(documentRef, "input", "exception-minutes");
-  exceptionMinutes.type = "number";
-  exceptionMinutes.min = "0";
-  exceptionMinutes.step = "5";
-  exceptionMinutes.value = "60";
-  const addButton = domElement(documentRef, "button", "exception-add", "Adicionar exceção");
-  addButton.type = "button";
+  const dateInput = ui.input(documentRef, { type: "date", className: "input exception-date" });
+  const exceptionStart = ui.input(documentRef, {
+    type: "text",
+    className: "input exception-start",
+    value: "19:00",
+  });
+  const exceptionMinutes = ui.input(documentRef, {
+    type: "number",
+    className: "input exception-minutes",
+    min: 0,
+    step: 5,
+    value: "60",
+  });
+  const addButton = ui.button(documentRef, { label: "Adicionar exceção", className: "exception-add" });
 
   const addException = () => {
     const date = String(dateInput.value ?? "").trim();
@@ -459,7 +468,12 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   };
 
   addButton.addEventListener("click", addException);
-  form.append(dateInput, exceptionStart, exceptionMinutes, addButton);
+  form.append(
+    ui.field(documentRef, { label: "Data", control: dateInput }),
+    ui.field(documentRef, { label: "Início", control: exceptionStart }),
+    ui.field(documentRef, { label: "Minutos", control: exceptionMinutes }),
+    addButton,
+  );
   container.append(form);
 
   return { days, addException };
@@ -473,7 +487,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   container.replaceChildren();
   const onCommand = commandOf(handlers);
   if (view === null || typeof view !== "object") {
-    container.append(domElement(documentRef, "p", "area-note", "carregando backups…"));
+    container.append(ui.loading(documentRef, { label: "carregando backups…" }));
     return { records: [], restore: () => null, confirm: () => null };
   }
 
@@ -482,11 +496,12 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   container.append(domElement(documentRef, "p", "area-note", `pasta de dados: ${folder}`));
 
   const toolbar = domElement(documentRef, "div", "backup-toolbar");
-  const backupButton = domElement(documentRef, "button", "backup-now", "Fazer backup agora");
-  backupButton.type = "button";
-  backupButton.addEventListener("click", () => onCommand("/backup"));
-  const folderButton = domElement(documentRef, "button", "backup-folder", "Trocar pasta");
-  folderButton.type = "button";
+  const backupButton = ui.button(documentRef, {
+    label: "Fazer backup agora",
+    className: "backup-now",
+    onClick: () => onCommand("/backup"),
+  });
+  const folderButton = ui.button(documentRef, { label: "Trocar pasta", className: "backup-folder" });
   const folderNote = domElement(documentRef, "p", "area-note", "");
   folderButton.addEventListener("click", () => {
     folderNote.textContent =
@@ -536,14 +551,19 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         `Restaurar ${record.backupId}? O estado atual será substituído após um backup pré-restauração.`,
       ),
     );
-    const yes = domElement(documentRef, "button", "backup-confirm-yes", "Confirmar restauração");
-    yes.type = "button";
-    yes.addEventListener("click", () => confirm(backupId));
-    const no = domElement(documentRef, "button", "backup-confirm-no", "Cancelar");
-    no.type = "button";
-    no.addEventListener("click", () => {
-      if (typeof box.remove === "function") box.remove();
-      boxes.delete(backupId);
+    const yes = ui.button(documentRef, {
+      label: "Confirmar restauração",
+      kind: "primary",
+      className: "backup-confirm-yes",
+      onClick: () => confirm(backupId),
+    });
+    const no = ui.button(documentRef, {
+      label: "Cancelar",
+      className: "backup-confirm-no",
+      onClick: () => {
+        if (typeof box.remove === "function") box.remove();
+        boxes.delete(backupId);
+      },
     });
     box.append(yes, no);
     boxes.set(backupId, box);
@@ -561,9 +581,11 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${record.createdAt} · ${record.reason}`,
       ),
     );
-    const button = domElement(documentRef, "button", "backup-restore", "Restaurar");
-    button.type = "button";
-    button.addEventListener("click", () => restore(record.backupId));
+    const button = ui.button(documentRef, {
+      label: "Restaurar",
+      className: "backup-restore",
+      onClick: () => restore(record.backupId),
+    });
     row.append(button);
     rows.set(record.backupId, row);
     list.append(row);
@@ -584,7 +606,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
   const onCommand = commandOf(handlers);
   const note = domElement(documentRef, "p", "area-note", "");
   if (view === null || typeof view !== "object") {
-    container.append(domElement(documentRef, "p", "area-note", "carregando dois computadores…"));
+    container.append(ui.loading(documentRef, { label: "carregando dois computadores…" }));
     return { folderInput: null, autoExportInput: null, save: () => null };
   }
 
@@ -611,28 +633,28 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     ),
   );
 
-  const folderLabel = domElement(documentRef, "label", "sync-field", "Pasta sincronizada");
-  const folderInput = domElement(documentRef, "input", "sync-folder");
-  folderInput.type = "text";
-  folderInput.placeholder = "por exemplo, uma pasta do OneDrive ou do Google Drive";
-  folderInput.value = folder;
-  folderLabel.append(folderInput);
-  container.append(folderLabel);
+  const folderInput = ui.input(documentRef, {
+    type: "text",
+    className: "input sync-folder",
+    placeholder: "por exemplo, uma pasta do OneDrive ou do Google Drive",
+    value: folder,
+  });
+  container.append(ui.field(documentRef, { label: "Pasta sincronizada", control: folderInput }));
 
-  const toggle = domElement(documentRef, "label", "toggle sync-auto-export");
-  const autoExportInput = domElement(documentRef, "input", "toggle-input");
-  autoExportInput.type = "checkbox";
-  autoExportInput.checked = autoExport;
-  toggle.append(autoExportInput, domElement(documentRef, "span", "toggle-label", "Exportar ao sair"));
-  container.append(toggle);
+  const autoExportInput = ui.switchControl(documentRef, {
+    label: "Exportar ao sair",
+    className: "toggle sync-auto-export",
+    inputClassName: "toggle-input",
+    checked: autoExport,
+  });
+  container.append(autoExportInput);
 
   const toolbar = domElement(documentRef, "div", "sync-toolbar");
-  const saveButton = domElement(documentRef, "button", "sync-save", "Salvar");
-  saveButton.type = "button";
+  const saveButton = ui.button(documentRef, { label: "Salvar", className: "sync-save" });
   const save = () => {
     const settings = {
       folder: String(folderInput.value ?? "").trim(),
-      autoExport: autoExportInput.checked === true,
+      autoExport: autoExportInput.control.checked === true,
     };
     if (typeof handlers.save !== "function") {
       note.textContent = "a pasta não foi salva.";
@@ -658,9 +680,11 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
   const actions = Array.isArray(view.actions) ? view.actions : [];
   for (const action of actions) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
-    const button = domElement(documentRef, "button", "sync-action", action.label);
-    button.type = "button";
-    button.addEventListener("click", () => onCommand(action.command));
+    const button = ui.button(documentRef, {
+      label: action.label,
+      className: "sync-action",
+      onClick: () => onCommand(action.command),
+    });
     toolbar.append(button);
   }
   container.append(toolbar, note);
@@ -669,7 +693,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     container.append(domElement(documentRef, "p", "area-note toast error", view.error));
   }
 
-  return { folderInput, autoExportInput, save };
+  return { folderInput, autoExportInput: autoExportInput.control, save };
 }
 
 /** "Perfis": the list, "Usar este" (`/profile <nome>`) and "Criar perfil". */
@@ -677,7 +701,7 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
   container.replaceChildren();
   const onCommand = commandOf(handlers);
   if (view === null || typeof view !== "object") {
-    container.append(domElement(documentRef, "p", "area-note", "carregando perfis…"));
+    container.append(ui.loading(documentRef, { label: "carregando perfis…" }));
     return { profiles: [], switchTo: () => null, create: () => null };
   }
 
@@ -692,9 +716,11 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
     if (profile.active === true) {
       row.append(domElement(documentRef, "span", "profile-active", "ativo"));
     } else {
-      const use = domElement(documentRef, "button", "profile-use", "Usar este");
-      use.type = "button";
-      use.addEventListener("click", () => onCommand(`/profile ${name}`));
+      const use = ui.button(documentRef, {
+        label: "Usar este",
+        className: "profile-use",
+        onClick: () => onCommand(`/profile ${name}`),
+      });
       row.append(use);
     }
     list.append(row);
@@ -702,11 +728,8 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
   container.append(list);
 
   const form = domElement(documentRef, "div", "profile-form");
-  const nameInput = domElement(documentRef, "input", "profile-new");
-  nameInput.type = "text";
-  nameInput.placeholder = "nome";
-  const createButton = domElement(documentRef, "button", "profile-create", "Criar perfil");
-  createButton.type = "button";
+  const nameInput = ui.input(documentRef, { type: "text", className: "profile-new", placeholder: "nome" });
+  const createButton = ui.button(documentRef, { label: "Criar perfil", className: "profile-create" });
   const note = domElement(documentRef, "p", "area-note", "");
   const create = () => {
     const name = String(nameInput.value ?? "")
@@ -720,7 +743,7 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
     return `/profile ${name}`;
   };
   createButton.addEventListener("click", create);
-  form.append(nameInput, createButton);
+  form.append(ui.field(documentRef, { label: "Nome do perfil", control: nameInput }), createButton);
   container.append(form, note);
 
   return {
@@ -748,29 +771,40 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       : { sessionUsd: 0.5, monthUsd: 10 };
 
   const grid = domElement(documentRef, "div", "budget-grid");
-  const sessionInput = domElement(documentRef, "input", "budget-session");
-  sessionInput.type = "number";
-  sessionInput.step = "0.05";
-  sessionInput.min = "0";
-  sessionInput.value = String(limits.sessionUsd ?? defaults.sessionUsd);
-  const monthInput = domElement(documentRef, "input", "budget-month");
-  monthInput.type = "number";
-  monthInput.step = "1";
-  monthInput.min = "0";
-  monthInput.value = String(limits.monthUsd ?? defaults.monthUsd);
+  const sessionInput = ui.input(documentRef, {
+    type: "number",
+    className: "input budget-session",
+    step: 0.05,
+    min: 0,
+    value: String(limits.sessionUsd ?? defaults.sessionUsd),
+  });
+  const monthInput = ui.input(documentRef, {
+    type: "number",
+    className: "input budget-month",
+    step: 1,
+    min: 0,
+    value: String(limits.monthUsd ?? defaults.monthUsd),
+  });
 
-  const sessionLabel = domElement(documentRef, "label", "budget-field", "Limite por sessão (US$)");
-  sessionLabel.append(sessionInput);
-  const monthLabel = domElement(documentRef, "label", "budget-field", "Limite por mês (US$)");
-  monthLabel.append(monthInput);
-  grid.append(sessionLabel, monthLabel);
+  grid.append(
+    ui.field(documentRef, {
+      label: "Limite por sessão (US$)",
+      hint: "o tutor para quando a sessão passa deste valor",
+      control: sessionInput,
+      className: "budget-field",
+    }),
+    ui.field(documentRef, {
+      label: "Limite por mês (US$)",
+      hint: "o tutor para quando o mês passa deste valor",
+      control: monthInput,
+      className: "budget-field",
+    }),
+  );
   container.append(grid);
 
   const toolbar = domElement(documentRef, "div", "budget-toolbar");
-  const saveButton = domElement(documentRef, "button", "budget-save", "Salvar limites");
-  saveButton.type = "button";
-  const resetButton = domElement(documentRef, "button", "budget-reset", "Restaurar padrão");
-  resetButton.type = "button";
+  const saveButton = ui.button(documentRef, { label: "Salvar limites", className: "budget-save" });
+  const resetButton = ui.button(documentRef, { label: "Restaurar padrão", className: "budget-reset" });
   container.append(toolbar);
 
   const save = () => {
@@ -805,7 +839,7 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
 /** "Aparência": claro, escuro or igual ao sistema (S-142 `applyTheme`). */
 export function renderAppearanceSection(current, container, documentRef, handlers = {}) {
   container.replaceChildren();
-  const select = domElement(documentRef, "select", "theme-select");
+  const select = ui.select(documentRef, { className: "select theme-select" });
   for (const choice of [
     { value: "light", label: "claro" },
     { value: "dark", label: "escuro" },
@@ -825,7 +859,7 @@ export function renderAppearanceSection(current, container, documentRef, handler
     return value;
   };
   select.addEventListener("change", () => choose(select.value));
-  container.append(select);
+  container.append(ui.field(documentRef, { label: "Tema", control: select }));
   return { select, choose };
 }
 
@@ -854,22 +888,25 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
 
   container.append(domElement(documentRef, "p", "area-note", `arquivo do calendário: ${path}`));
 
-  const autoRow = domElement(documentRef, "label", "toggle reminder-auto");
-  const autoBox = domElement(documentRef, "input", "toggle-input");
-  autoBox.type = "checkbox";
-  autoBox.checked = settings.icsAuto === true;
-  autoBox.addEventListener("change", () => {
-    onCommand(`/remind auto ${autoBox.checked === true ? "on" : "off"}`);
+  const autoRow = ui.switchControl(documentRef, {
+    label: "Reescrever o .ics a cada sessão",
+    className: "toggle reminder-auto",
+    inputClassName: "toggle-input",
+    checked: settings.icsAuto === true,
+    onChange: (checked) => {
+      onCommand(`/remind auto ${checked === true ? "on" : "off"}`);
+    },
   });
-  autoRow.append(autoBox, domElement(documentRef, "span", "toggle-label", "Reescrever o .ics a cada sessão"));
+  const autoBox = autoRow.control;
   container.append(autoRow);
 
   const toolbar = domElement(documentRef, "div", "reminder-toolbar");
-  const generate = domElement(documentRef, "button", "reminder-generate", "Gerar arquivo .ics agora");
-  generate.type = "button";
-  generate.addEventListener("click", () => onCommand("/remind ics"));
-  const browserButton = domElement(documentRef, "button", "reminder-browser", "");
-  browserButton.type = "button";
+  const generate = ui.button(documentRef, {
+    label: "Gerar arquivo .ics agora",
+    className: "reminder-generate",
+    onClick: () => onCommand("/remind ics"),
+  });
+  const browserButton = ui.button(documentRef, { label: "", className: "reminder-browser" });
   const status = domElement(documentRef, "p", "area-note", "");
   toolbar.append(generate, browserButton);
   container.append(toolbar, status);
@@ -929,26 +966,20 @@ export function renderFeatureToggles(features, container, documentRef, handlers 
   }
   for (const feature of list) {
     if (feature === null || typeof feature !== "object") continue;
-    const row = domElement(documentRef, "label", "toggle");
-    const checkbox = domElement(documentRef, "input", "toggle-input");
-    checkbox.type = "checkbox";
-    checkbox.checked = feature.enabled === true;
-    checkbox.addEventListener("change", () => {
-      const set = handlers.set;
-      if (typeof set !== "function") return;
-      Promise.resolve(set(String(feature.key), checkbox.checked === true)).catch(() => {
-        checkbox.checked = !checkbox.checked;
-      });
+    const row = ui.switchControl(documentRef, {
+      label: typeof feature.label === "string" && feature.label.length > 0 ? feature.label : String(feature.key ?? ""),
+      className: "toggle",
+      inputClassName: "toggle-input",
+      checked: feature.enabled === true,
+      onChange: (checked) => {
+        const set = handlers.set;
+        if (typeof set !== "function") return;
+        Promise.resolve(set(String(feature.key), checked === true)).catch(() => {
+          checkbox.checked = !checkbox.checked;
+        });
+      },
     });
-    row.append(
-      checkbox,
-      domElement(
-        documentRef,
-        "span",
-        "toggle-label",
-        typeof feature.label === "string" && feature.label.length > 0 ? feature.label : String(feature.key ?? ""),
-      ),
-    );
+    const checkbox = row.control;
     toggles.set(String(feature.key), checkbox);
     container.append(row);
   }
@@ -1137,37 +1168,67 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       result.model = model;
     });
 
-    const refresh = (area, apply) => {
+    const refresh = (area, apply, container) => {
+      const retry = () => refresh(area, apply, container);
+      container.replaceChildren(ui.loading(documentRef, { onRetry: retry }));
       void loadViewPayload(documentRef, live.token, area)
         .then(apply)
-        .catch(() => {
-          // The placeholder stays; the page already says "carregando…".
+        .catch((error) => {
+          const again = ui.button(documentRef, { label: "tentar de novo", kind: "primary", onClick: retry });
+          container.replaceChildren(
+            ui.notice(documentRef, {
+              kind: "warning",
+              title: "não carregou",
+              text: `falha ao carregar ${area}: ${String(error)}`,
+              action: again,
+            }),
+          );
         });
     };
     if (data.routine === undefined || data.routine === null) {
-      refresh("config.rotina", (payload) => {
-        result.routine = renderRoutineSection(payload, routineBody, documentRef, { onCommand });
-      });
+      refresh(
+        "config.rotina",
+        (payload) => {
+          result.routine = renderRoutineSection(payload, routineBody, documentRef, { onCommand });
+        },
+        routineBody,
+      );
     }
     if (data.backups === undefined || data.backups === null) {
-      refresh("config.backups", (payload) => {
-        result.backups = renderBackupsSection(payload, backupBody, documentRef, { onCommand });
-      });
+      refresh(
+        "config.backups",
+        (payload) => {
+          result.backups = renderBackupsSection(payload, backupBody, documentRef, { onCommand });
+        },
+        backupBody,
+      );
     }
     if (data.sync === undefined || data.sync === null) {
-      refresh("config.sync", (payload) => {
-        result.sync = renderSyncSection(payload, syncBody, documentRef, { onCommand, save: handlers.sync?.save });
-      });
+      refresh(
+        "config.sync",
+        (payload) => {
+          result.sync = renderSyncSection(payload, syncBody, documentRef, { onCommand, save: handlers.sync?.save });
+        },
+        syncBody,
+      );
     }
     if (data.budget === undefined || data.budget === null) {
-      refresh("config.orcamento", (payload) => {
-        result.budget = renderBudgetSection(payload, budgetBody, documentRef, { onCommand });
-      });
+      refresh(
+        "config.orcamento",
+        (payload) => {
+          result.budget = renderBudgetSection(payload, budgetBody, documentRef, { onCommand });
+        },
+        budgetBody,
+      );
     }
     if (data.profiles === undefined || data.profiles === null) {
-      refresh("config.perfis", (payload) => {
-        result.profiles = renderProfilesSection(payload, profileBody, documentRef, { onCommand });
-      });
+      refresh(
+        "config.perfis",
+        (payload) => {
+          result.profiles = renderProfilesSection(payload, profileBody, documentRef, { onCommand });
+        },
+        profileBody,
+      );
     }
   }
 

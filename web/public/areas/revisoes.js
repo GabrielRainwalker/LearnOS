@@ -13,6 +13,7 @@ const SESSION_SUFFIX =
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
 const { disciplineFilter, selectedDiscipline } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
+const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -21,10 +22,11 @@ function element(tag, className, text) {
   return node;
 }
 function actionButton(action, onCommand) {
-  const button = element("button", "area-action", action.label);
-  button.type = "button";
-  button.addEventListener("click", () => onCommand(action.command));
-  return button;
+  return ui.button(document, {
+    label: action.label,
+    className: "area-action",
+    onClick: () => onCommand(action.command),
+  });
 }
 
 function appendActions(container, actions, onCommand) {
@@ -130,18 +132,16 @@ export function renderReviews(view, body, onCommand) {
     }),
   );
 
-  const toggleLabel = element("label", "concurso-toggle");
-  const toggle = element("input");
-  toggle.type = "checkbox";
-  toggle.setAttribute("role", "switch");
-  toggle.checked = includeConcursos;
-  toggle.addEventListener("change", () => {
-    includeConcursos = toggle.checked === true;
-    setHash(withParam(currentHash(), "concursos", includeConcursos ? "1" : null));
-    renderDue(view, dueContainer, selected, includeConcursos, onCommand);
+  const toggle = ui.switchControl(document, {
+    label: "Incluir revisões de concursos",
+    checked: includeConcursos,
+    onChange: (checked) => {
+      includeConcursos = checked === true;
+      setHash(withParam(currentHash(), "concursos", includeConcursos ? "1" : null));
+      renderDue(view, dueContainer, selected, includeConcursos, onCommand);
+    },
   });
-  toggleLabel.append(toggle, element("span", undefined, "Incluir revisões de concursos"));
-  body.append(toggleLabel);
+  body.append(toggle);
 
   const dueContainer = element("div", "reviews-due");
   body.append(dueContainer);

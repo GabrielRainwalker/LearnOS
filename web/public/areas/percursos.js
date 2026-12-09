@@ -14,6 +14,7 @@ const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSI
 const { disciplineFilter, selectedDiscipline, disciplineHash } = await import(
   `../discipline-filter.js${FILTER_SUFFIX}`
 );
+const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -30,10 +31,11 @@ function setHash(hash) {
   if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
 function actionButton(action, onCommand) {
-  const button = element("button", "area-action", action.label);
-  button.type = "button";
-  button.addEventListener("click", () => onCommand(action.command));
-  return button;
+  return ui.button(document, {
+    label: action.label,
+    className: "area-action",
+    onClick: () => onCommand(action.command),
+  });
 }
 
 function appendActions(container, actions, onCommand) {
@@ -209,7 +211,12 @@ function renderGroups(view, container, selected, onCommand, loadMap) {
       card.append(buttons);
       if (typeof loadMap === "function") {
         const holder = element("div", "course-map");
-        holder.append(element("p", "area-note", "carregando mapa…"));
+        holder.append(
+          ui.loading(document, {
+            label: "carregando mapa…",
+            onRetry: () => void loadMap(course.courseId, holder, onCommand),
+          }),
+        );
         card.append(holder);
         void loadMap(course.courseId, holder, onCommand);
       }

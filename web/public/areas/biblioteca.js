@@ -19,6 +19,7 @@ const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSI
 const { disciplineFilter, selectedDiscipline, disciplineHash } = await import(
   `../discipline-filter.js${FILTER_SUFFIX}`
 );
+const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -27,10 +28,11 @@ function element(tag, className, text) {
   return node;
 }
 function actionButton(action, onCommand) {
-  const button = element("button", "area-action", action.label);
-  button.type = "button";
-  button.addEventListener("click", () => onCommand(action.command));
-  return button;
+  return ui.button(document, {
+    label: action.label,
+    className: "area-action",
+    onClick: () => onCommand(action.command),
+  });
 }
 
 function appendActions(container, actions, onCommand) {
@@ -113,41 +115,43 @@ function chapterEditor(source, heading, note, onCommand) {
 
   const addRow = (chapter) => {
     const row = element("div", "editor-row");
-    const title = element("label", "editor-title");
-    title.append(element("span", "editor-label", "Título"));
-    const titleInput = element("input");
-    titleInput.type = "text";
-    titleInput.value = String(chapter?.title ?? "");
-    title.append(titleInput);
-
-    const start = element("label", "editor-start");
-    start.append(element("span", "editor-label", "Início"));
-    const startInput = element("input");
-    startInput.type = "number";
-    startInput.min = "1";
-    startInput.value = String(chapter?.startPage ?? 1);
-    start.append(startInput);
-
-    const end = element("label", "editor-end");
-    end.append(element("span", "editor-label", "Fim"));
-    const endInput = element("input");
-    endInput.type = "number";
-    endInput.min = "1";
-    endInput.value = String(chapter?.endPage ?? 1);
-    end.append(endInput);
-
-    const remove = element("button", "area-action", "remover");
-    remove.type = "button";
-    remove.setAttribute("aria-label", `Remover capítulo ${inputs.length + 1}`);
-    remove.addEventListener("click", () => {
-      const index = inputs.indexOf(entry);
-      if (index !== -1) inputs.splice(index, 1);
-      row.remove();
+    const titleInput = ui.input(document, {
+      type: "text",
+      className: "input editor-input",
+      value: String(chapter?.title ?? ""),
     });
+    const startInput = ui.input(document, {
+      type: "number",
+      className: "input editor-input",
+      min: 1,
+      value: String(chapter?.startPage ?? 1),
+    });
+    const endInput = ui.input(document, {
+      type: "number",
+      className: "input editor-input",
+      min: 1,
+      value: String(chapter?.endPage ?? 1),
+    });
+
+    const remove = ui.button(document, {
+      label: "remover",
+      className: "area-action",
+      onClick: () => {
+        const index = inputs.indexOf(entry);
+        if (index !== -1) inputs.splice(index, 1);
+        row.remove();
+      },
+    });
+    remove.setAttribute("aria-label", `Remover capítulo ${inputs.length + 1}`);
 
     const entry = { title: titleInput, start: startInput, end: endInput };
     inputs.push(entry);
-    row.append(title, start, end, remove);
+    row.append(
+      ui.field(document, { label: "Título", control: titleInput, className: "editor-title" }),
+      ui.field(document, { label: "Início", control: startInput, className: "editor-start" }),
+      ui.field(document, { label: "Fim", control: endInput, className: "editor-end" }),
+      remove,
+    );
     rows.append(row);
   };
 
@@ -157,18 +161,23 @@ function chapterEditor(source, heading, note, onCommand) {
   panel.append(rows);
 
   const actions = element("div", "editor-actions");
-  const save = element("button", "area-action primary", "Salvar divisão");
-  save.type = "button";
-  save.addEventListener("click", () => {
-    const specs = inputs.map(
-      (row, index) => `"${chapterSpec(index + 1, row.title.value, row.start.value, row.end.value)}"`,
-    );
-    onCommand(`/library chapters ${source.sourceId} --set ${specs.join(" ")}`);
+  const save = ui.button(document, {
+    label: "Salvar divisão",
+    kind: "primary",
+    className: "area-action primary",
+    onClick: () => {
+      const specs = inputs.map(
+        (row, index) => `"${chapterSpec(index + 1, row.title.value, row.start.value, row.end.value)}"`,
+      );
+      onCommand(`/library chapters ${source.sourceId} --set ${specs.join(" ")}`);
+    },
   });
 
-  const add = element("button", "area-action", "Adicionar capítulo");
-  add.type = "button";
-  add.addEventListener("click", () => addRow({ title: "", startPage: 1, endPage: 1 }));
+  const add = ui.button(document, {
+    label: "Adicionar capítulo",
+    className: "area-action",
+    onClick: () => addRow({ title: "", startPage: 1, endPage: 1 }),
+  });
 
   actions.append(save, add);
   panel.append(actions);
@@ -218,10 +227,12 @@ function sourceCard(source, onCommand) {
   });
   buttons.append(autoButton);
 
-  const manualButton = element("button", "area-action", "Dividir à mão");
-  manualButton.type = "button";
-  manualButton.addEventListener("click", () => {
-    manual.hidden = !manual.hidden;
+  const manualButton = ui.button(document, {
+    label: "Dividir à mão",
+    className: "area-action",
+    onClick: () => {
+      manual.hidden = !manual.hidden;
+    },
   });
   buttons.append(manualButton);
 
@@ -252,10 +263,12 @@ function gapsNotice(gaps, onCommand) {
       link.href = "#/concursos/estudar";
       item.append(link);
     } else {
-      const button = element("button", "area-action", "ver cobertura");
-      button.type = "button";
-      button.addEventListener("click", () => onCommand("/coverage"));
-      item.append(button);
+      const node = ui.button(document, {
+        label: "ver cobertura",
+        className: "area-action",
+        onClick: () => onCommand("/coverage"),
+      });
+      item.append(node);
     }
     list.append(item);
   }

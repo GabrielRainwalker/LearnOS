@@ -26,11 +26,12 @@
         <form id="input-form">
           <textarea
             id="text"
+            class="textarea"
             rows="3"
             autocomplete="off"
             placeholder="Mensagem ou comando (/study …)"
           ></textarea>
-          <button type="submit">Enviar</button>
+          <button type="submit" class="btn btn--primary">Enviar</button>
         </form>
         <p class="hint">Enter envia · Shift+Enter quebra a linha · comandos começam com /</p>
       </footer>
@@ -50,7 +51,7 @@
       const suffix = token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
       // S-143: KaTeX ships the stylesheet for its vendored fonts; both live
       // behind the same token as every other static file.
-      for (const href of ["./app.css", "./vendor/katex/katex.min.css"]) {
+      for (const href of ["./app.css", "./components.css", "./vendor/katex/katex.min.css"]) {
         const stylesheet = document.createElement("link");
         stylesheet.rel = "stylesheet";
         stylesheet.href = `${href}${suffix}`;
