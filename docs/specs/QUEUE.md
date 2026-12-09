@@ -167,7 +167,7 @@
 | S-171 | Spanish: pack `language.es` in the same format as English | done | — | true |
 | S-172 | UAT V3.3 in `uat:auto` and human item H14 | done | S-162, S-165, S-166, S-167, S-168, S-169, S-170, S-171 | false |
 | S-173 | Hotfix: the site does not open because static module imports carry no session token | done | — | true |
-| S-174 | A saved API key works right away, and legacy databases without `settings` stay covered by a test | running | — | true |
+| S-174 | A saved API key works right away, and legacy databases without `settings` stay covered by a test | done | — | true |
 | S-175 | Command list in the web: typing `/` shows the available commands | pending | S-173 | true |
 | S-176 | Visual fidelity: the web looks like the approved design (components, forms, every area) | pending | S-175, S-174 | false |
 
