@@ -75,8 +75,11 @@ export interface GeneratedItem {
   citations: { blockId: string; quote: string }[];
 }
 
-/** The default number of items one `/library items` run asks for. */
-export const DEFAULT_READING_ITEMS = 12;
+/** The default number of items one `/library items` run asks for: 3 per category. */
+export const DEFAULT_READING_ITEMS = 9;
+
+/** A category becomes a target only with at least this many active items. */
+export const CATEGORY_TARGET_MIN_ITEMS = 2;
 
 /** Multiple-choice items carry five options unless a source profile says otherwise. */
 export const DEFAULT_READING_OPTIONS = 5;
@@ -236,7 +239,7 @@ export function chapterTargets(
 
   for (const category of READING_CATEGORIES) {
     const count = kept.filter((item) => item.category === category).length;
-    if (count < 2) continue;
+    if (count < CATEGORY_TARGET_MIN_ITEMS) continue;
 
     const targetId = chapterTargetId(sourceId, chapter.ord, category);
     const previousId = chapterTargetId(sourceId, chapter.ord - 1, category);
@@ -261,6 +264,31 @@ export function chapterTargets(
   }
 
   return targets;
+}
+
+/** How many active items one category has, against the two-item target threshold. */
+export interface CategoryCount {
+  category: ReadingCategory;
+  count: number;
+  threshold: number;
+}
+
+/**
+ * The chapter's active items counted per category, in the order `chapterTargets`
+ * reads them. The count decides whether the category already is a target; the
+ * report uses it to say why a chapter has none yet.
+ */
+export function categoryCounts(items: readonly { category: ReadingCategory }[]): CategoryCount[] {
+  return READING_CATEGORIES.map((category) => ({
+    category,
+    count: items.filter((item) => item.category === category).length,
+    threshold: CATEGORY_TARGET_MIN_ITEMS,
+  }));
+}
+
+/** "reconhecer 1/2 · aplicar 1/2 · relacionar 1/2" — the per-category state. */
+export function categoryCountsText(counts: readonly CategoryCount[]): string {
+  return counts.map((entry) => `${entry.category} ${entry.count}/${entry.threshold}`).join(" · ");
 }
 
 /**

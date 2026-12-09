@@ -17,7 +17,7 @@ interface HelperModule {
   HelperCancelled: new () => Error;
   requestHelperCancel(): void;
   resetHelperCancel(): void;
-  helperTimeoutMs(env: Readonly<Record<string, string | undefined>>, override?: number): number;
+  helperTimeoutMs(env: Readonly<Record<string, string | undefined>>, override?: number, kind?: string): number;
   DEFAULT_HELPER_TIMEOUT_MS: number;
 }
 
@@ -161,6 +161,57 @@ describe("S-181 — helper calls have a limit, progress and cancellation", () =>
       (error: unknown) => error instanceof helper.HelperCancelled,
     );
     assert.equal(calls, 1, "the cancelled call never reached the model");
+  });
+
+  it("generation calls get 600 s and solve calls 180 s unless the env overrides", async () => {
+    const helper = await loadHelper();
+
+    for (const kind of ["generate", "extract", "synthesis"]) {
+      assert.equal(helper.helperTimeoutMs({}, undefined, kind), 600_000, `${kind} reads a whole chapter`);
+    }
+    for (const kind of ["solve", "classify", "rubric", "chapters"]) {
+      assert.equal(helper.helperTimeoutMs({}, undefined, kind), 180_000, `${kind} answers from a short prompt`);
+    }
+
+    assert.equal(
+      helper.helperTimeoutMs({ LEARNING_OS_HELPER_TIMEOUT_S: "42" }, undefined, "generate"),
+      42_000,
+      "the env overrides the generation limit",
+    );
+    assert.equal(
+      helper.helperTimeoutMs({ LEARNING_OS_HELPER_TIMEOUT_S: "42" }, undefined, "solve"),
+      42_000,
+      "the env overrides the solve limit",
+    );
+    assert.equal(helper.helperTimeoutMs({}, 25, "generate"), 25, "an explicit per-call override still wins");
+  });
+
+  it("the timeout message tells how to raise the limit", async () => {
+    const helper = await loadHelper();
+    const statuses: (string | undefined)[] = [];
+    const ctx = fakeContext(() => new Promise<never>(() => undefined), statuses);
+
+    const timeoutOf = async (kind: string): Promise<Error> => {
+      try {
+        await helper.completeWithLimits(ctx, { provider: "fake", id: "slow" }, REQUEST, {
+          label: "gerando itens",
+          kind,
+          timeoutMs: 20,
+        });
+        assert.fail(`the ${kind} call should have timed out`);
+      } catch (error) {
+        assert.ok(error instanceof Error, "the timeout is an error");
+        return error;
+      }
+    };
+
+    const generation = await timeoutOf("generate");
+    assert.match(generation.message, /LEARNING_OS_HELPER_TIMEOUT_S/, "the message names the env variable");
+    assert.match(generation.message, /--n/, "the generation message suggests fewer items");
+    assert.match(generation.message, /capítulo|seção/, "the generation message suggests a smaller scope");
+
+    const solve = await timeoutOf("solve");
+    assert.match(solve.message, /LEARNING_OS_HELPER_TIMEOUT_S/, "every timeout says how to raise the limit");
   });
 
   it("no extension file calls modelRegistry.complete directly", async () => {
