@@ -171,7 +171,7 @@
 | S-175 | Command list in the web: typing `/` shows the available commands | done | S-173 | true |
 | S-176 | Visual fidelity: the web looks like the approved design (components, forms, every area) | done | S-175, S-174 | false |
 | S-177 | Schema repair on open: old databases get every missing table, column, index and trigger | done | S-174 | true |
-| S-178 | Web tests use real DOM semantics, so read-only properties and the module graph fail in CI as in the browser | pending | S-177 | true |
+| S-178 | Web tests use real DOM semantics, so read-only properties and the module graph fail in CI as in the browser | running | S-177 | true |
 | S-179 | Pre-run fixes: command results visible in the chat, config.sync view, Poppler check, one row per provider, Início as designed | pending | S-178 | false |
 | S-180 | Dialogs in the web: confirm, select, input and editor from commands get an answer | running | — | true |
 
