@@ -29,6 +29,7 @@ const inicio = await import(`./areas/inicio.js${MODULE_SUFFIX}`);
 const config = await import(`./areas/config.js${MODULE_SUFFIX}`);
 const commandPalette = await import(`./command-palette.js${MODULE_SUFFIX}`);
 const ui = await import(`./ui.js${MODULE_SUFFIX}`);
+const uiDialog = await import(`./ui-dialog.js${MODULE_SUFFIX}`);
 
 /** The V3.2 menu, re-exported so a page can read it without importing the shell. */
 export const MENU = shell.MENU;
@@ -319,6 +320,51 @@ function boot() {
     contextColumn?.prepend(contextHost);
   }
   let currentArea = "estudar";
+
+  // S-180 — extension commands block on confirm/select/input/editor. The modal
+  // queue answers `/api/ui-response`; a page opened after the request loads the
+  // pending list below, and the stream opens each new dialog in arrival order.
+  const dialogHost = document.createElement("section");
+  dialogHost.id = "ui-dialogs";
+  dialogHost.setAttribute("aria-label", "diálogo");
+  document.body.append(dialogHost);
+
+  const answerDialog = async (id, payload) => {
+    try {
+      const response = await fetch("/api/ui-response", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+        body: JSON.stringify({ id, ...payload }),
+      });
+      if (response.status === 503) setConnection("Pi encerrou");
+    } catch {
+      // The modal already closed; Pi's own timeout remains the last resort.
+    }
+  };
+
+  const dialogs = uiDialog.createDialogQueue({
+    document,
+    ui,
+    container: dialogHost,
+    respond: (id, payload) => void answerDialog(id, payload),
+  });
+
+  const loadPendingDialogs = async () => {
+    try {
+      const response = await fetch("/api/ui-pending", { headers: { "X-Learning-OS-Token": token } });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const pending =
+        payload !== null && typeof payload === "object" && Array.isArray(payload.dialogs) ? payload.dialogs : [];
+      for (const dialog of pending) {
+        if (dialog !== null && typeof dialog === "object") {
+          dialogs.enqueue({ ...dialog, type: "extension_ui_request" });
+        }
+      }
+    } catch {
+      // SSE still delivers live dialogs; a failed snapshot is only a missed replay.
+    }
+  };
 
   // S-132: the header shows the current model; clicking it opens the same
   // picker as the Configuração area.
@@ -900,6 +946,8 @@ function boot() {
   const stream = new EventSource(`/api/events?t=${encodeURIComponent(token)}`);
   stream.addEventListener("open", () => {
     setConnection("conectado");
+    // A page opened after a command asked something still sees the dialog.
+    void loadPendingDialogs();
   });
   stream.addEventListener("pi", (message) => {
     let record;
@@ -908,6 +956,7 @@ function boot() {
     } catch {
       return;
     }
+    if (uiDialog.isDialogRequest(record)) dialogs.enqueue(record);
     state = reduce(state, record);
     render();
     void refreshExam();
@@ -928,6 +977,7 @@ function boot() {
   });
   stream.addEventListener("pi_exit", () => {
     stream.close();
+    dialogs.close();
     state = reduce(state, { type: "pi_exit" });
     setConnection("Pi encerrou");
     render();

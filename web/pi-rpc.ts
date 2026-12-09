@@ -73,6 +73,56 @@ export interface PromptResult {
   [key: string]: unknown;
 }
 
+/**
+ * S-180 — the four extension-UI methods that block Pi until the client answers
+ * (docs/rpc-extension-ui.md). `notify`, `setStatus`, `setWidget` and friends are
+ * fire-and-forget and never enter the pending map.
+ */
+export type UiDialogMethod = "confirm" | "select" | "input" | "editor";
+
+/** A dialog Pi is waiting on, as delivered by `extension_ui_request`. */
+export interface PendingUiDialog {
+  id: string;
+  method: UiDialogMethod;
+  title?: string;
+  message?: string;
+  options?: string[];
+  placeholder?: string;
+  prefill?: string;
+  timeout?: number;
+}
+
+/** The body of an `extension_ui_response`; exactly one shape per answer. */
+export type UiResponsePayload = { confirmed: boolean } | { value: string } | { cancelled: true };
+
+interface TrackedUiDialog {
+  dialog: PendingUiDialog;
+  timer: NodeJS.Timeout | null;
+}
+
+function isUiDialogMethod(value: unknown): value is UiDialogMethod {
+  return value === "confirm" || value === "select" || value === "input" || value === "editor";
+}
+
+/** Keeps only the documented dialog fields; a fire-and-forget request yields null. */
+function uiDialogFromRecord(record: PiRecord): PendingUiDialog | null {
+  const id = record["id"];
+  const method = record["method"];
+  if (typeof id !== "string" || !isUiDialogMethod(method)) return null;
+
+  const dialog: PendingUiDialog = { id, method };
+  if (typeof record["title"] === "string") dialog.title = record["title"];
+  if (typeof record["message"] === "string") dialog.message = record["message"];
+  if (typeof record["placeholder"] === "string") dialog.placeholder = record["placeholder"];
+  if (typeof record["prefill"] === "string") dialog.prefill = record["prefill"];
+  if (typeof record["timeout"] === "number" && Number.isFinite(record["timeout"])) dialog.timeout = record["timeout"];
+  const options = record["options"];
+  if (Array.isArray(options)) {
+    dialog.options = options.filter((option): option is string => typeof option === "string");
+  }
+  return dialog;
+}
+
 export interface PiRpcOptions {
   /** Working folder Pi uses. The extension loads exactly as it does in the TUI. */
   workspace: string;
@@ -102,6 +152,12 @@ export class PiRpc {
   readonly #eventListeners = new Set<(record: PiRecord) => void>();
   readonly #exitListeners = new Set<() => void>();
   readonly #pending = new Map<string, PendingCommand>();
+  /**
+   * S-180 — dialogs that Pi is blocked on. The map survives a page reload, so a
+   * page opened later can still answer; it is cleared by the answer, by Pi's own
+   * timeout or by the child exiting.
+   */
+  readonly #pendingUi = new Map<string, TrackedUiDialog>();
   #buffer: Buffer = Buffer.alloc(0);
   #nextId = 0;
   #exited = false;
@@ -295,6 +351,47 @@ export class PiRpc {
     return this.#command({ type: "get_state" });
   }
 
+  /**
+   * S-180 — the dialogs Pi is still waiting on, oldest first. A page opened
+   * after the request sees them through `GET /api/ui-pending`.
+   */
+  pendingUi(): readonly PendingUiDialog[] {
+    return [...this.#pendingUi.values()].map((entry) => ({ ...entry.dialog }));
+  }
+
+  /**
+   * S-180 — answers one dialog by writing `extension_ui_response` to Pi's stdin.
+   * Only an id that is pending is accepted; anything else throws, so a stale or
+   * forged answer never reaches Pi.
+   */
+  respondUi(id: string, payload: UiResponsePayload): void {
+    const entry = this.#pendingUi.get(id);
+    if (entry === undefined) throw new Error(`unknown dialog request: ${id}`);
+    this.#forgetUi(id);
+    this.#write(`${JSON.stringify({ id, type: "extension_ui_response", ...payload })}\n`).catch(() => undefined);
+  }
+
+  #forgetUi(id: string): void {
+    const entry = this.#pendingUi.get(id);
+    if (entry === undefined) return;
+    this.#pendingUi.delete(id);
+    if (entry.timer !== null) clearTimeout(entry.timer);
+  }
+
+  #trackUi(record: PiRecord): void {
+    const dialog = uiDialogFromRecord(record);
+    if (dialog === null) return;
+    const entry: TrackedUiDialog = { dialog, timer: null };
+    // Pi auto-resolves a timed dialog; the entry only lives as long as Pi waits.
+    if (dialog.timeout !== undefined && dialog.timeout > 0) {
+      entry.timer = setTimeout(() => {
+        this.#forgetUi(dialog.id);
+      }, dialog.timeout);
+      entry.timer.unref();
+    }
+    this.#pendingUi.set(dialog.id, entry);
+  }
+
   #command(payload: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
     if (this.#exited) return Promise.reject(new PiProcessExitedError());
     this.#nextId += 1;
@@ -361,6 +458,7 @@ export class PiRpc {
     if (typed.type === "response") this.#handleResponse(typed);
     else {
       if (typed.type === "agent_settled") this.#agentRunning = false;
+      if (typed.type === "extension_ui_request") this.#trackUi(typed);
       this.#emitEvent(typed);
     }
   }
@@ -391,6 +489,11 @@ export class PiRpc {
     this.#agentRunning = false;
     for (const pending of this.#pending.values()) pending.reject(new PiProcessExitedError());
     this.#pending.clear();
+    // S-180 — Pi can no longer accept answers for dialogs it was waiting on.
+    for (const entry of this.#pendingUi.values()) {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+    }
+    this.#pendingUi.clear();
     // S-174: an intentional stop for a restart is not an exit for the clients.
     if (this.#suppressExit) return;
     for (const listener of this.#exitListeners) listener();
