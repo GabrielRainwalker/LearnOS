@@ -29,6 +29,7 @@ import {
 } from "../../src/ingestion/chapters.ts";
 import { pdfOutline, pdfPageCount, pdfToTextPages } from "../../src/ingestion/poppler.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -127,9 +128,14 @@ export async function proposeChapters(
   let text: string;
   let costUsd = 0;
   try {
-    const message = await ctx.modelRegistry.complete(resolved.model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      resolved.model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "propondo capítulos", step: { n: 1, of: 1 } },
+    );
     text = assistantText(message.content);
     const callCost = costOf(message.usage, resolved.model.cost);
     costUsd = callCost ?? 0;

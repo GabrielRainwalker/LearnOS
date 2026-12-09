@@ -650,6 +650,7 @@ describe("S-116 — trilha W routes", () => {
         assert.equal(route.access, "pi", `${key} reaches Pi`);
         assert.ok(
           route.pattern === "/api/input" ||
+            route.pattern === "/api/abort" ||
             route.pattern === "/api/scan" ||
             route.pattern === "/api/concurso/edital" ||
             route.pattern === "/api/ui-response",
@@ -663,7 +664,7 @@ describe("S-116 — trilha W routes", () => {
         .map((route) => route.pattern)
         .sort()
         .join(","),
-      "/api/concurso/edital,/api/input,/api/scan,/api/ui-response",
+      "/api/abort,/api/concurso/edital,/api/input,/api/scan,/api/ui-response",
       "the only actions outside the config exception are the edital upload and the Pi actions",
     );
     assert.deepEqual(

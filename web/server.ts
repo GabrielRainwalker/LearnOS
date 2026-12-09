@@ -9,6 +9,7 @@
  *
  * Routes:
  * - POST /api/input  {text} -> RPC prompt, 202/503;
+ * - POST /api/abort        -> Pi's RPC `abort`, cancels the running command (S-181);
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
  *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
@@ -46,7 +47,7 @@
  * No runtime dependency: node builtins only.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { basename, extname, join, resolve, sep } from "node:path";
@@ -111,6 +112,11 @@ export const CONTENT_SECURITY_POLICY = `frame-src ${VIDEO_FRAME_HOSTS.join(" ")}
 export const WEB_STATE_FILE = ".web-state.json";
 /** A state file older than this is hidden, even if it says otherwise. */
 export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
+
+/** S-181: the cross-process cancel flag the helper wrapper consumes once. */
+export const HELPER_CANCEL_FILE = ".helper-cancel";
+/** It is short-lived, so a stale click never cancels a later command. */
+const HELPER_CANCEL_TTL_MS = 30_000;
 
 const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
 const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
@@ -182,6 +188,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "POST", pattern: "/api/abort", access: "pi", closure: "none" },
   { method: "POST", pattern: "/api/concurso/edital", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/notebook/export", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
@@ -757,7 +764,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const pi = new PiRpc({
     workspace,
     bin: options.piBin,
-    env,
+    // S-181 — the helper wrapper consumes the cancel flag from the same data
+    // directory the server writes it to, even when the caller passed one.
+    env: { ...env, LEARNING_OS_DATA_DIR: dataDir },
   });
 
   let boundPort = requestedPort;
@@ -912,6 +921,47 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       return;
     }
     sendJson(res, 200, { ok: true, id });
+  };
+
+  /**
+   * S-181 — cancels the running command through Pi's RPC `abort`. The browser
+   * asks only while a command runs; Pi decides whether the extension command
+   * observes the abort (the wrapper also checks its own cancel flag).
+   */
+  const handleAbort = async (res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    // The RPC abort does not always reach an extension command that is between
+    // two helper calls, so the button also leaves a short-lived flag the
+    // wrapper consumes before its next call.
+    try {
+      const flag = join(dataDir, HELPER_CANCEL_FILE);
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(flag, new Date().toISOString(), "utf8");
+      const timer = setTimeout(() => {
+        try {
+          rmSync(flag, { force: true });
+        } catch {
+          // A best-effort cleanup; the wrapper also consumes it once.
+        }
+      }, HELPER_CANCEL_TTL_MS);
+      timer.unref();
+    } catch {
+      // The RPC abort below is still the primary path.
+    }
+    try {
+      await pi.abort();
+      sendJson(res, 202, { ok: true });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the abort";
+      sendJson(res, 502, { error: message });
+    }
   };
 
   const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -1541,6 +1591,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "POST" && url.pathname === "/api/input") {
         await handleInput(req, res);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/abort") {
+        await handleAbort(res);
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/concurso/edital") {

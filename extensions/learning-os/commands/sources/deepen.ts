@@ -46,6 +46,7 @@ import type {
 } from "../../../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "../../budget-gate.ts";
 import { parseHelperModel } from "../../classify-helper.ts";
+import { completeWithLimits } from "../../helper-call.ts";
 import { blockPage } from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import {
@@ -268,9 +269,14 @@ async function runSynthesis(
   let text: string;
   let costUsd = 0;
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "comparando fontes", step: { n: 1, of: 1 } },
+    );
     text = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     costUsd = callCost ?? 0;
@@ -483,9 +489,14 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
   let text: string;
   let costUsd = 0;
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "gerando prática", step: { n: 1, of: 1 } },
+    );
     text = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     costUsd = callCost ?? 0;

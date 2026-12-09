@@ -15,6 +15,31 @@ const SESSION_TOKEN = typeof window === "undefined" ? "" : (new URL(window.locat
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 
 const shell = await import(`./shell.js${MODULE_SUFFIX}`);
+
+/**
+ * S-181 — the stored theme wins over the browser preference and is applied as
+ * soon as this module runs, before the first paint. `shell.applyTheme` already
+ * resolves `system` through `prefers-color-scheme`; the fix is to run it here,
+ * at startup, instead of only inside `boot()` after the area modules loaded.
+ */
+export function storedThemeChoice(doc = globalThis.document) {
+  try {
+    const storage = doc?.defaultView?.localStorage ?? globalThis.localStorage ?? null;
+    const stored = storage?.getItem?.(shell.THEME_KEY);
+    return stored === "light" || stored === "dark" ? stored : "system";
+  } catch {
+    return "system";
+  }
+}
+
+export function applyInitialTheme(doc = globalThis.document) {
+  const choice = storedThemeChoice(doc);
+  shell.applyTheme(choice, doc);
+  return choice;
+}
+
+if (typeof document !== "undefined") applyInitialTheme(document);
+
 const math = await import(`./math.js${MODULE_SUFFIX}`);
 const widgetCard = await import(`./widget-card.js${MODULE_SUFFIX}`);
 const estudar = await import(`./areas/estudar.js${MODULE_SUFFIX}`);
@@ -60,7 +85,51 @@ export const errorHint = estudar.errorHint;
 export const markdownBlocks = estudar.markdownBlocks;
 export const renderMarkdown = estudar.renderMarkdown;
 export const renderMessageBody = estudar.renderMessageBody;
-export const renderMessage = estudar.renderMessage;
+
+/** S-181 — the system's own messages are labelled in pt-BR, not "system". */
+const ROLE_LABELS = { learner: "você", tutor: "tutor", system: "sistema" };
+
+export function roleLabel(role) {
+  if (typeof role === "string" && Object.hasOwn(ROLE_LABELS, role)) return ROLE_LABELS[role];
+  return typeof role === "string" && role.length > 0 ? role : "sistema";
+}
+
+/**
+ * One view message as an article. It keeps the module's own label table, so a
+ * system notice says "sistema"; every other piece comes from `estudar.js`.
+ */
+export function renderMessage(message, documentRef) {
+  const rendered = estudar.renderMessage(message, documentRef);
+  const who = whoNode(rendered.element);
+  if (who !== null) who.textContent = roleLabel(message !== null && typeof message === "object" ? message.role : null);
+  return rendered;
+}
+
+function whoNode(article) {
+  if (article === null || typeof article !== "object") return null;
+  for (const child of article.children ?? []) {
+    if (child !== null && typeof child === "object" && child.className === "who") return child;
+  }
+  if (typeof article.querySelector === "function") return article.querySelector(".who");
+  return null;
+}
+
+/**
+ * S-181 — the learner's own command is echoed as a "você" message before any
+ * result. RPC mode does not reliably emit the user record for a slash command,
+ * so the page adds the line it just sent; a repeated identical record is not
+ * echoed twice.
+ */
+export function echoLearnerCommand(state, text) {
+  if (typeof text !== "string" || text.trim().length === 0) return state;
+  const command = text.trimEnd();
+  const last = state.messages[state.messages.length - 1];
+  if (last !== undefined && last.role === "learner" && last.text === command) return state;
+  return {
+    ...state,
+    messages: [...state.messages, { role: "learner", text: command, streaming: false, error: null }],
+  };
+}
 
 /** The three levels a `notify` record can carry; anything else is neutral. */
 function notifyLevel(type) {
@@ -569,7 +638,47 @@ function boot() {
     render();
   };
 
+  // S-181 — while a command runs the learner can cancel it. The button sends
+  // Pi's RPC `abort`; it disappears when the agent settles or Pi exits.
+  const cancelButton = ui.button(document, {
+    label: "Cancelar",
+    kind: "secondary",
+    className: "cancel-run",
+    onClick: () => {
+      void abortRun();
+    },
+  });
+  cancelButton.hidden = true;
+  form.append(cancelButton);
+
+  const abortRun = async () => {
+    cancelButton.disabled = true;
+    try {
+      const response = await fetch("/api/abort", {
+        method: "POST",
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        const detail =
+          body !== null && typeof body === "object" && typeof body.error === "string"
+            ? body.error
+            : `cancelamento ${response.status}`;
+        if (response.status === 503) setConnection("Pi encerrou");
+        notifyLocally(detail, "error");
+      }
+    } catch (error) {
+      notifyLocally(`falha ao cancelar: ${String(error)}`, "error");
+    } finally {
+      cancelButton.disabled = false;
+    }
+  };
+
   const send = async (text) => {
+    // S-181 — the command is the learner's message; it appears before the result.
+    state = echoLearnerCommand(state, text);
+    render();
+    cancelButton.hidden = false;
     try {
       const response = await fetch("/api/input", {
         method: "POST",
@@ -587,9 +696,11 @@ function boot() {
             : `input ${response.status}`;
         if (response.status === 503) setConnection("Pi encerrou");
         notifyLocally(detail, "error");
+        cancelButton.hidden = true;
       }
     } catch (error) {
       notifyLocally(`falha ao enviar: ${String(error)}`, "error");
+      cancelButton.hidden = true;
     }
   };
 
@@ -993,6 +1104,7 @@ function boot() {
       return;
     }
     if (uiDialog.isDialogRequest(record)) dialogs.enqueue(record);
+    if (record.type === "agent_settled") cancelButton.hidden = true;
     state = applyPiRecord(state, record);
     render();
     void refreshExam();
@@ -1014,6 +1126,7 @@ function boot() {
   stream.addEventListener("pi_exit", () => {
     stream.close();
     dialogs.close();
+    cancelButton.hidden = true;
     state = reduce(state, { type: "pi_exit" });
     setConnection("Pi encerrou");
     render();

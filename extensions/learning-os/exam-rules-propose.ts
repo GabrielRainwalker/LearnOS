@@ -23,6 +23,7 @@ import type {
   ExamRuleRejection,
 } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** The helper reads at most this many edital blocks in one call. */
@@ -73,9 +74,14 @@ export async function proposeExamRulesForProfile(
   let text: string;
   let costUsd = 0;
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "propondo regras", step: { n: 1, of: 1 } },
+    );
     text = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     costUsd = callCost ?? 0;

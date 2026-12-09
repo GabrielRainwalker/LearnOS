@@ -28,6 +28,7 @@ import { registeredPacks } from "../../src/packs/registry.ts";
 import { openDatabase } from "../../src/state/db.ts";
 import type { EvidenceBlock } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Setting key (`provider/id`), in the learner `settings` table with S-80's limits. */
@@ -159,9 +160,14 @@ export async function classifySource(
     const prompt = buildClassifyPrompt(meta, chunk, packs);
     let text: string;
     try {
-      const message = await ctx.modelRegistry.complete(model, {
-        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-      });
+      const message = await completeWithLimits(
+        ctx,
+        model,
+        {
+          messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+        },
+        { label: "classificando trechos", step: { n: index + 1, of: chunks.length } },
+      );
       text = assistantText(message.content);
       const callCost = costOf(message.usage, model.cost);
       costUsd += callCost ?? 0;

@@ -15,6 +15,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { costOf, type UsagePrices, type UsageTokens } from "../../src/core/usage.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { moonshotSearchAdapter } from "./search-moonshot.ts";
 
@@ -189,9 +190,14 @@ async function completeText(rt: LearningOsRuntime, ctx: ExtensionContext, prompt
     throw new SourceFinderError("no_model", "nenhum modelo auxiliar disponível; escolha um modelo na sessão");
   }
 
-  const message = await ctx.modelRegistry.complete(model, {
-    messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-  });
+  const message = await completeWithLimits(
+    ctx,
+    model,
+    {
+      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+    },
+    { label: "procurando fontes", step: { n: 1, of: 1 } },
+  );
   const costUsd = costOf(message.usage, model.cost);
   rt.store.recordModelUsage({
     at: new Date().toISOString(),
