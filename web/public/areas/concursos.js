@@ -44,6 +44,7 @@ const SESSION_TOKEN =
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 const math = await import(`../math.js${MODULE_SUFFIX}`);
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -73,10 +74,12 @@ function appendActions(container, actions, onCommand, documentRef) {
   const doc = documentRef ?? container.ownerDocument ?? globalThis.document;
   for (const action of actions ?? []) {
     if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      const button = domElement(doc, "button", "area-action", action.label);
-      button.type = "button";
-      button.addEventListener("click", () => onCommand(action.command));
-      container.append(button);
+      const node = ui.button(doc, {
+        label: action.label,
+        className: "area-action",
+        onClick: () => onCommand(action.command),
+      });
+      container.append(node);
     }
   }
 }
@@ -134,26 +137,25 @@ function ruleValueText(value) {
 }
 
 function commandButton(documentRef, label, command, onCommand, className = "area-action") {
-  const button = domElement(documentRef, "button", className, label);
-  button.type = "button";
-  button.addEventListener("click", () => {
-    if (typeof onCommand === "function") onCommand(command);
+  return ui.button(documentRef, {
+    label,
+    className,
+    onClick: () => {
+      if (typeof onCommand === "function") onCommand(command);
+    },
   });
-  return button;
 }
 
 function radio(documentRef, name, className, label, checked, description) {
-  const wrapper = domElement(documentRef, "label", "exam-mode-option");
-  const input = domElement(documentRef, "input", className);
-  input.type = "radio";
-  input.name = name;
-  input.checked = checked === true;
-  const text = domElement(documentRef, "span", undefined, label);
-  wrapper.append(input, text);
-  if (typeof description === "string" && description.length > 0) {
-    wrapper.append(domElement(documentRef, "span", "area-note", description));
-  }
-  return { wrapper, input };
+  const card = ui.radioCard(documentRef, {
+    label,
+    description,
+    name,
+    checked: checked === true,
+    className: "exam-mode-option",
+    inputClassName: className,
+  });
+  return { wrapper: card, input: card.control };
 }
 
 let examFormSequence = 0;
@@ -161,7 +163,7 @@ let examFormSequence = 0;
 /** The "iniciar simulado" form: bank or profile, N, minutes, kind, mode and skills. */
 export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   const form = domElement(documentRef, "div", "exam-form");
-  const source = domElement(documentRef, "select", "exam-source");
+  const source = ui.select(documentRef, { className: "select exam-source" });
   for (const [value, label] of [
     ["bank", "banco"],
     ["profile", "perfil"],
@@ -172,25 +174,31 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   }
   source.value = preset.source === "profile" ? "profile" : "bank";
 
-  const id = domElement(documentRef, "input", "exam-id");
-  id.type = "text";
-  id.placeholder = "id do banco ou perfil";
-  id.value = typeof preset.id === "string" ? preset.id : "";
-  id.autocomplete = "off";
+  const id = ui.input(documentRef, {
+    type: "text",
+    className: "input exam-id",
+    placeholder: "id do banco ou perfil",
+    value: typeof preset.id === "string" ? preset.id : "",
+    autocomplete: "off",
+  });
 
-  const n = domElement(documentRef, "input", "exam-n");
-  n.type = "number";
-  n.min = "1";
-  n.placeholder = "N";
-  if (preset.n !== undefined) n.value = String(preset.n);
+  const n = ui.input(documentRef, {
+    type: "number",
+    className: "input exam-n",
+    min: 1,
+    placeholder: "N",
+    value: preset.n === undefined ? undefined : String(preset.n),
+  });
 
-  const minutes = domElement(documentRef, "input", "exam-minutes");
-  minutes.type = "number";
-  minutes.min = "1";
-  minutes.placeholder = "minutos";
-  if (preset.minutes !== undefined) minutes.value = String(preset.minutes);
+  const minutes = ui.input(documentRef, {
+    type: "number",
+    className: "input exam-minutes",
+    min: 1,
+    placeholder: "minutos",
+    value: preset.minutes === undefined ? undefined : String(preset.minutes),
+  });
 
-  const kind = domElement(documentRef, "select", "exam-kind");
+  const kind = ui.select(documentRef, { className: "select exam-kind" });
   for (const [value, label] of [
     ["todas", "todas"],
     ["objetiva", "objetiva"],
@@ -202,10 +210,12 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   }
   kind.value = "todas";
 
-  const skills = domElement(documentRef, "input", "exam-skills");
-  skills.type = "text";
-  skills.placeholder = "habilidades (separadas por vírgula)";
-  skills.autocomplete = "off";
+  const skills = ui.input(documentRef, {
+    type: "text",
+    className: "input exam-skills",
+    placeholder: "habilidades (separadas por vírgula)",
+    autocomplete: "off",
+  });
 
   const modeName = `exam-mode-${examFormSequence++}`;
   const simulation = radio(documentRef, modeName, "exam-mode-simulation", "Simulado de prova", true);
@@ -213,24 +223,36 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   const modes = domElement(documentRef, "div", "exam-modes");
   modes.append(simulation.wrapper, diagnostic.wrapper);
 
-  const start = domElement(documentRef, "button", "area-action exam-start", "iniciar simulado");
-  start.type = "button";
-  start.addEventListener("click", () => {
-    if (typeof onCommand !== "function") return;
-    onCommand(
-      examCommand({
-        source: source.value,
-        id: id.value,
-        n: n.value,
-        minutes: minutes.value,
-        kind: kind.value,
-        skills: skills.value,
-        diagnostic: diagnostic.input.checked,
-      }),
-    );
+  const start = ui.button(documentRef, {
+    label: "iniciar simulado",
+    kind: "primary",
+    className: "area-action exam-start",
+    onClick: () => {
+      if (typeof onCommand !== "function") return;
+      onCommand(
+        examCommand({
+          source: source.value,
+          id: id.value,
+          n: n.value,
+          minutes: minutes.value,
+          kind: kind.value,
+          skills: skills.value,
+          diagnostic: diagnostic.input.checked,
+        }),
+      );
+    },
   });
 
-  form.append(modes, source, id, n, minutes, kind, skills, start);
+  form.append(
+    modes,
+    ui.field(documentRef, { label: "Fonte", control: source }),
+    ui.field(documentRef, { label: "Banco ou perfil", control: id }),
+    ui.field(documentRef, { label: "Questões", control: n }),
+    ui.field(documentRef, { label: "Minutos", control: minutes }),
+    ui.field(documentRef, { label: "Tipo", control: kind }),
+    ui.field(documentRef, { label: "Habilidades", control: skills }),
+    start,
+  );
   container.append(form);
   return {
     element: form,
@@ -252,7 +274,7 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
   panel.append(domElement(documentRef, "h3", undefined, "Novo simulado"));
 
   const profiles = Array.isArray(view?.concursoProfiles) ? view.concursoProfiles : [];
-  const profileSelect = domElement(documentRef, "select", "exam-concurso");
+  const profileSelect = ui.select(documentRef, { className: "select exam-concurso" });
   for (const profile of profiles) {
     const option = domElement(documentRef, "option", undefined, profile.title);
     option.value = profile.profileId;
@@ -265,15 +287,18 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
   const diagnostic = radio(documentRef, "novo-simulado-mode", "exam-mode-diagnostic", "Treino diagnóstico", false);
   modes.append(simulation.wrapper, diagnostic.wrapper);
 
-  const start = domElement(documentRef, "button", "area-action exam-start", "começar simulado");
-  start.type = "button";
-  start.addEventListener("click", () => {
-    if (typeof onCommand !== "function") return;
-    const id = profileSelect.value.length > 0 ? profileSelect.value : (profiles[0]?.profileId ?? "");
-    onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
+  const start = ui.button(documentRef, {
+    label: "começar simulado",
+    kind: "primary",
+    className: "area-action exam-start",
+    onClick: () => {
+      if (typeof onCommand !== "function") return;
+      const id = profileSelect.value.length > 0 ? profileSelect.value : (profiles[0]?.profileId ?? "");
+      onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
+    },
   });
 
-  panel.append(modes, profileSelect, start);
+  panel.append(modes, ui.field(documentRef, { label: "Concurso", control: profileSelect }), start);
   panel.append(
     domElement(documentRef, "p", "area-note", "Durante o simulado o tutor não ajuda. A correção sai na entrega."),
   );
@@ -517,25 +542,26 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
     const list = domElement(documentRef, "div", "exam-options");
     options.forEach((option, index) => {
       const letter = questionLetter(view.kind, index);
-      const button = writeMath(
-        domElement(documentRef, "button", "area-action exam-option"),
-        `${letter}) ${option}`,
-        documentRef,
-      );
-      button.type = "button";
-      button.setAttribute("aria-pressed", "false");
-      button.addEventListener("click", () => {
-        select(letter);
-        if (typeof handlers.onInput === "function") handlers.onInput(letter);
+      const node = ui.button(documentRef, {
+        label: "",
+        className: "area-action exam-option",
+        onClick: () => {
+          select(letter);
+          if (typeof handlers.onInput === "function") handlers.onInput(letter);
+        },
       });
-      optionButtons.push({ letter, button });
-      list.append(button);
+      writeMath(node, `${letter}) ${option}`, documentRef);
+      node.setAttribute("aria-pressed", "false");
+      optionButtons.push({ letter, button: node });
+      list.append(node);
     });
     card.append(list);
   } else if (view?.statement !== null && view?.statement !== undefined) {
-    const answer = domElement(documentRef, "textarea", "exam-answer");
-    answer.rows = 8;
-    answer.placeholder = "resposta discursiva";
+    const answer = ui.textarea(documentRef, {
+      className: "textarea exam-answer",
+      rows: 8,
+      placeholder: "resposta discursiva",
+    });
     const counter = domElement(documentRef, "div", "exam-line-counter");
     const update = () => {
       const lines = examLineCount(answer.value);
@@ -547,21 +573,25 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
     };
     answer.addEventListener("input", update);
     update();
-    const send = domElement(documentRef, "button", "area-action exam-answer-submit", "registrar resposta");
-    send.type = "button";
-    send.addEventListener("click", () => {
-      if (answer.value.trim().length === 0) return;
-      if (typeof handlers.onInput === "function") handlers.onInput(answer.value);
+    const send = ui.button(documentRef, {
+      label: "registrar resposta",
+      className: "area-action exam-answer-submit",
+      onClick: () => {
+        if (answer.value.trim().length === 0) return;
+        if (typeof handlers.onInput === "function") handlers.onInput(answer.value);
+      },
     });
-    card.append(answer, counter, send);
+    card.append(ui.field(documentRef, { label: "Resposta", control: answer }), counter, send);
   }
 
   const footer = domElement(documentRef, "div", "exam-card-footer");
-  const submit = domElement(documentRef, "button", "area-action exam-submit", "Entregar simulado");
-  submit.type = "button";
-  submit.addEventListener("click", () => {
-    if (!askConfirmation(handlers, "Entregar o simulado agora?")) return;
-    if (typeof handlers.onInput === "function") handlers.onInput("/exam submit");
+  const submit = ui.button(documentRef, {
+    label: "Entregar simulado",
+    className: "area-action exam-submit",
+    onClick: () => {
+      if (!askConfirmation(handlers, "Entregar o simulado agora?")) return;
+      if (typeof handlers.onInput === "function") handlers.onInput("/exam submit");
+    },
   });
   footer.append(submit);
   card.append(footer);
@@ -749,18 +779,22 @@ export function renderExamReport(container, report, documentRef, handlers = {}) 
   const actions = domElement(documentRef, "div", "exam-report-actions");
   const items = Array.isArray(report.items) ? report.items : [];
   items.forEach((_item, index) => {
-    const button = domElement(documentRef, "button", "area-action exam-explain", `Explicar a questão ${index + 1}`);
-    button.type = "button";
-    button.addEventListener("click", () => {
-      if (typeof handlers.onInput === "function") handlers.onInput(reviewPrompt(index + 1));
+    const node = ui.button(documentRef, {
+      label: `Explicar a questão ${index + 1}`,
+      className: "area-action exam-explain",
+      onClick: () => {
+        if (typeof handlers.onInput === "function") handlers.onInput(reviewPrompt(index + 1));
+      },
     });
-    actions.append(button);
+    actions.append(node);
   });
 
-  const open = domElement(documentRef, "button", "area-action exam-report-link", "Provas › Simulados");
-  open.type = "button";
-  open.addEventListener("click", () => {
-    if (typeof handlers.open === "function") handlers.open("provas.simulados");
+  const open = ui.button(documentRef, {
+    label: "Provas › Simulados",
+    className: "area-action exam-report-link",
+    onClick: () => {
+      if (typeof handlers.open === "function") handlers.open("provas.simulados");
+    },
   });
   actions.append(open);
   card.append(actions);
@@ -770,15 +804,12 @@ export function renderExamReport(container, report, documentRef, handlers = {}) 
 }
 
 function percentBar(documentRef, label, value, detail) {
-  const row = domElement(documentRef, "div", "performance-row");
-  row.append(domElement(documentRef, "span", "performance-label", label));
-  const bar = domElement(documentRef, "div", "performance-bar");
-  const bounded = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
-  const fill = domElement(documentRef, "span", "performance-fill");
-  fill.style.width = `${Math.round(bounded * 100)}%`;
-  bar.append(fill);
-  row.append(bar, domElement(documentRef, "span", "performance-value", detail));
-  return row;
+  return ui.progressBar(documentRef, {
+    label,
+    value: Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0,
+    detail,
+    className: "performance-row",
+  });
 }
 
 /**
@@ -851,15 +882,17 @@ function renderEditalDraft(view, body, documentRef, handlers) {
   const list = domElement(documentRef, "div", "edital-object-list");
   for (const object of objects) {
     const card = domElement(documentRef, "article", "edital-object");
-    const label = domElement(documentRef, "input", "edital-object-label");
-    label.type = "text";
-    label.value = typeof object.label === "string" ? object.label : "";
+    const label = ui.input(documentRef, {
+      type: "text",
+      className: "input edital-object-label",
+      value: typeof object.label === "string" ? object.label : "",
+    });
     label.addEventListener("input", () => {
       const next = label.value.trim();
       if (next.length > 0 && next !== object.label) renames[object.skill] = next;
       else delete renames[object.skill];
     });
-    card.append(label);
+    card.append(ui.field(documentRef, { label: "Objeto do edital", control: label }));
     const page = domElement(documentRef, "span", "edital-page", `página ${object.page}`);
     card.append(page);
     const quote = domElement(documentRef, "blockquote", "edital-quote", object.quote);
@@ -867,12 +900,14 @@ function renderEditalDraft(view, body, documentRef, handlers) {
     if (typeof object.description === "string" && object.description.length > 0) {
       card.append(domElement(documentRef, "p", "area-note", object.description));
     }
-    const remove = domElement(documentRef, "button", "area-action edital-object-remove", "remover");
-    remove.type = "button";
-    remove.addEventListener("click", () => {
-      removed.add(object.skill);
-      delete renames[object.skill];
-      card.hidden = true;
+    const remove = ui.button(documentRef, {
+      label: "remover",
+      className: "area-action edital-object-remove",
+      onClick: () => {
+        removed.add(object.skill);
+        delete renames[object.skill];
+        card.hidden = true;
+      },
     });
     card.append(remove);
     list.append(card);
@@ -907,11 +942,14 @@ function renderEditalDraft(view, body, documentRef, handlers) {
     panel.append(ruleList);
   }
 
-  const accept = domElement(documentRef, "button", "area-action primary edital-accept", "aceitar concurso");
-  accept.type = "button";
-  accept.addEventListener("click", () => {
-    if (typeof handlers.onCommand !== "function") return;
-    handlers.onCommand(editalAcceptCommand(draftId, { remove: [...removed], rename: renames }));
+  const accept = ui.button(documentRef, {
+    label: "aceitar concurso",
+    kind: "primary",
+    className: "area-action primary edital-accept",
+    onClick: () => {
+      if (typeof handlers.onCommand !== "function") return;
+      handlers.onCommand(editalAcceptCommand(draftId, { remove: [...removed], rename: renames }));
+    },
   });
   panel.append(accept);
   body.append(panel);
@@ -928,11 +966,9 @@ function renderEditalImport(body, documentRef, handlers) {
   panel.append(
     domElement(documentRef, "p", "area-note", "Envie o PDF do edital. A leitura é revisada antes de criar o concurso."),
   );
-  const input = domElement(documentRef, "input", "edital-file");
-  input.type = "file";
+  const input = ui.input(documentRef, { type: "file", className: "input edital-file" });
   input.accept = ".pdf,.txt";
-  const button = domElement(documentRef, "button", "area-action edital-upload", "Ler edital");
-  button.type = "button";
+  const button = ui.button(documentRef, { label: "Ler edital", className: "area-action edital-upload" });
   const progress = domElement(documentRef, "p", "area-note edital-progress", "");
   progress.hidden = true;
 
@@ -956,7 +992,7 @@ function renderEditalImport(body, documentRef, handlers) {
     );
   });
 
-  panel.append(input, button, progress);
+  panel.append(ui.field(documentRef, { label: "Arquivo do edital", control: input }), button, progress);
   body.append(panel);
 }
 
@@ -1064,6 +1100,7 @@ function renderVisao(view, body, documentRef, handlers) {
     overview.append(domElement(documentRef, "p", "area-note", "nenhuma regra proposta ainda."));
   }
   const list = domElement(documentRef, "ul", "rule-list");
+  const draftBoxes = [];
   for (const rule of rules) {
     const item = domElement(documentRef, "li", "concurso-rule");
     item.append(domElement(documentRef, "span", "rule-text", `${rule.key} · ${ruleValueText(rule.value)}`));
@@ -1071,10 +1108,15 @@ function renderVisao(view, body, documentRef, handlers) {
     const confirmed = rule.status === "confirmed";
     item.append(domElement(documentRef, "span", "rule-status", confirmed ? "confirmada" : "rascunho"));
     if (!confirmed) {
-      const box = domElement(documentRef, "input", "rule-draft");
-      box.type = "checkbox";
-      box.value = rule.key;
-      item.append(box);
+      const toggle = ui.switchControl(documentRef, {
+        label: "confirmar esta regra",
+        className: "rule-toggle",
+        inputClassName: "rule-draft",
+        checked: false,
+      });
+      toggle.control.value = rule.key;
+      draftBoxes.push(toggle.control);
+      item.append(toggle);
     }
     list.append(item);
   }
@@ -1090,15 +1132,9 @@ function renderVisao(view, body, documentRef, handlers) {
       "area-action rule-propose",
     ),
   );
-  const confirm = domElement(documentRef, "button", "area-action rule-confirm", "confirmar");
-  confirm.type = "button";
+  const confirm = ui.button(documentRef, { label: "confirmar", className: "area-action rule-confirm" });
   confirm.addEventListener("click", () => {
-    const selected = [];
-    for (const node of list.children ?? []) {
-      for (const child of node.children ?? []) {
-        if (child.className === "rule-draft" && child.checked === true) selected.push(child.value);
-      }
-    }
+    const selected = draftBoxes.filter((box) => box.checked === true).map((box) => box.value);
     if (typeof handlers.onCommand === "function") {
       handlers.onCommand(confirmRulesCommand(profile.profileId, selected));
     }
@@ -1252,13 +1288,15 @@ function renderEstudar(view, body, documentRef, handlers) {
     card.append(fieldset);
 
     const actions = domElement(documentRef, "div", "estudar-actions");
-    const find = domElement(documentRef, "button", "area-action estudar-find", "Procurar mais fontes");
-    find.type = "button";
-    find.addEventListener("click", () => {
-      if (typeof handlers.onCommand !== "function") return;
-      handlers.onCommand(
-        estudarFindCommand(profile.profileId, object.skill, searchOption.input.checked ? "search" : "suggest"),
-      );
+    const find = ui.button(documentRef, {
+      label: "Procurar mais fontes",
+      className: "area-action estudar-find",
+      onClick: () => {
+        if (typeof handlers.onCommand !== "function") return;
+        handlers.onCommand(
+          estudarFindCommand(profile.profileId, object.skill, searchOption.input.checked ? "search" : "suggest"),
+        );
+      },
     });
     actions.append(
       commandButton(
@@ -1432,9 +1470,11 @@ function renderProvasBancos(view, body, documentRef, handlers) {
       ),
     );
     const buttons = domElement(documentRef, "span", "target-actions");
-    const open = domElement(documentRef, "button", "area-action", "abrir questões");
-    open.type = "button";
-    open.addEventListener("click", () => handlers.open?.("provas.banco", bank.bankId));
+    const open = ui.button(documentRef, {
+      label: "abrir questões",
+      className: "area-action",
+      onClick: () => handlers.open?.("provas.banco", bank.bankId),
+    });
     buttons.append(open);
     appendActions(buttons, [{ label: "simulado", command: `/exam ${bank.bankId}` }], handlers.onCommand, documentRef);
     card.append(buttons);
@@ -1510,9 +1550,11 @@ function renderProvasSimulados(view, body, documentRef, handlers) {
       ),
     );
     const buttons = domElement(documentRef, "span", "target-actions");
-    const open = domElement(documentRef, "button", "area-action", "abrir relatório");
-    open.type = "button";
-    open.addEventListener("click", () => handlers.open?.("provas.simulado", result.examId));
+    const open = ui.button(documentRef, {
+      label: "abrir relatório",
+      className: "area-action",
+      onClick: () => handlers.open?.("provas.simulado", result.examId),
+    });
     buttons.append(open);
     appendActions(buttons, result.actions ?? [], handlers.onCommand, documentRef);
     card.append(buttons);
@@ -1606,8 +1648,7 @@ function renderConcursoSelector(view, body, documentRef, handlers) {
   if (profiles.length === 0) return;
 
   const row = domElement(documentRef, "div", "concurso-selector");
-  const label = domElement(documentRef, "label", "area-note", "Concurso");
-  const select = domElement(documentRef, "select", "concurso-select");
+  const select = ui.select(documentRef, { className: "select concurso-select" });
   const current = view?.profile?.profileId ?? view?.selectedProfileId ?? profiles[0]?.profileId ?? "";
   for (const profile of profiles) {
     const option = domElement(documentRef, "option", undefined, profile.title);
@@ -1616,8 +1657,7 @@ function renderConcursoSelector(view, body, documentRef, handlers) {
   }
   select.value = current;
   select.addEventListener("change", () => handlers.open?.("concursos.visao", select.value));
-  label.append(select);
-  row.append(label);
+  row.append(ui.field(documentRef, { label: "Concurso", control: select }));
   if (typeof view?.profile?.examDate === "string" && view.profile.examDate.length > 0) {
     row.append(domElement(documentRef, "span", "concurso-date", `prova em ${view.profile.examDate.slice(0, 10)}`));
   }
@@ -1625,29 +1665,35 @@ function renderConcursoSelector(view, body, documentRef, handlers) {
 }
 
 function renderConcursoTabs(active, body, documentRef, handlers) {
-  const tabs = domElement(documentRef, "nav", "concurso-tabs");
-  tabs.setAttribute("aria-label", "Seções do concurso");
-  for (const tab of CONCURSO_TABS) {
-    const button = domElement(documentRef, "button", `concurso-tab${tab.id === active ? " active" : ""}`, tab.label);
-    button.type = "button";
-    button.addEventListener("click", () => handlers.open?.(tab.view));
-    tabs.append(button);
-  }
+  const tabs = ui.tabs(documentRef, {
+    items: CONCURSO_TABS.map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      className: "concurso-tab",
+      onClick: () => handlers.open?.(tab.view),
+    })),
+    active,
+    ariaLabel: "Seções do concurso",
+    className: "concurso-tabs",
+  });
   body.append(tabs);
 }
 
 function renderProvasSection(view, body, documentRef, handlers) {
   renderNovoSimulado(body, view, documentRef, handlers.onCommand);
 
-  const tabs = domElement(documentRef, "nav", "provas-tabs");
-  tabs.setAttribute("aria-label", "Provas");
   const active = provasSubTabFor(view?.area);
-  for (const tab of PROVAS_TABS) {
-    const button = domElement(documentRef, "button", `provas-tab${tab.id === active ? " active" : ""}`, tab.label);
-    button.type = "button";
-    button.addEventListener("click", () => handlers.open?.(tab.view));
-    tabs.append(button);
-  }
+  const tabs = ui.tabs(documentRef, {
+    items: PROVAS_TABS.map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      className: "provas-tab",
+      onClick: () => handlers.open?.(tab.view),
+    })),
+    active,
+    ariaLabel: "Provas",
+    className: "provas-tabs",
+  });
   body.append(tabs);
 
   if (view.area === "provas.perfis") renderProvasPerfis(view, body, documentRef, handlers);

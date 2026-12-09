@@ -15,6 +15,13 @@
 export const AREA_ID = "aprofundar";
 export const PLACEHOLDER_SPEC = "S-160";
 
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+
 const SECTIONS = [
   { kind: "common", label: "O que você já sabe" },
   { kind: "added", label: "O que as outras fontes acrescentam" },
@@ -29,10 +36,7 @@ function element(documentRef, tag, className, text) {
 }
 
 function button(documentRef, label, onClick) {
-  const node = element(documentRef, "button", "area-action", label);
-  node.type = "button";
-  node.addEventListener("click", onClick);
-  return node;
+  return ui.button(documentRef, { label, className: "area-action", onClick });
 }
 
 function sectionTitle(documentRef, text) {
@@ -303,7 +307,7 @@ export function render(body, documentRef = globalThis.document) {
     return body;
   }
 
-  body.replaceChildren(element(doc, "p", "area-note", "carregando…"));
+  body.replaceChildren(ui.loading(doc, { onRetry: () => void reload() }));
   const selected = selectedOf(doc);
   const path = selected === "" ? "/api/view/aprofundar" : `/api/view/aprofundar?id=${encodeURIComponent(selected)}`;
   const onCommand = (command) => {

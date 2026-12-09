@@ -342,23 +342,6 @@ header h1 {
   gap: 0.3rem;
 }
 
-.area-action {
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.78rem;
-  min-height: 2rem;
-  padding: 0.2rem 0.55rem;
-}
-
-.area-action:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 .area-note {
   color: var(--muted);
   font-size: 0.82rem;
@@ -514,26 +497,7 @@ footer {
   outline-offset: 1px;
 }
 
-#input-form button {
-  align-self: stretch;
-  background: var(--accent);
-  border: 0;
-  border-radius: var(--radius-md);
-  color: var(--on-accent);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-  padding: 0 1rem;
-}
-
-#input-form .scan {
-  align-self: stretch;
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-weight: 500;
-  padding: 0 0.8rem;
-}
+/* The composer's textarea and send button are `.textarea`/`.btn` (S-176). */
 
 /* — Command palette (S-175) — */
 .command-palette {
@@ -596,28 +560,8 @@ footer {
 }
 
 /* — Header controls — */
-.model-chip,
-.theme-toggle {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.82rem;
+.model-chip {
   margin-left: auto;
-  min-height: 2.25rem;
-  padding: 0.25rem 0.7rem;
-}
-
-.theme-toggle {
-  margin-left: 0;
-}
-
-.model-chip:hover,
-.theme-toggle:hover {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 /* — Configuration page — */
@@ -625,17 +569,6 @@ footer {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-}
-
-.model-search,
-.key-input {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 0.35rem 0.5rem;
 }
 
 .model-search {
@@ -750,61 +683,7 @@ footer {
   min-width: 10rem;
 }
 
-.key-save,
-.key-remove {
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.78rem;
-  padding: 0.25rem 0.55rem;
-}
-
-.key-save:hover,
-.key-remove:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.toggle {
-  align-items: center;
-  display: flex;
-  font-size: 0.88rem;
-  gap: 0.45rem;
-  padding: 0.25rem 0;
-}
-
 /* — Concursos — */
-.provas-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.provas-tab {
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.82rem;
-  min-height: 2.25rem;
-  padding: 0.3rem 0.7rem;
-}
-
-.provas-tab:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.provas-tab.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
 
 .profile-card,
 .bank-card,
@@ -859,13 +738,7 @@ footer {
 
 .exam-form input,
 .exam-form select {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.8rem;
-  padding: 0.25rem 0.45rem;
+  width: auto;
 }
 
 .exam-id,
@@ -931,15 +804,7 @@ body.focus-mode #context-column {
 }
 
 .exam-answer {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font: inherit;
   min-height: 9rem;
-  padding: 0.45rem 0.6rem;
-  resize: vertical;
-  width: 100%;
 }
 
 .exam-line-counter {
@@ -1057,33 +922,7 @@ body.focus-mode #context-column {
 }
 
 .study-tabs {
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
   margin-bottom: var(--space-3);
-}
-
-.study-tab {
-  background: transparent;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 500;
-  min-height: 2.75rem;
-  padding: 0 var(--space-4);
-}
-
-.study-tab:hover {
-  color: var(--text);
-}
-
-.study-tab.active {
-  border-bottom-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
 }
 
 .study-source-pages {
@@ -1134,20 +973,9 @@ body.focus-mode #context-column {
 }
 
 .study-option {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  min-height: 2.75rem;
-  padding: var(--space-2) var(--space-3);
+  justify-content: flex-start;
   text-align: left;
   width: 100%;
-}
-
-.study-option:hover {
-  border-color: var(--accent);
 }
 
 .estudar-book {

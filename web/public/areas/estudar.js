@@ -8,6 +8,13 @@
 
 const MAX_TOASTS = 5;
 
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+
 /**
  * @typedef {{ message: string, hint: string | null }} ProviderError
  * @typedef {{ role: string, text: string, streaming: boolean, error: ProviderError | null }} ViewMessage
@@ -431,13 +438,16 @@ export function renderStudyTabs(container, activeTab, investigarUnlocked, docume
   container.replaceChildren();
   for (const tab of STUDY_TABS) {
     if (tab.id === "investigar" && investigarUnlocked !== true) continue;
-    const button = domElement(doc, "button", `study-tab${tab.id === activeTab ? " active" : ""}`, tab.label);
-    button.type = "button";
-    if (tab.id === activeTab) button.setAttribute("aria-current", "page");
-    button.addEventListener("click", () => {
-      if (typeof onSelect === "function") onSelect(tab.id);
+    const node = ui.button(doc, {
+      label: tab.label,
+      kind: "quiet",
+      className: `tab study-tab${tab.id === activeTab ? " active" : ""}`,
+      onClick: () => {
+        if (typeof onSelect === "function") onSelect(tab.id);
+      },
     });
-    container.append(button);
+    if (tab.id === activeTab) node.setAttribute("aria-current", "page");
+    container.append(node);
   }
 }
 
@@ -460,12 +470,14 @@ export function renderCapitulos(view, container, documentRef, onCommand) {
       const item = domElement(doc, "li", "estudar-chapter");
       const line = `Capítulo ${chapter.ord} · ${chapter.title} · pp. ${chapter.startPage}–${chapter.endPage} · ${chapter.met}/${chapter.targets} alvos`;
       item.append(domElement(doc, "span", "estudar-chapter-line", line));
-      const button = domElement(doc, "button", "area-action", "Estudar");
-      button.type = "button";
-      button.addEventListener("click", () => {
-        if (typeof onCommand === "function") onCommand(`/study ${source.sourceId} --chapter ${chapter.ord}`);
+      const node = ui.button(doc, {
+        label: "Estudar",
+        className: "area-action",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(`/study ${source.sourceId} --chapter ${chapter.ord}`);
+        },
       });
-      item.append(button);
+      item.append(node);
       list.append(item);
     }
     section.append(list);
@@ -587,12 +599,14 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
     const list = domElement(doc, "ol", "study-pinned-options");
     options.forEach((option, index) => {
       const entry = domElement(doc, "li");
-      const button = domElement(doc, "button", "study-option", `${String.fromCharCode(65 + index)}) ${option}`);
-      button.type = "button";
-      button.addEventListener("click", () => {
-        if (typeof onCommand === "function") onCommand(option);
+      const node = ui.button(doc, {
+        label: `${String.fromCharCode(65 + index)}) ${option}`,
+        className: "study-option",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(option);
+        },
       });
-      entry.append(button);
+      entry.append(node);
       list.append(entry);
     });
     panel.append(list);
@@ -681,12 +695,15 @@ export function renderFim(view, container, documentRef, onCommand) {
   for (const action of entries) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
     const primary = typeof action.label === "string" && action.label.startsWith("Próxima");
-    const button = domElement(doc, "button", `area-action${primary ? " primary" : ""}`, action.label);
-    button.type = "button";
-    button.addEventListener("click", () => {
-      if (typeof onCommand === "function") onCommand(action.command);
+    const node = ui.button(doc, {
+      label: action.label,
+      kind: primary ? "primary" : "secondary",
+      className: `area-action${primary ? " primary" : ""}`,
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(action.command);
+      },
     });
-    actions.append(button);
+    actions.append(node);
   }
   section.append(actions);
   section.append(
@@ -741,23 +758,28 @@ export function renderVideoCard(view, container, documentRef, handlers) {
   const note = `${duration === "" ? "vídeo" : `vídeo de ${duration}`} · opcional · só aparece depois da tentativa · conta como exposição, não como domínio`;
   text.append(domElement(doc, "span", "video-card-note", note));
 
-  const watch = domElement(doc, "button", "area-action primary", "Assistir");
-  watch.type = "button";
-  watch.addEventListener("click", () => {
-    openVideoEmbed(container, suggestion, doc);
-    if (handlers !== null && handlers !== undefined && typeof handlers.onWatch === "function") {
-      handlers.onWatch(suggestion.suggestionId, suggestion.embedUrl);
-    }
+  const watch = ui.button(doc, {
+    label: "Assistir",
+    kind: "primary",
+    className: "area-action primary",
+    onClick: () => {
+      openVideoEmbed(container, suggestion, doc);
+      if (handlers !== null && handlers !== undefined && typeof handlers.onWatch === "function") {
+        handlers.onWatch(suggestion.suggestionId, suggestion.embedUrl);
+      }
+    },
   });
 
-  const dismiss = domElement(doc, "button", "video-card-dismiss", "Agora não");
-  dismiss.type = "button";
-  dismiss.addEventListener("click", () => {
-    container.hidden = true;
-    container.replaceChildren();
-    if (handlers !== null && handlers !== undefined && typeof handlers.onDismiss === "function") {
-      handlers.onDismiss(suggestion.suggestionId);
-    }
+  const dismiss = ui.button(doc, {
+    label: "Agora não",
+    className: "video-card-dismiss",
+    onClick: () => {
+      container.hidden = true;
+      container.replaceChildren();
+      if (handlers !== null && handlers !== undefined && typeof handlers.onDismiss === "function") {
+        handlers.onDismiss(suggestion.suggestionId);
+      }
+    },
   });
 
   card.append(thumb, text, watch, dismiss);
@@ -819,11 +841,13 @@ export function renderSourceColumn(view, container, documentRef, options) {
 function appendActionButtons(container, actions, documentRef, onCommand) {
   for (const action of actions) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
-    const button = domElement(documentRef, "button", "area-action", action.label);
-    button.type = "button";
-    button.addEventListener("click", () => {
-      if (typeof onCommand === "function") onCommand(action.command);
+    const node = ui.button(documentRef, {
+      label: action.label,
+      className: "area-action",
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(action.command);
+      },
     });
-    container.append(button);
+    container.append(node);
   }
 }

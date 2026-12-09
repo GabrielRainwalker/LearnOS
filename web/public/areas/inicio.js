@@ -23,6 +23,7 @@ const SESSION_TOKEN =
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 const locationRef = typeof window === "undefined" ? undefined : window.location;
 const { moduleSuffix } = await import(`../module-suffix.js${MODULE_SUFFIX}`);
+const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
 const { renderKeyRow, renderModelPicker, renderRoutineSection } = await import(
   `./config.js${moduleSuffix(locationRef)}`
 );
@@ -64,10 +65,11 @@ function element(documentRef, tag, className, text) {
 }
 
 function button(documentRef, label, command, onCommand) {
-  const node = element(documentRef, "button", "area-action", label);
-  node.type = "button";
-  node.addEventListener("click", () => onCommand(command));
-  return node;
+  return ui.button(documentRef, {
+    label,
+    className: "area-action",
+    onClick: () => onCommand(command),
+  });
 }
 
 function link(documentRef, label, href, className = "area-action") {
@@ -148,7 +150,7 @@ export function render(body, documentRef = globalThis.document) {
   }
 
   body.replaceChildren();
-  body.append(element(doc, "p", "area-note", "carregando…"));
+  body.append(ui.loading(doc, { onRetry: () => void reload() }));
 
   const reload = async () => {
     const page = await loadPage(doc, token);
@@ -342,11 +344,13 @@ function paintSyncNotice(view, body, doc, onCommand) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
     actions.append(button(doc, action.label, action.command, onCommand));
   }
-  const later = element(doc, "button", "area-action", "Agora não");
-  later.type = "button";
-  later.addEventListener("click", () => {
-    if (typeof section.remove === "function") section.remove();
-    else section.hidden = true;
+  const later = ui.button(doc, {
+    label: "Agora não",
+    className: "area-action",
+    onClick: () => {
+      if (typeof section.remove === "function") section.remove();
+      else section.hidden = true;
+    },
   });
   actions.append(later);
   section.append(actions);
@@ -434,15 +438,19 @@ function paintOnboarding(view, body, doc, onCommand, options, current, state) {
   section.append(onboardingStepBody(current, doc, onCommand, options));
 
   const footer = element(doc, "div", "onboarding-footer");
-  const skip = element(doc, "button", "area-action", "Pular por enquanto");
-  skip.type = "button";
-  skip.addEventListener("click", () => {
-    state.skipped.add(current.id);
-    state.paint();
+  const skip = ui.button(doc, {
+    label: "Pular por enquanto",
+    className: "area-action",
+    onClick: () => {
+      state.skipped.add(current.id);
+      state.paint();
+    },
   });
-  const dismiss = element(doc, "button", "area-action", "Dispensar guia");
-  dismiss.type = "button";
-  dismiss.addEventListener("click", () => state.dismiss());
+  const dismiss = ui.button(doc, {
+    label: "Dispensar guia",
+    className: "area-action",
+    onClick: () => state.dismiss(),
+  });
   footer.append(skip, dismiss);
   section.append(footer);
   body.append(section);
@@ -524,18 +532,26 @@ function differentPanel(view, doc, onCommand) {
     );
   }
 
-  const custom = element(doc, "input", "inicio-custom");
-  custom.type = "number";
-  custom.setAttribute("min", "1");
-  custom.setAttribute("max", "1440");
-  custom.setAttribute("aria-label", "minutos de hoje");
-  const customButton = element(doc, "button", "area-action", "personalizado");
-  customButton.type = "button";
-  customButton.addEventListener("click", () => {
-    const minutes = Number.parseInt(String(custom.value ?? ""), 10);
-    if (Number.isInteger(minutes) && minutes > 0) onCommand(`/hoje ${minutes}min`);
+  const custom = ui.input(doc, {
+    type: "number",
+    className: "input inicio-custom",
+    min: 1,
+    max: 1440,
+    ariaLabel: "minutos de hoje",
   });
-  group.append(custom, customButton, button(doc, "Hoje não vou estudar", "/hoje off", onCommand));
+  const customButton = ui.button(doc, {
+    label: "personalizado",
+    className: "area-action",
+    onClick: () => {
+      const minutes = Number.parseInt(String(custom.value ?? ""), 10);
+      if (Number.isInteger(minutes) && minutes > 0) onCommand(`/hoje ${minutes}min`);
+    },
+  });
+  group.append(
+    ui.field(doc, { label: "Minutos de hoje", control: custom }),
+    customButton,
+    button(doc, "Hoje não vou estudar", "/hoje off", onCommand),
+  );
 
   panel.append(group);
   panel.append(element(doc, "p", "area-note", "Vale só para hoje. Amanhã volta a rotina. Pelo chat: /hoje 30min"));

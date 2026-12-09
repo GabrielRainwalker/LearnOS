@@ -28,6 +28,7 @@ const caderno = await import(`./areas/caderno.js${MODULE_SUFFIX}`);
 const inicio = await import(`./areas/inicio.js${MODULE_SUFFIX}`);
 const config = await import(`./areas/config.js${MODULE_SUFFIX}`);
 const commandPalette = await import(`./command-palette.js${MODULE_SUFFIX}`);
+const ui = await import(`./ui.js${MODULE_SUFFIX}`);
 
 /** The V3.2 menu, re-exported so a page can read it without importing the shell. */
 export const MENU = shell.MENU;
@@ -131,9 +132,11 @@ function renderMathBlocks(root) {
 function appendActions(container, actions, onCommand) {
   for (const action of actions ?? []) {
     if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      const button = element("button", "area-action", action.label);
-      button.type = "button";
-      button.addEventListener("click", () => onCommand(action.command));
+      const button = ui.button(document, {
+        label: action.label,
+        className: "area-action",
+        onClick: () => onCommand(action.command),
+      });
       container.append(button);
     }
   }
@@ -155,6 +158,97 @@ export function renderAreaView(view, body, actions, onCommand, loadMap) {
   else body.append(element("p", "area-note", "vista desconhecida."));
 
   appendActions(actions, view.actions, onCommand);
+}
+
+/** The short "o que é esta área" shown in the context column. */
+export const AREA_CONTEXT = {
+  inicio: {
+    title: "Início",
+    lines: ["O plano de hoje, a rotina e o que está mais perto de vencer."],
+  },
+  estudar: { title: "Estudar", lines: [] },
+  biblioteca: {
+    title: "Biblioteca",
+    lines: ["Seus livros e capítulos, as sínteses e o que ainda falta importar."],
+  },
+  aprofundar: {
+    title: "Aprofundar",
+    lines: ["Comparar fontes de um assunto já fluente e revisar a síntese."],
+  },
+  concursos: {
+    title: "Concursos",
+    lines: ["Edital, objetos de conhecimento, provas e simulados do concurso escolhido."],
+  },
+  idiomas: {
+    title: "Idiomas",
+    lines: ["A sessão de hoje, o vocabulário e a escuta com legenda escondida."],
+  },
+  percursos: {
+    title: "Percursos",
+    lines: ["Alvos por disciplina, percursos e o mapa de pré-requisitos."],
+  },
+  revisoes: {
+    title: "Revisões",
+    lines: ["As recuperações devidas e a rotina da semana."],
+  },
+  progresso: {
+    title: "Progresso",
+    lines: ["Evidência por capítulo, por concurso e por habilidade."],
+  },
+  caderno: {
+    title: "Caderno",
+    lines: ["Suas notas, ligadas ao alvo ou capítulo que você estuda."],
+  },
+  config: {
+    title: "Configurações",
+    lines: ["Modelo, chaves, rotina, lembretes, backups e limites de orçamento."],
+  },
+};
+
+/**
+ * The context the design shows while a target is open: the harness status (phase,
+ * visibility, hint and slots) plus the widget lines (target and chapter). Every
+ * other area gets a short explanation, so the column is never empty.
+ */
+export function contextForArea(area, state = {}) {
+  if (area === "estudar") {
+    const lines = [];
+    const status = state !== null && typeof state === "object" ? state.status : null;
+    if (typeof status === "string" && status.trim().length > 0) lines.push(status);
+    const widget = state !== null && typeof state === "object" && Array.isArray(state.widget) ? state.widget : [];
+    for (const line of widget) {
+      if (typeof line === "string" && line.trim().length > 0) lines.push(line);
+    }
+    if (lines.length === 0) {
+      lines.push("Nenhum alvo em aberto. Abra um capítulo na Biblioteca ou envie /study <alvo>.");
+    }
+    return { title: "Estudar", lines };
+  }
+  const known = AREA_CONTEXT[area];
+  if (known !== undefined) return { title: known.title, lines: known.lines.slice() };
+  return {
+    title: "Área",
+    lines: ["Esta área ainda não tem contexto próprio; o tutor mostra o estado no chat."],
+  };
+}
+
+/** Paints the context column for `area`, following the live state. */
+export function renderContextColumn(container, area, state = {}, doc = globalThis.document) {
+  if (container === null || container === undefined || typeof container.replaceChildren !== "function") {
+    return container;
+  }
+  const documentRef = doc ?? globalThis.document;
+  const context = contextForArea(area, state);
+  container.replaceChildren();
+  const card = ui.card(documentRef, { title: context.title, className: "context-area" });
+  for (const line of context.lines) {
+    const row = documentRef.createElement("p");
+    row.className = "context-area__line";
+    row.textContent = line;
+    card.append(row);
+  }
+  container.append(card);
+  return container;
 }
 
 function boot() {
@@ -216,17 +310,28 @@ function boot() {
     connection.textContent = text;
   };
 
+  const contextColumn = document.getElementById("context-column");
+  let contextHost = document.getElementById("context-area-host");
+  if (contextHost === null) {
+    contextHost = document.createElement("section");
+    contextHost.id = "context-area-host";
+    contextHost.setAttribute("aria-label", "Contexto da área");
+    contextColumn?.prepend(contextHost);
+  }
+  let currentArea = "estudar";
+
   // S-132: the header shows the current model; clicking it opens the same
   // picker as the Configuração area.
-  const modelChip = document.createElement("button");
-  modelChip.type = "button";
-  modelChip.id = "model-chip";
-  modelChip.className = "model-chip";
-  modelChip.textContent = "modelo: —";
-  modelChip.title = "escolher modelo";
-  modelChip.addEventListener("click", () => {
-    void showArea("config");
+  const modelChip = ui.button(document, {
+    label: "modelo: —",
+    kind: "quiet",
+    className: "model-chip",
+    onClick: () => {
+      void showArea("config");
+    },
   });
+  modelChip.id = "model-chip";
+  modelChip.title = "escolher modelo";
   const headerElement = document.querySelector("header");
   if (headerElement !== null) headerElement.insertBefore(modelChip, connection);
 
@@ -241,19 +346,21 @@ function boot() {
     }
   };
   let themeChoice = readThemeChoice();
-  const themeButton = document.createElement("button");
-  themeButton.type = "button";
+  const themeButton = ui.button(document, {
+    label: "",
+    kind: "quiet",
+    className: "theme-toggle",
+    onClick: () => {
+      themeChoice = shell.THEMES[(shell.THEMES.indexOf(themeChoice) + 1) % shell.THEMES.length] ?? "system";
+      shell.applyTheme(themeChoice);
+      paintThemeLabel();
+    },
+  });
   themeButton.id = "theme-toggle";
-  themeButton.className = "theme-toggle";
   themeButton.title = "escolher tema";
   const paintThemeLabel = () => {
     themeButton.textContent = `tema: ${themeLabel[themeChoice] ?? "sistema"}`;
   };
-  themeButton.addEventListener("click", () => {
-    themeChoice = shell.THEMES[(shell.THEMES.indexOf(themeChoice) + 1) % shell.THEMES.length] ?? "system";
-    shell.applyTheme(themeChoice);
-    paintThemeLabel();
-  });
   shell.applyTheme(themeChoice);
   paintThemeLabel();
   if (headerElement !== null) headerElement.append(themeButton);
@@ -347,15 +454,16 @@ function boot() {
       item.className = `toast ${toast.type}`;
       const text = document.createElement("span");
       text.textContent = toast.message;
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "toast-close";
-      close.setAttribute("aria-label", "fechar");
-      close.textContent = "×";
-      close.addEventListener("click", () => {
-        state = dismissToast(state, toast.id);
-        renderToasts();
+      const close = ui.button(document, {
+        label: "×",
+        kind: "quiet",
+        className: "toast-close",
+        onClick: () => {
+          state = dismissToast(state, toast.id);
+          renderToasts();
+        },
       });
+      close.setAttribute("aria-label", "fechar");
       item.append(text, close);
       toasts.append(item);
     }
@@ -366,6 +474,7 @@ function boot() {
     renderWidget();
     renderToasts();
     renderSources();
+    renderContextColumn(contextHost, currentArea, state, document);
   };
 
   const notifyLocally = (message, type) => {
@@ -405,10 +514,14 @@ function boot() {
   // S-115: scanning is optional. The server answers 404 while LEARNING_OS_NAPS2
   // is unset, and the button stays hidden. A click is the only action that runs
   // the scanner; the server still gates it on the harness awaiting a production.
-  const scanButton = document.createElement("button");
-  scanButton.type = "button";
-  scanButton.className = "scan";
-  scanButton.textContent = "Digitalizar";
+  const scanButton = ui.button(document, {
+    label: "Digitalizar",
+    kind: "secondary",
+    className: "scan",
+    onClick: () => {
+      void scan();
+    },
+  });
   scanButton.hidden = true;
   form.append(scanButton);
 
@@ -437,10 +550,6 @@ function boot() {
     }
   };
 
-  scanButton.addEventListener("click", () => {
-    void scan();
-  });
-
   const loadScanner = async () => {
     try {
       const response = await fetch("/api/scan", { headers: { "X-Learning-OS-Token": token } });
@@ -465,6 +574,8 @@ function boot() {
     conversation.hidden = false;
     form.hidden = conversation.classList.contains("exam-active");
     if (menu !== null) shell.renderMenu(menu, "estudar");
+    currentArea = "estudar";
+    renderContextColumn(contextHost, currentArea, state, document);
     setConnection("conectado");
   };
 
@@ -556,7 +667,9 @@ function boot() {
         },
       );
     } catch (error) {
-      areaBody.replaceChildren(element("p", "toast error", `falha ao carregar a configuração: ${String(error)}`));
+      areaBody.replaceChildren(
+        areaError(`falha ao carregar a configuração: ${String(error)}`, () => void showArea("config")),
+      );
     }
   };
 
@@ -565,9 +678,11 @@ function boot() {
     conversation.hidden = true;
     areaPanel.hidden = false;
     areaHeading.textContent = "Concursos";
-    areaBody.replaceChildren(element("p", "area-note", "carregando…"));
+    areaBody.replaceChildren(loadingFor(() => void showProvasArea(viewId, id)));
     areaActions.replaceChildren();
     if (menu !== null) shell.renderMenu(menu, "concursos");
+    currentArea = "concursos";
+    renderContextColumn(contextHost, currentArea, state, document);
     const query = typeof id === "string" && id.length > 0 ? `?id=${encodeURIComponent(id)}` : "";
     try {
       const response = await fetch(`/api/view/${encodeURIComponent(viewId)}${query}`, {
@@ -581,7 +696,9 @@ function boot() {
         figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
       });
     } catch (error) {
-      areaBody.replaceChildren(element("p", "toast error", `falha ao carregar a área: ${String(error)}`));
+      areaBody.replaceChildren(
+        areaError(`falha ao carregar a área: ${String(error)}`, () => void showProvasArea(viewId, id)),
+      );
     }
   };
 
@@ -690,6 +807,20 @@ function boot() {
     }
   };
 
+  /** The loading row every area starts with; it becomes an error with retry. */
+  const loadingFor = (retry) => ui.loading(document, { onRetry: retry });
+
+  /** A failed area keeps a retry button instead of only an error string. */
+  const areaError = (message, retry) => {
+    const again = ui.button(document, { label: "tentar de novo", kind: "primary", onClick: retry });
+    return ui.notice(document, {
+      kind: "warning",
+      title: "falha ao carregar a área",
+      text: message,
+      action: again,
+    });
+  };
+
   const showArea = async (area) => {
     if (area === "estudar") {
       showConversation();
@@ -699,9 +830,11 @@ function boot() {
     conversation.hidden = true;
     areaPanel.hidden = false;
     areaHeading.textContent = label;
-    areaBody.replaceChildren(element("p", "area-note", "carregando…"));
+    areaBody.replaceChildren(loadingFor(() => void showArea(area)));
     areaActions.replaceChildren();
     if (menu !== null) shell.renderMenu(menu, area);
+    currentArea = area;
+    renderContextColumn(contextHost, currentArea, state, document);
     if (area === "config") {
       await showConfigArea();
       return;
@@ -724,7 +857,7 @@ function boot() {
       const view = await response.json();
       renderAreaView(view, areaBody, areaActions, (command) => void send(command), loadMap);
     } catch (error) {
-      areaBody.replaceChildren(element("p", "toast error", `falha ao carregar a área: ${String(error)}`));
+      areaBody.replaceChildren(areaError(String(error), () => void showArea(area)));
     }
   };
 
