@@ -169,7 +169,7 @@
 | S-173 | Hotfix: the site does not open because static module imports carry no session token | done | — | true |
 | S-174 | A saved API key works right away, and legacy databases without `settings` stay covered by a test | done | — | true |
 | S-175 | Command list in the web: typing `/` shows the available commands | done | S-173 | true |
-| S-176 | Visual fidelity: the web looks like the approved design (components, forms, every area) | running | S-175, S-174 | false |
+| S-176 | Visual fidelity: the web looks like the approved design (components, forms, every area) | review | S-175, S-174 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
