@@ -16,6 +16,7 @@ const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSIO
 
 const shell = await import(`./shell.js${MODULE_SUFFIX}`);
 const math = await import(`./math.js${MODULE_SUFFIX}`);
+const widgetCard = await import(`./widget-card.js${MODULE_SUFFIX}`);
 const estudar = await import(`./areas/estudar.js${MODULE_SUFFIX}`);
 const biblioteca = await import(`./areas/biblioteca.js${MODULE_SUFFIX}`);
 const aprofundar = await import(`./areas/aprofundar.js${MODULE_SUFFIX}`);
@@ -60,6 +61,46 @@ export const markdownBlocks = estudar.markdownBlocks;
 export const renderMarkdown = estudar.renderMarkdown;
 export const renderMessageBody = estudar.renderMessageBody;
 export const renderMessage = estudar.renderMessage;
+
+/** The three levels a `notify` record can carry; anything else is neutral. */
+function notifyLevel(type) {
+  return type === "error" || type === "warning" ? type : "info";
+}
+
+/**
+ * S-179 — a Pi record plus the conversation copy of a `notify`. The extension
+ * UI request used to become a toast only; command results and errors now stay
+ * in the chat as a system message with their level.
+ */
+export function applyPiRecord(state, record) {
+  const next = reduce(state, record);
+  if (
+    record === null ||
+    typeof record !== "object" ||
+    record.type !== "extension_ui_request" ||
+    record.method !== "notify" ||
+    typeof record.message !== "string" ||
+    record.message.length === 0
+  ) {
+    return next;
+  }
+  const level = notifyLevel(record.notifyType);
+  return {
+    ...next,
+    // The conversation carries info and warning; only an error keeps the toast.
+    toasts: level === "error" ? next.toasts : state.toasts,
+    messages: [...next.messages, { role: "system", text: record.message, streaming: false, error: null, level }],
+  };
+}
+
+/** A view message as an article; the system notice keeps its level class. */
+export function renderMessageWithLevel(message, documentRef) {
+  const rendered = renderMessage(message, documentRef);
+  if (message !== null && typeof message === "object" && typeof message.level === "string") {
+    rendered.element.classList.add("system-notice", `level-${message.level}`);
+  }
+  return rendered;
+}
 
 // The area renderers, moved to one module per area.
 export const renderMapSvg = percursos.renderMapSvg;
@@ -466,7 +507,7 @@ function boot() {
       lastBody = null;
     }
     for (let index = renderedMessages; index < state.messages.length; index += 1) {
-      const rendered = renderMessage(state.messages[index], document);
+      const rendered = renderMessageWithLevel(state.messages[index], document);
       renderMathBlocks(rendered.body);
       conversation.append(rendered.element);
       lastElement = rendered.element;
@@ -483,14 +524,9 @@ function boot() {
     conversation.scrollTop = conversation.scrollHeight;
   };
 
+  // S-179 — the widget is a formatted card (target, phase, budget), not raw lines.
   const renderWidget = () => {
-    widget.replaceChildren();
-    for (const line of visibleWidgetLines(state)) {
-      const row = document.createElement("div");
-      row.className = "widget-line";
-      row.textContent = line;
-      widget.append(row);
-    }
+    widgetCard.renderWidgetCard(widget, { status: state.status, lines: state.widget }, document);
   };
 
   const renderToasts = () => {
@@ -524,13 +560,13 @@ function boot() {
   };
 
   const notifyLocally = (message, type) => {
-    state = reduce(state, {
+    state = applyPiRecord(state, {
       type: "extension_ui_request",
       method: "notify",
       message,
       notifyType: type,
     });
-    renderToasts();
+    render();
   };
 
   const send = async (text) => {
@@ -957,7 +993,7 @@ function boot() {
       return;
     }
     if (uiDialog.isDialogRequest(record)) dialogs.enqueue(record);
-    state = reduce(state, record);
+    state = applyPiRecord(state, record);
     render();
     void refreshExam();
   });

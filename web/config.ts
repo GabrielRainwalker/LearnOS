@@ -28,6 +28,8 @@ export interface CatalogProvider {
   keyHint: string | null;
   /** The environment variable Pi accepts for this provider, when known. */
   env: string | null;
+  /** S-179 — every catalog label that resolves to this `auth.json` id. */
+  labels?: string[];
 }
 
 export interface CatalogModel {
@@ -143,6 +145,21 @@ const PROVIDER_LABEL: Readonly<Record<string, string>> = {
   "qwen-token-plan-individual-cn": "Qwen Token Plan Individual (China)",
 };
 
+/**
+ * S-179 — catalog ids that Pi authenticates with the same `auth.json` entry.
+ * `moonshotai` is the id Pi bundles; `moonshot` is the one the learner's
+ * `models.json` declares. Both use `MOONSHOT_API_KEY`, and saving a key twice
+ * for the same credential is what produced two identical rows.
+ */
+const AUTH_PROVIDER_ALIASES: Readonly<Record<string, string>> = {
+  moonshotai: "moonshot",
+};
+
+/** The `auth.json` id for a catalog provider. */
+export function authProviderId(provider: string): string {
+  return AUTH_PROVIDER_ALIASES[provider] ?? provider;
+}
+
 /** The environment variable Pi accepts for a provider, when the id is known. */
 export function providerEnv(provider: string): string | null {
   return PROVIDER_ENV[provider] ?? null;
@@ -159,7 +176,9 @@ export function providerLabel(provider: string): string {
  * install still shows a provider row where the first key can be saved.
  */
 export function knownProviderIds(): string[] {
-  return Object.keys(PROVIDER_LABEL).sort();
+  return Object.keys(PROVIDER_LABEL)
+    .filter((provider) => authProviderId(provider) === provider)
+    .sort();
 }
 
 /** A provider row with no credential yet. */
@@ -238,13 +257,22 @@ export function mergeCatalog(rpcModels: unknown[], catalog: unknown[], userModel
   const models = new Map<string, CatalogModel>();
 
   const addProvider = (id: string, label?: string | null): void => {
-    if (providers.has(id)) return;
-    providers.set(id, {
-      id,
-      label: nonEmpty(label) ?? providerLabel(id),
+    const authId = authProviderId(id);
+    const resolvedLabel = nonEmpty(label) ?? providerLabel(id);
+    const existing = providers.get(authId);
+    if (existing !== undefined) {
+      const labels = existing.labels ?? [existing.label];
+      if (!labels.includes(resolvedLabel)) labels.push(resolvedLabel);
+      existing.labels = labels;
+      return;
+    }
+    providers.set(authId, {
+      id: authId,
+      label: resolvedLabel,
+      labels: [resolvedLabel],
       keyConfigured: false,
       keyHint: null,
-      env: providerEnv(id),
+      env: providerEnv(id) ?? providerEnv(authId),
     });
   };
 

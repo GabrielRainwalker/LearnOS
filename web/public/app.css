@@ -254,6 +254,46 @@ header h1 {
   color: var(--error);
 }
 
+/* S-179 — command results as system messages, with the notify level. */
+.message.system-notice {
+  align-self: stretch;
+  background: var(--surface-muted);
+  border-left: 0.25rem solid var(--accent);
+  max-width: 100%;
+}
+
+.message.system-notice .who {
+  color: var(--muted);
+}
+
+.message.system-notice .body p {
+  white-space: pre-wrap;
+}
+
+.message.system-notice.level-info {
+  border-left-color: var(--accent);
+}
+
+.message.system-notice.level-warning {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  border-left-color: var(--warning);
+}
+
+.message.system-notice.level-warning .who {
+  color: var(--warning);
+}
+
+.message.system-notice.level-error {
+  background: color-mix(in srgb, var(--error) 9%, var(--surface));
+  border-color: var(--error);
+  border-left-color: var(--error);
+}
+
+.message.system-notice.level-error .who {
+  color: var(--error);
+}
+
 .message-error {
   border-left: 3px solid var(--error);
   padding-left: 0.55rem;
@@ -423,6 +463,132 @@ header h1 {
   font-size: 0.82rem;
   overflow-wrap: anywhere;
   padding: 0.1rem 0;
+}
+
+/* S-179 — the same widget data as a formatted card (target, phase, budget). */
+.widget-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.widget-card-row {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.widget-card-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.widget-card-value {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* — Início (S-179) — */
+.inicio-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.inicio-today,
+.inicio-context > section,
+.inicio-poppler {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+}
+
+.inicio-today {
+  flex: 2 1 34rem;
+  min-width: 0;
+}
+
+.inicio-context {
+  display: flex;
+  flex: 1 1 20rem;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.inicio-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: var(--space-4) 0;
+  padding: 0;
+}
+
+.inicio-block {
+  align-items: center;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: var(--space-3);
+}
+
+.inicio-block-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.inicio-block-minutes {
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.inicio-block.review {
+  border-color: var(--accent);
+}
+
+.inicio-poppler {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.inicio-poppler p {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.inicio-week-grid {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: var(--space-3);
+  text-align: center;
+}
+
+.inicio-day {
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.78rem;
+  gap: 0.15rem;
+}
+
+.inicio-day.exception strong {
+  color: var(--warning);
+}
+
+.model-provider-ids {
+  color: var(--muted);
+  font-size: 0.78rem;
 }
 
 /* — Toasts — */
