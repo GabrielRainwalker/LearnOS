@@ -14,6 +14,7 @@
           "input": ["text", "image"],
           "contextWindow": 1048576,
           "maxTokens": 131072,
+          "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 0 },
           "compat": { "webSearch": true }
         }
       ]

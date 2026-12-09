@@ -58,15 +58,22 @@ export interface UsageTotals {
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 
 /**
+ * True when at least one per-million rate is known. A model without any rate
+ * is unpriced: its calls carry tokens and `costUsd: null`, never a silent zero.
+ */
+export function hasPrices(prices?: UsagePrices): boolean {
+  if (!prices) return false;
+  return [prices.input, prices.output, prices.cacheRead, prices.cacheWrite].some((rate) => rate !== undefined);
+}
+
+/**
  * Message cost when present; otherwise tokens × model prices (USD per million
- * tokens); otherwise `null`. A model with no rate at all is unpriced, not free.
+ * tokens); otherwise `null`. A model with no rate at all is unpriced, not free,
+ * so its own reported total is ignored: Pi sends `total: 0` for an unknown model.
  */
 export function costOf(usage: UsageTokens, prices?: UsagePrices): number | null {
+  if (!prices || !hasPrices(prices)) return null;
   if (usage.cost?.total !== undefined) return usage.cost.total;
-  if (!prices) return null;
-
-  const rates = [prices.input, prices.output, prices.cacheRead, prices.cacheWrite];
-  if (rates.every((rate) => rate === undefined)) return null;
 
   return (
     ((usage.input ?? 0) * (prices.input ?? 0) +

@@ -33,7 +33,7 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import { formatUsd } from "../../src/core/budget.ts";
 import type { Target } from "../../src/core/types.ts";
-import { costOf } from "../../src/core/usage.ts";
+import { costOf, hasPrices } from "../../src/core/usage.ts";
 import { mergeIntoOverlay } from "../../src/ingestion/catalog-overlay.ts";
 import type { Chapter } from "../../src/ingestion/chapters.ts";
 import {
@@ -42,7 +42,7 @@ import {
   type ChapterBlock,
   chapterTargetId,
   chapterTargets,
-  citationsValid,
+  citationProblem,
   DEFAULT_READING_ITEMS,
   DEFAULT_READING_OPTIONS,
   type GeneratedItem,
@@ -51,11 +51,12 @@ import {
   parseGeneratedItems,
   readingItemId,
   solverAgrees,
+  solverMismatchDetail,
 } from "../../src/ingestion/reading-items.ts";
 import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../src/packs/reading/index.ts";
 import type { EvidenceBlock, ReadingItemInput, SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
-import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { checkBudget, refusalNotice, unpricedModelNotice, warnUnpricedModelOnce } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
 import { completeWithLimits, resetHelperCancel } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
@@ -77,15 +78,17 @@ export interface ReadingItemsArgs {
 /** What one run kept and dropped, with one reason per dropped item. */
 export interface ReadingItemsReport {
   kept: { itemId: string; prompt: string }[];
-  discarded: { prompt: string; reason: string }[];
+  discarded: { prompt: string; reason: string; detail?: string }[];
   costUsd: number;
+  /** True when at least one call ran on a model with no price metadata. */
+  unpriced: boolean;
   modelCalls: number;
   stoppedForBudget: boolean;
 }
 
 interface Completion {
   text: string;
-  costUsd: number;
+  costUsd: number | null;
 }
 
 type Refusal = { refused: string };
@@ -200,6 +203,17 @@ export async function runReadingItems(
     return;
   }
 
+  const unpricedModel = !hasPrices(resolved.model.cost);
+  if (unpricedModel && args.maxUsd !== undefined) {
+    ctx.ui.notify(
+      `Learning_OS: ${unpricedModelNotice(resolved.model)}; --max-usd não pode ser aplicado. ` +
+        "Configure o preço do modelo em models.json e repita.",
+      "error",
+    );
+    return;
+  }
+  if (unpricedModel) warnUnpricedModelOnce(rt, ctx, resolved.model);
+
   // S-181 — a long command says what it is about to do before the first call.
   // One generation call plus one solver call per candidate item.
   const estimatedCalls = args.n + 2;
@@ -213,6 +227,7 @@ export async function runReadingItems(
     kept: [],
     discarded: [],
     costUsd: 0,
+    unpriced: unpricedModel,
     modelCalls: 0,
     stoppedForBudget: false,
   };
@@ -237,7 +252,8 @@ export async function runReadingItems(
     notifyRefusal(ctx, generated.refused, report);
     return;
   }
-  report.costUsd += generated.costUsd;
+  report.costUsd += generated.costUsd ?? 0;
+  if (generated.costUsd === null) report.unpriced = true;
   report.modelCalls += 1;
 
   const parsedItems = parseGeneratedItems(generated.text, DEFAULT_READING_OPTIONS);
@@ -258,8 +274,9 @@ export async function runReadingItems(
       break;
     }
 
-    if (!citationsValid(item, blocks, chapter)) {
-      report.discarded.push({ prompt: item.prompt, reason: "invalid_citation" });
+    const citation = citationProblem(item, blocks, chapter);
+    if (citation !== null) {
+      report.discarded.push({ prompt: item.prompt, reason: "invalid_citation", detail: citation });
       continue;
     }
     if (givesAway(item)) {
@@ -281,11 +298,16 @@ export async function runReadingItems(
       report.stoppedForBudget = true;
       break;
     }
-    report.costUsd += solved.costUsd;
+    report.costUsd += solved.costUsd ?? 0;
+    if (solved.costUsd === null) report.unpriced = true;
     report.modelCalls += 1;
 
     if (!solverAgrees(item, solved.text)) {
-      report.discarded.push({ prompt: item.prompt, reason: "solver_disagreed" });
+      report.discarded.push({
+        prompt: item.prompt,
+        reason: "solver_disagreed",
+        detail: solverMismatchDetail(item, solved.text),
+      });
       continue;
     }
 
@@ -475,7 +497,7 @@ async function completeText(
       },
       call,
     );
-    const costUsd = costOf(message.usage, model.cost) ?? 0;
+    const costUsd = costOf(message.usage, model.cost);
     rt.store.recordModelUsage({
       at: new Date().toISOString(),
       sessionId: rt.session?.harness.snapshot().sessionId ?? null,
@@ -512,11 +534,17 @@ function reportText(sourceId: string, chapter: Chapter, report: ReadingItemsRepo
 
   const lines = [
     `Learning_OS: ${report.kept.length} item(ns) mantido(s) no capítulo ${chapter.ord} de '${sourceId}' · ` +
-      `capítulo: '${chapter.title}' · custo US$ ${formatUsd(report.costUsd)}`,
+      `capítulo: '${chapter.title}' · custo ${
+        report.unpriced ? "sem preço (modelo sem preço configurado)" : `US$ ${formatUsd(report.costUsd)}`
+      }`,
     `Descartados: ${summary}`,
   ];
   for (const kept of report.kept) lines.push(`+ ${kept.itemId}: ${kept.prompt}`);
-  for (const discarded of report.discarded) lines.push(`- ${discarded.prompt} — ${discarded.reason}`);
+  for (const discarded of report.discarded) {
+    lines.push(
+      `- ${discarded.prompt} — ${discarded.reason}${discarded.detail === undefined ? "" : ` (${discarded.detail})`}`,
+    );
+  }
   if (refusal !== null) lines.push(`Learning_OS: ${refusal}`);
   if (report.stoppedForBudget) {
     lines.push("Parou no limite de orçamento; os itens já validados foram guardados.");

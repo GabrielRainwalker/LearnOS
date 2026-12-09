@@ -106,12 +106,27 @@ export function providerRows(providers) {
 }
 
 /**
+ * S-182 — whether one catalog entry carries a usable price. An absent `cost`
+ * is unknown (older payloads omit it); `null`, `priced: false` or an object
+ * with no rate is explicitly unpriced.
+ */
+function modelPriceState(model) {
+  if (model.priced === false || model.cost === null) return "unpriced";
+  if (typeof model.cost !== "object" || model.cost === null) return model.cost === undefined ? "unknown" : "unpriced";
+  const rates = [model.cost.input, model.cost.output, model.cost.cacheRead, model.cost.cacheWrite];
+  return rates.some((rate) => typeof rate === "number") ? "priced" : "unpriced";
+}
+
+/**
  * S-132 — groups catalog entries by model id. The same id offered by two
  * providers is one group with two provider choices (S-131 returns one entry
  * per provider). A group reads images when any of its entries does.
  *
+ * S-182 — `unpriced` is true when every entry names no price, so the picker
+ * can warn beside the model that the budget cannot count its spending.
+ *
  * @returns {{ id: string, label: string, image: boolean, reasoning: boolean,
- *   providers: { provider: string, label: string }[] }[]}
+ *   unpriced: boolean, providers: { provider: string, label: string }[] }[]}
  */
 export function modelGroups(models, providers = []) {
   const providerLabels = new Map();
@@ -126,9 +141,20 @@ export function modelGroups(models, providers = []) {
     if (model === null || typeof model !== "object") continue;
     if (typeof model.id !== "string" || typeof model.provider !== "string") continue;
     const label = typeof model.label === "string" && model.label.length > 0 ? model.label : model.id;
-    const group = groups.get(model.id) ?? { id: model.id, label, image: false, reasoning: false, providers: [] };
+    const group = groups.get(model.id) ?? {
+      id: model.id,
+      label,
+      image: false,
+      reasoning: false,
+      unpriced: false,
+      entries: 0,
+      unpricedEntries: 0,
+      providers: [],
+    };
     if (Array.isArray(model.input) && model.input.includes(IMAGE_INPUT)) group.image = true;
     if (model.reasoning === true) group.reasoning = true;
+    group.entries += 1;
+    if (modelPriceState(model) === "unpriced") group.unpricedEntries += 1;
     if (!group.providers.some((entry) => entry.provider === model.provider)) {
       group.providers.push({ provider: model.provider, label: providerLabels.get(model.provider) ?? model.provider });
     }
@@ -137,6 +163,9 @@ export function modelGroups(models, providers = []) {
 
   const grouped = [...groups.values()];
   for (const group of grouped) {
+    group.unpriced = group.entries > 0 && group.unpricedEntries === group.entries;
+    delete group.entries;
+    delete group.unpricedEntries;
     group.providers.sort((left, right) => left.provider.localeCompare(right.provider));
   }
   grouped.sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
@@ -225,6 +254,11 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       });
       radios.set(group.id, row.control);
       if (group.image) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
+      if (group.unpriced) {
+        const tag = domElement(documentRef, "span", "tag unpriced", "sem preço");
+        tag.title = "o orçamento não está contando o gasto deste modelo";
+        row.append(tag);
+      }
 
       if (group.providers.length > 1) {
         const select = ui.select(documentRef, { className: "model-provider" });
