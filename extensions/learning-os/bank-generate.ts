@@ -38,6 +38,7 @@ import type {
 } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { readExtractModel } from "./extract-helper.ts";
+import { completeWithLimits, resetHelperCancel } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -163,6 +164,7 @@ export async function runBankGenerate(
     return;
   }
   const args = parsed.args;
+  resetHelperCancel();
 
   const reference = resolveReference(rt, args.like);
   if (reference === null) {
@@ -203,6 +205,15 @@ export async function runBankGenerate(
   let costUsd = 0;
   let missing = 0;
   let stoppedForBudget = false;
+  let calls = 0;
+
+  // S-181 — the command says what it will do before the first paid call.
+  const estimatedCalls = args.n * 2;
+  ctx.ui.notify(
+    `Learning_OS: vou gerar ${args.n} questão(ões) no estilo de '${args.like}': ` +
+      `~${estimatedCalls} chamadas ao modelo.`,
+    "info",
+  );
 
   for (let slot = 0; slot < args.n; slot += 1) {
     if (overCap(args.maxUsd, costUsd)) {
@@ -229,7 +240,11 @@ export async function runBankGenerate(
         skillLabel: skillLabel(reference.profile, skill),
         references,
       });
-      const generated = await completeText(rt, ctx, resolved.model, prompt);
+      const generated = await completeText(rt, ctx, resolved.model, prompt, {
+        label: "gerando questões",
+        step: { n: calls + 1, of: estimatedCalls },
+      });
+      calls += 1;
       if ("refused" in generated) {
         stoppedForBudget = true;
         ctx.ui.notify(`Learning_OS: ${generated.refused} — geração interrompida.`, "error");
@@ -273,7 +288,11 @@ export async function runBankGenerate(
       }
 
       // Step 2: an independent solve, with no key in the prompt.
-      const solved = await completeText(rt, ctx, resolved.model, solvePrompt(proposal));
+      const solved = await completeText(rt, ctx, resolved.model, solvePrompt(proposal), {
+        label: "conferindo questões",
+        step: { n: calls + 1, of: estimatedCalls },
+      });
+      calls += 1;
       if ("refused" in solved) {
         stoppedForBudget = true;
         ctx.ui.notify(`Learning_OS: ${solved.refused} — geração interrompida.`, "error");
@@ -626,14 +645,20 @@ async function completeText(
   ctx: ExtensionCommandContext,
   model: Model,
   prompt: string,
+  call: { label: string; step: { n: number; of: number } },
 ): Promise<Completion | Refusal> {
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) return { refused: refusalNotice(decision) };
 
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      call,
+    );
     const costUsd = costOf(message.usage, model.cost) ?? 0;
     rt.store.recordModelUsage({
       at: new Date().toISOString(),

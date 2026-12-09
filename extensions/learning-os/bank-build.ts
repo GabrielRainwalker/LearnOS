@@ -57,6 +57,7 @@ import {
   validateQuotes,
 } from "./edital-draft.ts";
 import { readExtractModel, structureChunk, transcribePage, writeExtractModel } from "./extract-helper.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { locateFigures } from "./vision-helper.ts";
@@ -797,9 +798,14 @@ async function askSkills(
   ].join("\n\n");
 
   try {
-    const message = await ctx.modelRegistry.complete(resolved.model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      resolved.model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "propondo habilidades", step: { n: 1, of: 1 } },
+    );
     recordUsage(rt, resolved.model, message);
     const text = assistantText(message.content);
     return { skills: readSkillProposal(text) };
@@ -1042,11 +1048,16 @@ export async function proposeEditalDraft(
     const before = spentUsd(rt);
     let text: string;
     try {
-      const message = await ctx.modelRegistry.complete(resolved.model, {
-        messages: [
-          { role: "user", content: buildEditalChunkPrompt(chunk, index, chunks.length), timestamp: Date.now() },
-        ],
-      });
+      const message = await completeWithLimits(
+        ctx,
+        resolved.model,
+        {
+          messages: [
+            { role: "user", content: buildEditalChunkPrompt(chunk, index, chunks.length), timestamp: Date.now() },
+          ],
+        },
+        { label: "lendo o edital", step: { n: index + 1, of: chunks.length } },
+      );
       recordUsage(rt, resolved.model, message);
       text = assistantText(message.content);
     } catch (error) {
@@ -1368,9 +1379,14 @@ async function proposeEditalRules(
   const before = spentUsd(rt);
   let text: string;
   try {
-    const message = await ctx.modelRegistry.complete(resolved.model, {
-      messages: [{ role: "user", content: buildEditalRulesPrompt(pages), timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      resolved.model,
+      {
+        messages: [{ role: "user", content: buildEditalRulesPrompt(pages), timestamp: Date.now() }],
+      },
+      { label: "propondo regras", step: { n: 1, of: 1 } },
+    );
     recordUsage(rt, resolved.model, message);
     text = assistantText(message.content);
   } catch {

@@ -1225,6 +1225,7 @@ describe("S-161 — V3.2 in uat:auto", () => {
         assert.equal(route.access, "pi", `${key} reaches Pi`);
         assert.ok(
           route.pattern === "/api/input" ||
+            route.pattern === "/api/abort" ||
             route.pattern === "/api/scan" ||
             route.pattern === "/api/concurso/edital" ||
             route.pattern === "/api/ui-response",

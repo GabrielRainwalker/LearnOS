@@ -28,6 +28,7 @@ import { costOf } from "../../src/core/usage.ts";
 import { openDatabase } from "../../src/state/db.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Setting key (`provider/id`), in the learner `settings` table with S-80's limits. */
@@ -215,9 +216,14 @@ export async function gradeAnswer(
   let text: string;
   let costUsd = 0;
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "avaliando a resposta", step: { n: 1, of: 1 } },
+    );
     text = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     costUsd = callCost ?? 0;

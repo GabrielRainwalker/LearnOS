@@ -24,6 +24,7 @@ import {
 } from "../../src/ingestion/exam-pdf.ts";
 import { openDatabase } from "../../src/state/db.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -129,18 +130,23 @@ export async function transcribePage(
   }
 
   try {
-    const message = await ctx.modelRegistry.complete(resolved.model, {
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", data: image, mimeType: "image/png" },
-            { type: "text", text: PAGE_TRANSCRIPTION_INSTRUCTION },
-          ],
-          timestamp: Date.now(),
-        },
-      ],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      resolved.model,
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", data: image, mimeType: "image/png" },
+              { type: "text", text: PAGE_TRANSCRIPTION_INSTRUCTION },
+            ],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      { label: "transcrevendo a página", step: { n: 1, of: 1 } },
+    );
     recordUsage(rt, resolved.model, "vision", message);
     return assistantText(message.content);
   } catch (error) {
@@ -198,9 +204,14 @@ async function completeText(
   }
 
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      { label: "estruturando a questão", step: { n: 1, of: 1 } },
+    );
     recordUsage(rt, model, "other", message);
     return { text: assistantText(message.content) };
   } catch (error) {

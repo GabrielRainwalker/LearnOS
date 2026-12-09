@@ -309,6 +309,18 @@ export class PiRpc {
   }
 
   /**
+   * S-181 — sends the documented RPC `abort` (docs/rpc-commands.md) so a long
+   * extension command can be cancelled from the web. It is fire-and-forget: the
+   * call resolves when the line reaches Pi's stdin, because an older Pi may not
+   * answer this command and the browser must not hang on it. A cancelled run
+   * still reports its outcome through the ordinary event stream.
+   */
+  abort(): Promise<void> {
+    if (this.#exited) return Promise.reject(new PiProcessExitedError());
+    return this.#write(`${JSON.stringify({ type: "abort" })}\n`);
+  }
+
+  /**
    * S-131: switches the running Pi through the documented `set_model` command
    * (docs/rpc-commands.md). The caller still writes the default separately.
    */

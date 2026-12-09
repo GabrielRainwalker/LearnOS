@@ -57,6 +57,7 @@ import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../src/
 import type { EvidenceBlock, ReadingItemInput, SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
+import { completeWithLimits, resetHelperCancel } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -154,6 +155,7 @@ export async function runReadingItems(
     return;
   }
   const args = parsed.args;
+  resetHelperCancel();
 
   const source = rt.evidence.getSource(args.sourceId);
   if (source === null) {
@@ -198,6 +200,15 @@ export async function runReadingItems(
     return;
   }
 
+  // S-181 — a long command says what it is about to do before the first call.
+  // One generation call plus one solver call per candidate item.
+  const estimatedCalls = args.n + 2;
+  ctx.ui.notify(
+    `Learning_OS: vou gerar ${args.n} item(ns) do capítulo ${chapter.ord} de '${args.sourceId}': ` +
+      `~${estimatedCalls} chamadas ao modelo.`,
+    "info",
+  );
+
   const report: ReadingItemsReport = {
     kept: [],
     discarded: [],
@@ -218,7 +229,10 @@ export async function runReadingItems(
     ctx.ui.notify(`${reportText(args.sourceId, chapter, report, null)}\nNenhum item foi gravado.`, "error");
     return;
   }
-  const generated = await completeText(rt, ctx, resolved.model, generationPrompt);
+  const generated = await completeText(rt, ctx, resolved.model, generationPrompt, {
+    label: "gerando itens",
+    step: { n: 1, of: estimatedCalls },
+  });
   if ("refused" in generated) {
     notifyRefusal(ctx, generated.refused, report);
     return;
@@ -258,7 +272,10 @@ export async function runReadingItems(
       continue;
     }
 
-    const solved = await completeText(rt, ctx, resolved.model, buildReadingSolvePrompt(item, blocks));
+    const solved = await completeText(rt, ctx, resolved.model, buildReadingSolvePrompt(item, blocks), {
+      label: "conferindo itens",
+      step: { n: report.modelCalls + 1, of: estimatedCalls },
+    });
     if ("refused" in solved) {
       refusal = solved.refused;
       report.stoppedForBudget = true;
@@ -444,14 +461,20 @@ async function completeText(
   ctx: ExtensionCommandContext,
   model: Model,
   prompt: string,
+  call: { label: string; step: { n: number; of: number } },
 ): Promise<Completion | Refusal> {
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) return { refused: refusalNotice(decision) };
 
   try {
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      },
+      call,
+    );
     const costUsd = costOf(message.usage, model.cost) ?? 0;
     rt.store.recordModelUsage({
       at: new Date().toISOString(),

@@ -24,6 +24,7 @@ import { type ScanRecord, storeScan } from "../../src/state/scans.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
 import { readExtractModel } from "./extract-helper.ts";
+import { completeWithLimits } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -152,18 +153,23 @@ export async function scanAnswer(
   let transcription: string;
   try {
     const image = readFileSync(join(scansDir(rt), stored.file)).toString("base64");
-    const message = await ctx.modelRegistry.complete(model, {
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", data: image, mimeType: stored.mime },
-            { type: "text", text: VISION_INSTRUCTION },
-          ],
-          timestamp: Date.now(),
-        },
-      ],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      model,
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", data: image, mimeType: stored.mime },
+              { type: "text", text: VISION_INSTRUCTION },
+            ],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      { label: "lendo a imagem", step: { n: 1, of: 1 } },
+    );
     transcription = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     rt.store.recordModelUsage({
@@ -232,18 +238,23 @@ export async function locateFigures(
   }
 
   try {
-    const message = await ctx.modelRegistry.complete(resolved.model, {
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "image", data: image, mimeType: "image/png" },
-            { type: "text", text: `${LOCATE_FIGURES_INSTRUCTION}\nQuestão: ${questionNumber}.` },
-          ],
-          timestamp: Date.now(),
-        },
-      ],
-    });
+    const message = await completeWithLimits(
+      ctx,
+      resolved.model,
+      {
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "image", data: image, mimeType: "image/png" },
+              { type: "text", text: `${LOCATE_FIGURES_INSTRUCTION}\nQuestão: ${questionNumber}.` },
+            ],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      { label: "localizando figuras", step: { n: 1, of: 1 } },
+    );
     rt.store.recordModelUsage({
       at: new Date().toISOString(),
       sessionId: rt.session?.harness.snapshot().sessionId ?? null,
