@@ -8,8 +8,11 @@
  *
  *  - reports the label, the step and the elapsed time through `setStatus`
  *    before the call and while it runs, and clears the status at the end;
- *  - gives the call a time limit (`LEARNING_OS_HELPER_TIMEOUT_S`, 180 s by
- *    default) and turns a timeout into a refusal the command can show;
+ *  - gives the call a time limit that depends on the kind of call: a call that
+ *    reads a whole chapter (`generate`, `extract`, `synthesis`) gets 600 s, a
+ *    call that answers a short prompt (`solve`, `classify`, `rubric`,
+ *    `chapters`) gets 180 s; `LEARNING_OS_HELPER_TIMEOUT_S` overrides both, and
+ *    a timeout becomes a refusal the command can show;
  *  - aborts through an `AbortSignal` when the caller is cancelled, and ignores
  *    the result of a call that comes back after the timeout or cancellation.
  *
@@ -24,7 +27,26 @@ import { resolveDataDir } from "../../src/state/data-dir.ts";
 
 /** The environment variable that overrides the default time limit, in seconds. */
 export const HELPER_TIMEOUT_ENV = "LEARNING_OS_HELPER_TIMEOUT_S";
-/** 180 s: a helper call that has not answered by then becomes a refusal. */
+
+/** The kinds of helper call: each reads a different amount of source text. */
+export type HelperCallKind = "generate" | "extract" | "synthesis" | "solve" | "classify" | "rubric" | "chapters";
+
+/**
+ * A call that reads a whole chapter (`generate`, `extract`, `synthesis`)
+ * needs room for the whole section; a call that answers from a short prompt
+ * (`solve`, `classify`, `rubric`, `chapters`) does not.
+ */
+export const HELPER_TIMEOUTS_MS: Readonly<Record<HelperCallKind, number>> = {
+  generate: 600_000,
+  extract: 600_000,
+  synthesis: 600_000,
+  solve: 180_000,
+  classify: 180_000,
+  rubric: 180_000,
+  chapters: 180_000,
+};
+
+/** 180 s: the default for a call that answers from a short prompt. */
 export const DEFAULT_HELPER_TIMEOUT_MS = 180_000;
 /** The status key the extension already owns; the helper line replaces it. */
 export const HELPER_STATUS_KEY = "learning-os";
@@ -50,6 +72,8 @@ export interface HelperCallOptions {
   label: string;
   /** The position of this call in the run; omitted for a one-shot helper. */
   step?: HelperCallStep;
+  /** Which kind of call this is; picks the 600 s or the 180 s default. */
+  kind?: HelperCallKind;
   /** Overrides the environment/default limit for this call. */
   timeoutMs?: number;
   /** Cancels the call; `ctx.signal` is used when this is omitted. */
@@ -60,8 +84,11 @@ export interface HelperCallOptions {
 export class HelperTimeout extends Error {
   readonly code = "timed_out";
 
-  constructor(timeoutMs: number) {
-    super(`a chamada ao modelo passou de ${secondsLabel(timeoutMs)}`);
+  constructor(timeoutMs: number, kind: HelperCallKind = "solve") {
+    const raise = `aumente ${HELPER_TIMEOUT_ENV} (em segundos) para dar mais tempo`;
+    const scope =
+      kind === "generate" ? "; ou reduza o escopo: menos itens (--n menor) ou um capítulo/seção por vez" : "";
+    super(`a chamada ao modelo passou de ${secondsLabel(timeoutMs)}; ${raise}${scope}`);
     this.name = "HelperTimeout";
   }
 }
@@ -134,17 +161,24 @@ function consumeCancelFlag(): boolean {
 
 /**
  * The limit for one call: `opts.timeoutMs`, else the environment value in
- * seconds, else 180 s. An unreadable or non-positive value falls back instead of
- * disabling the limit.
+ * seconds, else the kind's default (600 s for bulk reading, 180 s otherwise).
+ * An unreadable or non-positive value falls back instead of disabling the limit.
  */
 export function helperTimeoutMs(
   env: Readonly<Record<string, string | undefined>> = process.env,
   override?: number,
+  kind: HelperCallKind = "solve",
 ): number {
   if (override !== undefined && Number.isFinite(override) && override > 0) return override;
   const configured = Number(env[HELPER_TIMEOUT_ENV]);
   if (Number.isFinite(configured) && configured > 0) return configured * 1000;
-  return DEFAULT_HELPER_TIMEOUT_MS;
+  return defaultTimeoutFor(kind);
+}
+
+/** The default limit of a kind, tolerant of a caller that is not typed. */
+function defaultTimeoutFor(kind: HelperCallKind | undefined): number {
+  if (kind === undefined) return DEFAULT_HELPER_TIMEOUT_MS;
+  return HELPER_TIMEOUTS_MS[kind] ?? DEFAULT_HELPER_TIMEOUT_MS;
 }
 
 /**
@@ -164,7 +198,7 @@ export async function completeWithLimits(
   const signal = opts.signal ?? ctx.signal;
   if (cancelled || consumeCancelFlag() || isAborted(signal)) throw new HelperCancelled();
 
-  const timeoutMs = helperTimeoutMs(process.env, opts.timeoutMs);
+  const timeoutMs = helperTimeoutMs(process.env, opts.timeoutMs, opts.kind);
   const statusText = (): string => {
     const parts = [opts.label];
     if (opts.step !== undefined) {
@@ -202,7 +236,7 @@ export async function completeWithLimits(
         // Abort only stops a provider that honours the signal; the result of a
         // call that ignores it is dropped when this promise has already lost.
         controller.abort();
-        reject(new HelperTimeout(timeoutMs));
+        reject(new HelperTimeout(timeoutMs, opts.kind));
       }, timeoutMs);
     });
     const cancelledEarly =

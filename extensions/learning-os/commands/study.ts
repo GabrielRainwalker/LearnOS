@@ -5,6 +5,7 @@ import { Harness } from "../../../src/core/controller.ts";
 import { blockingGaps } from "../../../src/core/gaps.ts";
 import { objectiveMet } from "../../../src/core/policy.ts";
 import type { Target } from "../../../src/core/types.ts";
+import { categoryCounts, categoryCountsText } from "../../../src/ingestion/reading-items.ts";
 import { type CatalogSet, loadCatalogSet } from "../../../src/packs/catalog.ts";
 import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../../src/packs/reading/index.ts";
 import { getPack } from "../../../src/packs/registry.ts";
@@ -135,8 +136,15 @@ function startChapter(
 
   const targets = chapterCatalogTargets(loadCatalogSet(rt.paths.catalogDir), sourceId, chapter.ord);
   if (targets.length === 0) {
+    // S-183 — a category is a target only with two items; say which are short.
+    const counts = categoryCounts(rt.evidence.readingItems({ sourceId, chapterOrd: chapter.ord, status: "active" }));
+    const state = categoryCountsText(counts);
+    const short = counts.some((entry) => entry.count < entry.threshold);
     ctx.ui.notify(
-      `Learning_OS: o capítulo ${chapter.ord} de '${sourceId}' ainda não tem alvos. ` +
+      `Learning_OS: o capítulo ${chapter.ord} de '${sourceId}' ainda não tem alvos.\n` +
+        (short
+          ? `${state}: faltam itens para virar alvo; rode de novo para completar.\n`
+          : `${state}: itens suficientes; rode de novo para gravar os alvos.\n`) +
         `Gere os itens com /library items ${sourceId} --chapter ${chapter.ord}.`,
       "error",
     );

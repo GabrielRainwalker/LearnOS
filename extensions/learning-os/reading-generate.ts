@@ -40,6 +40,8 @@ import {
   buildReadingItemsPrompt,
   buildReadingSolvePrompt,
   type ChapterBlock,
+  categoryCounts,
+  categoryCountsText,
   chapterTargetId,
   chapterTargets,
   citationProblem,
@@ -58,14 +60,14 @@ import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../src/
 import type { EvidenceBlock, ReadingItemInput, SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice, unpricedModelNotice, warnUnpricedModelOnce } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
-import { completeWithLimits, resetHelperCancel } from "./helper-call.ts";
+import { completeWithLimits, type HelperCallKind, resetHelperCancel } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 type Model = NonNullable<ExtensionCommandContext["model"]>;
 
 export const READING_ITEMS_USAGE =
-  "Uso: /library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1].";
+  "Uso: /library items <fonte> --chapter <n> [--n 9] [--model <provedor/modelo>] [--max-usd 1].";
 
 export interface ReadingItemsArgs {
   sourceId: string;
@@ -241,12 +243,17 @@ export async function runReadingItems(
   );
   if (overCap(args.maxUsd, report.costUsd)) {
     report.stoppedForBudget = true;
-    ctx.ui.notify(`${reportText(args.sourceId, chapter, report, null)}\nNenhum item foi gravado.`, "error");
+    ctx.ui.notify(
+      `${reportText(args.sourceId, chapter, report, null, categoryState(rt, args.sourceId, chapter.ord))}\n` +
+        "Nenhum item foi gravado.",
+      "error",
+    );
     return;
   }
   const generated = await completeText(rt, ctx, resolved.model, generationPrompt, {
     label: "gerando itens",
     step: { n: 1, of: estimatedCalls },
+    kind: "generate",
   });
   if ("refused" in generated) {
     notifyRefusal(ctx, generated.refused, report);
@@ -292,6 +299,7 @@ export async function runReadingItems(
     const solved = await completeText(rt, ctx, resolved.model, buildReadingSolvePrompt(item, blocks), {
       label: "conferindo itens",
       step: { n: report.modelCalls + 1, of: estimatedCalls },
+      kind: "solve",
     });
     if ("refused" in solved) {
       refusal = solved.refused;
@@ -323,7 +331,11 @@ export async function runReadingItems(
   }
 
   if (accepted.length === 0) {
-    ctx.ui.notify(`${reportText(args.sourceId, chapter, report, refusal)}\nNenhum item foi gravado.`, "error");
+    ctx.ui.notify(
+      `${reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord))}\n` +
+        "Nenhum item foi gravado.",
+      "error",
+    );
     return;
   }
 
@@ -357,14 +369,17 @@ export async function runReadingItems(
     writeChapterOverlay(rt, args.sourceId, source.title ?? args.sourceId, chapter, chapterItems);
   } catch (error) {
     ctx.ui.notify(
-      `${reportText(args.sourceId, chapter, report, refusal)}\n` +
+      `${reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord))}\n` +
         `Os itens foram gravados, mas o overlay de alvos não (${messageOf(error)}).`,
       "error",
     );
     return;
   }
 
-  ctx.ui.notify(reportText(args.sourceId, chapter, report, refusal), "info");
+  ctx.ui.notify(
+    reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord)),
+    "info",
+  );
 }
 
 function resolveReadingModel(ctx: ExtensionCommandContext, requested: string | undefined): { model: Model } | null {
@@ -411,6 +426,19 @@ function activeChapterItems(store: SqliteEvidenceStore, sourceId: string, chapte
     key: item.key,
     citations: item.citations,
   }));
+}
+
+/**
+ * S-183 — the chapter's active items per category, against the two-item
+ * threshold. One item per category still leaves the chapter without targets,
+ * so the report says which categories are short instead of staying silent.
+ */
+function categoryState(rt: LearningOsRuntime, sourceId: string, chapterOrd: number): string {
+  const counts = categoryCounts(activeChapterItems(rt.evidence, sourceId, chapterOrd));
+  const line = categoryCountsText(counts);
+  return counts.some((entry) => entry.count < entry.threshold)
+    ? `${line}: faltam itens para virar alvo; rode de novo para completar`
+    : `${line}: cada categoria já virou alvo`;
 }
 
 /**
@@ -483,7 +511,7 @@ async function completeText(
   ctx: ExtensionCommandContext,
   model: Model,
   prompt: string,
-  call: { label: string; step: { n: number; of: number } },
+  call: { label: string; step: { n: number; of: number }; kind: HelperCallKind },
 ): Promise<Completion | Refusal> {
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) return { refused: refusalNotice(decision) };
@@ -525,7 +553,13 @@ function notifyRefusal(ctx: ExtensionCommandContext, refusal: string, report: Re
   ctx.ui.notify(`Learning_OS: ${refusal} — geração interrompida.`, "error");
 }
 
-function reportText(sourceId: string, chapter: Chapter, report: ReadingItemsReport, refusal: string | null): string {
+function reportText(
+  sourceId: string,
+  chapter: Chapter,
+  report: ReadingItemsReport,
+  refusal: string | null,
+  categoryLine: string,
+): string {
   const reasons = new Map<string, number>();
   for (const discarded of report.discarded) {
     reasons.set(discarded.reason, (reasons.get(discarded.reason) ?? 0) + 1);
@@ -549,6 +583,7 @@ function reportText(sourceId: string, chapter: Chapter, report: ReadingItemsRepo
   if (report.stoppedForBudget) {
     lines.push("Parou no limite de orçamento; os itens já validados foram guardados.");
   }
+  lines.push(categoryLine);
   return lines.join("\n");
 }
 
