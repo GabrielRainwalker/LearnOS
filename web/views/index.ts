@@ -90,10 +90,12 @@ import {
   type ConfigBudgetView,
   type ConfigProfilesView,
   type ConfigRoutineView,
+  type ConfigSyncView,
   configBackupsView,
   configBudgetView,
   configProfilesView,
   configRoutineView,
+  configSyncView,
 } from "./config.ts";
 import {
   type EstudarCapitulosView,
@@ -180,6 +182,8 @@ export type {
   ConfigRoutineExceptionLine,
   ConfigRoutineView,
   ConfigSubView,
+  ConfigSyncStatus,
+  ConfigSyncView,
 } from "./config.ts";
 export type {
   EstudarCapitulosView,
@@ -206,6 +210,7 @@ export type {
 export { EscutaUnavailableError } from "./idiomas.ts";
 export type {
   InicioConcursoLine,
+  InicioPopplerNotice,
   InicioResumeLine,
   InicioRoutineLine,
   InicioView,
@@ -284,7 +289,13 @@ export function isInicioView(value: string): value is InicioViewArea {
  * S-148 — the Configurações sub-views. The page sends every edit as an existing
  * command; these payloads are read-only.
  */
-export const CONFIG_VIEWS = ["config.rotina", "config.backups", "config.perfis", "config.orcamento"] as const;
+export const CONFIG_VIEWS = [
+  "config.rotina",
+  "config.backups",
+  "config.perfis",
+  "config.orcamento",
+  "config.sync",
+] as const;
 
 export type ConfigViewArea = (typeof CONFIG_VIEWS)[number];
 
@@ -556,6 +567,7 @@ export type View =
   | ConfigBackupsView
   | ConfigProfilesView
   | ConfigBudgetView
+  | ConfigSyncView
   | ProgressoBook[]
   | ProgressoConcurso[]
   | IdiomasView
@@ -792,6 +804,8 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
         return configProfilesView(paths);
       case "config.orcamento":
         return configBudgetView(databases.learner);
+      case "config.sync":
+        return configSyncView(databases.learner, paths);
       case "idiomas":
         return idiomasView(
           databases.learner,

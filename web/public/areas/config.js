@@ -59,6 +59,53 @@ const WEEK_DAYS = [
 const THEME_KEY = "learning-os.theme";
 
 /**
+ * S-179 — catalog ids that share one `auth.json` entry. `moonshotai` is the id
+ * Pi bundles and `moonshot` is the one `models.json` declares; both use the
+ * same key, so the page paints one row with both labels.
+ */
+export const AUTH_PROVIDER_ALIASES = { moonshotai: "moonshot" };
+
+export function authProviderId(provider) {
+  return AUTH_PROVIDER_ALIASES[provider] ?? provider;
+}
+
+/** One row per `auth.json` id, keeping every catalog label and the first hint. */
+export function providerRows(providers) {
+  const rows = new Map();
+  for (const provider of Array.isArray(providers) ? providers : []) {
+    if (provider === null || typeof provider !== "object" || typeof provider.id !== "string") continue;
+    const id = authProviderId(provider.id);
+    const label = typeof provider.label === "string" && provider.label.length > 0 ? provider.label : provider.id;
+    const existing = rows.get(id);
+    if (existing === undefined) {
+      const labels = Array.isArray(provider.labels)
+        ? provider.labels.filter((entry) => typeof entry === "string" && entry.length > 0)
+        : [];
+      if (!labels.includes(label)) labels.push(label);
+      rows.set(id, {
+        ...provider,
+        id,
+        label: labels[0] ?? label,
+        labels,
+        keyConfigured: provider.keyConfigured === true,
+        keyHint: typeof provider.keyHint === "string" ? provider.keyHint : null,
+        env: typeof provider.env === "string" ? provider.env : null,
+      });
+      continue;
+    }
+    for (const entry of [label, ...(Array.isArray(provider.labels) ? provider.labels : [])]) {
+      if (typeof entry === "string" && entry.length > 0 && !existing.labels.includes(entry)) {
+        existing.labels.push(entry);
+      }
+    }
+    existing.keyConfigured = existing.keyConfigured || provider.keyConfigured === true;
+    if (existing.keyHint === null && typeof provider.keyHint === "string") existing.keyHint = provider.keyHint;
+    if (existing.env === null && typeof provider.env === "string") existing.env = provider.env;
+  }
+  return [...rows.values()].sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/**
  * S-132 — groups catalog entries by model id. The same id offered by two
  * providers is one group with two provider choices (S-131 returns one entry
  * per provider). A group reads images when any of its entries does.
@@ -194,6 +241,15 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       } else {
         row.append(domElement(documentRef, "span", "model-provider-name", group.providers[0]?.provider ?? "—"));
       }
+      // S-179 — the provider id stays visible next to every model, Kimi K3 included.
+      row.append(
+        domElement(
+          documentRef,
+          "span",
+          "model-provider-ids",
+          group.providers.map((entry) => entry.provider).join(" · "),
+        ),
+      );
       list.append(row);
     }
     if (visible.length === 0) list.append(domElement(documentRef, "p", "area-note", "nenhum modelo encontrado."));
@@ -262,8 +318,16 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
       : { id: "", label: "", keyConfigured: false, keyHint: null, env: null };
   const element = domElement(documentRef, "div", "key-row");
   const head = domElement(documentRef, "div", "key-head");
+  const labels =
+    Array.isArray(current.labels) && current.labels.length > 0
+      ? current.labels.filter((entry) => typeof entry === "string" && entry.length > 0)
+      : [];
   const label =
-    typeof current.label === "string" && current.label.length > 0 ? current.label : String(current.id ?? "");
+    labels.length > 0
+      ? labels.join(" · ")
+      : typeof current.label === "string" && current.label.length > 0
+        ? current.label
+        : String(current.id ?? "");
   head.append(domElement(documentRef, "span", "key-provider", label));
   const status = domElement(documentRef, "span", "key-status", keyStatus(current));
   head.append(status);
@@ -1057,7 +1121,7 @@ async function sendCommand(documentRef, token, command) {
 export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.replaceChildren();
   const data = config !== null && typeof config === "object" ? config : {};
-  const providerList = Array.isArray(data.providers) ? data.providers : [];
+  const providerList = providerRows(Array.isArray(data.providers) ? data.providers : []);
   const featureList = Array.isArray(data.features) ? data.features : [];
   const live = liveContext(documentRef);
   const onCommand =

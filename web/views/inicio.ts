@@ -26,6 +26,7 @@ import {
 } from "../../src/core/today.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey } from "../../src/core/usage.ts";
+import { popplerStatus } from "../../src/ingestion/poppler.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
 import { readClock } from "../../src/state/change-clock.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
@@ -103,6 +104,12 @@ export interface InicioSyncNotice {
   actions: ViewAction[];
 }
 
+/** S-179 — the PDF reader is a host prerequisite; Início explains how to install it. */
+export interface InicioPopplerNotice {
+  missing: string[];
+  message: string;
+}
+
 export interface InicioView {
   area: "inicio";
   date: string;
@@ -123,6 +130,8 @@ export interface InicioView {
   onboarding?: InicioOnboarding;
   /** S-165 — present only when the other computer has a newer bundle. */
   sync?: InicioSyncNotice;
+  /** S-179 — present only when pdftotext or pdftoppm is missing. */
+  poppler?: InicioPopplerNotice;
   actions: ViewAction[];
 }
 
@@ -235,6 +244,8 @@ export function inicioView(
   );
 
   const sources = sourceState(evidence);
+  // S-179: the same resolver `importPdf` uses, checked without running a tool.
+  const poppler = popplerStatus(env);
   // S-165: the notice is derived from the saved folder and the newest manifest;
   // the page never sees a bundle that the start check did not also see.
   const sync = syncNoticeFor(learner, evidence, env);
@@ -277,6 +288,7 @@ export function inicioView(
         }
       : {}),
     ...(sync === null ? {} : { sync }),
+    ...(poppler.available ? {} : { poppler: { missing: poppler.missing, message: poppler.message } }),
     actions: [
       { label: "revisões", command: "/progress" },
       { label: "rotina", command: "/routine" },

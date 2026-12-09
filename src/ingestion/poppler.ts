@@ -7,8 +7,8 @@
  * changes); otherwise the tool is looked up on PATH.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, renameSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { accessSync, constants, existsSync, readdirSync, renameSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import { type OutlineEntry, parseOutlineXml } from "./chapters.ts";
 import type { Box } from "./figure-box.ts";
 import { splitPages } from "./pdf-text.ts";
@@ -38,15 +38,115 @@ export class PopplerMissingError extends Error {
  * the bare tool name on PATH. Refuses early when the configured directory does
  * not contain the executable.
  */
-export function popplerTool(tool: PopplerTool): string {
-  const configured = process.env[POPPLER_DIR_ENV]?.trim();
+export function popplerTool(
+  tool: PopplerTool,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const configured = env[POPPLER_DIR_ENV]?.trim();
   if (!configured) return tool;
-  const executable = process.platform === "win32" ? `${tool}.exe` : tool;
+  const executable = platform === "win32" ? `${tool}.exe` : tool;
   const candidate = join(configured, executable);
   if (!existsSync(candidate)) {
     throw new PopplerMissingError(tool, `${candidate} não existe`);
   }
   return candidate;
+}
+
+/** The two tools the first screen and `importPdf` need before any PDF is read. */
+export type PopplerStartupTool = "pdftotext" | "pdftoppm";
+
+export interface PopplerStatus {
+  available: boolean;
+  missing: PopplerStartupTool[];
+  tools: { pdftotext: string | null; pdftoppm: string | null };
+  /** `LEARNING_OS_POPPLER_DIR` when set, otherwise null. */
+  dir: string | null;
+  /** Install steps for the learner's OS; empty when both tools were found. */
+  message: string;
+}
+
+/**
+ * S-179 — reports whether `pdftotext` and `pdftoppm` resolve with the same rule
+ * `importPdf` uses: `LEARNING_OS_POPPLER_DIR` first, then `PATH`. It never
+ * throws and never runs a tool, so Início can show install steps on startup.
+ */
+export function popplerStatus(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): PopplerStatus {
+  const dir = env[POPPLER_DIR_ENV]?.trim() || null;
+  const pdftotext = resolveStartupTool("pdftotext", env, platform);
+  const pdftoppm = resolveStartupTool("pdftoppm", env, platform);
+  const missing: PopplerStartupTool[] = [];
+  if (pdftotext === null) missing.push("pdftotext");
+  if (pdftoppm === null) missing.push("pdftoppm");
+
+  return {
+    available: missing.length === 0,
+    missing,
+    tools: { pdftotext, pdftoppm },
+    dir,
+    message: missing.length === 0 ? "" : popplerInstallHint(platform, missing),
+  };
+}
+
+function resolveStartupTool(
+  tool: PopplerStartupTool,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): string | null {
+  if (env[POPPLER_DIR_ENV]?.trim()) {
+    // Exactly the rule `pdfToText`/`pdfFirstPageToPng` use: the configured
+    // folder is authoritative and `popplerTool` refuses a missing executable.
+    try {
+      return popplerTool(tool, env, platform);
+    } catch {
+      return null;
+    }
+  }
+
+  const executable = platform === "win32" ? `${tool}.exe` : tool;
+  for (const directory of (env["PATH"] ?? "").split(delimiter)) {
+    if (directory.length === 0) continue;
+    const candidate = join(directory, executable);
+    if (isExecutable(candidate, platform)) return candidate;
+  }
+  return null;
+}
+
+function isExecutable(path: string, platform: NodeJS.Platform): boolean {
+  if (!existsSync(path)) return false;
+  if (platform === "win32") return true;
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The install path the design shows: no automatic download on any OS. */
+function popplerInstallHint(platform: NodeJS.Platform, missing: readonly PopplerStartupTool[]): string {
+  const tools = missing.join(" e ");
+  if (platform === "win32") {
+    return (
+      `Poppler não encontrado (${tools}). Baixe a versão mais recente do Poppler para Windows, ` +
+      "extraia o zip e defina LEARNING_OS_POPPLER_DIR apontando para a pasta Library\\bin. " +
+      "O Learning_OS não baixa nem instala nada sozinho."
+    );
+  }
+  if (platform === "darwin") {
+    return (
+      `Poppler não encontrado (${tools}). Instale com "brew install poppler" ou defina ` +
+      "LEARNING_OS_POPPLER_DIR apontando para a pasta que contém os executáveis."
+    );
+  }
+  return (
+    `Poppler não encontrado (${tools}). Instale poppler-utils com o gerenciador de pacotes ` +
+    'da sua distribuição (por exemplo, "sudo apt install poppler-utils") ou defina ' +
+    "LEARNING_OS_POPPLER_DIR apontando para a pasta que contém os executáveis."
+  );
 }
 
 /** Runs `pdftotext -layout -enc UTF-8 <pdf> -` and returns its stdout. */

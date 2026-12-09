@@ -291,6 +291,8 @@ export function renderInicio(view, body, onCommand, documentRef = globalThis.doc
   const paint = () => {
     body.replaceChildren();
     paintHeader(view, body, doc);
+    // S-179 — a missing PDF reader is a startup warning, not a hidden error.
+    paintPopplerWarning(view, body, doc);
     // S-165 — the synced-folder notice comes before the plan and the guide.
     paintSyncNotice(view, body, doc, command);
     if (guideVisible()) {
@@ -328,6 +330,19 @@ function paintHeader(view, body, doc) {
 }
 
 /**
+ * S-179 — "Leitor de PDF (Poppler)" with the install steps for the learner's
+ * OS. The view only carries the notice when `pdftotext` or `pdftoppm` is missing.
+ */
+function paintPopplerWarning(view, body, doc) {
+  const notice = view.poppler;
+  if (notice === null || typeof notice !== "object" || typeof notice.message !== "string") return;
+  const section = element(doc, "section", "inicio-poppler");
+  section.append(element(doc, "h3", undefined, "Leitor de PDF (Poppler)"));
+  section.append(element(doc, "p", "area-note", notice.message));
+  body.append(section);
+}
+
+/**
  * S-165 — "Há progresso mais novo do <aparelho>". "Trazer" sends the command
  * the learner chose; "Agora não" only dismisses this render, never a state.
  */
@@ -358,6 +373,8 @@ function paintSyncNotice(view, body, doc, onCommand) {
 }
 
 function paintPlan(view, body, doc, onCommand) {
+  const layout = element(doc, "div", "inicio-layout");
+
   const today = element(doc, "section", "inicio-today");
   today.append(
     element(
@@ -367,7 +384,6 @@ function paintPlan(view, body, doc, onCommand) {
       view.plan?.length > 0 ? `Hoje · ${formatMinutes(view.plannedMinutes)} planejados` : "Hoje · nada planejado",
     ),
   );
-  today.append(differentPanel(view, doc, onCommand));
 
   if (view.plan?.length > 0) {
     const list = element(doc, "ol", "inicio-plan");
@@ -384,15 +400,20 @@ function paintPlan(view, body, doc, onCommand) {
     const first = view.plan.find((block) => block.kind === "review") ?? view.plan[0];
     today.append(button(doc, "Começar pela revisão", first.command, onCommand));
   }
-  body.append(today);
+  layout.append(today);
 
+  // S-179 — the design's context column: time for today, concurso, where the
+  // learner stopped and the week. Each is its own card.
+  const context = element(doc, "div", "inicio-context");
+  context.append(differentPanel(view, doc, onCommand));
   const concurso = concursoSection(view.concurso, doc, onCommand);
-  if (concurso !== null) body.append(concurso);
-
+  if (concurso !== null) context.append(concurso);
   const resume = resumeSection(view.resume, doc, onCommand);
-  if (resume !== null) body.append(resume);
+  if (resume !== null) context.append(resume);
+  context.append(weekSection(view.week, doc));
+  layout.append(context);
 
-  body.append(weekSection(view.week, doc));
+  body.append(layout);
 }
 
 function paintActions(view, body, doc, onCommand) {
@@ -433,8 +454,21 @@ function paintOnboarding(view, body, doc, onCommand, options, current, state) {
     }
     list.append(item);
   });
+  // S-179 — the guide names the PDF reader before the first import can need it.
+  if (view.poppler !== null && typeof view.poppler === "object" && typeof view.poppler.message === "string") {
+    const popplerStep = element(doc, "li", "onboarding-step poppler");
+    popplerStep.append(
+      element(doc, "span", "onboarding-step-number", "!"),
+      element(doc, "span", "onboarding-step-label", "Leitor de PDF (Poppler)"),
+      element(doc, "span", "onboarding-step-state", "falta instalar"),
+    );
+    list.append(popplerStep);
+  }
   section.append(list);
   section.append(element(doc, "p", "area-note", meta.note));
+  if (view.poppler !== null && typeof view.poppler === "object" && typeof view.poppler.message === "string") {
+    section.append(element(doc, "p", "area-note onboarding-poppler", view.poppler.message));
+  }
   section.append(onboardingStepBody(current, doc, onCommand, options));
 
   const footer = element(doc, "div", "onboarding-footer");
