@@ -11,6 +11,30 @@
 const KEYED_LINE = /^([A-Z]{2,})\s+(.*)$/;
 const BUDGET_LINE = /^or[çc]amento:\s*(.*)$/i;
 const PHASE_VALUE = /(?:^|[·\s])fase=([^\s·]+)/i;
+const VISIBILITY_VALUE = /(?:^|[·\s])fonte=([^\s·]+)/i;
+const SLOTS_VALUE = /(?:^|[·\s])slots=(\d+)\/(\d+)/i;
+
+/** The phase in the learner's words; engine phases never reach the plain card. */
+const NEXT_STEP = {
+  Target: "ler o material",
+  Input: "responder a pergunta",
+  ClosedAttempt: "responder a pergunta",
+  Diagnose: "responder a pergunta",
+  Intervene: "responder a pergunta",
+  Vary: "tentar outra versão da pergunta",
+  ModelSelect: "tentar outra versão da pergunta",
+  Gate: "seguir para o próximo",
+  Schedule: "revisar mais tarde",
+  Advance: "seguir para o próximo alvo",
+  Prerequisite: "estudar o pré-requisito",
+};
+
+/** `NOW   original: …` and varied items carry engine prefixes; the statement wins. */
+const ITEM_KIND = /^(?:original|isomorph|selection)\s*:/i;
+
+function plainNextStep(phase) {
+  return NEXT_STEP[phase] ?? "responder a pergunta";
+}
 
 /**
  * Reads `{ status, lines }` into the fields the card shows. A line without a
@@ -27,6 +51,8 @@ export function parseWidgetPanel(state) {
   const panel = {
     target: null,
     phase: phaseOf(status) ?? phaseOf(lines.join(" · ")),
+    visibility: visibilityOf(status) ?? visibilityOf(lines.join(" · ")),
+    slots: slotsOf(status) ?? slotsOf(lines.join(" · ")),
     budget: null,
     gap: null,
     next: null,
@@ -63,6 +89,46 @@ function phaseOf(text) {
   return match?.[1] ?? null;
 }
 
+function visibilityOf(text) {
+  const match = VISIBILITY_VALUE.exec(text);
+  return match?.[1] ?? null;
+}
+
+function slotsOf(text) {
+  const match = SLOTS_VALUE.exec(text);
+  if (match === null) return null;
+  const filled = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isSafeInteger(filled) || !Number.isSafeInteger(total) || total <= 0) return null;
+  return { filled, total };
+}
+
+/**
+ * S-191 — the same state in plain words. The engine's vocabulary (phase names,
+ * allowed actions, `hidden`) stays out of this shape; only the statement, the
+ * visibility, the open slots, the next step and the budget reach the learner.
+ */
+export function plainPanel(state) {
+  const panel = parseWidgetPanel(state);
+  const studying = typeof panel.target === "string" && panel.target.trim().length > 0 ? panel.target.trim() : null;
+  const statement = studying === null ? null : studying.replace(ITEM_KIND, "").trim();
+
+  const facts = [];
+  if (panel.visibility === "hidden") facts.push("fonte fechada");
+  else if (panel.visibility === "visible") facts.push("fonte aberta");
+  if (panel.slots !== null) facts.push(`${panel.slots.filled} de ${panel.slots.total} vagas`);
+
+  const lines = [];
+  if (statement !== null && statement.length > 0) {
+    lines.push(`Estudando: ${[statement, ...facts].join(" · ")}`);
+  } else {
+    lines.push("Nenhum alvo em aberto. Abra um capítulo na Biblioteca ou envie /study <alvo>.");
+  }
+  lines.push(`Próximo passo: ${plainNextStep(panel.phase)}`);
+  if (panel.budget !== null) lines.push(`Orçamento: ${panel.budget}`);
+  return { lines };
+}
+
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
   if (className) node.className = className;
@@ -81,10 +147,21 @@ function row(documentRef, label, value) {
 }
 
 /** Paints the card in `container` and returns it; an empty panel never throws. */
-export function renderWidgetCard(container, state, documentRef = globalThis.document) {
+export function renderWidgetCard(container, state, documentRef = globalThis.document, options = {}) {
   const doc = documentRef ?? globalThis.document;
   const panel = parseWidgetPanel(state);
   container.replaceChildren();
+
+  // S-191 — the session card is plain by default; the parsed engine rows only
+  // appear when "detalhes técnicos" is open.
+  if (options.technical === false) {
+    const plain = plainPanel(state);
+    const card = element(doc, "div", "widget-card widget-card--plain");
+    card.setAttribute("aria-label", "Estado do estudo");
+    for (const line of plain.lines) card.append(element(doc, "p", "widget-card-plain-line", line));
+    container.append(card);
+    return card;
+  }
 
   const card = element(doc, "div", "widget-card");
   card.setAttribute("aria-label", "Estado do estudo");

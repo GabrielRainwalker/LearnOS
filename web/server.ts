@@ -37,6 +37,9 @@
  *                              and the known optional feature toggles;
  * - GET  /vendor/katex/*     -> S-143 read-only KaTeX assets from the installed
  *                              package (`node_modules/katex/dist`), fonts included;
+ * - GET  /fonts.css          -> S-191 the self-hosted font stylesheet, with each
+ *                              `url()` carrying the session token;
+ * - GET  /fonts/*.woff2      -> S-191 read-only font files from `web/public/fonts/`;
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * `POST /api/input` and `POST /api/scan` reach Pi; the `config` routes only edit
@@ -141,6 +144,18 @@ const KATEX_TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * S-191 — the approved design's fonts are self-hosted, so the stylesheet and the
+ * font files need the same treatment as KaTeX: a font request is a subresource
+ * and never carries the page token, so the stylesheet is served with `?t=` on
+ * every `url()` and the files are read only from `web/public/fonts/`.
+ */
+const FONTS_STYLESHEET = "/fonts.css";
+const FONTS_PREFIX = "/fonts/";
+const FONT_TYPES: Readonly<Record<string, string>> = {
+  ".woff2": "font/woff2",
+};
+
+/**
  * S-116 — the route table the UAT audit enumerates.
  *
  * Every route the server answers is listed here exactly once. A `read` route
@@ -204,6 +219,9 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   // S-143: the canonical asset of the KaTeX prefix route (see `KATEX_PREFIX`);
   // the handler serves the whole `dist` tree, fonts included.
   { method: "GET", pattern: "/vendor/katex/katex.min.css", access: "read", closure: "none" },
+  // S-191: the font stylesheet is rewritten per request so its `url()`s carry
+  // the token; the font files themselves are covered by the static fallback.
+  { method: "GET", pattern: "/fonts.css", access: "read", closure: "none" },
   { method: "GET", pattern: "/*", access: "read", closure: "none" },
 ];
 
@@ -473,6 +491,58 @@ async function serveKatex(res: ServerResponse, pathname: string, token: string):
     return;
   }
 
+  await sendFile(res, file, contentType);
+}
+
+/**
+ * S-191 — the font stylesheet with every relative `url()` carrying the session
+ * token, since the browser fetches the fonts itself and a subresource request
+ * has no token of its own. The file on disk is untouched.
+ */
+async function serveFontsStylesheet(res: ServerResponse, publicDir: string, token: string): Promise<void> {
+  let css: string;
+  try {
+    css = await readFile(join(publicDir, FONTS_STYLESHEET.slice(1)), "utf8");
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const encoded = encodeURIComponent(token);
+  const withToken = css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (whole: string, quote: string, url: string) => {
+    if (/^(?:data:|https?:|\/\/)/i.test(url)) return whole;
+    const separator = url.includes("?") ? "&" : "?";
+    return `url(${quote}${url}${separator}t=${encoded}${quote})`;
+  });
+  sendContent(res, withToken, "text/css; charset=utf-8");
+}
+
+/**
+ * S-191 — only the woff2 files inside `web/public/fonts/`, read-only. The
+ * whitelist and the folder check keep the route from becoming a file browser.
+ */
+async function serveFont(res: ServerResponse, publicDir: string, pathname: string): Promise<void> {
+  const root = resolve(publicDir, "fonts");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.slice(FONTS_PREFIX.length));
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  if (decoded.length === 0 || decoded.includes("\0") || decoded.includes("\\") || decoded.includes("/")) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const file = resolve(root, decoded);
+  if (file !== root && !file.startsWith(root + sep)) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const contentType = FONT_TYPES[extname(file).toLowerCase()];
+  if (contentType === undefined) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
   await sendFile(res, file, contentType);
 }
 
@@ -1694,6 +1764,16 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "GET" && url.pathname.startsWith(KATEX_PREFIX)) {
         await serveKatex(res, url.pathname, token);
+        return;
+      }
+      // S-191 — the stylesheet is rewritten per request; the files themselves
+      // answer only from `web/public/fonts/`, so a tokenised URL is enough.
+      if (req.method === "GET" && url.pathname === FONTS_STYLESHEET) {
+        await serveFontsStylesheet(res, publicDir, token);
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith(FONTS_PREFIX)) {
+        await serveFont(res, publicDir, url.pathname);
         return;
       }
       if (req.method === "GET") {

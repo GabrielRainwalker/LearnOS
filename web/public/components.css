@@ -12,16 +12,16 @@
 .area-action {
   align-items: center;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-base);
   font-weight: 500;
   gap: var(--space-1);
   justify-content: center;
-  min-height: 2.75rem;
-  padding: 0.4rem 0.85rem;
+  min-height: 44px;
+  padding: 0 var(--space-4);
   text-decoration: none;
   transition:
     background 120ms ease,
@@ -85,13 +85,13 @@
 
 .field__label {
   color: var(--text);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .field__hint {
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   margin: 0;
 }
 
@@ -108,9 +108,9 @@ textarea {
   border-radius: var(--radius-sm);
   color: var(--text);
   font: inherit;
-  font-size: 0.9rem;
-  min-height: 2.75rem;
-  padding: 0.45rem 0.65rem;
+  font-size: var(--text-md);
+  min-height: 44px;
+  padding: 0 var(--space-3);
   width: 100%;
 }
 
@@ -139,7 +139,7 @@ textarea:focus {
   cursor: pointer;
   display: flex;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: 44px;
   padding: var(--space-1) 0;
 }
 
@@ -158,12 +158,12 @@ textarea:focus {
 }
 
 .switch__label {
-  font-size: 0.9rem;
+  font-size: var(--text-md);
 }
 
 .switch__description {
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
 }
 
 /* — Radio cards — */
@@ -176,7 +176,7 @@ textarea:focus {
   cursor: pointer;
   display: flex;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: 44px;
   padding: var(--space-2) var(--space-3);
 }
 
@@ -205,16 +205,16 @@ textarea:focus {
 
 .radio-card__description {
   color: var(--text-muted);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 
 /* — Cards — */
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  padding: var(--card-padding);
 }
 
 .card__head {
@@ -228,7 +228,8 @@ textarea:focus {
 
 .card__title {
   font-family: var(--font-serif);
-  font-size: 1rem;
+  font-size: var(--text-xl);
+  font-weight: 600;
   margin: 0;
 }
 
@@ -276,7 +277,7 @@ textarea:focus {
   display: flex;
   gap: var(--space-2);
   justify-content: space-between;
-  min-height: 2.75rem;
+  min-height: var(--control-height);
   padding: var(--space-2) 0;
 }
 
@@ -377,8 +378,9 @@ textarea:focus {
   color: var(--text-muted);
   display: inline-flex;
   font: inherit;
+  font-size: var(--text-md);
   font-weight: 500;
-  min-height: 2.75rem;
+  min-height: var(--control-height);
   padding: 0 var(--space-3);
   text-decoration: none;
 }
@@ -536,22 +538,24 @@ textarea:focus {
 /* — Context column — */
 
 .context-area {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--card-padding);
 }
 
 .context-area__title {
   font-family: var(--font-serif);
-  font-size: 1rem;
+  font-size: var(--text-xl);
+  font-weight: 600;
   margin: 0;
 }
 
 .context-area__line {
   color: var(--text-muted);
-  font-size: 0.82rem;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }

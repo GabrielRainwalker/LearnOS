@@ -327,7 +327,11 @@ describe("S-112 — web menu and areas", () => {
       const closedSource = hidden.sources.find((entry) => entry.sourceId === SOURCE_ID);
       assert.ok(closedSource, "the closed view still lists the source id");
       assert.equal(closedSource.sourceId, SOURCE_ID);
-      assert.equal(closedSource.title, undefined);
+      // S-191 — the title identifies the source and stays visible; the
+      // bibliographic material (edition, pages) and the figures stay closed.
+      assert.equal(closedSource.title, "Cristalografia");
+      assert.equal(closedSource.edition, undefined);
+      assert.equal(closedSource.pages, undefined);
       assert.equal(closedSource.figureList, undefined);
       assert.equal(closedSource.figureCount, 1, "counts stay available");
       assert.equal(closedSource.blocks, 1);

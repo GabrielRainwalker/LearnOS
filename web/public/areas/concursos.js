@@ -274,13 +274,28 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
   panel.append(domElement(documentRef, "h3", undefined, "Novo simulado"));
 
   const profiles = Array.isArray(view?.concursoProfiles) ? view.concursoProfiles : [];
-  const profileSelect = ui.select(documentRef, { className: "select exam-concurso" });
-  for (const profile of profiles) {
-    const option = domElement(documentRef, "option", undefined, profile.title);
-    option.value = profile.profileId;
-    profileSelect.append(option);
-  }
-  if (typeof view?.selectedProfileId === "string") profileSelect.value = view.selectedProfileId;
+  // S-191 — the S-187 combobox, not the native select.
+  let selectedProfile =
+    typeof view?.selectedProfileId === "string" ? view.selectedProfileId : (profiles[0]?.profileId ?? "");
+  const selectedTitle = profiles.find((profile) => profile.profileId === selectedProfile)?.title ?? "";
+  let profilePicker = null;
+  profilePicker = ui.combobox(documentRef, {
+    label: "Concurso",
+    currentLabel: selectedTitle,
+    placeholder: "buscar concurso",
+    className: "exam-concurso",
+    groups: [
+      {
+        id: "concursos",
+        label: "Concursos",
+        items: profiles.map((profile) => ({ id: profile.profileId, label: profile.title })),
+      },
+    ],
+    onSelect: (item) => {
+      selectedProfile = String(item.id);
+      profilePicker.setCurrent(String(item.label));
+    },
+  });
 
   const modes = domElement(documentRef, "div", "exam-modes");
   const simulation = radio(documentRef, "novo-simulado-mode", "exam-mode-simulation", "Simulado de prova", true);
@@ -293,12 +308,12 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
     className: "area-action exam-start",
     onClick: () => {
       if (typeof onCommand !== "function") return;
-      const id = profileSelect.value.length > 0 ? profileSelect.value : (profiles[0]?.profileId ?? "");
+      const id = selectedProfile.length > 0 ? selectedProfile : (profiles[0]?.profileId ?? "");
       onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
     },
   });
 
-  panel.append(modes, ui.field(documentRef, { label: "Concurso", control: profileSelect }), start);
+  panel.append(modes, profilePicker, start);
   panel.append(
     domElement(documentRef, "p", "area-note", "Durante o simulado o tutor não ajuda. A correção sai na entrega."),
   );
@@ -1648,16 +1663,24 @@ function renderConcursoSelector(view, body, documentRef, handlers) {
   if (profiles.length === 0) return;
 
   const row = domElement(documentRef, "div", "concurso-selector");
-  const select = ui.select(documentRef, { className: "select concurso-select" });
   const current = view?.profile?.profileId ?? view?.selectedProfileId ?? profiles[0]?.profileId ?? "";
-  for (const profile of profiles) {
-    const option = domElement(documentRef, "option", undefined, profile.title);
-    option.value = profile.profileId;
-    select.append(option);
-  }
-  select.value = current;
-  select.addEventListener("change", () => handlers.open?.("concursos.visao", select.value));
-  row.append(ui.field(documentRef, { label: "Concurso", control: select }));
+  const currentTitle = profiles.find((profile) => profile.profileId === current)?.title ?? "";
+  // S-191 — the S-187 combobox, not the native select.
+  const picker = ui.combobox(documentRef, {
+    label: "Concurso",
+    currentLabel: currentTitle,
+    placeholder: "buscar concurso",
+    className: "concurso-select",
+    groups: [
+      {
+        id: "concursos",
+        label: "Concursos",
+        items: profiles.map((profile) => ({ id: profile.profileId, label: profile.title })),
+      },
+    ],
+    onSelect: (item) => handlers.open?.("concursos.visao", String(item.id)),
+  });
+  row.append(picker);
   if (typeof view?.profile?.examDate === "string" && view.profile.examDate.length > 0) {
     row.append(domElement(documentRef, "span", "concurso-date", `prova em ${view.profile.examDate.slice(0, 10)}`));
   }

@@ -18,21 +18,15 @@ const shell = await import(`./shell.js${MODULE_SUFFIX}`);
 
 /**
  * S-181 — the stored theme wins over the browser preference and is applied as
- * soon as this module runs, before the first paint. `shell.applyTheme` already
- * resolves `system` through `prefers-color-scheme`; the fix is to run it here,
- * at startup, instead of only inside `boot()` after the area modules loaded.
+ * soon as this module runs, before the first paint. S-191 makes claro the
+ * default and migrates the old `system` choice once, before the first read.
  */
 export function storedThemeChoice(doc = globalThis.document) {
-  try {
-    const storage = doc?.defaultView?.localStorage ?? globalThis.localStorage ?? null;
-    const stored = storage?.getItem?.(shell.THEME_KEY);
-    return stored === "light" || stored === "dark" ? stored : "system";
-  } catch {
-    return "system";
-  }
+  return shell.storedThemeChoice(doc);
 }
 
 export function applyInitialTheme(doc = globalThis.document) {
+  shell.migrateTheme(doc);
   const choice = storedThemeChoice(doc);
   shell.applyTheme(choice, doc);
   return choice;
@@ -610,14 +604,37 @@ export function contextForArea(area, state = {}) {
   };
 }
 
-/** Paints the context column for `area`, following the live state. */
+/**
+ * S-191 — the same context in the learner's words. The engine's phase, visibility
+ * tokens and allowed actions stay in `contextForArea` (the technical record);
+ * the right column only shows what is happening and what to do next.
+ */
+export function plainContextForArea(area, state = {}) {
+  if (area === "estudar") {
+    return { title: "Estudar", lines: widgetCard.plainPanel(state).lines };
+  }
+  const known = AREA_CONTEXT[area];
+  if (known !== undefined) return { title: known.title, lines: known.lines.slice() };
+  return {
+    title: "Área",
+    lines: ["Esta área ainda não tem contexto próprio; o tutor mostra o estado no chat."],
+  };
+}
+
+/**
+ * Paints the context column for `area`, following the live state. While a
+ * session runs the widget card above is the single session card, so this host
+ * stays empty; every other area gets one plain-language card.
+ */
 export function renderContextColumn(container, area, state = {}, doc = globalThis.document) {
   if (container === null || container === undefined || typeof container.replaceChildren !== "function") {
     return container;
   }
-  const documentRef = doc ?? globalThis.document;
-  const context = contextForArea(area, state);
   container.replaceChildren();
+  if (state?.sessionActive === true) return container;
+
+  const documentRef = doc ?? globalThis.document;
+  const context = plainContextForArea(area, state);
   const card = ui.card(documentRef, { title: context.title, className: "context-area" });
   for (const line of context.lines) {
     const row = documentRef.createElement("p");
@@ -707,6 +724,7 @@ function boot() {
       showTechnical = !showTechnical;
       detailsToggle.setAttribute("aria-pressed", String(showTechnical));
       renderConversation();
+      renderWidget();
     },
   });
   detailsToggle.id = "details-toggle";
@@ -828,14 +846,7 @@ function boot() {
 
   // S-142 — theme: light, dark or the same as the system. Display only.
   const themeLabel = { light: "claro", dark: "escuro", system: "sistema" };
-  const readThemeChoice = () => {
-    try {
-      const stored = window.localStorage.getItem(shell.THEME_KEY);
-      return stored === "light" || stored === "dark" ? stored : "system";
-    } catch {
-      return "system";
-    }
-  };
+  const readThemeChoice = () => shell.storedThemeChoice(document);
   let themeChoice = readThemeChoice();
   const themeButton = ui.button(document, {
     label: "",
@@ -955,11 +966,15 @@ function boot() {
   };
 
   // S-179 — the widget is a formatted card (target, phase, budget), not raw lines.
-  // S-187 — it only appears in Estudar or while a session is actually running.
+  // S-187 — it only appears while a session is actually running.
+  // S-191 — that one card speaks plain Portuguese; the parsed engine rows are
+  // only shown under "detalhes técnicos".
   const renderWidget = () => {
-    const visible = currentArea === "estudar" || studyActive || examActive;
+    const visible = studyActive || examActive;
     if (widgetSection !== null && widgetSection !== undefined) widgetSection.hidden = !visible;
-    widgetCard.renderWidgetCard(widget, { status: state.status, lines: state.widget }, document);
+    widgetCard.renderWidgetCard(widget, { status: state.status, lines: state.widget }, document, {
+      technical: showTechnical,
+    });
   };
 
   // S-187 — a toast is transient: one timer closes whatever reaches eight

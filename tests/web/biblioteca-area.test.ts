@@ -307,10 +307,17 @@ describe("S-146 — Biblioteca area", () => {
     assert.match(text, /Mecânica/);
     assert.ok(!text.includes("Estruturas de dados"), "only the Física source is listed");
 
-    const select = allNodes(body).find((node) => node.tag === "select");
-    assert.ok(select !== undefined, "the filter renders a select");
-    select.value = "Ciência de dados";
-    select.dispatch("change");
+    const combobox = allNodes(body).find((node) => node.className.split(/\s+/).includes("combobox"));
+    assert.ok(combobox !== undefined, "the filter renders the S-187 combobox");
+    assert.ok(
+      !allNodes(body).some((node) => node.className.split(/\s+/).includes("discipline-filter-select")),
+      "the discipline filter is not a native select (S-191)",
+    );
+    const option = allNodes(body).find(
+      (node) => node.className.split(/\s+/).includes("combobox__option") && node.textContent === "Ciência de dados",
+    );
+    assert.ok(option !== undefined, "the list offers every discipline");
+    option.dispatch("click");
 
     text = textOf(body);
     assert.match(text, /Estruturas de dados/);
