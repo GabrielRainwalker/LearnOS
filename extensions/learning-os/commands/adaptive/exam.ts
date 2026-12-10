@@ -39,7 +39,7 @@ import {
   scoreWithRules,
 } from "../../../../src/core/exam.ts";
 import { formatPaceReport, paceReport } from "../../../../src/core/pace.ts";
-import type { RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
+import type { Rubric, RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
 import { DIAGNOSES, type Diagnosis, type ExerciseState, type Target } from "../../../../src/core/types.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
@@ -1270,12 +1270,87 @@ function diagnosticBank(rt: LearningOsRuntime, parameters: ExamParameters): Exam
   return rt.evidence.listQuestions(parameters.bankId);
 }
 
-function questionById(rt: LearningOsRuntime, questionId: string): ExamQuestionMeta | null {
+function questionById(rt: LearningOsRuntime, questionId: string): QuestionMeta | null {
   return rt.evidence.getQuestion(questionId);
 }
 
 function questionSkill(rt: LearningOsRuntime, questionId: string): string {
   return questionById(rt, questionId)?.skills?.[0] ?? "";
+}
+
+/**
+ * S-190 — the label of a resolution the tutor wrote because the bank carries
+ * no commented answer for the missed item.
+ */
+export const TUTOR_EXPLANATION_LABEL = "explicação do tutor, sem gabarito comentado oficial";
+
+/** S-190 — the missed question and the bank's own resolution, when it has one. */
+export interface MissedQuestionResolution {
+  questionId: string;
+  bankId: string;
+  skill: string;
+  statement: string;
+  options: string[];
+  /** The bank's `padrão de resposta`; null when there is no commented resolution. */
+  official: string | null;
+}
+
+/**
+ * S-190 — what `/remediate` works with when no catalog target carries the
+ * gap's skill: the question the learner missed in the diagnostic training,
+ * plus the bank's `padrão de resposta` for it. The diagnostic state in the
+ * attached session is the primary source; a stored result keeps it reachable
+ * after the session was replaced or the page restarted (invariant 6).
+ */
+export function missedQuestionResolution(rt: LearningOsRuntime, skill: string): MissedQuestionResolution | null {
+  const questionId = missedQuestionId(rt, skill);
+  if (questionId === null) return null;
+  const question = questionById(rt, questionId);
+  if (question === null) return null;
+  return {
+    questionId,
+    bankId: question.bankId,
+    skill,
+    statement: question.statement,
+    options: question.options === undefined ? [] : [...question.options],
+    official: officialResolution(rt, question),
+  };
+}
+
+function missedQuestionId(rt: LearningOsRuntime, skill: string): string | null {
+  const session = rt.session;
+  if (session !== null) {
+    const parameters = readExamParameters(session.target.publicParameters);
+    const gap = parameters?.diagnostic?.gaps.find((candidate) => candidate.skill === skill);
+    if (gap !== undefined) return gap.questionId;
+  }
+  for (const result of rt.store.listExamResults()) {
+    if (result.mode !== "diagnostic" || result.gaps === undefined) continue;
+    const gap = result.gaps.find((candidate) => candidate.skill === skill);
+    if (gap !== undefined) return gap.questionId;
+  }
+  return null;
+}
+
+/** The rubric built from the padrão de resposta, one line per criterion. */
+function officialResolution(rt: LearningOsRuntime, question: QuestionMeta): string | null {
+  if (question.kind !== "discursive" || question.rubricId === undefined) return null;
+  let rubric: Rubric | null;
+  try {
+    rubric = loadRubric(question.rubricId, rt.evidence);
+  } catch {
+    return null;
+  }
+  if (rubric === null) return null;
+  const descriptors: string[] = [];
+  for (const criterion of rubric.criteria) {
+    let best = criterion.levels[0];
+    for (const level of criterion.levels) {
+      if (best === undefined || level.score > best.score) best = level;
+    }
+    if (best !== undefined) descriptors.push(`${criterion.title}: ${best.descriptor}`);
+  }
+  return descriptors.length === 0 ? null : descriptors.join("; ");
 }
 
 /** The tutor's proposal: its last recorded diagnosis, or the execution gap when there is none. */
@@ -1304,6 +1379,9 @@ async function handleDiagnosticInput(
     return { action: "handled" };
   }
   if (diagnostic.phase === "remediate") {
+    // S-190 — once `/remediate` opened a question-based remediation on this
+    // session, the conversation with the tutor is the remediation itself.
+    if (hasOpenRemediation(rt, session.harness.snapshot().sessionId)) return undefined;
     ctx.ui.notify(REMEDIATION_HINT, "info");
     return { action: "handled" };
   }
@@ -1338,6 +1416,11 @@ async function handleDiagnosticInput(
 
 const REMEDIATION_HINT =
   "Learning_OS: remediação — abra a lacuna com /remediate <habilidade> e depois /exam next para o reteste.";
+
+/** S-190 — a question-based remediation kept the diagnostic session and is open. */
+function hasOpenRemediation(rt: LearningOsRuntime, sessionId: string): boolean {
+  return rt.store.listRemediations().some((entry) => entry.status === "open" && entry.sessionId === sessionId);
+}
 
 function notifyDiagnosisPrompt(ctx: ExtensionContext, proposed: Diagnosis): void {
   ctx.ui.notify(
@@ -1534,8 +1617,8 @@ function currentDiagnostic(
   parameters: ExamParameters;
   diagnostic: DiagnosticParameters;
 } | null {
-  const session = rt.session;
-  if (session === null || session.harness.snapshot().mode !== "diagnostic_training") {
+  const session = diagnosticSession(rt);
+  if (session === null) {
     ctx.ui.notify("Learning_OS: não há treino diagnóstico em andamento.", "info");
     return null;
   }
@@ -1545,6 +1628,30 @@ function currentDiagnostic(
     return null;
   }
   return { session, ...context };
+}
+
+/**
+ * S-190 — the attached diagnostic training, or the newest stored one that is
+ * not over. A remediation opens its own session, so `/exam next` (and the
+ * card's "Ir para o reteste") must come back to the training it interrupted.
+ */
+function diagnosticSession(rt: LearningOsRuntime): { harness: Harness; target: Target } | null {
+  const attached = rt.session;
+  if (attached !== null && attached.harness.snapshot().mode === "diagnostic_training") return attached;
+
+  for (const summary of rt.store.listExercises(200)) {
+    const stored = rt.store.load(summary.sessionId);
+    if (stored === null || stored.mode !== "diagnostic_training") continue;
+    const parameters = readExamParameters(stored.target.publicParameters);
+    if (parameters?.diagnostic === undefined || parameters.diagnostic.done === true) continue;
+    const harness = Harness.resume(examSimulationPack, rt.store, summary.sessionId);
+    const session = { harness, target: stored.target };
+    rt.session = session;
+    wiredExams.add(harness);
+    ensureHooks(rt);
+    return session;
+  }
+  return null;
 }
 
 /** A bare `/exam` during a diagnostic training: current step, never a score. */
