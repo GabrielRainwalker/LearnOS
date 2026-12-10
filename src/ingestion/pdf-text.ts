@@ -1,12 +1,18 @@
 /**
- * Poppler text → verbatim blocks (S-59).
+ * Poppler text → verbatim blocks (S-59, S-188).
  *
  * `pdftotext -layout` separates pages with a form feed and keeps the visual
  * layout inside a page. This module is pure: it never touches the filesystem,
  * the evidence store or a model. One block is one paragraph; the locator names
  * the page and the paragraph so the learner can go back to the source.
+ *
+ * S-188 — when the caller managed to read `-bbox-layout`, `blocksFromExtraction`
+ * lets `pdf-layout` decide the blocks (margin notes separated, hyphenation
+ * joined, controls removed). The `-layout` path stays as the fallback for a
+ * host whose Poppler cannot produce the bbox XHTML.
  */
 import type { EvidenceBlockInput } from "../state/evidence-store.ts";
+import { layoutPagesToBlocks, parseBboxLayout } from "./pdf-layout.ts";
 
 const FORM_FEED = "\f";
 
@@ -77,4 +83,30 @@ function splitParagraphs(page: string): string[] {
   flush();
 
   return paragraphs;
+}
+
+/** One extraction ready for `addBlocks`: blocks, empty pages and the page count. */
+export interface ExtractedBlocks {
+  blocks: EvidenceBlockInput[];
+  pagesWithoutText: number[];
+  pages: number;
+}
+
+/**
+ * S-188 — the bbox layout wins when it could be read; the `-layout` extractor
+ * is the fallback. `readFallback` is lazy so a successful bbox extraction never
+ * runs `pdftotext -layout` as well.
+ */
+export function blocksFromExtraction(layoutXhtml: string | null, readFallback: () => string): ExtractedBlocks {
+  if (layoutXhtml !== null) {
+    const pages = parseBboxLayout(layoutXhtml);
+    if (pages.length > 0) {
+      const { blocks, pagesWithoutText } = layoutPagesToBlocks(pages);
+      return { blocks, pagesWithoutText, pages: pages.length };
+    }
+  }
+
+  const pages = splitPages(readFallback());
+  const { blocks, pagesWithoutText } = pagesToBlocks(pages);
+  return { blocks, pagesWithoutText, pages: pages.length };
 }

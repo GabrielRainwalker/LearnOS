@@ -151,8 +151,31 @@ function popplerInstallHint(platform: NodeJS.Platform, missing: readonly Poppler
 
 /** Runs `pdftotext -layout -enc UTF-8 <pdf> -` and returns its stdout. */
 export function pdfToText(pdfPath: string): string {
+  return runPdftotext(["-layout"], pdfPath);
+}
+
+/**
+ * S-188 — runs `pdftotext -bbox-layout -enc UTF-8 <pdf> -` and returns the
+ * XHTML with one `<block>` per layout block and its coordinates. `pdf-layout`
+ * turns it into clean blocks; `pdfToText` stays the `-layout` fallback.
+ */
+export function pdfToBboxLayout(pdfPath: string): string {
+  return runPdftotext(["-bbox-layout"], pdfPath);
+}
+
+/**
+ * Runs `pdftotext -enc UTF-8 <pdf> -` in Poppler's default reading-order mode
+ * and returns one string per page, with empty pages kept in place. This is the
+ * mode that follows two-column pages in reading order; `pdfToText` keeps
+ * `-layout` for the verbatim corpus.
+ */
+export function pdfToTextPages(pdfPath: string): string[] {
+  return splitPages(runPdftotext([], pdfPath));
+}
+
+function runPdftotext(options: readonly string[], pdfPath: string): string {
   const tool = popplerTool("pdftotext");
-  const result = spawnSync(tool, ["-layout", "-enc", "UTF-8", pdfPath, "-"], {
+  const result = spawnSync(tool, [...options, "-enc", "UTF-8", pdfPath, "-"], {
     encoding: "utf8",
     maxBuffer: MAX_OUTPUT_BYTES,
   });
@@ -169,33 +192,6 @@ export function pdfToText(pdfPath: string): string {
     throw new Error(`pdftotext falhou ao ler '${pdfPath}'${stderr ? `: ${stderr}` : ""}`);
   }
   return result.stdout;
-}
-
-/**
- * Runs `pdftotext -enc UTF-8 <pdf> -` in Poppler's default reading-order mode
- * and returns one string per page, with empty pages kept in place. This is the
- * mode that follows two-column pages in reading order; `pdfToText` keeps
- * `-layout` for the verbatim corpus.
- */
-export function pdfToTextPages(pdfPath: string): string[] {
-  const tool = popplerTool("pdftotext");
-  const result = spawnSync(tool, ["-enc", "UTF-8", pdfPath, "-"], {
-    encoding: "utf8",
-    maxBuffer: MAX_OUTPUT_BYTES,
-  });
-
-  if (result.error) {
-    const code = (result.error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "EACCES") {
-      throw new PopplerMissingError("pdftotext", result.error.message);
-    }
-    throw new Error(`Falha ao executar pdftotext: ${result.error.message}`);
-  }
-  if (result.status !== 0) {
-    const stderr = (result.stderr ?? "").trim();
-    throw new Error(`pdftotext falhou ao ler '${pdfPath}'${stderr ? `: ${stderr}` : ""}`);
-  }
-  return splitPages(result.stdout);
 }
 
 /** Page count from `pdfinfo`; a missing or malformed line is an error. */
