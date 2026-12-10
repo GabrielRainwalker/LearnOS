@@ -18,6 +18,7 @@
   --warning: #6b4510;
   --warning-bg: #f7ead2;
   --border: #e2dccf;
+  --card-border: #e5e0d5;
   --learner: #e4ecf4;
   --tutor: #ffffff;
   --error: #9b2424;
@@ -29,25 +30,36 @@
   --text: #22262b;
   --muted: #5a5f66;
 
-  /* Type. */
+  /* Type — the scale in `docs/design/v3.2/*.dc.html`. */
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --title: 26px;
 
-  /* Spacing and shape. */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --radius-sm: 0.4rem;
-  --radius-md: 0.6rem;
-  --radius-lg: 0.875rem;
-  --menu-width: 14.5rem;
-  --context-width: 18.75rem;
+  /* Spacing and shape — the design's 4 px rhythm and its four radii. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --control-height: 44px;
+  --card-padding: 22px;
+  --menu-width: 232px;
+  --context-width: 300px;
 
   font-family: var(--font-sans);
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 
@@ -70,6 +82,7 @@
   --warning: #e8c58a;
   --warning-bg: #3a2d18;
   --border: #363c43;
+  --card-border: #363c43;
   --learner: #1e2c3b;
   --tutor: #1b1f24;
   --error: #f19a9a;
@@ -113,8 +126,8 @@ body {
   border-radius: var(--radius-sm);
   color: var(--text);
   display: flex;
-  font-size: 0.95rem;
-  min-height: 2.75rem;
+  font-size: var(--text-md);
+  min-height: var(--control-height);
   padding: 0 var(--space-3);
   text-decoration: none;
 }
@@ -154,7 +167,7 @@ header {
 
 header h1 {
   font-family: var(--font-serif);
-  font-size: 1.35rem;
+  font-size: var(--title);
   font-weight: 600;
   margin: 0;
 }
@@ -182,6 +195,7 @@ header h1 {
 .message {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  font-size: var(--text-md);
   max-width: 86%;
   padding: var(--space-3) var(--space-4);
   white-space: normal;
@@ -196,7 +210,7 @@ header h1 {
   align-self: flex-start;
   background: var(--tutor);
   font-family: var(--font-serif);
-  font-size: 1.02rem;
+  font-size: var(--text-lg);
 }
 
 .message.streaming .body::after {
@@ -331,7 +345,7 @@ header h1 {
 
 #area-title {
   font-family: var(--font-serif);
-  font-size: 1.3rem;
+  font-size: var(--title);
   font-weight: 600;
   margin: 0;
 }
@@ -344,14 +358,16 @@ header h1 {
 
 .area-group {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  padding: var(--card-padding);
 }
 
 .area-group h3 {
-  font-size: 0.9rem;
-  margin: 0 0 0.4rem;
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  margin: 0 0 var(--space-2);
 }
 
 .area-list,
@@ -365,7 +381,7 @@ header h1 {
 }
 
 .area-list li {
-  font-size: 0.88rem;
+  font-size: var(--text-base);
   white-space: pre-wrap;
 }
 
@@ -377,7 +393,7 @@ header h1 {
 }
 
 .target-line {
-  font-size: 0.88rem;
+  font-size: var(--text-base);
   overflow-wrap: anywhere;
 }
 
@@ -389,7 +405,7 @@ header h1 {
 
 .area-note {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   margin: 0.2rem 0;
   white-space: pre-wrap;
 }
@@ -404,8 +420,8 @@ header h1 {
 .area-placeholder {
   background: var(--surface);
   border: 1px dashed var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  padding: var(--card-padding);
 }
 
 .area-placeholder h3 {
@@ -426,7 +442,9 @@ header h1 {
 
 .course-title,
 .library-source h3 {
-  font-size: 0.9rem;
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 600;
   margin: 0 0 0.2rem;
 }
 
@@ -456,10 +474,10 @@ header h1 {
 }
 
 .widget {
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  padding: var(--card-padding);
 }
 
 .widget h2 {
@@ -867,6 +885,61 @@ footer {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+/* S-191 — the routine is the design's compact week: seven day columns, then the
+   exceptions list. */
+.routine-grid {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.routine-day {
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+}
+
+.routine-day-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.routine-day .field__label {
+  font-size: var(--text-xs);
+}
+
+.routine-day .input {
+  min-height: 36px;
+  padding: 0 var(--space-2);
+}
+
+.routine-exceptions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+
+.routine-exception-line {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.routine-exception-form {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 .model-search {

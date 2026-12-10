@@ -127,7 +127,7 @@ function figureGrid(source, figureUrl) {
     const image = document.createElement("img");
     image.className = "library-figure-thumb";
     image.src = figureUrl(figure.assetId);
-    image.alt = `figura ${index + 1} de ${source.title ?? source.sourceId}`;
+    image.alt = `figura ${index + 1} de ${source.title ?? "fonte"}`;
     image.loading = "lazy";
     grid.append(image);
   });
@@ -244,8 +244,9 @@ function chapterEditor(source, heading, note, onCommand) {
 function sourceCard(source, onCommand, figureUrl) {
   const closed = source?.title === undefined;
   const card = element("article", "library-source");
-  const title = closed ? "" : ` · ${source.title}`;
-  card.append(element("h3", undefined, `${source.sourceId}${title}`));
+  // S-191 — the learner sees the title; the source id only travels in commands.
+  const heading = closed ? "fonte fechada" : String(source.title);
+  card.append(element("h3", undefined, heading));
 
   const chapters = Array.isArray(source.chapters) ? source.chapters : [];
   const chapterCount = typeof source.chapterCount === "number" ? source.chapterCount : chapters.length;
@@ -310,9 +311,12 @@ function gapsNotice(gaps, onCommand) {
 
   const list = element("ul", "gap-list");
   for (const gap of gaps) {
+    // S-191 — catalog fixtures stay out of the learner's list; a real gap is
+    // named by the target's statement, never by its id.
+    if (gap.demo === true) continue;
     const item = element("li", "library-gap");
     const kind = gap.kind === "thin_source" ? "fonte rasa" : "sem fonte";
-    item.append(element("span", "gap-line", `${gap.label} · ${kind}`));
+    item.append(element("span", "gap-line", `${gap.statement ?? gap.label} · ${kind}`));
     if (gap.origin === "edital") {
       const link = element("a", "gap-link", "procurar fontes");
       link.href = "#/concursos/estudar";
@@ -369,7 +373,8 @@ export function renderLibrary(view, body, onCommand, options = {}) {
   if (gaps.length > 0) body.append(gapsNotice(gaps, onCommand));
 
   const synthesisLines = (view.syntheses ?? []).map((synthesis) => {
-    const head = `${synthesis.synthesisId} · ${synthesis.targetId} · v${synthesis.version} · ${synthesis.status} · ${synthesis.statementCount} afirmações`;
+    // S-191 — the synthesis is named by its target's statement, not by ids.
+    const head = `${synthesis.targetStatement ?? "síntese"} · v${synthesis.version} · ${synthesis.status} · ${synthesis.statementCount} afirmações`;
     if (!Array.isArray(synthesis.statementList)) return head;
     return `${head}\n${synthesis.statementList.map((statement) => `— ${statement.text}`).join("\n")}`;
   });

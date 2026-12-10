@@ -45,12 +45,21 @@ export interface VideoLine {
 export interface SynthesisLine {
   synthesisId: string;
   targetId: string;
+  /** S-191 — the learner reads the target's statement, never the id. */
+  targetStatement?: string;
   version: number;
   status: SynthesisStatus;
   sourceIds: string[];
   statementCount: number;
   /** Visible only: the statements this version carries. */
   statementList?: { claimId: string; text: string }[];
+}
+
+/** S-191 — a gap keeps its id for commands but carries the statement the learner sees. */
+export interface LibraryGapLine extends LibraryGap {
+  statement?: string;
+  /** A catalog fixture (`ponder`/`adicao`/`bragg`): hidden unless it is studied. */
+  demo?: boolean;
 }
 
 /** One chapter row: page range, active items and chapter-target progress. */
@@ -102,7 +111,7 @@ export interface LibraryView {
   disciplines: string[];
   sources: LibrarySourceLine[];
   /** Catalog and edital gaps, from the pure S-146 helper. */
-  gaps: LibraryGap[];
+  gaps: LibraryGapLine[];
   videoCount: number;
   /** Visible only. */
   videos?: VideoLine[];
@@ -206,10 +215,10 @@ export function bibliotecaLista(
     closed,
     disciplines: [...new Set(sources.map((source) => source.discipline).filter(isString))],
     sources,
-    gaps: gapsFor(evidence, catalog, profiles, sources),
+    gaps: gapsFor(evidence, catalog, profiles, sources, harness.targetId),
     videoCount,
     ...(videos === undefined ? {} : { videos }),
-    syntheses: readSyntheses(evidence, closed),
+    syntheses: readSyntheses(evidence, closed, catalog.targets),
     actions: libraryActions(),
   };
 }
@@ -332,7 +341,8 @@ function gapsFor(
   catalog: CatalogSet,
   profiles: readonly ExamProfile[],
   sources: readonly LibrarySourceLine[],
-): LibraryGap[] {
+  studiedTargetId: string | null,
+): LibraryGapLine[] {
   const blockPages = blockPagesBySource(evidence);
   const summaries = sources.map((source): SourceSummary => {
     const covering = catalog.targets.filter((target) => (target.sourceIds ?? []).includes(source.sourceId));
@@ -354,7 +364,39 @@ function gapsFor(
     { targets: catalog.targets },
     summaries.map((source) => ({ sourceId: source.sourceId, blocks: source.blocks })),
   );
-  return libraryGaps({ coverage: report, profiles, sources: summaries });
+  return learnerGapLines(
+    libraryGaps({ coverage: report, profiles, sources: summaries }),
+    catalog.targets,
+    studiedTargetId,
+  );
+}
+
+/** The demo fixtures the design boards used; they are not the learner's content. */
+const DEMO_TARGET = /^(?:ponder|aluminium|nickel)-bragg-|^bragg-derivation$|^adicao-tres-grupos(?:-\d+)?$/u;
+
+/**
+ * S-191 — the learner's gap list speaks in statements. A target that belongs to
+ * the `ponder`/`adicao`/`bragg` fixtures is marked `demo` and hidden, unless it
+ * is the target the learner is studying right now.
+ */
+export function learnerGapLines(
+  gaps: readonly LibraryGap[],
+  targets: readonly Pick<Target, "targetId" | "statement">[],
+  studiedTargetId: string | null,
+): LibraryGapLine[] {
+  const byId = new Map(targets.map((target) => [target.targetId, target]));
+  const lines: LibraryGapLine[] = [];
+  for (const gap of gaps) {
+    const target = byId.get(gap.label);
+    const demo = target !== undefined && DEMO_TARGET.test(target.targetId);
+    if (demo && gap.label !== studiedTargetId) continue;
+    lines.push({
+      ...gap,
+      ...(target === undefined ? {} : { statement: target.statement }),
+      ...(demo ? { demo: true } : {}),
+    });
+  }
+  return lines;
 }
 
 /** Every page where a source has at least one block, parsed from its locators. */
@@ -414,7 +456,7 @@ function countBy(evidence: DatabaseSync, sql: string): Map<string, number> {
   return counts;
 }
 
-function readSyntheses(evidence: DatabaseSync, closed: boolean): SynthesisLine[] {
+function readSyntheses(evidence: DatabaseSync, closed: boolean, targets: readonly Target[]): SynthesisLine[] {
   const rows = evidence
     .prepare(
       `SELECT synthesis_id, target_id, version, status, source_ids_json
@@ -444,10 +486,13 @@ function readSyntheses(evidence: DatabaseSync, closed: boolean): SynthesisLine[]
 
   return rows.map((row): SynthesisLine => {
     const synthesisId = String(row["synthesis_id"]);
+    const targetId = String(row["target_id"]);
+    const target = targets.find((candidate) => candidate.targetId === targetId);
     const statementList = statements.get(synthesisId);
     return {
       synthesisId,
-      targetId: String(row["target_id"]),
+      targetId,
+      ...(target === undefined ? {} : { targetStatement: target.statement }),
       version: Number(row["version"]),
       status: String(row["status"]) as SynthesisStatus,
       sourceIds: JSON.parse(String(row["source_ids_json"])) as string[],

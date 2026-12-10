@@ -51,7 +51,7 @@
       const suffix = token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
       // S-143: KaTeX ships the stylesheet for its vendored fonts; both live
       // behind the same token as every other static file.
-      for (const href of ["./app.css", "./components.css", "./vendor/katex/katex.min.css"]) {
+      for (const href of ["./fonts.css", "./app.css", "./components.css", "./vendor/katex/katex.min.css"]) {
         const stylesheet = document.createElement("link");
         stylesheet.rel = "stylesheet";
         stylesheet.href = `${href}${suffix}`;

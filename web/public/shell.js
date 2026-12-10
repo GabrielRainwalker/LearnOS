@@ -65,11 +65,17 @@ export function renderMenu(nav, activeId = null, documentRef = globalThis.docume
 /** The storage key of the theme choice; the value is `light`, `dark` or `system`. */
 export const THEME_KEY = "learning-os.theme";
 
+/** Marks the one-way migration that turns the old default `system` into `light`. */
+export const THEME_MIGRATION_KEY = "learning-os.theme.migrated";
+
+/** The approved design opens on paper, never on the operating system's dark mode. */
+export const DEFAULT_THEME = "light";
+
 /** The three choices, in the order the toggle cycles them. */
 export const THEMES = ["light", "dark", "system"];
 
 function normalizeTheme(value) {
-  return value === "light" || value === "dark" ? value : "system";
+  return value === "light" || value === "dark" || value === "system" ? value : null;
 }
 
 function storageOf(documentRef) {
@@ -80,11 +86,13 @@ function storageOf(documentRef) {
   }
 }
 
-function readStoredTheme(documentRef) {
+/** The stored choice, or the light default when nothing was chosen yet. */
+export function storedThemeChoice(documentRef) {
   try {
-    const stored = storageOf(documentRef)?.getItem(THEME_KEY);
-    return normalizeTheme(stored);
+    const stored = normalizeTheme(storageOf(documentRef)?.getItem(THEME_KEY));
+    return stored ?? DEFAULT_THEME;
   } catch {
+    // An unreadable storage cannot be migrated or trusted: follow the system.
     return "system";
   }
 }
@@ -94,6 +102,27 @@ function writeStoredTheme(choice, documentRef) {
     storageOf(documentRef)?.setItem(THEME_KEY, choice);
   } catch {
     // Private mode or a disabled storage: the theme still applies for this page.
+  }
+}
+
+/**
+ * S-191 — `system` was the old default nobody chose on purpose, so a stored
+ * `system` from before this release becomes `light` exactly once. After the
+ * marker is set, choosing "igual ao sistema" is respected again.
+ *
+ * Returns `"light"` when it migrated, otherwise `null`.
+ */
+export function migrateTheme(documentRef) {
+  try {
+    const storage = storageOf(documentRef);
+    if (storage === null || storage === undefined) return null;
+    if (storage.getItem(THEME_MIGRATION_KEY) === "1") return null;
+    const stored = normalizeTheme(storage.getItem(THEME_KEY));
+    if (stored === "system") storage.setItem(THEME_KEY, "light");
+    storage.setItem(THEME_MIGRATION_KEY, "1");
+    return stored === "system" ? "light" : null;
+  } catch {
+    return null;
   }
 }
 
@@ -110,14 +139,16 @@ function prefersDark(documentRef) {
 
 /**
  * Applies `choice` (`light`, `dark` or `system`) and returns the effective
- * theme. A missing choice reads the stored one; an unreadable storage means
- * `system`, which follows `prefers-color-scheme`.
+ * theme. A missing choice reads the stored one; no stored value means the
+ * design's light default, while an unreadable storage means `system`, which
+ * follows `prefers-color-scheme`.
  *
  * The result is written as `data-theme="light|dark"` on `<html>`, never as
  * `system`: CSS only knows the two rendered themes.
  */
 export function applyTheme(choice, doc = globalThis.document) {
-  const wanted = choice === undefined || choice === null ? readStoredTheme(doc) : normalizeTheme(choice);
+  const wanted =
+    choice === undefined || choice === null ? storedThemeChoice(doc) : (normalizeTheme(choice) ?? DEFAULT_THEME);
   writeStoredTheme(wanted, doc);
   const resolved = wanted === "system" ? (prefersDark(doc) ? "dark" : "light") : wanted;
   try {

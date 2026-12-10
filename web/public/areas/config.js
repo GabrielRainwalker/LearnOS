@@ -732,7 +732,15 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   container.append(domElement(documentRef, "p", "area-note", `${timeZone} · ${weekly} min por semana`));
 
   const grid = domElement(documentRef, "div", "routine-grid");
-  const listed = Array.isArray(view.days) && view.days.length > 0 ? view.days : WEEK_DAYS;
+  const given = Array.isArray(view.days) ? view.days.filter((day) => day !== null && typeof day === "object") : [];
+  // S-191 — the design is always a seven-day week. A partial view still paints
+  // every day: the missing ones read zero minutes and can be filled in.
+  const listed = WEEK_DAYS.map((fallback) => {
+    const match = given.find(
+      (day) => day.key === fallback.key || (typeof day.key !== "string" && day.weekday === fallback.weekday),
+    );
+    return match === undefined ? { ...fallback, minutes: 0 } : { ...fallback, ...match };
+  });
   for (const day of listed) {
     if (day === null || typeof day !== "object") continue;
     const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
