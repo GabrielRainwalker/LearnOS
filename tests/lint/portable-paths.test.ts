@@ -93,4 +93,17 @@ describe("S-193 — portable paths", () => {
       [1, 3],
     );
   });
+
+  it("the check script never spawns node_modules/.bin directly", () => {
+    const packageJson = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    // `node_modules/.bin/tsc` is a POSIX shell script on Windows; only `tsc.cmd`
+    // runs there, and spawnSync without a shell runs neither. Spawn TypeScript
+    // through `process.execPath` instead.
+    const spawnsBin = /spawnSync\s*\([^)]*\.bin\//u;
+    for (const [name, script] of Object.entries(packageJson.scripts ?? {})) {
+      assert.doesNotMatch(script, spawnsBin, `script "${name}" must not spawn a .bin/ path directly`);
+    }
+  });
 });

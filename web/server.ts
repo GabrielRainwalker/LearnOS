@@ -345,22 +345,38 @@ async function readJsonBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): 
  * S-193 — Windows resets a socket when the server answers while the client is
  * still sending the body, so a 405/403/401 becomes a network error instead of
  * the refusal. Every early reply discards whatever body is left first.
+ *
+ * The drain is capped at `limitBytes`: a normal client gets to finish, but a
+ * caller refused for a missing token cannot upload without bound. Returns true
+ * when the cap was hit, so the caller destroys the request after replying.
  */
-async function drainRequestBody(req: IncomingMessage): Promise<void> {
-  if (req.destroyed || req.readableEnded) return;
+async function drainRequestBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): Promise<boolean> {
+  if (req.destroyed || req.readableEnded) return false;
+  let size = 0;
   try {
-    for await (const _chunk of req) {
+    for await (const chunk of req) {
       // The refusal below never reads the body; this only lets the client finish.
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+      size += buffer.length;
+      if (size > limitBytes) return true;
     }
   } catch {
     // A client that aborted mid-body already stopped; the answer still ends.
   }
+  return false;
+}
+
+/** S-193 — the reply goes first, then an over-limit request is cut. */
+function cutAfterReply(req: IncomingMessage, res: ServerResponse): void {
+  if (res.writableFinished) req.destroy();
+  else res.once("finish", () => req.destroy());
 }
 
 /** S-193 — a refusal that arrives before any handler reads the request body. */
 async function refuse(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): Promise<void> {
-  await drainRequestBody(req);
+  const cut = await drainRequestBody(req);
   sendJson(res, status, body);
+  if (cut) cutAfterReply(req, res);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1651,8 +1667,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         if (req.method === "POST") {
           // S-193 — the scan body is never used, so drain it before the reply.
-          await drainRequestBody(req);
+          const cut = await drainRequestBody(req);
           await handleScan(res);
+          if (cut) cutAfterReply(req, res);
           return;
         }
         await refuse(req, res, 405, { error: "method not allowed" });
@@ -1689,8 +1706,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "POST" && url.pathname === "/api/abort") {
         // S-193 — the abort carries no body; drain one before the 503/202.
-        await drainRequestBody(req);
+        const cut = await drainRequestBody(req);
         await handleAbort(res);
+        if (cut) cutAfterReply(req, res);
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/concurso/edital") {

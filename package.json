@@ -23,7 +23,7 @@
     ]
   },
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json && node --input-type=module -e \"import{existsSync}from'node:fs';import{spawnSync}from'node:child_process';const pi=existsSync('node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts');const shim=existsSync('types/pi-shim.d.ts');if(!pi&&!shim){console.log('ext: skipped (no Pi types, no shim)');process.exit(0)}console.log(pi?'ext: real Pi types':'ext: shim');const p=spawnSync('node_modules/.bin/tsc',['--noEmit','-p','tsconfig.ext.json'],{stdio:'inherit'});process.exit(p.status??1)\"",
+    "check": "tsc --noEmit -p tsconfig.json && node --input-type=module -e \"import{existsSync}from'node:fs';import{spawnSync}from'node:child_process';const pi=existsSync('node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts');const shim=existsSync('types/pi-shim.d.ts');if(!pi&&!shim){console.log('ext: skipped (no Pi types, no shim)');process.exit(0)}console.log(pi?'ext: real Pi types':'ext: shim');const p=spawnSync(process.execPath,['node_modules/typescript/bin/tsc','--noEmit','-p','tsconfig.ext.json'],{stdio:'inherit'});if(p.error){console.error(p.error.message);process.exit(1)}process.exit(p.status??1)\"",
     "test": "node --import tsx --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
     "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
