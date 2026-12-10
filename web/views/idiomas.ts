@@ -79,6 +79,8 @@ export interface IdiomasSessionView {
 export interface IdiomasReadingLine {
   sourceId: string;
   title: string;
+  /** S-187 — the language of the source; the list shows only the selected one. */
+  language: string | null;
   itemCount: number;
   targetId: string | null;
 }
@@ -282,17 +284,22 @@ function streakDays(learner: DatabaseSync | null, now: Date): number {
   return count;
 }
 
-function readingLines(evidence: DatabaseSync | null, catalog: CatalogSet): IdiomasReadingLine[] {
+/**
+ * S-187 — only the texts written in the selected language. A source whose
+ * language is unknown is not listed: showing it again under every language is
+ * the bug this fixes.
+ */
+function readingLines(evidence: DatabaseSync | null, catalog: CatalogSet, lang: string): IdiomasReadingLine[] {
   if (evidence === null) return [];
   const rows = evidence
     .prepare(
-      `SELECT r.source_id AS source_id, COUNT(*) AS n, s.title AS title
+      `SELECT r.source_id AS source_id, COUNT(*) AS n, s.title AS title, s.language AS language
        FROM reading_items r LEFT JOIN sources s ON s.source_id = r.source_id
-       WHERE r.status = 'active'
+       WHERE r.status = 'active' AND s.language = ?
        GROUP BY r.source_id
        ORDER BY r.source_id`,
     )
-    .all() as Row[];
+    .all(lang) as Row[];
   return rows.map((row) => {
     const sourceId = String(row["source_id"]);
     const target = catalog.targets.find(
@@ -302,6 +309,7 @@ function readingLines(evidence: DatabaseSync | null, catalog: CatalogSet): Idiom
     return {
       sourceId,
       title: title === null || title === undefined ? sourceId : String(title),
+      language: row["language"] === null || row["language"] === undefined ? null : String(row["language"]),
       itemCount: Number(row["n"]),
       targetId: target?.targetId ?? null,
     };
@@ -385,7 +393,7 @@ export function idiomasView(
   const selected = "en";
   const due = dueVocabulary(learner, catalog, now);
   const mistakes = listeningMistakes(evidence, learner);
-  const readings = readingLines(evidence, catalog);
+  const readings = readingLines(evidence, catalog, selected);
   const listening = latestSegment(evidence, selected);
   const blocks = sessionBlocks(due.length, readings, listening, evidence);
 

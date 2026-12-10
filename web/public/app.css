@@ -51,6 +51,11 @@
   line-height: 1.5;
 }
 
+/* S-187 — an explicit light choice wins even when the system is dark. */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
 [data-theme="dark"] {
   color-scheme: dark;
 
@@ -439,8 +444,15 @@ header h1 {
   flex-direction: column;
   gap: var(--space-3);
   min-height: 0;
+  /* S-187 — a long status line must wrap, never widen the column. */
+  min-width: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: var(--space-5) var(--space-4);
+}
+
+#context-column > * {
+  min-width: 0;
 }
 
 .widget {
@@ -728,6 +740,126 @@ footer {
 /* — Header controls — */
 .model-chip {
   margin-left: auto;
+}
+
+.command-toggle {
+  font-family: var(--font-mono);
+  min-width: 2.4rem;
+}
+
+/* — Progresso summary (S-187) — */
+.progress-section-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.progress-section-detail {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+/* — Biblioteca figures (S-187) — */
+.library-figures {
+  border-top: 1px solid var(--border);
+  margin: var(--space-2) 0;
+  padding-top: var(--space-2);
+}
+
+.library-figures > summary {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.library-figure-grid {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  margin-top: var(--space-2);
+}
+
+.library-figure-thumb {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: block;
+  height: auto;
+  max-width: 100%;
+}
+
+.library-chapter-line {
+  overflow-wrap: anywhere;
+}
+
+/* — Idiomas label/value rows (S-187) — */
+.idiomas-facts {
+  display: grid;
+  gap: var(--space-1) var(--space-3);
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
+}
+
+.idiomas-facts dt {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.idiomas-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.idiomas-row {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.idiomas-row-label {
+  font-weight: 600;
+}
+
+.idiomas-row-value {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* — End screen (S-187) — */
+.estudar-fim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* — Composer "+" menu (S-187) — */
+.composer-extras {
+  align-items: center;
+  display: flex;
+  position: relative;
+}
+
+.composer-plus-menu {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  bottom: calc(100% + var(--space-2));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 16%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  left: 0;
+  min-width: 12rem;
+  padding: var(--space-1);
+  position: absolute;
+  z-index: 20;
+}
+
+.composer-plus-menu[hidden] {
+  display: none;
 }
 
 /* — Configuration page — */

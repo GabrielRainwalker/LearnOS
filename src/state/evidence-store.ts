@@ -34,6 +34,14 @@ export type ExtractionConfidence = "high" | "medium" | "low" | "failed";
 export type SourceRole = "primary" | "secondary" | "exercise" | "notes";
 
 /**
+ * S-187 — the languages the library and the Idiomas area know about. `null`
+ * (the column's absent value) means "not detected", never a guess.
+ */
+export type SourceLanguage = "pt" | "en" | "es";
+
+export const SOURCE_LANGUAGES: readonly SourceLanguage[] = ["pt", "en", "es"];
+
+/**
  * `presumed_independent` keeps the tension recorded in
  * source-ingestion-and-provenance.md; when used, a reason is required.
  */
@@ -83,6 +91,8 @@ export interface SourceInput {
   pages?: number;
   /** Original file name when the source came from a file. */
   origin?: string;
+  /** S-187 — detected at import; `undefined` leaves the stored value untouched. */
+  language?: SourceLanguage;
 }
 
 export interface EvidenceBlock {
@@ -731,11 +741,14 @@ export class SqliteEvidenceStore {
     if (source.pages !== undefined && (!Number.isInteger(source.pages) || source.pages < 0)) {
       throw new EvidenceError("invalid_source", "pages must be a non-negative integer when present");
     }
+    if (source.language !== undefined) {
+      assertOneOf(source.language, SOURCE_LANGUAGES, "language");
+    }
 
     this.db
       .prepare(
-        `INSERT INTO sources (source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO sources (source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin, language)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(source_id) DO UPDATE SET
            hash = excluded.hash,
            role = excluded.role,
@@ -745,7 +758,8 @@ export class SqliteEvidenceStore {
            title = excluded.title,
            edition = excluded.edition,
            pages = excluded.pages,
-           origin = excluded.origin`,
+           origin = excluded.origin,
+           language = COALESCE(excluded.language, sources.language)`,
       )
       .run(
         source.sourceId,
@@ -758,7 +772,18 @@ export class SqliteEvidenceStore {
         source.edition?.trim() || null,
         source.pages ?? null,
         source.origin?.trim() || null,
+        source.language ?? null,
       );
+  }
+
+  /**
+   * S-187 — the learner corrects the language detected at import. `null`
+   * clears it; an unknown source is refused like every other write.
+   */
+  setSourceLanguage(sourceId: string, language: SourceLanguage | null): void {
+    this.requireSource(sourceId);
+    if (language !== null) assertOneOf(language, SOURCE_LANGUAGES, "language");
+    this.db.prepare("UPDATE sources SET language = ? WHERE source_id = ?").run(language, sourceId);
   }
 
   addBlocks(sourceId: string, blocks: readonly EvidenceBlockInput[]): void {
@@ -2781,7 +2806,7 @@ export class SqliteEvidenceStore {
   getSource(sourceId: string): SourceInput | null {
     const row = this.db
       .prepare(
-        `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin
+        `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin, language
          FROM sources WHERE source_id = ?`,
       )
       .get(sourceId);
@@ -2793,7 +2818,7 @@ export class SqliteEvidenceStore {
     return (
       this.db
         .prepare(
-          `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin
+          `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin, language
            FROM sources ORDER BY source_id`,
         )
         .all() as Row[]
@@ -2961,6 +2986,7 @@ function hydrateSource(row: Row): SourceInput {
   const edition = row["edition"];
   const pages = row["pages"];
   const origin = row["origin"];
+  const language = row["language"];
   return {
     sourceId: String(row["source_id"]),
     hash: String(row["hash"]),
@@ -2972,6 +2998,7 @@ function hydrateSource(row: Row): SourceInput {
     ...(edition === null || edition === undefined ? {} : { edition: String(edition) }),
     ...(pages === null || pages === undefined ? {} : { pages: Number(pages) }),
     ...(origin === null || origin === undefined ? {} : { origin: String(origin) }),
+    ...(language === null || language === undefined ? {} : { language: String(language) as SourceLanguage }),
   };
 }
 

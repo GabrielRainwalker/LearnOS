@@ -39,6 +39,13 @@ function domElement(documentRef, tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+/** The tests' smallest fake nodes have no `setAttribute`; the browser always does. */
+function setAttributeSafe(node, name, value) {
+  if (node !== null && node !== undefined && typeof node.setAttribute === "function") {
+    node.setAttribute(name, value);
+  }
+}
 const IMAGE_INPUT = "image";
 
 /** S-148 — the opcional S-157 reads. Mirrors `web/config.ts`. */
@@ -150,10 +157,17 @@ export function modelGroups(models, providers = []) {
       entries: 0,
       unpricedEntries: 0,
       providers: [],
+      cost: null,
     };
     if (Array.isArray(model.input) && model.input.includes(IMAGE_INPUT)) group.image = true;
     if (model.reasoning === true) group.reasoning = true;
     group.entries += 1;
+    if (modelPriceState(model) === "priced" && group.cost === null) {
+      group.cost = {
+        input: model.cost?.input ?? null,
+        output: model.cost?.output ?? null,
+      };
+    }
     if (modelPriceState(model) === "unpriced") group.unpricedEntries += 1;
     if (!group.providers.some((entry) => entry.provider === model.provider)) {
       group.providers.push({ provider: model.provider, label: providerLabels.get(model.provider) ?? model.provider });
@@ -182,6 +196,65 @@ export function filterModelGroups(groups, query) {
       .toLowerCase();
     return haystack.includes(needle);
   });
+}
+
+/** S-187 — "US$ 3 / US$ 15 por 1M", or null when the model has no price. */
+export function modelPriceLabel(group) {
+  const cost = group !== null && typeof group === "object" ? group.cost : null;
+  if (cost === null || typeof cost !== "object") return "sem preço";
+  const input = typeof cost.input === "number" ? cost.input : null;
+  const output = typeof cost.output === "number" ? cost.output : null;
+  if (input === null && output === null) return "sem preço";
+  return `US$ ${input ?? "—"} / US$ ${output ?? "—"} por 1M`;
+}
+
+/** The provider labels, keyed by catalog id; the id never doubles the label. */
+export function providerLabelMap(providers) {
+  const map = new Map();
+  for (const provider of Array.isArray(providers) ? providers : []) {
+    if (provider !== null && typeof provider === "object" && typeof provider.id === "string") {
+      const label = typeof provider.label === "string" && provider.label.length > 0 ? provider.label : provider.id;
+      map.set(provider.id, label);
+    }
+  }
+  return map;
+}
+
+export function providerDisplayLabel(providerId, providers) {
+  const label = providerLabelMap(providers).get(providerId);
+  const id = String(providerId ?? "");
+  if (typeof label !== "string" || label.length === 0) return id;
+  // "moonshotai moonshotai" happens when the label only repeats the id.
+  return label === id ? id : label;
+}
+
+function providerConfigured(providerId, providers) {
+  for (const provider of Array.isArray(providers) ? providers : []) {
+    if (provider !== null && typeof provider === "object" && provider.id === providerId) {
+      return provider.keyConfigured === true;
+    }
+  }
+  return false;
+}
+
+/** The provider a model row is filed under: one with a key when possible. */
+function groupProvider(group, providers) {
+  const configured = group.providers.find((entry) => providerConfigured(entry.provider, providers));
+  return (configured ?? group.providers[0])?.provider ?? "";
+}
+
+/** S-187 — the closed cell: label · provider · image · price, never repeated. */
+export function modelFieldLabel(group, providers, providerOverride) {
+  if (group === null || typeof group !== "object") return "nenhum modelo";
+  const parts = [group.label ?? group.id];
+  const provider =
+    typeof providerOverride === "string" && providerOverride.length > 0
+      ? providerOverride
+      : groupProvider(group, providers);
+  if (provider.length > 0) parts.push(providerDisplayLabel(provider, providers));
+  if (group.image === true) parts.push("lê imagem");
+  parts.push(modelPriceLabel(group));
+  return parts.join(" · ");
 }
 
 function chosenModel(catalog) {
@@ -214,16 +287,40 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   const chosen = chosenModel(catalog);
   const radios = new Map();
   const selects = new Map();
+  const selectedProviders = new Map();
   let selectedId = initialModelId(groups, catalog);
+  let opened = false;
+
+  const providerFor = (group) =>
+    selectedProviders.get(group.id) ??
+    (chosen !== null && chosen.id === group.id && typeof chosen.provider === "string"
+      ? chosen.provider
+      : groupProvider(group, providers));
+
+  const fieldLabel = () => {
+    const group = groups.find((entry) => entry.id === selectedId) ?? null;
+    return modelFieldLabel(group, providers, group === null ? undefined : providerFor(group));
+  };
 
   container.replaceChildren();
+  const current = ui.button(documentRef, {
+    label: fieldLabel(),
+    kind: "secondary",
+    className: "combobox__current model-current",
+    onClick: () => toggle(),
+  });
+  setAttributeSafe(current, "aria-haspopup", "listbox");
+  setAttributeSafe(current, "aria-expanded", "false");
+
+  const panel = domElement(documentRef, "div", "combobox__panel model-dropdown");
+  panel.hidden = true;
   const search = ui.input(documentRef, {
     type: "search",
-    className: "input model-search",
+    className: "input combobox__search model-search",
     placeholder: "buscar modelo",
     autocomplete: "off",
   });
-  const list = domElement(documentRef, "div", "model-list");
+  const list = domElement(documentRef, "div", "combobox__list model-list");
   const note = domElement(documentRef, "p", "area-note", "");
   const defaultToggle = ui.switchControl(documentRef, {
     label: "usar como padrão",
@@ -234,59 +331,180 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   const footer = domElement(documentRef, "div", "model-footer");
   footer.append(defaultToggle, applyButton);
 
+  const close = () => {
+    opened = false;
+    panel.hidden = true;
+    setAttributeSafe(current, "aria-expanded", "false");
+  };
+  const open = () => {
+    opened = true;
+    panel.hidden = false;
+    setAttributeSafe(current, "aria-expanded", "true");
+    if (typeof search.focus === "function") search.focus();
+  };
+  const toggle = () => (opened ? close() : open());
+
+  const updateCurrent = () => {
+    current.textContent = fieldLabel();
+  };
+
+  /** S-187 — the key field appears right below the model of a provider without key. */
+  const keyEditor = (group, provider) => {
+    if (typeof handlers.key?.save !== "function") return null;
+    const box = domElement(documentRef, "div", "model-key");
+    const input = ui.input(documentRef, {
+      type: "password",
+      className: "input model-key-input",
+      autocomplete: "off",
+      placeholder: "nova chave",
+    });
+    const save = ui.button(documentRef, {
+      label: "Salvar e usar",
+      kind: "primary",
+      className: "model-key-save",
+      onClick: () => {
+        const value = typeof input.value === "string" ? input.value : "";
+        if (value.trim().length === 0) return;
+        selectedId = group.id;
+        selectedProviders.set(group.id, provider);
+        void Promise.resolve(handlers.key.save(provider, value)).then(() => apply());
+      },
+    });
+    box.append(
+      ui.field(documentRef, {
+        label: `Chave de ${providerDisplayLabel(provider, providers)}`,
+        control: input,
+        className: "model-key-field",
+      }),
+      save,
+    );
+    return box;
+  };
+
+  const providerSection = (provider, rows, collapsed) => {
+    const box = collapsed
+      ? domElement(documentRef, "details", "combobox__others")
+      : domElement(documentRef, "section", "combobox__group");
+    if (collapsed) {
+      box.append(domElement(documentRef, "summary", "combobox__group-title", "outros provedores"));
+      box.open = false;
+    } else {
+      box.append(domElement(documentRef, "h4", "combobox__group-title", providerDisplayLabel(provider, providers)));
+    }
+    const body = domElement(documentRef, "div", "combobox__group-body");
+    if (collapsed) {
+      body.append(domElement(documentRef, "h4", "combobox__group-title", providerDisplayLabel(provider, providers)));
+    }
+    for (const row of rows) body.append(row);
+    box.append(body);
+    return box;
+  };
+
+  const modelRow = (group, provider) => {
+    const row = ui.radioCard(documentRef, {
+      label: group.label,
+      name: "model-choice",
+      value: group.id,
+      checked: group.id === selectedId,
+      className: "model-row",
+      inputClassName: "model-radio",
+      onChange: () => {
+        selectedId = group.id;
+        selectedProviders.set(group.id, provider);
+        note.textContent = "";
+        updateCurrent();
+        renderList();
+        if (providerConfigured(provider, providers)) close();
+      },
+    });
+    radios.set(group.id, row.control);
+    // S-187 — the id once, in the technical line, never beside the provider.
+    row.append(domElement(documentRef, "span", "sep", " "), domElement(documentRef, "span", "model-id", group.id));
+    // S-179 — the catalog provider id stays visible next to every model.
+    row.append(
+      domElement(documentRef, "span", "sep", " "),
+      domElement(documentRef, "span", "model-provider-ids", group.providers.map((entry) => entry.provider).join(" · ")),
+    );
+    row.append(
+      domElement(documentRef, "span", "sep", " "),
+      domElement(documentRef, "span", "model-price", modelPriceLabel(group)),
+    );
+    if (group.image) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
+    if (group.unpriced) {
+      const tag = domElement(documentRef, "span", "tag unpriced", modelPriceLabel(group));
+      tag.title = "o orçamento não está contando o gasto deste modelo";
+      row.append(tag);
+    }
+
+    if (group.providers.length > 1) {
+      const select = ui.select(documentRef, {
+        className: "model-provider",
+        onChange: () => {
+          selectedProviders.set(group.id, select.value);
+          updateCurrent();
+          renderList();
+        },
+      });
+      for (const entry of group.providers) {
+        const option = domElement(
+          documentRef,
+          "option",
+          undefined,
+          `${providerDisplayLabel(entry.provider, providers)} (${entry.provider})`,
+        );
+        option.value = entry.provider;
+        select.append(option);
+      }
+      select.value = provider;
+      selects.set(group.id, select);
+      row.append(select);
+    }
+
+    if (!providerConfigured(provider, providers)) {
+      const editor = keyEditor(group, provider);
+      if (editor !== null) {
+        const wrapper = domElement(documentRef, "div", "model-row-wrap");
+        wrapper.append(row, editor);
+        return wrapper;
+      }
+    }
+    return row;
+  };
+
   const renderList = () => {
     list.replaceChildren();
     radios.clear();
     selects.clear();
     const visible = filterModelGroups(groups, search.value);
+    const byProvider = new Map();
     for (const group of visible) {
-      const row = ui.radioCard(documentRef, {
-        label: `${group.label} · ${group.id}`,
-        name: "model-choice",
-        value: group.id,
-        checked: group.id === selectedId,
-        className: "model-row",
-        inputClassName: "model-radio",
-        onChange: () => {
-          selectedId = group.id;
-          note.textContent = "";
-        },
-      });
-      radios.set(group.id, row.control);
-      if (group.image) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
-      if (group.unpriced) {
-        const tag = domElement(documentRef, "span", "tag unpriced", "sem preço");
-        tag.title = "o orçamento não está contando o gasto deste modelo";
-        row.append(tag);
-      }
-
-      if (group.providers.length > 1) {
-        const select = ui.select(documentRef, { className: "model-provider" });
-        for (const entry of group.providers) {
-          const option = domElement(documentRef, "option", undefined, `${entry.label} (${entry.provider})`);
-          option.value = entry.provider;
-          select.append(option);
-        }
-        if (chosen !== null && chosen.id === group.id && typeof chosen.provider === "string") {
-          select.value = chosen.provider;
-        }
-        selects.set(group.id, select);
-        row.append(select);
-      } else {
-        row.append(domElement(documentRef, "span", "model-provider-name", group.providers[0]?.provider ?? "—"));
-      }
-      // S-179 — the provider id stays visible next to every model, Kimi K3 included.
-      row.append(
-        domElement(
-          documentRef,
-          "span",
-          "model-provider-ids",
-          group.providers.map((entry) => entry.provider).join(" · "),
-        ),
-      );
-      list.append(row);
+      const provider = providerFor(group);
+      const rows = byProvider.get(provider) ?? [];
+      rows.push(modelRow(group, provider));
+      byProvider.set(provider, rows);
     }
-    if (visible.length === 0) list.append(domElement(documentRef, "p", "area-note", "nenhum modelo encontrado."));
+
+    const configured = providers
+      .filter((provider) => provider !== null && typeof provider === "object" && provider.keyConfigured === true)
+      .map((provider) => provider.id);
+    const others = [...byProvider.keys()].filter((provider) => !configured.includes(provider));
+    const ordered = [
+      ...configured.filter((provider) => byProvider.has(provider)),
+      ...others.sort((left, right) =>
+        providerDisplayLabel(left, providers).localeCompare(providerDisplayLabel(right, providers)),
+      ),
+    ];
+
+    let configuredShown = 0;
+    for (const provider of ordered) {
+      const rows = byProvider.get(provider) ?? [];
+      const collapsed = !configured.includes(provider);
+      if (!collapsed) configuredShown += 1;
+      list.append(providerSection(provider, rows, collapsed));
+    }
+    if (configuredShown === 0 && ordered.length === 0) {
+      list.append(domElement(documentRef, "p", "area-note", "nenhum modelo encontrado."));
+    }
   };
 
   const select = (id) => {
@@ -295,7 +513,19 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     const radio = radios.get(id);
     if (radio !== undefined) radio.checked = true;
     note.textContent = "";
+    updateCurrent();
     return true;
+  };
+
+  const choose = (provider, id) => {
+    const group = groups.find((entry) => entry.id === id);
+    if (group === undefined) return null;
+    selectedId = id;
+    selectedProviders.set(id, provider);
+    updateCurrent();
+    renderList();
+    if (providerConfigured(provider, providers)) close();
+    return typeof list.querySelector === "function" ? (list.querySelector(".model-key") ?? null) : null;
   };
 
   const apply = async () => {
@@ -305,7 +535,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       return null;
     }
     const providerSelect = selects.get(group.id);
-    const provider = providerSelect !== undefined ? providerSelect.value : group.providers[0]?.provider;
+    const provider = providerSelect !== undefined ? providerSelect.value : providerFor(group);
     if (typeof provider !== "string" || provider.length === 0) {
       note.textContent = "escolha um provedor.";
       return null;
@@ -326,10 +556,23 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   applyButton.addEventListener("click", () => {
     void apply();
   });
+  panel.append(ui.field(documentRef, { label: "Buscar modelo", control: search }), list, footer, note);
   renderList();
-  container.append(ui.field(documentRef, { label: "Buscar modelo", control: search }), list, footer, note);
+  container.append(current, panel);
 
-  return { groups, select, apply };
+  return {
+    groups,
+    select,
+    apply,
+    choose,
+    open,
+    close,
+    toggle,
+    panel,
+    search,
+    current,
+    isOpen: () => opened,
+  };
 }
 
 /** "configurada · …1234" or "não configurada"; the full value is never available. */
@@ -364,7 +607,7 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
         : String(current.id ?? "");
   head.append(domElement(documentRef, "span", "key-provider", label));
   const status = domElement(documentRef, "span", "key-status", keyStatus(current));
-  head.append(status);
+  head.append(domElement(documentRef, "span", "sep", " "), status);
 
   const input = ui.input(documentRef, {
     type: "password",
@@ -374,9 +617,19 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
       typeof current.env === "string" && current.env.length > 0 ? `nova chave (${current.env})` : "nova chave",
   });
   const save = ui.button(documentRef, { label: "Salvar", className: "key-save" });
-  const remove = ui.button(documentRef, { label: "Remover", className: "key-remove" });
+  const change = ui.button(documentRef, { label: "trocar", kind: "quiet", className: "key-change" });
+  const remove = ui.button(documentRef, { label: "remover", className: "key-remove" });
   const note = domElement(documentRef, "p", "area-note", "");
-  element.append(head, ui.field(documentRef, { label: "Nova chave", control: input }), save, remove, note);
+  const editor = ui.field(documentRef, { label: "Nova chave", control: input, className: "key-editor" });
+  element.append(head, editor, save, change, remove, note);
+  if (current.keyConfigured === true) {
+    editor.hidden = true;
+    save.hidden = true;
+    change.addEventListener("click", () => {
+      editor.hidden = !editor.hidden;
+      save.hidden = editor.hidden;
+    });
+  }
 
   const saveValue = async () => {
     const value = typeof input.value === "string" ? input.value : "";
@@ -1180,8 +1433,57 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   for (const provider of providerList) {
     const row = renderKeyRow(provider, handlers.key ?? {}, documentRef);
     keys.set(String(provider.id), row);
-    keySection.append(row.element);
+    // S-187 — the list shows only providers that already have a key.
+    if (provider.keyConfigured === true) keySection.append(row.element);
   }
+
+  const missing = providerList.filter((provider) => provider.keyConfigured !== true);
+  const addKey = ui.button(documentRef, {
+    label: "Adicionar chave de outro provedor",
+    kind: "secondary",
+    className: "key-add",
+  });
+  const addPicker = domElement(documentRef, "div", "key-add-picker");
+  addPicker.hidden = true;
+  const picker = ui.combobox(documentRef, {
+    placeholder: "buscar provedor",
+    groups: [
+      {
+        id: "with-key",
+        label: "com chave",
+        items: providerList
+          .filter((provider) => provider.keyConfigured === true)
+          .map((provider) => ({
+            id: String(provider.id),
+            label: providerDisplayLabel(String(provider.id), providerList),
+          })),
+      },
+      {
+        id: "others",
+        label: "outros provedores",
+        collapsed: true,
+        items: missing.map((provider) => ({
+          id: String(provider.id),
+          label: providerDisplayLabel(String(provider.id), providerList),
+        })),
+      },
+    ],
+    onSelect: (item) => {
+      const row = keys.get(String(item.id));
+      if (row === undefined) return;
+      addPicker.hidden = true;
+      if (row.element.parentNode === null || row.element.parentNode === undefined) {
+        if (typeof keySection.insertBefore === "function") keySection.insertBefore(row.element, addKey);
+        else keySection.append(row.element);
+      }
+    },
+  });
+  addPicker.append(picker);
+  addKey.addEventListener("click", () => {
+    addPicker.hidden = !addPicker.hidden;
+  });
+  keySection.append(addKey, addPicker);
+  if (missing.length === 0) addKey.hidden = true;
   keySection.append(
     domElement(
       documentRef,

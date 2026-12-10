@@ -81,7 +81,8 @@ function tabNav(active) {
 function line(head, detail) {
   const row = element("li", "progress-line");
   row.append(element("span", "progress-line-head", head));
-  if (detail !== undefined) row.append(element("span", "progress-line-detail", detail));
+  // S-187 — head and detail must not run together ("Estudolivros").
+  if (detail !== undefined) row.append(element("span", "sep", " "), element("span", "progress-line-detail", detail));
   return row;
 }
 
@@ -115,11 +116,12 @@ function renderEstudo(books, container) {
       const categories = element("span", "chapter-categories");
       for (const category of ["reconhecer", "aplicar", "relacionar"]) {
         const progress = chapter.byCategory?.[category] ?? { met: 0, total: 0 };
+        if (categories.children.length > 0) categories.append(element("span", "sep", " · "));
         categories.append(
           element("span", `chapter-category ${category}`, `${category} ${progress.met}/${progress.total}`),
         );
       }
-      row.append(categories);
+      row.append(element("span", "sep", " "), categories);
       list.append(row);
     }
     card.append(list);
@@ -189,9 +191,10 @@ function renderProvas(provas, container) {
     for (const skill of skills) {
       const row = element("li", "progress-skill");
       row.append(element("span", "skill-name", skill.skill));
-      row.append(element("span", "skill-accuracy", `${percent(skill.accuracy)}%`));
-      row.append(element("span", "skill-answered", `${skill.answered} questões`));
+      row.append(element("span", "sep", " "), element("span", "skill-accuracy", `${percent(skill.accuracy)}%`));
+      row.append(element("span", "sep", " "), element("span", "skill-answered", `${skill.answered} questões`));
       row.append(
+        element("span", "sep", " "),
         element("span", "skill-trend", (skill.lastThree ?? []).map((value) => `${percent(value)}%`).join(" · ")),
       );
       list.append(row);
@@ -340,13 +343,16 @@ function renderRelations(relations, onCommand) {
     if (line.style !== undefined) line.style.borderStyle = status === "proposed" ? "dashed" : "solid";
 
     line.append(element("span", "relation-path", `${relation.from} → ${relation.to}`));
-    line.append(element("span", "relation-kind", RELATION_KIND_LABEL[relation.kind] ?? relation.kind));
-    line.append(element("span", "relation-justification", relation.justification ?? ""));
+    line.append(
+      element("span", "sep", " "),
+      element("span", "relation-kind", RELATION_KIND_LABEL[relation.kind] ?? relation.kind),
+    );
+    line.append(element("span", "sep", " "), element("span", "relation-justification", relation.justification ?? ""));
     if (typeof relation.quote === "string" && relation.quote.length > 0) {
       const locator = typeof relation.locator === "string" ? ` (${relation.locator})` : "";
-      line.append(element("span", "relation-quote", `«${relation.quote}»${locator}`));
+      line.append(element("span", "sep", " "), element("span", "relation-quote", `«${relation.quote}»${locator}`));
     } else {
-      line.append(element("span", "relation-quote", "sem citação"));
+      line.append(element("span", "sep", " "), element("span", "relation-quote", "sem citação"));
     }
 
     if (status === "proposed" && typeof onCommand === "function") {
@@ -457,8 +463,12 @@ function section(title, detail, render) {
   const box = element("details", "progress-section");
   box.open = false;
   const summary = element("summary", "progress-section-summary");
-  summary.append(element("span", "progress-section-title", title));
-  if (detail !== undefined) summary.append(element("span", "progress-section-detail", detail));
+  const heading = element("span", "progress-section-heading");
+  heading.append(element("span", "progress-section-title", title));
+  // S-187 — a title and a muted subtitle, never "Estudolivros e capítulos".
+  if (detail !== undefined)
+    heading.append(element("span", "sep", " "), element("span", "progress-section-detail", detail));
+  summary.append(heading);
   box.append(summary);
   const content = element("div", "progress-section-body");
   render(content);

@@ -224,7 +224,8 @@ function applyExtensionUi(state, event) {
   if (event.method === "notify") {
     if (typeof event.message !== "string" || event.message.length === 0) return state;
     const type = event.notifyType === "error" || event.notifyType === "warning" ? event.notifyType : "info";
-    const toast = { id: state.nextToastId, message: event.message, type };
+    // S-187 — the timestamp lets the page close the toast after eight seconds.
+    const toast = { id: state.nextToastId, message: event.message, type, createdAt: Date.now() };
     return {
       ...state,
       toasts: [...state.toasts, toast].slice(-MAX_TOASTS),
@@ -969,6 +970,59 @@ export function renderSourceColumn(view, container, documentRef, options) {
   container.append(
     domElement(doc, "p", "study-source-note", `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`),
   );
+}
+
+/* — S-187: the composer's "+" menu — */
+
+/**
+ * S-187 — "Digitalizar" leaves the composer for a "+" menu beside the input.
+ * The scan entry exists only while the server offers the scanner; the menu is
+ * closed by default and the caller receives `setScanEnabled` to follow the
+ * `/api/scan` answer.
+ */
+export function renderComposerExtras(documentRef, handlers = {}) {
+  const doc = documentRef ?? globalThis.document;
+  const wrap = domElement(doc, "div", "composer-extras");
+  const plus = ui.button(doc, {
+    label: "+",
+    kind: "quiet",
+    className: "composer-plus",
+    onClick: () => {
+      menu.hidden = !menu.hidden;
+      plus.setAttribute("aria-expanded", String(menu.hidden === false));
+    },
+  });
+  plus.setAttribute("aria-label", "mais opções");
+  plus.setAttribute("aria-haspopup", "menu");
+  plus.setAttribute("aria-expanded", "false");
+
+  const menu = domElement(doc, "div", "composer-plus-menu");
+  menu.hidden = true;
+  menu.setAttribute("role", "menu");
+  const scan = ui.button(doc, {
+    label: "Anexar foto ou scan",
+    kind: "quiet",
+    className: "composer-scan",
+    onClick: () => {
+      menu.hidden = true;
+      plus.setAttribute("aria-expanded", "false");
+      if (typeof handlers.onScan === "function") handlers.onScan();
+    },
+  });
+  scan.setAttribute("role", "menuitem");
+  scan.hidden = true;
+  menu.append(scan);
+  wrap.append(plus, menu);
+
+  wrap.element = wrap;
+  wrap.plus = plus;
+  wrap.menu = menu;
+  wrap.scan = scan;
+  wrap.setScanEnabled = (enabled) => {
+    scan.hidden = enabled !== true;
+    if (enabled !== true) menu.hidden = true;
+  };
+  return wrap;
 }
 
 function appendActionButtons(container, actions, documentRef, onCommand) {

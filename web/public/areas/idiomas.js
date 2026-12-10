@@ -157,11 +157,14 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
     header.append(element(documentRef, "span", "idiomas-streak", `${view.streakDays} dias seguidos`));
   }
 
-  const nav = element(documentRef, "nav", "idiomas-tabs");
-  for (const tab of TABS) {
-    const active = tab.id === "sessao";
-    nav.append(link(documentRef, tab.label, `#/idiomas/${tab.id}`, active ? "idiomas-tab active" : "idiomas-tab"));
-  }
+  // S-187 — the S-176 tabs component, not five anchors running together.
+  const activeTab = currentTab(documentRef);
+  const nav = ui.tabs(documentRef, {
+    items: TABS.map((tab) => ({ id: tab.id, label: tab.label, href: `#/idiomas/${tab.id}` })),
+    active: activeTab,
+    ariaLabel: "Seções de idiomas",
+    className: "idiomas-tabs",
+  });
 
   const session = element(documentRef, "section", "idiomas-session");
   session.append(
@@ -178,12 +181,12 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   const list = element(documentRef, "ul", "idiomas-session-list");
   for (const block of view.session ?? []) {
     const row = element(documentRef, "li", "idiomas-block");
-    const text = element(documentRef, "div", "idiomas-block-text");
-    text.append(
-      element(documentRef, "strong", undefined, block.label),
-      element(documentRef, "span", "area-note", block.detail),
+    row.append(element(documentRef, "span", "idiomas-row-label", block.label));
+    // S-187 — label and value are a row, never "LeituraCallister caps 4-5".
+    row.append(
+      element(documentRef, "span", "sep", " "),
+      element(documentRef, "span", "idiomas-row-value", block.detail),
     );
-    row.append(text);
     if (typeof block.command === "string" && block.command !== "") {
       const action = block.kind === "vocabulary" ? "Revisar" : block.kind === "reading" ? "Ler" : "Ouvir";
       row.append(button(documentRef, action, () => onCommand(block.command)));
@@ -193,17 +196,27 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   session.append(list);
 
   const vocabulary = element(documentRef, "section", "idiomas-vocabulary");
-  vocabulary.append(
-    sectionTitle(documentRef, "Vocabulário"),
-    element(documentRef, "p", "area-note", `${view.vocabulary?.due ?? 0} palavra(s) vencida(s)`),
+  const facts = element(documentRef, "dl", "idiomas-facts");
+  facts.append(
+    element(documentRef, "dt", undefined, "Cartões vencidos"),
+    element(documentRef, "dd", "idiomas-row-value", String(Number(view.vocabulary?.due ?? 0))),
   );
+  vocabulary.append(sectionTitle(documentRef, "Vocabulário"), facts);
   const words = element(documentRef, "ul", "idiomas-word-list");
   for (const word of view.vocabulary?.words ?? []) {
     const row = element(documentRef, "li", "idiomas-word");
     row.append(element(documentRef, "span", "idiomas-word-text", word.text));
-    if (word.origin === "mistake") row.append(element(documentRef, "span", "area-note", "veio de um erro"));
+    if (word.origin === "mistake") {
+      row.append(
+        element(documentRef, "span", "sep", " · "),
+        element(documentRef, "span", "area-note", "veio de um erro"),
+      );
+    }
     if (typeof word.segmentTitle === "string") {
-      row.append(element(documentRef, "span", "area-note", word.segmentTitle));
+      row.append(
+        element(documentRef, "span", "sep", " · "),
+        element(documentRef, "span", "area-note", word.segmentTitle),
+      );
     }
     words.append(row);
   }
