@@ -186,7 +186,7 @@
 | S-190 | Diagnostic training never dead-ends: remediation for skills without a catalog target, a way to the retest always on screen | done | S-187 | true |
 | S-191 | Fidelity to the approved design: real fonts, light by default, the design's sizes, plain-language side panel, no internal ids | done | S-190 | false |
 | S-192 | Small fidelity leftovers, and an official way to send review notes back to the coder | done | S-191 | false |
-| S-193 | The suite passes on Windows: portable test helpers, and two real Windows bugs (URLs with & and early 405 replies) | pending | — | true |
+| S-193 | The suite passes on Windows: portable test helpers, and two real Windows bugs (URLs with & and early 405 replies) | running | — | true |
 | S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | pending | S-193 | false |
 | S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | pending | S-193 | false |
 | S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | pending | S-194 | false |
