@@ -46,7 +46,7 @@ import type {
 } from "../../../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "../../budget-gate.ts";
 import { parseHelperModel } from "../../classify-helper.ts";
-import { completeWithLimits } from "../../helper-call.ts";
+import { completeWithLimits, HELPER_CUT_MESSAGE, messageOutcome } from "../../helper-call.ts";
 import { blockPage } from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import {
@@ -277,7 +277,6 @@ async function runSynthesis(
       },
       { label: "comparando fontes", step: { n: 1, of: 1 } },
     );
-    text = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     costUsd = callCost ?? 0;
     rt.store.recordModelUsage({
@@ -292,6 +291,16 @@ async function runSynthesis(
       cacheWriteTokens: message.usage.cacheWrite,
       costUsd: callCost,
     });
+    const outcome = messageOutcome(message);
+    if (outcome.kind === "refused") {
+      ctx.ui.notify(outcome.reason, "error");
+      return;
+    }
+    if (outcome.kind === "length") {
+      ctx.ui.notify(HELPER_CUT_MESSAGE, "error");
+      return;
+    }
+    text = outcome.text;
   } catch (error) {
     ctx.ui.notify(`a síntese comparada parou (${messageOf(error)}).`, "error");
     return;
@@ -497,7 +506,6 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
       },
       { label: "gerando prática", step: { n: 1, of: 1 } },
     );
-    text = assistantText(message.content);
     const callCost = costOf(message.usage, model.cost);
     costUsd = callCost ?? 0;
     rt.store.recordModelUsage({
@@ -512,6 +520,16 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
       cacheWriteTokens: message.usage.cacheWrite,
       costUsd: callCost,
     });
+    const outcome = messageOutcome(message);
+    if (outcome.kind === "refused") {
+      ctx.ui.notify(outcome.reason, "error");
+      return;
+    }
+    if (outcome.kind === "length") {
+      ctx.ui.notify(HELPER_CUT_MESSAGE, "error");
+      return;
+    }
+    text = outcome.text;
   } catch (error) {
     ctx.ui.notify(`a geração da prática parou (${messageOf(error)}).`, "error");
     return;
@@ -763,13 +781,6 @@ function noModelMessage(): string {
     "nenhum modelo de síntese configurado; defina com " +
     "/deepen --model <provedor/modelo> (setting helper.synthesize). Nenhuma chamada foi feita."
   );
-}
-
-function assistantText(content: readonly { type: string; text?: string }[]): string {
-  return content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("");
 }
 
 function messageOf(error: unknown): string {

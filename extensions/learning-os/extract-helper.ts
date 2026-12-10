@@ -24,7 +24,7 @@ import {
 } from "../../src/ingestion/exam-pdf.ts";
 import { openDatabase } from "../../src/state/db.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
-import { completeWithLimits } from "./helper-call.ts";
+import { completeWithLimits, HELPER_CUT_MESSAGE, messageOutcome, retryMaxTokens } from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -148,7 +148,10 @@ export async function transcribePage(
       { label: "transcrevendo a página", step: { n: 1, of: 1 } },
     );
     recordUsage(rt, resolved.model, "vision", message);
-    return assistantText(message.content);
+    const outcome = messageOutcome(message);
+    if (outcome.kind === "refused") return { refused: outcome.reason };
+    if (outcome.kind === "length") return { refused: HELPER_CUT_MESSAGE };
+    return outcome.text;
   } catch (error) {
     return { refused: `a transcrição falhou (${messageOf(error)})` };
   }
@@ -204,16 +207,30 @@ async function completeText(
   }
 
   try {
-    const message = await completeWithLimits(
-      ctx,
-      model,
-      {
-        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-      },
-      { label: "estruturando a questão", step: { n: 1, of: 1 } },
-    );
-    recordUsage(rt, model, "other", message);
-    return { text: assistantText(message.content) };
+    const request = {
+      messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+      maxTokens: undefined as number | undefined,
+    };
+    let message = await completeWithLimits(ctx, model, request, {
+      label: "estruturando a questão",
+      step: { n: 1, of: 1 },
+    });
+    let outcome = messageOutcome(message);
+    if (outcome.kind === "length") {
+      message = await completeWithLimits(
+        ctx,
+        model,
+        { ...request, maxTokens: retryMaxTokens(model, request) },
+        { label: "estruturando a questão", step: { n: 2, of: 2 } },
+      );
+      recordUsage(rt, model, "other", message);
+      outcome = messageOutcome(message);
+      if (outcome.kind === "length") return { refused: HELPER_CUT_MESSAGE };
+    } else {
+      recordUsage(rt, model, "other", message);
+    }
+    if (outcome.kind === "refused") return { refused: outcome.reason };
+    return { text: outcome.text };
   } catch (error) {
     return { refused: `a estruturação falhou (${messageOf(error)})` };
   }
@@ -306,13 +323,6 @@ function jsonObject(text: string): string {
   const end = text.lastIndexOf("}");
   if (start === -1 || end <= start) throw new Error("the helper returned no JSON object");
   return text.slice(start, end + 1);
-}
-
-function assistantText(content: readonly { type: string; text?: string }[]): string {
-  return content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("");
 }
 
 function noModelMessage(): string {

@@ -60,7 +60,16 @@ import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../src/
 import type { EvidenceBlock, ReadingItemInput, SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice, unpricedModelNotice, warnUnpricedModelOnce } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
-import { completeWithLimits, type HelperCallKind, resetHelperCancel } from "./helper-call.ts";
+import {
+  answerExcerpt,
+  completeWithLimits,
+  generationStartTokens,
+  HELPER_CUT_MESSAGE,
+  type HelperCallKind,
+  messageOutcome,
+  resetHelperCancel,
+  retryMaxTokens,
+} from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -93,7 +102,35 @@ interface Completion {
   costUsd: number | null;
 }
 
+/** A generation that hit `maxTokens` and may still be retried (S-195). */
+interface CutCompletion {
+  cut: true;
+  text: string;
+  costUsd: number | null;
+}
+
 type Refusal = { refused: string };
+
+/** One generation window: the chapter pages it covers and its blocks. */
+interface ChapterWindow {
+  chapter: Chapter;
+  blocks: ChapterBlock[];
+  count: number;
+}
+
+/** The windowed plan and whether the chapter crossed the context threshold. */
+interface GenerationPlan {
+  windows: ChapterWindow[];
+  windowed: boolean;
+}
+
+/** The 60 % context threshold and 15-page window of S-195, in characters. */
+const CONTEXT_CHARACTERS_PER_TOKEN = 4;
+const CONTEXT_SHARE = 0.6;
+const MAX_WINDOW_PAGES = 15;
+
+/** Chapters currently generating, per source and chapter ordinal (S-195). */
+const activeGeneration = new Set<string>();
 
 /** Parses `/library items`; every value is validated before any paid call. */
 export function parseReadingItemsArgs(tokens: readonly string[]): { args: ReadingItemsArgs | null; invalid?: string } {
@@ -189,6 +226,26 @@ export async function runReadingItems(
     return;
   }
 
+  const lockKey = `${args.sourceId}:${chapter.ord}`;
+  if (activeGeneration.has(lockKey)) {
+    ctx.ui.notify(`Learning_OS: já estou gerando perguntas do capítulo ${chapter.ord}; aguarde ou cancele.`, "error");
+    return;
+  }
+  activeGeneration.add(lockKey);
+  try {
+    await generateChapterItems(rt, ctx, args, source.title ?? args.sourceId, chapter);
+  } finally {
+    activeGeneration.delete(lockKey);
+  }
+}
+
+async function generateChapterItems(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  args: ReadingItemsArgs,
+  sourceTitle: string,
+  chapter: Chapter,
+): Promise<void> {
   const blocks = chapterBlocks(rt.evidence, args.sourceId, chapter);
   if (blocks.length === 0) {
     ctx.ui.notify(
@@ -216,12 +273,16 @@ export async function runReadingItems(
   }
   if (unpricedModel) warnUnpricedModelOnce(rt, ctx, resolved.model);
 
+  // S-195 — a chapter beyond 60 % of the context window is generated one page
+  // window at a time; each window's candidates still go through the solver.
+  const plan = generationPlan(chapter, blocks, args.n, resolved.model);
   // S-181 — a long command says what it is about to do before the first call.
-  // One generation call plus one solver call per candidate item.
-  const estimatedCalls = args.n + 2;
+  // One generation call per window (plus one possible retry) and one solver
+  // call per candidate item.
+  const estimatedCalls = plan.windows.length + 1 + args.n;
   ctx.ui.notify(
     `Learning_OS: vou gerar ${args.n} item(ns) do capítulo ${chapter.ord} de '${args.sourceId}': ` +
-      `~${estimatedCalls} chamadas ao modelo.`,
+      `~${estimatedCalls} chamadas ao modelo${plan.windowed ? `, em ${plan.windows.length} partes` : ""}.`,
     "info",
   );
 
@@ -233,37 +294,45 @@ export async function runReadingItems(
     modelCalls: 0,
     stoppedForBudget: false,
   };
+  const modelLabel = `${resolved.model.provider}/${resolved.model.id}`;
 
-  const generationPrompt = buildReadingItemsPrompt(
-    source.title ?? args.sourceId,
-    chapter,
-    blocks,
-    args.n,
-    DEFAULT_READING_OPTIONS,
-  );
   if (overCap(args.maxUsd, report.costUsd)) {
     report.stoppedForBudget = true;
     ctx.ui.notify(
-      `${reportText(args.sourceId, chapter, report, null, categoryState(rt, args.sourceId, chapter.ord))}\n` +
+      `${reportText(args.sourceId, chapter, report, null, categoryState(rt, args.sourceId, chapter.ord), modelLabel)}\n` +
         "Nenhum item foi gravado.",
       "error",
     );
     return;
   }
-  const generated = await completeText(rt, ctx, resolved.model, generationPrompt, {
-    label: "gerando itens",
-    step: { n: 1, of: estimatedCalls },
-    kind: "generate",
-  });
-  if ("refused" in generated) {
-    notifyRefusal(ctx, generated.refused, report);
-    return;
-  }
-  report.costUsd += generated.costUsd ?? 0;
-  if (generated.costUsd === null) report.unpriced = true;
-  report.modelCalls += 1;
 
-  const parsedItems = parseGeneratedItems(generated.text, DEFAULT_READING_OPTIONS);
+  const generatedItems: GeneratedItem[] = [];
+  const invalidAnswers: string[] = [];
+  for (const [index, window] of plan.windows.entries()) {
+    const part = plan.windowed ? ` · parte ${index + 1} de ${plan.windows.length}` : "";
+    const label = `gerando itens · ${args.sourceId} capítulo ${chapter.ord}${part}`;
+    const buildPrompt = (count: number): string =>
+      buildReadingItemsPrompt(sourceTitle, window.chapter, window.blocks, count, DEFAULT_READING_OPTIONS);
+    const generated = await generateWithRetry(rt, ctx, resolved.model, buildPrompt, window.count, {
+      label,
+      step: { n: report.modelCalls + 1, of: estimatedCalls },
+      kind: "generate",
+    });
+    if ("refused" in generated) {
+      notifyRefusal(ctx, generated.refused, report);
+      return;
+    }
+    report.costUsd += generated.costUsd ?? 0;
+    if (generated.costUsd === null) report.unpriced = true;
+    report.modelCalls += generated.calls;
+
+    const parsed = parseGeneratedItems(generated.text, DEFAULT_READING_OPTIONS);
+    generatedItems.push(...parsed.items);
+    for (let invalid = 0; invalid < parsed.invalid; invalid += 1) {
+      invalidAnswers.push(answerExcerpt(generated.text));
+    }
+  }
+
   const existing = rt.evidence.readingItems({ sourceId: args.sourceId, chapterOrd: chapter.ord });
   const seen = new Set(existing.map((item) => normalizeItemPrompt(item.prompt)));
   const nextIndex = nextItemIndexes(
@@ -274,7 +343,7 @@ export async function runReadingItems(
   const accepted: { item: GeneratedItem; itemId: string }[] = [];
   let refusal: string | null = null;
 
-  for (const item of parsedItems.items) {
+  for (const item of generatedItems) {
     if (accepted.length >= args.n) break;
     if (overCap(args.maxUsd, report.costUsd)) {
       report.stoppedForBudget = true;
@@ -326,13 +395,17 @@ export async function runReadingItems(
     accepted.push({ item, itemId });
   }
 
-  for (let index = 0; index < parsedItems.invalid; index += 1) {
-    report.discarded.push({ prompt: "(resposta ilegível do helper)", reason: "invalid" });
+  for (const detail of invalidAnswers) {
+    report.discarded.push({
+      prompt: "(resposta ilegível do helper)",
+      reason: "invalid",
+      detail: `resposta: ${detail}`,
+    });
   }
 
   if (accepted.length === 0) {
     ctx.ui.notify(
-      `${reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord))}\n` +
+      `${reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord), modelLabel)}\n` +
         "Nenhum item foi gravado.",
       "error",
     );
@@ -366,10 +439,10 @@ export async function runReadingItems(
   const chapterItems = activeChapterItems(rt.evidence, args.sourceId, chapter.ord);
 
   try {
-    writeChapterOverlay(rt, args.sourceId, source.title ?? args.sourceId, chapter, chapterItems);
+    writeChapterOverlay(rt, args.sourceId, sourceTitle, chapter, chapterItems);
   } catch (error) {
     ctx.ui.notify(
-      `${reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord))}\n` +
+      `${reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord), modelLabel)}\n` +
         `Os itens foram gravados, mas o overlay de alvos não (${messageOf(error)}).`,
       "error",
     );
@@ -377,9 +450,95 @@ export async function runReadingItems(
   }
 
   ctx.ui.notify(
-    reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord)),
+    reportText(args.sourceId, chapter, report, refusal, categoryState(rt, args.sourceId, chapter.ord), modelLabel),
     "info",
   );
+}
+
+/**
+ * S-195 — one generation call, with the single cut retry: more tokens (capped
+ * at the model) and half the items. The first attempt's cost is kept even when
+ * the retry succeeds or refuses.
+ */
+async function generateWithRetry(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  model: Model,
+  buildPrompt: (count: number) => string,
+  count: number,
+  call: { label: string; step: { n: number; of: number }; kind: HelperCallKind },
+): Promise<{ text: string; costUsd: number | null; calls: number } | Refusal> {
+  let costUsd: number | null = 0;
+  let calls = 0;
+
+  const first = await completeText(rt, ctx, model, buildPrompt(count), call, {
+    maxTokens: generationStartTokens(model),
+  });
+  calls += 1;
+  if ("refused" in first) return first;
+  costUsd = addCost(costUsd, first.costUsd);
+  if (!("cut" in first)) return { text: first.text, costUsd, calls };
+
+  const retry = await completeText(
+    rt,
+    ctx,
+    model,
+    buildPrompt(Math.max(1, Math.floor(count / 2))),
+    { ...call, step: { n: call.step.n + calls, of: call.step.of } },
+    { maxTokens: retryMaxTokens(model, { maxTokens: generationStartTokens(model) }) },
+  );
+  calls += 1;
+  if ("refused" in retry) return retry;
+  costUsd = addCost(costUsd, retry.costUsd);
+  if ("cut" in retry) return { refused: HELPER_CUT_MESSAGE };
+  return { text: retry.text, costUsd, calls };
+}
+
+function addCost(left: number | null, right: number | null): number | null {
+  if (left === null || right === null) return null;
+  return left + right;
+}
+
+/**
+ * S-195 — the page windows of a large chapter. Under 60 % of the model's
+ * context window the whole chapter stays one window; above it, each window is
+ * at most 15 pages and every window gets a share of the requested items.
+ */
+function generationPlan(
+  chapter: Chapter,
+  blocks: readonly ChapterBlock[],
+  count: number,
+  model: Model,
+): GenerationPlan {
+  const characters = blocks.reduce((total, block) => total + block.text.length, 0);
+  const contextWindow = typeof model.contextWindow === "number" && model.contextWindow > 0 ? model.contextWindow : 0;
+  const threshold = contextWindow * CONTEXT_SHARE * CONTEXT_CHARACTERS_PER_TOKEN;
+  if (contextWindow === 0 || characters <= threshold) {
+    return { windows: [{ chapter, blocks: [...blocks], count }], windowed: false };
+  }
+
+  const windows: ChapterWindow[] = [];
+  const lastPage = Math.max(chapter.endPage, chapter.startPage, ...blocks.map((block) => block.page));
+  for (let start = chapter.startPage; start <= lastPage; start += MAX_WINDOW_PAGES) {
+    const end = Math.min(lastPage, start + MAX_WINDOW_PAGES - 1);
+    const pageBlocks = blocks.filter((block) => block.page >= start && block.page <= end);
+    if (pageBlocks.length === 0) continue;
+    windows.push({
+      chapter: {
+        ...chapter,
+        title: `${chapter.title} (p. ${start}-${end})`,
+        startPage: start,
+        endPage: end,
+      },
+      blocks: pageBlocks,
+      count: 1,
+    });
+  }
+  if (windows.length === 0) return { windows: [{ chapter, blocks: [...blocks], count }], windowed: false };
+
+  const perWindow = Math.max(1, Math.ceil(count / windows.length));
+  for (const window of windows) window.count = perWindow;
+  return { windows, windowed: windows.length > 1 };
 }
 
 function resolveReadingModel(ctx: ExtensionCommandContext, requested: string | undefined): { model: Model } | null {
@@ -512,7 +671,8 @@ async function completeText(
   model: Model,
   prompt: string,
   call: { label: string; step: { n: number; of: number }; kind: HelperCallKind },
-): Promise<Completion | Refusal> {
+  limits: { maxTokens?: number | undefined } = {},
+): Promise<Completion | CutCompletion | Refusal> {
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) return { refused: refusalNotice(decision) };
 
@@ -522,7 +682,8 @@ async function completeText(
       model,
       {
         messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-      },
+        ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }),
+      } as Parameters<ExtensionCommandContext["modelRegistry"]["complete"]>[1],
       call,
     );
     const costUsd = costOf(message.usage, model.cost);
@@ -538,9 +699,12 @@ async function completeText(
       cacheWriteTokens: message.usage.cacheWrite,
       costUsd,
     });
-    return { text: assistantText(message.content), costUsd };
+    const outcome = messageOutcome(message);
+    if (outcome.kind === "refused") return { refused: outcome.reason };
+    if (outcome.kind === "length") return { cut: true, text: outcome.text, costUsd };
+    return { text: outcome.text, costUsd };
   } catch (error) {
-    return { refused: `a chamada ao modelo falhou (${messageOf(error)})` };
+    return { refused: `a chamada ao modelo falhou: ${messageOf(error)}` };
   }
 }
 
@@ -559,6 +723,7 @@ function reportText(
   report: ReadingItemsReport,
   refusal: string | null,
   categoryLine: string,
+  modelLabel: string,
 ): string {
   const reasons = new Map<string, number>();
   for (const discarded of report.discarded) {
@@ -566,11 +731,12 @@ function reportText(
   }
   const summary = [...reasons.entries()].map(([reason, count]) => `${reason}: ${count}`).join(" · ") || "—";
 
+  const cost = report.unpriced
+    ? "custo desconhecido (modelo sem preço em models.json)"
+    : `custo US$ ${formatUsd(report.costUsd)}`;
   const lines = [
     `Learning_OS: ${report.kept.length} item(ns) mantido(s) no capítulo ${chapter.ord} de '${sourceId}' · ` +
-      `capítulo: '${chapter.title}' · custo ${
-        report.unpriced ? "sem preço (modelo sem preço configurado)" : `US$ ${formatUsd(report.costUsd)}`
-      }`,
+      `capítulo: '${chapter.title}' · modelo ${modelLabel} · ${cost}`,
     `Descartados: ${summary}`,
   ];
   for (const kept of report.kept) lines.push(`+ ${kept.itemId}: ${kept.prompt}`);
@@ -585,13 +751,6 @@ function reportText(
   }
   lines.push(categoryLine);
   return lines.join("\n");
-}
-
-function assistantText(content: readonly { type: string; text?: string }[]): string {
-  return content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("");
 }
 
 function messageOf(error: unknown): string {

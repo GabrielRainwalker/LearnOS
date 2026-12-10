@@ -38,7 +38,14 @@ import type {
 } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { readExtractModel } from "./extract-helper.ts";
-import { completeWithLimits, resetHelperCancel } from "./helper-call.ts";
+import {
+  completeWithLimits,
+  generationStartTokens,
+  HELPER_CUT_MESSAGE,
+  messageOutcome,
+  resetHelperCancel,
+  retryMaxTokens,
+} from "./helper-call.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -50,6 +57,9 @@ export const BANK_GENERATE_USAGE =
 
 const MAX_RETRIES = 2;
 const MAX_REFERENCE_STATEMENTS = 8;
+
+/** Banks currently generating, per bank id (S-195). */
+const activeBanks = new Set<string>();
 
 export interface BankGenerateArgs {
   like: string;
@@ -64,6 +74,8 @@ export interface GenerateReport {
   kept: number;
   discarded: { solver: number; similar: number; invalid: number };
   costUsd: number;
+  unpriced: boolean;
+  model: string;
   missing: number;
   stoppedForBudget: boolean;
 }
@@ -87,7 +99,7 @@ interface GeneratedDiscursive {
 
 interface Completion {
   text: string;
-  costUsd: number;
+  costUsd: number | null;
 }
 
 type Refusal = { refused: string };
@@ -186,7 +198,26 @@ export async function runBankGenerate(
     ctx.ui.notify(`Learning_OS: o banco '${bankId}' já existe. Use outro --id.`, "error");
     return;
   }
+  if (activeBanks.has(bankId)) {
+    ctx.ui.notify(`Learning_OS: já estou gerando questões do banco '${bankId}'; aguarde ou cancele.`, "error");
+    return;
+  }
+  activeBanks.add(bankId);
+  try {
+    await generateBankQuestions(rt, ctx, args, reference, resolved, bankId);
+  } finally {
+    activeBanks.delete(bankId);
+  }
+}
 
+async function generateBankQuestions(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  args: BankGenerateArgs,
+  reference: Reference,
+  resolved: { model: Model },
+  bankId: string,
+): Promise<void> {
   const style = analyzeStyle(
     reference.questions.map((question) => ({
       statement: question.statement,
@@ -203,6 +234,7 @@ export async function runBankGenerate(
   const rubrics: Rubric[] = [];
   const discarded = { solver: 0, similar: 0, invalid: 0 };
   let costUsd = 0;
+  let unpriced = false;
   let missing = 0;
   let stoppedForBudget = false;
   let calls = 0;
@@ -250,7 +282,8 @@ export async function runBankGenerate(
         ctx.ui.notify(`Learning_OS: ${generated.refused} — geração interrompida.`, "error");
         break;
       }
-      costUsd += generated.costUsd;
+      costUsd += generated.costUsd ?? 0;
+      if (generated.costUsd === null) unpriced = true;
 
       if (kind === "discursiva") {
         const proposal = parseDiscursive(generated.text);
@@ -298,7 +331,8 @@ export async function runBankGenerate(
         ctx.ui.notify(`Learning_OS: ${solved.refused} — geração interrompida.`, "error");
         break;
       }
-      costUsd += solved.costUsd;
+      costUsd += solved.costUsd ?? 0;
+      if (solved.costUsd === null) unpriced = true;
 
       if (!solutionMatches(solved.text, proposal.key)) {
         discarded.solver += 1;
@@ -334,6 +368,8 @@ export async function runBankGenerate(
     kept: questions.length,
     discarded,
     costUsd,
+    unpriced,
+    model: `${resolved.model.provider}/${resolved.model.id}`,
     missing,
     stoppedForBudget,
   };
@@ -650,16 +686,13 @@ async function completeText(
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) return { refused: refusalNotice(decision) };
 
+  const request = {
+    messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+    maxTokens: generationStartTokens(model),
+  };
   try {
-    const message = await completeWithLimits(
-      ctx,
-      model,
-      {
-        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
-      },
-      call,
-    );
-    const costUsd = costOf(message.usage, model.cost) ?? 0;
+    let message = await completeWithLimits(ctx, model, request, call);
+    let costUsd = costOf(message.usage, model.cost);
     rt.store.recordModelUsage({
       at: new Date().toISOString(),
       sessionId: rt.session?.harness.snapshot().sessionId ?? null,
@@ -672,9 +705,35 @@ async function completeText(
       cacheWriteTokens: message.usage.cacheWrite,
       costUsd,
     });
-    return { text: assistantText(message.content), costUsd };
+    let outcome = messageOutcome(message);
+    if (outcome.kind === "length") {
+      message = await completeWithLimits(
+        ctx,
+        model,
+        { ...request, maxTokens: retryMaxTokens(model, request) },
+        { ...call, step: { n: call.step.n + 1, of: call.step.of } },
+      );
+      const retryCost = costOf(message.usage, model.cost);
+      costUsd = costUsd === null || retryCost === null ? null : costUsd + retryCost;
+      rt.store.recordModelUsage({
+        at: new Date().toISOString(),
+        sessionId: rt.session?.harness.snapshot().sessionId ?? null,
+        task: "other",
+        provider: model.provider,
+        model: model.id,
+        inputTokens: message.usage.input,
+        outputTokens: message.usage.output,
+        cacheReadTokens: message.usage.cacheRead,
+        cacheWriteTokens: message.usage.cacheWrite,
+        costUsd: retryCost,
+      });
+      outcome = messageOutcome(message);
+      if (outcome.kind === "length") return { refused: HELPER_CUT_MESSAGE };
+    }
+    if (outcome.kind === "refused") return { refused: outcome.reason };
+    return { text: outcome.text, costUsd };
   } catch (error) {
-    return { refused: `a chamada ao modelo falhou (${messageOf(error)})` };
+    return { refused: `a chamada ao modelo falhou: ${messageOf(error)}` };
   }
 }
 
@@ -683,9 +742,12 @@ function overCap(maxUsd: number | undefined, costUsd: number): boolean {
 }
 
 function reportText(bankId: string, report: GenerateReport): string {
+  const cost = report.unpriced
+    ? "custo desconhecido (modelo sem preço em models.json)"
+    : `custo US$ ${report.costUsd.toFixed(3)}`;
   const lines = [
     `Learning_OS: banco '${bankId}' gerado · ${report.kept} questão(ões) mantida(s) · ` +
-      `custo US$ ${report.costUsd.toFixed(3)}`,
+      `modelo ${report.model} · ${cost}`,
     `Descartadas: solver discordou: ${report.discarded.solver} · muito parecida: ` +
       `${report.discarded.similar} · inválida: ${report.discarded.invalid}`,
   ];
@@ -737,13 +799,6 @@ function nonEmptyString(value: unknown): string | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function assistantText(content: readonly { type: string; text?: string }[]): string {
-  return content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("");
 }
 
 function messageOf(error: unknown): string {

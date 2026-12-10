@@ -15,7 +15,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { costOf, type UsagePrices, type UsageTokens } from "../../src/core/usage.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
-import { completeWithLimits } from "./helper-call.ts";
+import { completeWithLimits, HELPER_CUT_MESSAGE, messageOutcome } from "./helper-call.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { moonshotSearchAdapter } from "./search-moonshot.ts";
 
@@ -54,6 +54,7 @@ export class SourceFinderError extends Error {
       | "web_search_adapter_missing"
       | "budget_exhausted"
       | "no_model"
+      | "call_failed"
       | "invalid_response",
     message?: string,
   ) {
@@ -211,7 +212,10 @@ async function completeText(rt: LearningOsRuntime, ctx: ExtensionContext, prompt
     cacheWriteTokens: message.usage.cacheWrite,
     costUsd,
   });
-  return assistantText(message.content);
+  const outcome = messageOutcome(message);
+  if (outcome.kind === "refused") throw new SourceFinderError("call_failed", outcome.reason);
+  if (outcome.kind === "length") throw new SourceFinderError("call_failed", HELPER_CUT_MESSAGE);
+  return outcome.text;
 }
 
 export function buildSuggestPrompt(subject: string, exclude: readonly FoundSource[]): string {
@@ -291,11 +295,4 @@ function stringOf(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed === "" ? undefined : trimmed;
-}
-
-function assistantText(content: readonly { type: string; text?: string }[]): string {
-  return content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("");
 }

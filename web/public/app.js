@@ -331,6 +331,20 @@ export function transcriptText(message, sourceVisibility) {
 /** S-181 — the system's own messages are labelled in pt-BR, not "system". */
 const ROLE_LABELS = { learner: "você", tutor: "tutor", system: "sistema" };
 
+/**
+ * S-195 — the header's short form of the S-181 status line, shown on every
+ * area: the label and the call count, without the elapsed clock.
+ */
+export function shortStatusText(status) {
+  if (typeof status !== "string") return null;
+  const parts = status
+    .split(" · ")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return null;
+  return parts.slice(0, 2).join(" · ");
+}
+
 export function roleLabel(role) {
   if (typeof role === "string" && Object.hasOwn(ROLE_LABELS, role)) return ROLE_LABELS[role];
   return typeof role === "string" && role.length > 0 ? role : "sistema";
@@ -512,7 +526,7 @@ function appendActions(container, actions, onCommand) {
 }
 
 /** Draws one `/api/view/<area>` payload with `textContent` only. */
-export function renderAreaView(view, body, actions, onCommand, loadMap) {
+export function renderAreaView(view, body, actions, onCommand, loadMap, options = {}) {
   body.replaceChildren();
   actions.replaceChildren();
   if (view === null || typeof view !== "object") {
@@ -521,7 +535,7 @@ export function renderAreaView(view, body, actions, onCommand, loadMap) {
   }
 
   if (view.area === "disciplines") renderDisciplines(view, body, onCommand, loadMap);
-  else if (view.area === "library") renderLibrary(view, body, onCommand);
+  else if (view.area === "library") renderLibrary(view, body, onCommand, options);
   else if (view.area === "progress") renderProgress(view, body, onCommand);
   else if (view.area === "reviews") renderReviews(view, body, onCommand);
   else body.append(element("p", "area-note", "vista desconhecida."));
@@ -800,6 +814,7 @@ function boot() {
     contextColumn?.prepend(contextHost);
   }
   let currentArea = "estudar";
+  let areaView = null;
   // S-187 — the study state card is a session card, not a permanent fixture.
   let studyActive = false;
   let examActive = false;
@@ -917,8 +932,12 @@ function boot() {
   });
   modelChip.id = "model-chip";
   modelChip.title = "escolher modelo";
+  const headerStatus = element("span", "header-status");
+  headerStatus.id = "header-status";
+  headerStatus.hidden = true;
   const headerElement = document.querySelector("header");
   if (headerElement !== null) headerElement.insertBefore(modelChip, connection);
+  if (headerElement !== null) headerElement.insertBefore(headerStatus, connection);
 
   // S-187 — the composer lives in Estudar only. Every other area gets a small
   // "/" button in the header; the one-line command bar stays closed by default.
@@ -1130,6 +1149,15 @@ function boot() {
     renderToasts();
     renderSources();
     renderContextColumn(contextHost, currentArea, contextState(), document);
+    const shortStatus = shortStatusText(state.status);
+    headerStatus.textContent = shortStatus ?? "";
+    headerStatus.hidden = shortStatus === null;
+    if (currentArea === "biblioteca" && areaView !== null) {
+      renderAreaView(areaView, areaBody, areaActions, (command) => void send(command), loadMap, {
+        status: state.status,
+        onCancel: () => void abortRun(),
+      });
+    }
   };
 
   const notifyLocally = (message, type) => {
@@ -1644,6 +1672,7 @@ function boot() {
       return;
     }
     const label = MENU.find((entry) => entry.id === area)?.label ?? area;
+    areaView = null;
     conversation.hidden = true;
     areaPanel.hidden = false;
     // S-187 — the composer is Estudar's; other areas ask for a command only
@@ -1680,7 +1709,11 @@ function boot() {
       });
       if (!response.ok) throw new Error(`vista ${response.status}`);
       const view = await response.json();
-      renderAreaView(view, areaBody, areaActions, (command) => void send(command), loadMap);
+      areaView = view;
+      renderAreaView(view, areaBody, areaActions, (command) => void send(command), loadMap, {
+        status: state.status,
+        onCancel: () => void abortRun(),
+      });
     } catch (error) {
       areaBody.replaceChildren(areaError(String(error), () => void showArea(area)));
     }
@@ -1787,6 +1820,7 @@ function boot() {
         statusText: snapshot.status,
       });
       renderWidget();
+      render();
     } catch (error) {
       // SSE is the primary source; a failed snapshot is only a missed refresh.
       setConnection(`widget indisponível (${String(error)})`);
