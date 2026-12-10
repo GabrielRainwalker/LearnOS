@@ -188,7 +188,7 @@
 | S-192 | Small fidelity leftovers, and an official way to send review notes back to the coder | done | S-191 | false |
 | S-193 | The suite passes on Windows: portable test helpers, and two real Windows bugs (URLs with & and early 405 replies) | pending | — | true |
 | S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | pending | S-193 | false |
-| S-195 | A failed model call says why (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | pending | S-193 | true |
+| S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | pending | S-193 | false |
 | S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | pending | S-194 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
