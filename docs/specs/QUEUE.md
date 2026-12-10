@@ -187,7 +187,7 @@
 | S-191 | Fidelity to the approved design: real fonts, light by default, the design's sizes, plain-language side panel, no internal ids | done | S-190 | false |
 | S-192 | Small fidelity leftovers, and an official way to send review notes back to the coder | done | S-191 | false |
 | S-193 | The suite passes on Windows: portable test helpers, and two real Windows bugs (URLs with & and early 405 replies) | done | — | true |
-| S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | pending | S-193 | false |
+| S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | running | S-193 | false |
 | S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | pending | S-193 | false |
 | S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | pending | S-194 | false |
 | S-197 | Command map: every command has a place in the web (or terminalOnly with a reason); the palette shows name and area | pending | S-196 | false |
