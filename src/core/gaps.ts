@@ -37,7 +37,7 @@ export interface GapEvent {
   kind: "opened" | "closed";
   skill: string;
   diagnosis: Diagnosis;
-  reason: "confirmed" | "retest_passed" | "contest_upheld";
+  reason: "confirmed" | "retest_passed" | "contest_upheld" | "exam_diagnostic";
   attemptIds: string[];
 }
 
@@ -83,6 +83,28 @@ export function openGaps(recurrences: readonly Recurrence[], events: readonly Ga
       attempts,
       sessions,
       openedAt,
+    });
+  }
+
+  // S-186 — a diagnosis confirmed or contested in the diagnostic training is a
+  // gap of its own: one deliberate decision by the learner, whatever its
+  // diagnosis, is enough to open the remediation. It is still one gap per
+  // skill+diagnosis, and a later closing event closes it like any other.
+  const seen = new Set(gaps.map(gapKey));
+  for (const event of events) {
+    if (event.reason !== "exam_diagnostic" || event.kind !== "opened") continue;
+    if (event.skill.trim() === "") continue;
+    const key = `${event.skill}\u0000${event.diagnosis}`;
+    if (seen.has(key)) continue;
+    const closedAt = latestClosedAt(events, event.skill, event.diagnosis);
+    if (closedAt !== null && closedAt >= event.at) continue;
+    seen.add(key);
+    gaps.push({
+      skill: event.skill,
+      diagnosis: event.diagnosis,
+      attempts: [...event.attemptIds],
+      sessions: Math.max(1, new Set(event.attemptIds).size),
+      openedAt: event.at,
     });
   }
 

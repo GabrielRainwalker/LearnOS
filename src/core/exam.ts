@@ -658,6 +658,8 @@ export interface DiagnosticStepState {
   answered: Record<string, boolean | null>;
   phase: DiagnosticPhase;
   current: string | null;
+  /** S-186 — the gaps recorded for this training, so a retest can match its skill. */
+  gaps?: ExamGap[];
 }
 
 /** S-154 — the full diagnostic state stored in the target parameters (invariant 6). */
@@ -701,14 +703,21 @@ export function nextDiagnosticStep(state: DiagnosticStepState, bank: readonly Qu
       return state.current === null ? nextAskOrDone(state) : { kind: "remediate", skill: skillOf(state.current) };
     case "remediate": {
       if (state.current === null) return nextAskOrDone(state);
-      const skill = skillOf(state.current);
+      const skill = gapSkillOf(state, state.current) ?? skillOf(state.current);
       const retest = pickRetest(state, bank, state.current, skill);
       return retest === null ? nextAskOrDone(state) : { kind: "retest", questionId: retest, skill };
     }
     case "retest": {
       const current = state.current;
       if (current !== null && state.answered[current] === undefined) {
-        return { kind: "retest", questionId: current, skill: skillOf(current) };
+        const gap = state.gaps?.find((candidate) => candidate.retestQuestionId === current);
+        const skill = gap?.skill ?? gapSkillOf(state, current) ?? skillOf(current);
+        // S-186 — a question that does not carry the gap's skill is never the
+        // retest, even if it was stored as one by an older training.
+        if (gap !== undefined && !(byId.get(current)?.skills ?? []).includes(gap.skill)) {
+          return nextAskOrDone(state);
+        }
+        return { kind: "retest", questionId: current, skill };
       }
       return nextAskOrDone(state);
     }
@@ -728,6 +737,14 @@ export function nextDiagnosticStep(state: DiagnosticStepState, bank: readonly Qu
 function nextAskOrDone(state: DiagnosticStepState): DiagnosticStep {
   const questionId = state.drawn.find((id) => state.answered[id] === undefined);
   return questionId === undefined ? { kind: "done" } : { kind: "ask", questionId };
+}
+
+/** The skill of the gap recorded for a question, when the training has one. */
+function gapSkillOf(state: DiagnosticStepState, questionId: string): string | null {
+  const gap = state.gaps?.find(
+    (candidate) => candidate.questionId === questionId || candidate.retestQuestionId === questionId,
+  );
+  return gap !== undefined && gap.skill.trim() !== "" ? gap.skill : null;
 }
 
 /**

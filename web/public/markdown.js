@@ -115,9 +115,42 @@ function nextInline(text, from) {
   return best;
 }
 
+/** A letter or digit, the CommonMark test for "inside a word". */
+function isWordChar(value) {
+  return typeof value === "string" && value.length > 0 && /[\p{L}\p{N}]/u.test(value);
+}
+
+function isWhitespace(value) {
+  return typeof value === "string" && value.length > 0 && /\s/u.test(value);
+}
+
+/** An underscore opens emphasis only at a word boundary (`sem_execucao` stays one word). */
+function canOpen(marker, text, index) {
+  if (marker !== "_" && marker !== "__") return true;
+  return !isWordChar(text[index - 1]) && !isWhitespace(text[index + marker.length]);
+}
+
+/** …and closes only where it does not continue a word. */
+function canClose(marker, text, index) {
+  if (marker !== "_" && marker !== "__") return true;
+  return !isWordChar(text[index + marker.length]) && !isWhitespace(text[index - 1]);
+}
+
+/** The first close that can close this marker, or -1. */
+function findClose(marker, text, from) {
+  let index = text.indexOf(marker, from);
+  while (index !== -1) {
+    if (canClose(marker, text, index)) return index;
+    index = text.indexOf(marker, index + marker.length);
+  }
+  return -1;
+}
+
 /**
  * Appends `text` to `parent`, turning code spans, bold and italics into
  * elements. Everything else is a text node; an unmatched marker stays literal.
+ * Underscores follow the CommonMark intraword rule, so identifiers such as
+ * `sem_execucao` and `Learning_OS` reach the learner unchanged.
  */
 export function renderInline(parent, text, documentRef) {
   const source = typeof text === "string" ? text : "";
@@ -133,7 +166,13 @@ export function renderInline(parent, text, documentRef) {
       parent.appendChild(textNode(documentRef, source.slice(index, marker.index)));
     }
 
-    const close = source.indexOf(marker.marker, marker.index + marker.marker.length);
+    if (!canOpen(marker.marker, source, marker.index)) {
+      parent.appendChild(textNode(documentRef, marker.marker));
+      index = marker.index + marker.marker.length;
+      continue;
+    }
+
+    const close = findClose(marker.marker, source, marker.index + marker.marker.length);
     if (close === -1 || close === marker.index + marker.marker.length) {
       parent.appendChild(textNode(documentRef, marker.marker));
       index = marker.index + marker.marker.length;

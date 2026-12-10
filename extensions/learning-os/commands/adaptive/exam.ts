@@ -1332,7 +1332,7 @@ async function handleDiagnosticInput(
     const gap = diagnostic.gaps.find((candidate) => candidate.retestQuestionId === questionId);
     if (gap !== undefined) gap.retestOk = ok;
   }
-  runDiagnosticStep(rt, ctx, session, parameters, diagnostic, recordedAnswerEcho(question, text));
+  runDiagnosticStep(rt, ctx, session, parameters, diagnostic, recordedAnswerNotice(question, text));
   return { action: "handled" };
 }
 
@@ -1362,7 +1362,7 @@ function runDiagnosticStep(
   const missed = diagnostic.current;
   const missedSkill = missed === null ? "" : questionSkill(rt, missed);
   const step = nextDiagnosticStep(diagnostic, bank);
-  const prefix = echo === undefined ? "" : `Learning_OS: ${echo} registrada. `;
+  const prefix = echo === undefined ? "" : `Learning_OS: ${echo}. `;
   const skippedRetest = previousPhase === "remediate" && step.kind !== "retest";
 
   switch (step.kind) {
@@ -1370,7 +1370,9 @@ function runDiagnosticStep(
       diagnostic.phase = "ask";
       diagnostic.current = step.questionId;
       saveDiagnostic(rt, session, diagnostic);
-      const note = skippedRetest ? `\nReteste pulado: o banco não tem outra questão de ${missedSkill}.` : "";
+      const note = skippedRetest
+        ? `\nReteste pulado: o banco não tem outra questão marcada com esta habilidade (${missedSkill}).`
+        : "";
       notifyDiagnosticQuestion(rt, ctx, parameters, diagnostic, step.questionId, `${prefix}${note}`);
       return;
     }
@@ -1380,7 +1382,7 @@ function runDiagnosticStep(
       diagnostic.proposed = proposeDiagnosis(session.harness.snapshot());
       saveDiagnostic(rt, session, diagnostic);
       ctx.ui.notify(
-        `Learning_OS:${echo === undefined ? "" : ` ${echo} registrada.`} pausa diagnóstica — ${step.skill}. ` +
+        `${prefix === "" ? "Learning_OS: " : prefix}pausa diagnóstica — ${step.skill}. ` +
           `Diagnóstico proposto: ${diagnostic.proposed}. Confirme com /exam confirm ou conteste com ` +
           "/exam contest <sem_modelo|sem_acesso|sem_execucao|sem_selecao>.",
         "info",
@@ -1400,10 +1402,14 @@ function runDiagnosticStep(
       if (gap !== undefined) gap.retestQuestionId = step.questionId;
       saveDiagnostic(rt, session, diagnostic);
       const question = questionById(rt, step.questionId);
+      // S-186 — the notice names the drawn question's own skills, never a skill
+      // the item does not carry.
+      const drawnSkills = question?.skills ?? [];
+      const skillLine = drawnSkills.length > 0 ? drawnSkills.join(", ") : step.skill;
       const index = diagnostic.asked.length;
       const total = Math.max(parameters.n, index + 1);
       ctx.ui.notify(
-        `${prefix}\nLearning_OS: reteste sem ajuda, fonte fechada — ${step.skill}.` +
+        `${prefix}\nLearning_OS: reteste sem ajuda, fonte fechada — ${skillLine}.` +
           (question === null ? "" : `\n${promptWithFigures(rt, question, index, total)}`),
         "info",
       );
@@ -1482,6 +1488,20 @@ function recordGap(
   diagnostic.proposed = diagnosis;
   diagnostic.phase = "remediate";
   saveDiagnostic(rt, session, diagnostic);
+  // S-186 — the diagnosis is a gap of the S-72 store, with the exam as its
+  // origin, so `/remediate <skill>` finds it right away.
+  if (skill.trim() !== "") {
+    const attempts = session.harness.snapshot().attempts;
+    const attempt = [...attempts].reverse().find((candidate) => candidate.itemId === questionId) ?? attempts.at(-1);
+    rt.store.appendGapEvent({
+      at: new Date().toISOString(),
+      kind: "opened",
+      skill,
+      diagnosis,
+      reason: "exam_diagnostic",
+      attemptIds: attempt === undefined ? [] : [attempt.attemptId],
+    });
+  }
   ctx.ui.notify(
     `Learning_OS: diagnóstico ${label}: ${diagnosis} — ${skill}. ` +
       `Abra a remediação com /remediate ${skill} e depois /exam next para o reteste.`,
@@ -1747,6 +1767,18 @@ function recordedAnswerEcho(question: ExamQuestionMeta | undefined, answer: stri
     if (letter !== null) return `[resposta registrada: ${letter}]`;
   }
   return ANSWER_RECORDED;
+}
+
+/**
+ * S-186 — the learner-facing notice: `resposta registrada: A`, without the
+ * bracket-and-`registrada` doubling the diagnostic training used to show.
+ */
+function recordedAnswerNotice(question: ExamQuestionMeta | undefined, answer: string): string {
+  if (question?.kind === "multiple_choice") {
+    const letter = normalizeChoice(answer, (question.options ?? []).length);
+    if (letter !== null) return `resposta registrada: ${letter}`;
+  }
+  return "resposta registrada";
 }
 
 function promptWithFigures(rt: LearningOsRuntime, question: ExamQuestionMeta, index: number, total: number): string {
