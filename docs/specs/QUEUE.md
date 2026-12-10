@@ -190,6 +190,13 @@
 | S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | pending | S-193 | false |
 | S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | pending | S-193 | false |
 | S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | pending | S-194 | false |
+| S-197 | Command map: every command has a place in the web (or terminalOnly with a reason); the palette shows name and area | pending | S-196 | false |
+| S-198 | Biblioteca without commands: generic upload to the data inbox, drop a PDF or images to import, a menu per source | pending | S-197 | false |
+| S-199 | Provas without commands: import an exam by dropping it, build the bank with a cost confirm, profiles by name | pending | S-198 | false |
+| S-200 | Aprofundar, Progresso, Percursos and Idiomas without commands | pending | S-197 | false |
+| S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | pending | S-200 | false |
+| S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | pending | S-193 | false |
+| S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -220,3 +227,5 @@ V3.2 wave A (2026-11-30, `docs/plans/learning-os-v3.2.md`): S-137→S-138→S-13
 V3.2 wave B (2026-11-30, Gabriel approved the canvas; design copied to `docs/design/v3.2/`, ADR-017): S-142…S-161. S-142 goes first and splits `web/public/app.js` into `web/public/areas/*.js` and `web/views.ts` into `web/views/*.ts`, so screen specs stop colliding (as S-117 did for registrations). Lanes: study (S-143→S-144→S-145, S-150), library and progress (S-146→S-151), home and config (S-147→S-148→S-149), exams (S-152→S-154→S-153→S-156), outside material (S-155 → S-157, S-158→S-159, S-160), then the UAT S-161. Reserved migrations: evidence 0014 = S-152, 0015 = S-155, 0016 = S-158; learner 0016 = S-154, 0017 = S-157. Human merge: S-143 (adds `katex` to package.json) and S-161.
 
 V3.3 (2026-12-02, scope chosen by Gabriel; plan `docs/plans/learning-os-v3.3.md`, ADR-018): S-162…S-172. Wave 0: S-162, S-163, S-166, S-167, S-168, S-170, S-171. Reserved migrations: learner 0018 and evidence 0017 = S-163 (change clock; every later table needs its triggers), evidence 0018 = S-169. Human merge: S-172.
+
+V3.4 (2026-12-10, Gabriel: "sem comandos" and no terminal; plan `docs/plans/learning-os-v3.4.md`, ADR-019): S-197…S-203. S-197 (command map) first; S-198→S-199 share `web/server.ts`, S-200→S-201 share `app.js`; S-202 (launcher) runs in parallel after S-193. All stop in review: area specs are checked in the browser; S-197 touches AGENTS.md, S-202 adds `launcher/` and `scripts/`. No migrations reserved.
