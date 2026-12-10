@@ -262,10 +262,10 @@ export function learnerTranscript(state) {
       const notices = noticesFromDetails(message.details);
       const text = learnerTextWithoutNotices(message);
       if (notices.length === 0 && text === message.text) {
-        visible.push(message);
+        visible.push({ ...message, plain: true });
         return;
       }
-      if (text.length > 0) visible.push({ ...message, text });
+      if (text.length > 0) visible.push({ ...message, text, plain: true });
       for (const notice of notices) visible.push(notice);
       // The original English lines stay available under "detalhes técnicos".
       technical.push({ ...message, plain: true });
@@ -286,7 +286,7 @@ export function learnerTranscript(state) {
         });
         return;
       }
-      visible.push(message);
+      visible.push({ ...message, plain: true });
       return;
     }
     if (message.role === "tutor" && !accepted) {
@@ -343,7 +343,7 @@ export function renderMessage(message, documentRef) {
  * `new_item_execution`, and an internal line must stay readable as it was
  * written. One paragraph per line keeps the breaks.
  */
-function renderPlainText(body, text, documentRef) {
+export function renderPlainText(body, text, documentRef) {
   body.replaceChildren();
   for (const line of String(text ?? "").split(/\r?\n/u)) {
     const node = documentRef.createElement("p");
@@ -1026,6 +1026,23 @@ function boot() {
    */
   const refreshStudy = async () => {
     try {
+      // S-186: a diagnostic training is pinned here too, like an S-184 item.
+      const diagnosticResponse = await fetch("/api/view/exam.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (diagnosticResponse.ok) {
+        const diagnosticView = await diagnosticResponse.json();
+        if (
+          diagnosticView !== null &&
+          typeof diagnosticView === "object" &&
+          diagnosticView.mode === "diagnostic" &&
+          typeof diagnosticView.examId === "string"
+        ) {
+          estudar.renderDiagnosticPinned(diagnosticView, studyHost, document, (command) => void send(command));
+          studyHost.hidden = false;
+          return;
+        }
+      }
       const response = await fetch("/api/view/study.current", {
         headers: { "X-Learning-OS-Token": token },
       });
@@ -1277,6 +1294,12 @@ function boot() {
   };
 
   const showExamCard = (view) => {
+    // S-186 — a diagnostic training is pinned by Estudar, not drawn as a
+    // timed simulation card.
+    if (view.mode === "diagnostic") {
+      hideExamCard();
+      return;
+    }
     // A refresh for the same question must not replace the card: the learner
     // may be halfway through a discursive answer.
     if (examRecord !== null && lastExamId === view.examId && examQuestionIndex === view.index) {

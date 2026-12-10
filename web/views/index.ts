@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 
-import { drawQuestions, type ExamParameters, readExamParameters } from "../../src/core/exam.ts";
+import { type DiagnosticPhase, drawQuestions, type ExamParameters, readExamParameters } from "../../src/core/exam.ts";
 import { blockingGaps, type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
 import type { MapMark } from "../../src/core/map.ts";
 import { isUnaided, objectiveMet, taintedAtProduction } from "../../src/core/policy.ts";
@@ -495,6 +495,14 @@ export interface ReviewsView {
  */
 export interface ExamCurrentView {
   area: "exam.current";
+  /** `simulation` for a timed exam, `diagnostic` for the S-154 training. */
+  mode: "simulation" | "diagnostic";
+  /** The diagnostic training's step; null for a simulation. */
+  step: DiagnosticPhase | null;
+  /** The diagnosis the tutor proposed during `diagnose`; null otherwise. */
+  diagnosis: Diagnosis | null;
+  /** The skill under remediation, when the training is on a gap. */
+  skill: string | null;
   /** Null only when the state names no known session yet (nothing to show). */
   examId: string | null;
   /** 1-based position of the current question; 0 when there is no known session. */
@@ -917,6 +925,10 @@ interface ExamSnapshot {
   active: boolean;
   /** True when `.web-state.json` names a session row that exists in the store. */
   sessionKnown: boolean;
+  mode: "simulation" | "diagnostic";
+  step: DiagnosticPhase | null;
+  diagnosis: Diagnosis | null;
+  skill: string | null;
   phase: Phase;
   examId: string | null;
   index: number;
@@ -940,6 +952,10 @@ function examSnapshot(
   const idle: ExamSnapshot = {
     active: false,
     sessionKnown: false,
+    mode: "simulation",
+    step: null,
+    diagnosis: null,
+    skill: null,
     phase: "Gate",
     examId: null,
     index: 0,
@@ -958,11 +974,17 @@ function examSnapshot(
   const phase = String(row["phase"] ?? "Gate") as Phase;
   const deadlineAt =
     row["deadline_at"] === null || row["deadline_at"] === undefined ? null : String(row["deadline_at"]);
-  if (String(row["mode"] ?? "study") !== "exam_simulation" || row["submitted_at"] !== null) {
+  const mode = String(row["mode"] ?? "study");
+  const target = JSON.parse(String(row["target_json"])) as Target;
+  // S-186 — a diagnostic training is visible as a session of its own, with its
+  // step and the question in front of the learner.
+  if (mode === "diagnostic_training") {
+    return diagnosticSnapshot(evidence, sessionId, phase, target);
+  }
+  if (mode !== "exam_simulation" || row["submitted_at"] !== null) {
     return { ...idle, sessionKnown: true, phase, deadlineAt };
   }
 
-  const target = JSON.parse(String(row["target_json"])) as Target;
   const parameters = readExamParameters(target.publicParameters);
   const answeredRow = learner.prepare("SELECT COUNT(*) AS n FROM attempts WHERE session_id = ?").get(sessionId) as
     | Row
@@ -972,6 +994,10 @@ function examSnapshot(
     return {
       active: true,
       sessionKnown: true,
+      mode: "simulation",
+      step: null,
+      diagnosis: null,
+      skill: null,
       phase,
       examId: sessionId,
       index: Math.max(1, answered + 1),
@@ -995,11 +1021,76 @@ function examSnapshot(
   return {
     active: true,
     sessionKnown: true,
+    mode: "simulation",
+    step: null,
+    diagnosis: null,
+    skill: null,
     phase,
     examId: sessionId,
     index: Math.max(1, Math.min(answered + 1, total)),
     total,
     deadlineAt,
+    currentQuestionId,
+    questionFigureIds,
+  };
+}
+
+/**
+ * S-186 — the diagnostic training as a web session. `index` counts questions
+ * set out or answered: during `remediate` there is no current item, only the
+ * gap's skill. The proposal is exposed only while the harness waits for the
+ * learner's confirm/contest.
+ */
+function diagnosticSnapshot(
+  evidence: DatabaseSync | null,
+  sessionId: string,
+  phase: Phase,
+  target: Target,
+): ExamSnapshot {
+  const parameters = readExamParameters(target.publicParameters);
+  const diagnostic = parameters?.diagnostic;
+  if (parameters === null || diagnostic === undefined) {
+    return {
+      active: false,
+      sessionKnown: true,
+      mode: "diagnostic",
+      step: null,
+      diagnosis: null,
+      skill: null,
+      phase,
+      examId: sessionId,
+      index: 0,
+      total: 0,
+      deadlineAt: null,
+      currentQuestionId: null,
+      questionFigureIds: [],
+    };
+  }
+
+  const currentQuestionId = diagnostic.phase === "remediate" ? null : diagnostic.current;
+  const question =
+    currentQuestionId === null || evidence === null ? null : readQuestionById(evidence, currentQuestionId);
+  const gap = diagnostic.gaps.find((candidate) => candidate.questionId === diagnostic.current);
+  const step = diagnostic.phase;
+  const asked = diagnostic.asked.length;
+  const total = Math.max(parameters.n, asked + (currentQuestionId === null ? 0 : 1), 1);
+  const questionFigureIds =
+    currentQuestionId === null || evidence === null
+      ? []
+      : readQuestionFigures(evidence, currentQuestionId).map((figure) => figure.assetId);
+
+  return {
+    active: diagnostic.done !== true,
+    sessionKnown: true,
+    mode: "diagnostic",
+    step,
+    diagnosis: step === "diagnose" ? (diagnostic.proposed ?? null) : null,
+    skill: gap?.skill ?? question?.skills?.[0] ?? null,
+    phase,
+    examId: sessionId,
+    index: Math.max(1, Math.min(asked + 1, total)),
+    total,
+    deadlineAt: null,
     currentQuestionId,
     questionFigureIds,
   };
@@ -1014,6 +1105,10 @@ function examCurrentView(
   const snapshot = examSnapshot(learner, evidence, sessionId);
   const empty: ExamCurrentView = {
     area: "exam.current",
+    mode: "simulation",
+    step: null,
+    diagnosis: null,
+    skill: null,
     examId: null,
     index: 0,
     total: 0,
@@ -1035,6 +1130,10 @@ function examCurrentView(
 
   return {
     area: "exam.current",
+    mode: snapshot.mode,
+    step: snapshot.step,
+    diagnosis: snapshot.diagnosis,
+    skill: snapshot.skill,
     examId: snapshot.examId,
     index: snapshot.index,
     total: snapshot.total,

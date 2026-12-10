@@ -641,6 +641,112 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
   container.append(panel);
 }
 
+/* — S-186: the diagnostic training pinned above the chat — */
+
+/** The four diagnoses in the learner's own words (S-186). */
+export const DIAGNOSIS_LABELS = {
+  sem_modelo: "não sabia o conceito",
+  sem_acesso: "não lembrei na hora",
+  sem_execucao: "sabia, errei a execução",
+  sem_selecao: "não reconheci o que a questão pedia",
+};
+
+const DIAGNOSIS_ORDER = ["sem_modelo", "sem_acesso", "sem_execucao", "sem_selecao"];
+
+/**
+ * One button per diagnosis. The proposed one confirms (`/exam confirm`); the
+ * other three contest it with their enum value, while the learner reads only the
+ * plain words.
+ */
+export function diagnosisButtons(proposed) {
+  return DIAGNOSIS_ORDER.map((diagnosis) => ({
+    diagnosis,
+    label: DIAGNOSIS_LABELS[diagnosis],
+    command: diagnosis === proposed ? "/exam confirm" : `/exam contest ${diagnosis}`,
+  }));
+}
+
+/**
+ * The diagnostic training pinned like an S-184 item: the current question and
+ * its options, the four diagnosis buttons, the remediation and the retest. The
+ * view carries no key and no correctness signal, only what `exam.current` says.
+ */
+export function renderDiagnosticPinned(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const mode = view !== null && typeof view === "object" ? view.mode : null;
+  const step = view !== null && typeof view === "object" ? view.step : null;
+  if (mode !== "diagnostic" || step === null || typeof view?.examId !== "string") {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  const panel = domElement(doc, "section", "study-pinned diagnostic-pinned");
+  panel.append(domElement(doc, "h3", "study-pinned-title", "Treino diagnóstico"));
+  const index = Number.isSafeInteger(view.index) ? view.index : 1;
+  const total = Number.isSafeInteger(view.total) ? view.total : index;
+  panel.append(domElement(doc, "p", "study-pinned-progress", `questão ${index}/${total} · sem cronômetro`));
+
+  if (step === "ask" || step === "retest") {
+    if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
+    panel.append(domElement(doc, "p", "study-pinned-prompt", String(view.statement ?? "")));
+    const options = Array.isArray(view.options) ? view.options : [];
+    if (options.length > 0) {
+      const list = domElement(doc, "ol", "study-pinned-options");
+      options.forEach((option, position) => {
+        const letter = String.fromCharCode(65 + position);
+        const entry = domElement(doc, "li");
+        entry.append(
+          ui.button(doc, {
+            label: `${letter}) ${option}`,
+            className: "study-option",
+            onClick: () => {
+              if (typeof onCommand === "function") onCommand(letter);
+            },
+          }),
+        );
+        list.append(entry);
+      });
+      panel.append(list);
+    }
+  } else if (step === "diagnose") {
+    const proposed = typeof view.diagnosis === "string" ? view.diagnosis : "sem_execucao";
+    panel.append(
+      domElement(doc, "p", "diagnostic-proposal", `diagnóstico proposto: ${DIAGNOSIS_LABELS[proposed] ?? proposed}`),
+    );
+    const list = domElement(doc, "div", "diagnosis-choices");
+    for (const choice of diagnosisButtons(proposed)) {
+      list.append(
+        ui.button(doc, {
+          label: choice.label,
+          kind: choice.diagnosis === proposed ? "primary" : "secondary",
+          className: `area-action diagnosis-choice${choice.diagnosis === proposed ? " primary" : ""}`,
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand(choice.command);
+          },
+        }),
+      );
+    }
+    panel.append(list);
+  } else if (step === "remediate") {
+    panel.append(domElement(doc, "p", "diagnostic-step", "Remediação"));
+    const skill = typeof view.skill === "string" && view.skill.length > 0 ? view.skill : null;
+    panel.append(
+      ui.button(doc, {
+        label: "Abrir remediação",
+        kind: "primary",
+        className: "area-action primary diagnostic-remediate",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(skill === null ? "/remediate" : `/remediate ${skill}`);
+        },
+      }),
+    );
+  }
+
+  container.append(panel);
+}
+
 /* — S-145: end of activity — */
 
 /** Learner-facing names for the core slot kinds. */
