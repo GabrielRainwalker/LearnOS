@@ -690,26 +690,43 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand) 
   panel.append(domElement(doc, "p", "study-pinned-progress", `questão ${index}/${total} · sem cronômetro`));
 
   if (step === "ask" || step === "retest") {
-    if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
-    panel.append(domElement(doc, "p", "study-pinned-prompt", String(view.statement ?? "")));
+    const statement = typeof view.statement === "string" ? view.statement.trim() : "";
     const options = Array.isArray(view.options) ? view.options : [];
-    if (options.length > 0) {
-      const list = domElement(doc, "ol", "study-pinned-options");
-      options.forEach((option, position) => {
-        const letter = String.fromCharCode(65 + position);
-        const entry = domElement(doc, "li");
-        entry.append(
-          ui.button(doc, {
-            label: `${letter}) ${option}`,
-            className: "study-option",
-            onClick: () => {
-              if (typeof onCommand === "function") onCommand(letter);
-            },
-          }),
-        );
-        list.append(entry);
-      });
-      panel.append(list);
+    if (step === "retest" && statement.length === 0) {
+      // S-190 — the bank has no other question of the gap's skill: say so and
+      // offer the way on instead of a card with nothing to do.
+      panel.append(domElement(doc, "p", "diagnostic-step", "Sem outra questão desta habilidade."));
+      panel.append(
+        ui.button(doc, {
+          label: "Próxima questão",
+          kind: "primary",
+          className: "area-action primary diagnostic-next",
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand("/exam next");
+          },
+        }),
+      );
+    } else {
+      if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
+      panel.append(domElement(doc, "p", "study-pinned-prompt", statement));
+      if (options.length > 0) {
+        const list = domElement(doc, "ol", "study-pinned-options");
+        options.forEach((option, position) => {
+          const letter = String.fromCharCode(65 + position);
+          const entry = domElement(doc, "li");
+          entry.append(
+            ui.button(doc, {
+              label: `${letter}) ${option}`,
+              className: "study-option",
+              onClick: () => {
+                if (typeof onCommand === "function") onCommand(letter);
+              },
+            }),
+          );
+          list.append(entry);
+        });
+        panel.append(list);
+      }
     }
   } else if (step === "diagnose") {
     const proposed = typeof view.diagnosis === "string" ? view.diagnosis : "sem_execucao";
@@ -733,7 +750,10 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand) 
   } else if (step === "remediate") {
     panel.append(domElement(doc, "p", "diagnostic-step", "Remediação"));
     const skill = typeof view.skill === "string" && view.skill.length > 0 ? view.skill : null;
-    panel.append(
+    // S-190 — the remediation and the retest are both on the card, so the step
+    // never dead-ends on a single action.
+    const actions = domElement(doc, "div", "diagnostic-actions");
+    actions.append(
       ui.button(doc, {
         label: "Abrir remediação",
         kind: "primary",
@@ -743,6 +763,16 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand) 
         },
       }),
     );
+    actions.append(
+      ui.button(doc, {
+        label: "Ir para o reteste",
+        className: "area-action diagnostic-retest",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand("/exam next");
+        },
+      }),
+    );
+    panel.append(actions);
   }
 
   container.append(panel);
