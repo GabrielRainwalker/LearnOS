@@ -180,6 +180,8 @@
 | S-184 | First full study cycle in the web: show the item, keep the source closed in the transcript, hide internals, never lose a cost record | done | S-183 | false |
 | S-185 | Study cycle polish: whole tutor text, no duplicate echo, learner-facing notices, quotes that survive the PDF | done | S-184 | true |
 | S-186 | Diagnostic training and exam rules in the web: visible question, diagnosis buttons, remediation that finds the gap, rules on screen, text without eaten underscores | pending | S-185 | false |
+| S-187 | Design pass 2: each control only where it is needed, a model picker instead of a long list, no words run together, honest context column | pending | S-186 | false |
+| S-188 | Clean text from real PDFs: margin notes out of the body, hyphenation joined, control characters removed | pending | — | true |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
