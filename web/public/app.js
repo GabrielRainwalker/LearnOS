@@ -81,6 +81,21 @@ export const initialState = estudar.initialState;
 export const reduce = estudar.reduce;
 export const visibleWidgetLines = estudar.visibleWidgetLines;
 export const dismissToast = estudar.dismissToast;
+
+/**
+ * S-187 — an error toast is transient: it closes after eight seconds or with
+ * "×", and it never becomes a pinned line of the context column.
+ */
+export const TOAST_TTL_MS = 8000;
+
+/** Drops the toasts older than `TOAST_TTL_MS`; pure, so the page and tests agree. */
+export function expireToasts(state, now = Date.now()) {
+  if (state === null || typeof state !== "object" || !Array.isArray(state.toasts)) return state;
+  const kept = state.toasts.filter(
+    (toast) => typeof toast?.createdAt !== "number" || now - toast.createdAt < TOAST_TTL_MS,
+  );
+  return kept.length === state.toasts.length ? state : { ...state, toasts: kept };
+}
 export const assistantError = estudar.assistantError;
 export const errorHint = estudar.errorHint;
 export const markdownBlocks = estudar.markdownBlocks;
@@ -571,14 +586,17 @@ export const AREA_CONTEXT = {
  * other area gets a short explanation, so the column is never empty.
  */
 export function contextForArea(area, state = {}) {
-  if (area === "estudar") {
-    const lines = [];
-    const status = state !== null && typeof state === "object" ? state.status : null;
-    if (typeof status === "string" && status.trim().length > 0) lines.push(status);
-    const widget = state !== null && typeof state === "object" && Array.isArray(state.widget) ? state.widget : [];
-    for (const line of widget) {
-      if (typeof line === "string" && line.trim().length > 0) lines.push(line);
-    }
+  // S-187 — the harness card belongs to Estudar or to an active session. On
+  // Início, a finished exam's "fase Target" never leaks into the column.
+  const status = state !== null && typeof state === "object" ? state.status : null;
+  const widget = state !== null && typeof state === "object" && Array.isArray(state.widget) ? state.widget : [];
+  const studyLines = [];
+  if (typeof status === "string" && status.trim().length > 0) studyLines.push(status);
+  for (const line of widget) {
+    if (typeof line === "string" && line.trim().length > 0) studyLines.push(line);
+  }
+  if (area === "estudar" || (state?.sessionActive === true && studyLines.length > 0)) {
+    const lines = studyLines.length > 0 ? studyLines : [];
     if (lines.length === 0) {
       lines.push("Nenhum alvo em aberto. Abra um capítulo na Biblioteca ou envie /study <alvo>.");
     }
@@ -648,15 +666,12 @@ function boot() {
 
   // S-175 — typing `/` opens Pi's command list; choosing only completes the
   // text, the learner still presses Enter to send it.
-  commandPalette.attachCommandPalette(
-    field,
-    async () => {
-      const response = await fetch("/api/commands", { headers: { "X-Learning-OS-Token": token } });
-      if (!response.ok) return { commands: [] };
-      return response.json();
-    },
-    document,
-  );
+  const fetchCommands = async () => {
+    const response = await fetch("/api/commands", { headers: { "X-Learning-OS-Token": token } });
+    if (!response.ok) return { commands: [] };
+    return response.json();
+  };
+  commandPalette.attachCommandPalette(field, fetchCommands, document);
 
   // S-113: index.html is fixed, so the viewer owns a section it creates itself.
   let viewer = document.getElementById("source-viewer");
@@ -696,7 +711,9 @@ function boot() {
   });
   detailsToggle.id = "details-toggle";
   detailsToggle.setAttribute("aria-pressed", "false");
-  placeBefore(conversation, detailsToggle);
+  // S-187 — "detalhes técnicos" is a small toggle at the bottom of Estudar,
+  // not a permanent control at the top of every area.
+  conversation.append(detailsToggle);
 
   // S-184 — the pinned question (and the Gate summary) live above the input.
   const studyHost = document.createElement("section");
@@ -718,6 +735,11 @@ function boot() {
     contextColumn?.prepend(contextHost);
   }
   let currentArea = "estudar";
+  // S-187 — the study state card is a session card, not a permanent fixture.
+  let studyActive = false;
+  let examActive = false;
+  const widgetSection =
+    typeof widget.closest === "function" ? widget.closest(".widget") : (widget.parentElement ?? widget);
 
   // S-180 — extension commands block on confirm/select/input/editor. The modal
   // queue answers `/api/ui-response`; a page opened after the request loads the
@@ -778,6 +800,31 @@ function boot() {
   modelChip.title = "escolher modelo";
   const headerElement = document.querySelector("header");
   if (headerElement !== null) headerElement.insertBefore(modelChip, connection);
+
+  // S-187 — the composer lives in Estudar only. Every other area gets a small
+  // "/" button in the header; the one-line command bar stays closed by default.
+  const commandToggle = ui.button(document, {
+    label: "/",
+    kind: "quiet",
+    className: "command-toggle",
+    onClick: () => commandBar.toggle(),
+  });
+  commandToggle.setAttribute("aria-label", "abrir barra de comando");
+  commandToggle.setAttribute("aria-expanded", "false");
+  const commandBar = ui.commandBar(document, {
+    onSubmit: (text) => {
+      commandToggle.setAttribute("aria-expanded", "false");
+      void send(text);
+    },
+  });
+  commandPalette.attachCommandPalette(commandBar.input, fetchCommands, document);
+  if (headerElement !== null) headerElement.append(commandToggle, commandBar);
+  commandToggle.addEventListener("click", () => {
+    commandToggle.setAttribute("aria-expanded", String(commandBar.isOpen()));
+  });
+
+  // S-187 — the footer is the Estudar composer; every other area hides it.
+  const footerElement = typeof form.closest === "function" ? form.closest("footer") : form.parentElement;
 
   // S-142 — theme: light, dark or the same as the system. Display only.
   const themeLabel = { light: "claro", dark: "escuro", system: "sistema" };
@@ -908,12 +955,22 @@ function boot() {
   };
 
   // S-179 — the widget is a formatted card (target, phase, budget), not raw lines.
+  // S-187 — it only appears in Estudar or while a session is actually running.
   const renderWidget = () => {
+    const visible = currentArea === "estudar" || studyActive || examActive;
+    if (widgetSection !== null && widgetSection !== undefined) widgetSection.hidden = !visible;
     widgetCard.renderWidgetCard(widget, { status: state.status, lines: state.widget }, document);
   };
 
+  // S-187 — a toast is transient: one timer closes whatever reaches eight
+  // seconds. A successful close cancels the timer, so nothing stays pinned.
+  let toastTimer = null;
   const renderToasts = () => {
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    toastTimer = null;
+    state = expireToasts(state);
     toasts.replaceChildren();
+    let nextExpiry = null;
     for (const toast of state.toasts) {
       const item = document.createElement("div");
       item.className = `toast ${toast.type}`;
@@ -931,6 +988,23 @@ function boot() {
       close.setAttribute("aria-label", "fechar");
       item.append(text, close);
       toasts.append(item);
+      if (typeof toast.createdAt === "number") {
+        const expiry = toast.createdAt + TOAST_TTL_MS;
+        if (nextExpiry === null || expiry < nextExpiry) nextExpiry = expiry;
+      }
+    }
+    if (nextExpiry !== null) {
+      toastTimer = setTimeout(
+        () => {
+          toastTimer = null;
+          state = expireToasts(state);
+          renderToasts();
+        },
+        Math.max(0, nextExpiry - Date.now()),
+      );
+      if (toastTimer !== null && typeof toastTimer === "object" && typeof toastTimer.unref === "function") {
+        toastTimer.unref();
+      }
     }
   };
 
@@ -939,7 +1013,7 @@ function boot() {
     renderWidget();
     renderToasts();
     renderSources();
-    renderContextColumn(contextHost, currentArea, state, document);
+    renderContextColumn(contextHost, currentArea, { ...state, sessionActive: studyActive || examActive }, document);
   };
 
   const notifyLocally = (message, type) => {
@@ -1040,6 +1114,8 @@ function boot() {
         ) {
           estudar.renderDiagnosticPinned(diagnosticView, studyHost, document, (command) => void send(command));
           studyHost.hidden = false;
+          studyActive = true;
+          renderWidget();
           return;
         }
       }
@@ -1047,8 +1123,10 @@ function boot() {
         headers: { "X-Learning-OS-Token": token },
       });
       if (!response.ok) {
+        studyActive = false;
         studyHost.hidden = true;
         studyHost.replaceChildren();
+        renderWidget();
         return;
       }
       const view = await response.json();
@@ -1056,11 +1134,15 @@ function boot() {
         if (view.fim.visible === true) {
           estudar.renderFim(view.fim, studyHost, document, (command) => void send(command));
           studyHost.hidden = false;
+          studyActive = false;
+          renderWidget();
           return;
         }
       }
       if (view !== null && typeof view === "object" && (view.phase === "ClosedAttempt" || view.phase === "Vary")) {
         estudar.renderPinnedItem(view, studyHost, document, (letter) => void send(letter));
+        studyActive = true;
+        renderWidget();
         for (const node of studyHost.querySelectorAll(".study-pinned-prompt, .study-option")) {
           const text = node.textContent;
           if (typeof text === "string" && text.includes("$")) {
@@ -1069,30 +1151,25 @@ function boot() {
         }
         return;
       }
+      studyActive = false;
       studyHost.hidden = true;
       studyHost.replaceChildren();
+      renderWidget();
     } catch {
+      studyActive = false;
       studyHost.hidden = true;
       studyHost.replaceChildren();
+      renderWidget();
     }
   };
 
-  // S-115: scanning is optional. The server answers 404 while LEARNING_OS_NAPS2
-  // is unset, and the button stays hidden. A click is the only action that runs
-  // the scanner; the server still gates it on the harness awaiting a production.
-  const scanButton = ui.button(document, {
-    label: "Digitalizar",
-    kind: "secondary",
-    className: "scan",
-    onClick: () => {
-      void scan();
-    },
-  });
-  scanButton.hidden = true;
-  form.append(scanButton);
-
+  // S-115 + S-187: scanning is optional and now lives in the composer's "+"
+  // menu, not as a permanent "Digitalizar" button. The server answers 404 while
+  // LEARNING_OS_NAPS2 is unset, so the menu entry stays hidden.
+  let scanning = false;
   const scan = async () => {
-    scanButton.disabled = true;
+    if (scanning) return;
+    scanning = true;
     try {
       const response = await fetch("/api/scan", {
         method: "POST",
@@ -1112,16 +1189,24 @@ function boot() {
     } catch (error) {
       notifyLocally(`falha ao digitalizar: ${String(error)}`, "error");
     } finally {
-      scanButton.disabled = false;
+      scanning = false;
     }
   };
+
+  const composerExtras = estudar.renderComposerExtras(document, { onScan: () => void scan() });
+  const submitNode = typeof form.querySelector === "function" ? form.querySelector("button") : null;
+  if (submitNode !== null && typeof form.insertBefore === "function") {
+    form.insertBefore(composerExtras.element, submitNode);
+  } else {
+    form.append(composerExtras.element);
+  }
 
   const loadScanner = async () => {
     try {
       const response = await fetch("/api/scan", { headers: { "X-Learning-OS-Token": token } });
-      scanButton.hidden = !response.ok;
+      composerExtras.setScanEnabled(response.ok);
     } catch {
-      scanButton.hidden = true;
+      composerExtras.setScanEnabled(false);
     }
   };
 
@@ -1139,9 +1224,14 @@ function boot() {
     areaPanel.hidden = true;
     conversation.hidden = false;
     form.hidden = conversation.classList.contains("exam-active");
+    if (footerElement !== null && footerElement !== undefined) footerElement.hidden = false;
+    commandToggle.hidden = true;
+    commandBar.close();
+    commandToggle.setAttribute("aria-expanded", "false");
     if (menu !== null) shell.renderMenu(menu, "estudar");
     currentArea = "estudar";
-    renderContextColumn(contextHost, currentArea, state, document);
+    renderWidget();
+    renderContextColumn(contextHost, currentArea, { ...state, sessionActive: studyActive || examActive }, document);
     setConnection("conectado");
   };
 
@@ -1287,10 +1377,12 @@ function boot() {
   const hideExamCard = () => {
     clearExamClock();
     examRecord = null;
+    examActive = false;
     examHost.replaceChildren();
     examHost.hidden = true;
     conversation.classList.remove("exam-active");
-    form.hidden = false;
+    form.hidden = currentArea !== "estudar";
+    renderWidget();
   };
 
   const showExamCard = (view) => {
@@ -1309,9 +1401,11 @@ function boot() {
     lastExamId = view.examId;
     examQuestionIndex = view.index;
     examReportShown = false;
+    examActive = true;
     examHost.hidden = false;
     conversation.classList.add("exam-active");
     form.hidden = true;
+    renderWidget();
     examRecord = renderExamCard(examHost, view, document, {
       onInput: (text) => {
         void send(text);
@@ -1332,9 +1426,10 @@ function boot() {
     clearExamClock();
     examRecord = null;
     examReportShown = true;
+    examActive = false;
     examHost.hidden = false;
     conversation.classList.remove("exam-active");
-    form.hidden = false;
+    form.hidden = currentArea !== "estudar";
     renderExamReport(examHost, report, document, {
       onInput: (text) => void send(text),
       open: (viewId) => void showProvasArea(viewId),
@@ -1401,12 +1496,20 @@ function boot() {
     const label = MENU.find((entry) => entry.id === area)?.label ?? area;
     conversation.hidden = true;
     areaPanel.hidden = false;
+    // S-187 — the composer is Estudar's; other areas ask for a command only
+    // through the header's "/" button.
+    form.hidden = true;
+    if (footerElement !== null && footerElement !== undefined) footerElement.hidden = true;
+    commandToggle.hidden = false;
+    commandBar.close();
+    commandToggle.setAttribute("aria-expanded", "false");
     areaHeading.textContent = label;
     areaBody.replaceChildren(loadingFor(() => void showArea(area)));
     areaActions.replaceChildren();
     if (menu !== null) shell.renderMenu(menu, area);
     currentArea = area;
-    renderContextColumn(contextHost, currentArea, state, document);
+    renderWidget();
+    renderContextColumn(contextHost, currentArea, { ...state, sessionActive: studyActive || examActive }, document);
     if (area === "config") {
       await showConfigArea();
       return;
@@ -1439,6 +1542,9 @@ function boot() {
 
   let routed = null;
   const route = () => {
+    // S-187 — the stored theme is display state, not a one-time first paint:
+    // navigating back to a screen keeps "claro" even when the system is dark.
+    applyInitialTheme(document);
     const hash = window.location.hash;
     const canonical = canonicalHash(hash);
     if (canonical !== hash) {
@@ -1453,6 +1559,7 @@ function boot() {
     void showArea(next.area);
   };
   window.addEventListener("hashchange", route);
+  window.addEventListener("pageshow", () => applyInitialTheme(document));
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();

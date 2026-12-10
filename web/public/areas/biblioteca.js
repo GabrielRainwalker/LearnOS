@@ -75,19 +75,36 @@ function chapterSpec(ord, title, startPage, endPage) {
   return `${ord}|${safeTitle}|${String(startPage ?? "").trim()}-${String(endPage ?? "").trim()}`;
 }
 
+/**
+ * S-187 — one number, one line: "Cap. 4 · Imperfeições nos Sólidos · p. 1–32 ·
+ * 7 itens · 1 de 3 alvos". When the title already starts with its own chapter
+ * number, that number wins and the order never appears beside it.
+ */
+export function chapterLabel(chapter) {
+  const ord = Number(chapter?.ord ?? 0);
+  const title = String(chapter?.title ?? "").trim();
+  const own = /^(\d+)\s*[.)\-–]\s+(.*)$/u.exec(title);
+  const given = Number(chapter?.number);
+  const number = own !== null ? own[1] : Number.isSafeInteger(given) && given > 0 ? String(given) : String(ord);
+  const clean = own !== null ? own[2].trim() : title;
+  const start = chapter?.startPage ?? "?";
+  const end = chapter?.endPage ?? "?";
+  const items = Number(chapter?.itemCount ?? 0);
+  const total = Number(chapter?.targetCount ?? 0);
+  const met = Number(chapter?.met ?? 0);
+  return (
+    `Cap. ${number} · ${clean} · p. ${start}–${end} · ${items > 0 ? `${items} itens` : "sem itens"} · ` +
+    `${met} de ${total} alvos`
+  );
+}
+
 function chapterRow(chapter, sourceId, onCommand) {
   const row = element("li", "library-chapter");
   const ord = Number(chapter?.ord ?? 0);
-  row.append(element("span", "chapter-title", `${ord}. ${chapter?.title ?? ""}`));
-  row.append(element("span", "chapter-pages", `${chapter?.startPage ?? "?"}–${chapter?.endPage ?? "?"}`));
-
-  const items = Number(chapter?.itemCount ?? 0);
-  row.append(element("span", "chapter-items", items > 0 ? `${items} itens` : "sem itens"));
-  const total = Number(chapter?.targetCount ?? 0);
-  const met = Number(chapter?.met ?? 0);
-  row.append(element("span", "chapter-progress", `${met}/${total} alvos`));
+  row.append(element("span", "library-chapter-line", chapterLabel(chapter)));
 
   const buttons = element("span", "target-actions");
+  buttons.append(element("span", "sep", " "));
   if (typeof chapter?.targetId === "string" && chapter.targetId.length > 0) {
     buttons.append(actionButton({ label: "Estudar", command: `/study ${chapter.targetId}` }, onCommand));
   }
@@ -96,6 +113,46 @@ function chapterRow(chapter, sourceId, onCommand) {
   );
   row.append(buttons);
   return row;
+}
+
+/** S-187 — the figures are thumbnails; internal ids stay in "detalhes técnicos". */
+function figureGrid(source, figureUrl) {
+  const figures = Array.isArray(source?.figureList) ? source.figureList : [];
+  if (figures.length === 0) return null;
+
+  const details = element("details", "library-figures");
+  details.append(element("summary", "library-figures-title", `${figures.length} figuras`));
+  const grid = element("div", "library-figure-grid");
+  figures.forEach((figure, index) => {
+    const image = document.createElement("img");
+    image.className = "library-figure-thumb";
+    image.src = figureUrl(figure.assetId);
+    image.alt = `figura ${index + 1} de ${source.title ?? source.sourceId}`;
+    image.loading = "lazy";
+    grid.append(image);
+  });
+  details.append(grid);
+  return details;
+}
+
+/** S-187 — the language is editable here; the choice is an existing command. */
+function languageField(source, onCommand) {
+  const select = ui.select(document, {
+    className: "select library-language",
+    ariaLabel: "Idioma da fonte",
+    value: typeof source?.language === "string" ? source.language : "",
+    options: [
+      { value: "", label: "não identificado" },
+      { value: "pt", label: "português" },
+      { value: "en", label: "inglês" },
+      { value: "es", label: "espanhol" },
+    ],
+    onChange: () => {
+      if (select.value === "") return;
+      onCommand(`/library language ${source.sourceId} ${select.value}`);
+    },
+  });
+  return ui.field(document, { label: "Idioma", control: select, className: "library-language-field" });
 }
 
 /**
@@ -184,7 +241,7 @@ function chapterEditor(source, heading, note, onCommand) {
   return panel;
 }
 
-function sourceCard(source, onCommand) {
+function sourceCard(source, onCommand, figureUrl) {
   const closed = source?.title === undefined;
   const card = element("article", "library-source");
   const title = closed ? "" : ` · ${source.title}`;
@@ -204,6 +261,8 @@ function sourceCard(source, onCommand) {
     ),
   );
 
+  if (!closed) card.append(languageField(source, onCommand));
+
   if (chapters.length > 0) {
     const list = element("ol", "library-chapters");
     for (const chapter of chapters) list.append(chapterRow(chapter, source.sourceId, onCommand));
@@ -213,6 +272,7 @@ function sourceCard(source, onCommand) {
   }
 
   const buttons = element("span", "target-actions");
+  buttons.append(element("span", "sep", " "));
   const proposal = chapterEditor(source, "Proposta da IA", "confira antes de salvar", onCommand);
   const manual = chapterEditor(source, "Dividir à mão", "título e páginas de cada capítulo", onCommand);
 
@@ -236,13 +296,8 @@ function sourceCard(source, onCommand) {
   });
   buttons.append(manualButton);
 
-  if (Array.isArray(source.figureList) && source.figureList.length > 0) {
-    const figures = element("ul", "area-list");
-    for (const figure of source.figureList) {
-      figures.append(element("li", undefined, `${figure.assetId} · ${figure.figureClass} · ${figure.locator ?? "—"}`));
-    }
-    card.append(figures);
-  }
+  const figures = figureGrid(source, figureUrl);
+  if (figures !== null) card.append(figures);
 
   appendActions(buttons, source.actions, onCommand);
   card.append(buttons, proposal, manual);
@@ -276,8 +331,12 @@ function gapsNotice(gaps, onCommand) {
   return aside;
 }
 
-export function renderLibrary(view, body, onCommand) {
+export function renderLibrary(view, body, onCommand, options = {}) {
   const closed = view.closed === true;
+  const figureUrl =
+    typeof options.figureUrl === "function"
+      ? options.figureUrl
+      : (assetId) => `/api/figure/${encodeURIComponent(assetId)}`;
   body.append(
     element("p", "area-note", closed ? "fonte fechada: apenas ids e contagens." : "fonte visível: material completo."),
   );
@@ -291,7 +350,7 @@ export function renderLibrary(view, body, onCommand) {
     list.replaceChildren();
     for (const source of view.sources ?? []) {
       if (selected !== null && source.discipline !== selected) continue;
-      list.append(sourceCard(source, onCommand));
+      list.append(sourceCard(source, onCommand, figureUrl));
     }
     if (list.children.length === 0) list.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };

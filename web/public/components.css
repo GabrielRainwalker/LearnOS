@@ -412,6 +412,127 @@ textarea:focus {
   }
 }
 
+/* — Combobox (S-187) — */
+
+.combobox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.combobox__field {
+  width: 100%;
+}
+
+.combobox__current {
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+}
+
+.combobox__current::after {
+  content: "▾";
+  margin-left: var(--space-2);
+}
+
+.combobox__panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 16%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 26rem;
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+.combobox__panel[hidden],
+.command-bar[hidden] {
+  display: none;
+}
+
+.combobox__group,
+.combobox__others {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.combobox__group-title {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  text-transform: uppercase;
+}
+
+.combobox__group-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.combobox__option {
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+
+.combobox__option-detail {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.combobox__others > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+/* — Command bar (S-187) — */
+
+.command-bar {
+  align-items: center;
+  display: flex;
+  flex: 1 1 100%;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.command-bar__input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* — Toast (S-187) — */
+
+.toast {
+  align-items: flex-start;
+  background: var(--surface-muted);
+  border-left: 0.25rem solid var(--accent);
+  border-radius: var(--radius-sm);
+  display: flex;
+  font-size: 0.85rem;
+  gap: 0.5rem;
+  justify-content: space-between;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0.45rem 0.55rem;
+  white-space: pre-wrap;
+}
+
+.toast.warning {
+  border-left-color: var(--warning);
+}
+
+.toast.error {
+  border-left-color: var(--error);
+}
+
 /* — Context column — */
 
 .context-area {

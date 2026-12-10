@@ -19,7 +19,7 @@ import type { SlotKind, Target } from "../../src/core/types.ts";
 import { coverage } from "../../src/ingestion/coverage.ts";
 import { type LibraryGap, libraryGaps, type SourceSummary } from "../../src/ingestion/library-gaps.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
-import type { FigureClass, SynthesisStatus } from "../../src/state/evidence-store.ts";
+import type { FigureClass, SourceLanguage, SynthesisStatus } from "../../src/state/evidence-store.ts";
 
 import type { HarnessState, ViewAction } from "./index.ts";
 
@@ -56,6 +56,11 @@ export interface SynthesisLine {
 /** One chapter row: page range, active items and chapter-target progress. */
 export interface LibraryChapterLine {
   ord: number;
+  /**
+   * S-187 — the single number the learner sees: the book's own chapter number
+   * when the title starts with one, the order otherwise.
+   */
+  number: number;
   title: string;
   startPage: number;
   endPage: number;
@@ -73,6 +78,8 @@ export interface LibrarySourceLine {
   title?: string;
   edition?: string;
   pages?: number;
+  /** S-187 — the detected or learner-chosen language, when known. */
+  language?: SourceLanguage;
   blocks: number;
   figureCount: number;
   /** Visible only: the figure assets of this source. */
@@ -133,7 +140,7 @@ export function bibliotecaLista(
   const sourceRows = (
     closed
       ? evidence.prepare("SELECT source_id FROM sources ORDER BY source_id").all()
-      : evidence.prepare("SELECT source_id, title, edition, pages FROM sources ORDER BY source_id").all()
+      : evidence.prepare("SELECT source_id, title, edition, pages, language FROM sources ORDER BY source_id").all()
   ) as Row[];
 
   const blockCounts = countBy(evidence, "SELECT source_id AS key, COUNT(*) AS n FROM evidence GROUP BY source_id");
@@ -173,6 +180,7 @@ export function bibliotecaLista(
             ...(row["title"] === null ? {} : { title: String(row["title"]) }),
             ...(row["edition"] === null ? {} : { edition: String(row["edition"]) }),
             ...(row["pages"] === null ? {} : { pages: Number(row["pages"]) }),
+            ...(row["language"] === null ? {} : { language: String(row["language"]) as SourceLanguage }),
           }),
       blocks: blockCounts.get(sourceId) ?? 0,
       figureCount: figureCounts.get(sourceId) ?? 0,
@@ -233,9 +241,11 @@ function readChapters(
     const ord = Number(row["ord"]);
     const key = `${sourceId}:${ord}`;
     const targets = targetsByChapter.get(key) ?? [];
+    const title = String(row["title"]);
     const chapter: LibraryChapterLine = {
       ord,
-      title: String(row["title"]),
+      number: chapterNumber(ord, title),
+      title,
       startPage: Number(row["start_page"]),
       endPage: Number(row["end_page"]),
       itemCount: itemCounts.get(key) ?? 0,
@@ -253,6 +263,17 @@ function readChapters(
     bySource.set(sourceId, list);
   }
   return bySource;
+}
+
+/**
+ * S-187 — one number per chapter. When the imported title already starts with a
+ * number ("4. Imperfeições nos Sólidos"), that is the chapter's number and the
+ * order never appears beside it. Otherwise the order is the number.
+ */
+export function chapterNumber(ord: number, title: string): number {
+  const match = /^\s*(\d+)\s*[.)\-–]\s+\S/u.exec(title);
+  const own = match === null ? Number.NaN : Number(match[1]);
+  return Number.isSafeInteger(own) && own > 0 ? own : ord;
 }
 
 /** Active reading items per `sourceId:chapterOrd`. */

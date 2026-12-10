@@ -160,7 +160,8 @@ export function switchControl(
   const text = element(doc, "span", "switch__text");
   text.append(element(doc, "span", "switch__label", label));
   if (typeof description === "string" && description.length > 0) {
-    text.append(element(doc, "span", "switch__description", description));
+    // S-187 — the two labels must not run together in the text stream.
+    text.append(element(doc, "span", "sep", " "), element(doc, "span", "switch__description", description));
   }
   wrapper.append(control, text);
   Object.defineProperty(wrapper, "control", { value: control }); // label.control is a getter: assigning it throws
@@ -198,7 +199,8 @@ export function radioCard(
   const text = element(doc, "span", "radio-card__text");
   text.append(element(doc, "span", "radio-card__label", label));
   if (typeof description === "string" && description.length > 0) {
-    text.append(element(doc, "span", "radio-card__description", description));
+    // S-187 — title and description stay two blocks, never one run-on word.
+    text.append(element(doc, "span", "sep", " "), element(doc, "span", "radio-card__description", description));
   }
   wrapper.append(control, text);
   Object.defineProperty(wrapper, "control", { value: control }); // label.control is a getter: assigning it throws
@@ -225,7 +227,8 @@ export function listRow(doc, { title = "", meta, action, className = "" } = {}) 
   const text = element(doc, "div", "list-row__text");
   text.append(element(doc, "span", "list-row__title", title));
   if (typeof meta === "string" && meta.length > 0) {
-    text.append(element(doc, "span", "list-row__meta", meta));
+    // S-187 — a title and its muted subtitle keep a separator in the text stream.
+    text.append(element(doc, "span", "sep", " "), element(doc, "span", "list-row__meta", meta));
   }
   node.append(text);
   if (action !== undefined && action !== null) node.append(action);
@@ -282,6 +285,7 @@ export function progressBar(doc, { value = 0, label, detail, className = "" } = 
 export function tabs(doc, { items = [], active = null, ariaLabel, className = "", onSelect } = {}) {
   const nav = element(doc, "nav", ["tabs", className].filter(Boolean).join(" "));
   if (typeof ariaLabel === "string" && ariaLabel.length > 0) setAttribute(nav, "aria-label", ariaLabel);
+  let placed = 0;
   for (const item of items) {
     if (item === null || typeof item !== "object") continue;
     const selected = item.id !== undefined && item.id === active;
@@ -304,9 +308,230 @@ export function tabs(doc, { items = [], active = null, ariaLabel, className = ""
           });
     if (typeof item.href === "string") node.href = item.href;
     if (selected) setAttribute(node, "aria-current", "page");
+    // S-187 — an empty separator element between tabs keeps the text stream
+    // from reading "HojeVocabulário"; the flex layout makes it invisible.
+    if (placed > 0) nav.append(element(doc, "span", "sep", " "));
     nav.append(node);
+    placed += 1;
   }
   return nav;
+}
+
+/**
+ * S-187 — a combobox: one field shows the current choice, a click opens a
+ * searchable list. Items are grouped and a group may be collapsed (the "outros
+ * provedores" section). Every option is a button, so the whole row is the
+ * target; the current value and the list are separate text nodes with a space
+ * between them, never one run-on word.
+ *
+ * @returns {{ element: object, input: object, list: object, current: object,
+ *   open(): void, close(): void, toggle(): void, isOpen(): boolean,
+ *   setGroups(groups: object[]): void, setCurrent(label: string): void }}
+ */
+export function combobox(doc, options = {}) {
+  const {
+    label = "",
+    currentLabel = "",
+    placeholder = "buscar",
+    groups = [],
+    emptyLabel = "nada encontrado.",
+    onSelect,
+    onSearch,
+    className = "",
+    id,
+  } = options;
+
+  const listboxId = id ?? nextId("combobox-list");
+  let currentGroups = Array.isArray(groups) ? groups : [];
+  let opened = false;
+
+  const root = element(doc, "div", ["combobox", className].filter(Boolean).join(" "));
+  const current = button(doc, {
+    label: currentLabel,
+    kind: "secondary",
+    className: "combobox__current",
+  });
+  setAttribute(current, "aria-haspopup", "listbox");
+  setAttribute(current, "aria-expanded", "false");
+  setAttribute(current, "aria-controls", listboxId);
+
+  const panel = element(doc, "div", "combobox__panel");
+  panel.hidden = true;
+
+  const search = input(doc, {
+    type: "search",
+    className: "input combobox__search",
+    placeholder,
+    autocomplete: "off",
+  });
+  const list = element(doc, "div", "combobox__list");
+  list.id = listboxId;
+  setAttribute(list, "role", "listbox");
+
+  const close = () => {
+    opened = false;
+    panel.hidden = true;
+    setAttribute(current, "aria-expanded", "false");
+  };
+  const open = () => {
+    opened = true;
+    panel.hidden = false;
+    setAttribute(current, "aria-expanded", "true");
+    if (typeof search.focus === "function") search.focus();
+  };
+  const toggle = () => (opened ? close() : open());
+
+  const choose = (group, item) => {
+    if (typeof item?.onSelect === "function") item.onSelect(item, group);
+    if (typeof onSelect === "function") onSelect(item, group);
+    close();
+  };
+
+  const matches = (group, needle) => {
+    if (needle.length === 0) return group.items.slice();
+    return group.items.filter((item) => {
+      const haystack = [item.id, item.label, item.detail].filter((part) => typeof part === "string").join(" ");
+      return haystack.toLowerCase().includes(needle);
+    });
+  };
+
+  const renderGroup = (group, items) => {
+    if (items.length === 0) return null;
+    const box =
+      group.collapsed === true
+        ? element(doc, "details", "combobox__others")
+        : element(doc, "section", "combobox__group");
+    if (group.collapsed === true) {
+      const summary = element(doc, "summary", "combobox__group-title", group.label);
+      box.append(summary);
+      box.open = false;
+    } else {
+      box.append(element(doc, "h4", "combobox__group-title", group.label));
+    }
+    const body = element(doc, "div", "combobox__group-body");
+    for (const item of items) {
+      const option = button(doc, {
+        label: item.label ?? "",
+        kind: "quiet",
+        className: "combobox__option",
+        onClick: () => choose(group, item),
+      });
+      setAttribute(option, "role", "option");
+      if (typeof item.detail === "string" && item.detail.length > 0) {
+        // S-187 — a label and its detail never touch without a separator.
+        option.append(element(doc, "span", "sep", " "), element(doc, "span", "combobox__option-detail", item.detail));
+      }
+      body.append(option);
+    }
+    box.append(body);
+    return box;
+  };
+
+  const render = () => {
+    list.replaceChildren();
+    const needle = typeof search.value === "string" ? search.value.trim().toLowerCase() : "";
+    let shown = 0;
+    for (const group of currentGroups) {
+      const items = matches(group, needle);
+      const box = renderGroup(group, items);
+      if (box === null) continue;
+      // While searching, a collapsed group opens so the result is not hidden.
+      if (group.collapsed === true && needle.length > 0) box.open = true;
+      list.append(box);
+      shown += items.length;
+    }
+    if (shown === 0) list.append(element(doc, "p", "area-note combobox__empty", emptyLabel));
+  };
+
+  const setGroups = (next) => {
+    currentGroups = Array.isArray(next) ? next : [];
+    render();
+  };
+
+  const setCurrent = (text) => {
+    current.textContent = String(text ?? "");
+  };
+
+  current.addEventListener("click", toggle);
+  if (typeof search.addEventListener === "function") {
+    search.addEventListener("input", () => {
+      render();
+      if (typeof onSearch === "function") onSearch(search.value);
+    });
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close();
+    });
+  }
+
+  panel.append(search, list);
+  if (typeof label === "string" && label.length > 0) {
+    root.append(field(doc, { label, control: current, className: "combobox__field" }));
+  } else {
+    root.append(current);
+  }
+  root.append(panel);
+  render();
+
+  root.open = open;
+  root.close = close;
+  root.toggle = toggle;
+  root.setGroups = setGroups;
+  root.setCurrent = setCurrent;
+  root.input = search;
+  root.list = list;
+  root.current = current;
+  root.isOpen = () => opened;
+  return root;
+}
+
+/**
+ * S-187 — the one-line command bar other areas open from the header. It is
+ * closed by default; the caller attaches the S-175 palette to `input`.
+ */
+export function commandBar(doc, options = {}) {
+  const { onSubmit, placeholder = "comando (/study …)", ariaLabel = "comando", className = "" } = options;
+  const form = element(doc, "form", ["command-bar", className].filter(Boolean).join(" "));
+  form.hidden = true;
+  const control = input(doc, {
+    type: "text",
+    className: "input command-bar__input",
+    placeholder,
+    ariaLabel,
+    autocomplete: "off",
+  });
+  const closeButton = button(doc, { label: "×", kind: "quiet", className: "command-bar__close" });
+  closeButton.setAttribute("aria-label", "fechar barra de comando");
+
+  const close = () => {
+    form.hidden = true;
+    if (typeof control.blur === "function") control.blur();
+  };
+  const open = () => {
+    form.hidden = false;
+    if (typeof control.focus === "function") control.focus();
+  };
+  const toggle = () => (form.hidden === true ? open() : close());
+
+  closeButton.addEventListener("click", close);
+  listen(form, "submit", (event) => {
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    const text = typeof control.value === "string" ? control.value.trim() : "";
+    if (text.length === 0) return;
+    control.value = "";
+    close();
+    if (typeof onSubmit === "function") onSubmit(text);
+  });
+  listen(control, "keydown", (event) => {
+    if (event.key === "Escape") close();
+  });
+
+  form.append(control, closeButton);
+  form.open = open;
+  form.close = close;
+  form.toggle = toggle;
+  form.input = control;
+  form.isOpen = () => form.hidden !== true;
+  return form;
 }
 
 /**

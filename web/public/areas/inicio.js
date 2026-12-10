@@ -391,6 +391,7 @@ function paintPlan(view, body, doc, onCommand) {
       const item = element(doc, "li", `inicio-block ${block.kind}`);
       item.append(
         element(doc, "span", "inicio-block-label", block.label),
+        element(doc, "span", "sep", " "),
         element(doc, "span", "inicio-block-minutes", `${block.minutes} min`),
         button(doc, "Abrir", block.command, onCommand),
       );
@@ -446,11 +447,11 @@ function paintOnboarding(view, body, doc, onCommand, options, current, state) {
           : "onboarding-step",
     );
     item.append(element(doc, "span", "onboarding-step-number", step.done === true ? "✓" : String(index + 1)));
-    item.append(element(doc, "span", "onboarding-step-label", stepMeta.label));
+    item.append(element(doc, "span", "sep", " "), element(doc, "span", "onboarding-step-label", stepMeta.label));
     if (step.done === true) {
-      item.append(element(doc, "span", "onboarding-step-state", "concluído"));
+      item.append(element(doc, "span", "sep", " "), element(doc, "span", "onboarding-step-state", "concluído"));
     } else if (step.id === current.id) {
-      item.append(element(doc, "span", "onboarding-step-state", "agora"));
+      item.append(element(doc, "span", "sep", " "), element(doc, "span", "onboarding-step-state", "agora"));
     }
     list.append(item);
   });
@@ -459,7 +460,9 @@ function paintOnboarding(view, body, doc, onCommand, options, current, state) {
     const popplerStep = element(doc, "li", "onboarding-step poppler");
     popplerStep.append(
       element(doc, "span", "onboarding-step-number", "!"),
+      element(doc, "span", "sep", " "),
       element(doc, "span", "onboarding-step-label", "Leitor de PDF (Poppler)"),
+      element(doc, "span", "sep", " "),
       element(doc, "span", "onboarding-step-state", "falta instalar"),
     );
     list.append(popplerStep);
@@ -643,7 +646,10 @@ function weekSection(week, doc) {
   for (const day of week ?? []) {
     const cell = element(doc, "span", day.exception ? "inicio-day exception" : "inicio-day");
     cell.append(element(doc, "span", "inicio-day-name", day.label));
-    cell.append(element(doc, "strong", "inicio-day-minutes", formatMinutes(day.minutes)));
+    cell.append(
+      element(doc, "span", "sep", " "),
+      element(doc, "strong", "inicio-day-minutes", formatMinutes(day.minutes)),
+    );
     grid.append(cell);
   }
   section.append(grid);
