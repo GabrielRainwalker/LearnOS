@@ -20,7 +20,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 
-import { type DiagnosticPhase, drawQuestions, type ExamParameters, readExamParameters } from "../../src/core/exam.ts";
+import {
+  type DiagnosticFigureQuestion,
+  type DiagnosticPhase,
+  drawQuestions,
+  type ExamParameters,
+  readExamParameters,
+  selectDiagnosticQuestions,
+} from "../../src/core/exam.ts";
 import { blockingGaps, type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
 import type { MapMark } from "../../src/core/map.ts";
 import { isUnaided, objectiveMet, taintedAtProduction } from "../../src/core/policy.ts";
@@ -73,6 +80,7 @@ import {
   type ProvasSimuladosView,
   type ProvasSimuladoView,
   type ProvasView,
+  pinnedQuestionLine,
   provasBancosView,
   provasBancoView,
   provasDesempenhoView,
@@ -84,6 +92,7 @@ import {
   readQuestionById,
   readQuestionFigures,
   readQuestions,
+  skillLabel,
 } from "./concursos.ts";
 import {
   type ConfigBackupsView,
@@ -514,6 +523,14 @@ export interface ExamCurrentView {
   options: string[];
   /** Figure ids of the current question only; the client asks `/api/figure/<id>`. */
   figureIds: string[];
+  /** S-194 — page of the bank's source PDF the legacy marker names; null when none. */
+  page: number | null;
+  /** S-194 — the bank's known source PDF, so the client can render `page`. */
+  sourceId: string | null;
+  /** S-194 — the skill's S-192 label; the raw id never reaches the screen. */
+  skillLabel: string | null;
+  /** S-194 — labels of the current question's skills, in order. */
+  skillLabels: string[];
   deadlineAt: string | null;
 }
 
@@ -936,6 +953,8 @@ interface ExamSnapshot {
   deadlineAt: string | null;
   currentQuestionId: string | null;
   questionFigureIds: string[];
+  /** S-194 — the profile whose knowledge labels the skills, when the exam has one. */
+  profileId: string | null;
 }
 
 /**
@@ -963,6 +982,7 @@ function examSnapshot(
     deadlineAt: null,
     currentQuestionId: null,
     questionFigureIds: [],
+    profileId: null,
   };
   if (learner === null || sessionId === null) return idle;
 
@@ -1005,6 +1025,7 @@ function examSnapshot(
       deadlineAt,
       currentQuestionId: null,
       questionFigureIds: [],
+      profileId: null,
     };
   }
 
@@ -1032,6 +1053,7 @@ function examSnapshot(
     deadlineAt,
     currentQuestionId,
     questionFigureIds,
+    profileId: parameters.profileId ?? null,
   };
 }
 
@@ -1064,6 +1086,7 @@ function diagnosticSnapshot(
       deadlineAt: null,
       currentQuestionId: null,
       questionFigureIds: [],
+      profileId: parameters?.profileId ?? null,
     };
   }
 
@@ -1093,6 +1116,7 @@ function diagnosticSnapshot(
     deadlineAt: null,
     currentQuestionId,
     questionFigureIds,
+    profileId: parameters.profileId ?? null,
   };
 }
 
@@ -1116,6 +1140,10 @@ function examCurrentView(
     statement: null,
     options: [],
     figureIds: [],
+    page: null,
+    sourceId: null,
+    skillLabel: null,
+    skillLabels: [],
     deadlineAt: null,
   };
   // A state file that names no stored session yet has nothing to inspect; the
@@ -1127,6 +1155,13 @@ function examCurrentView(
     snapshot.currentQuestionId === null || evidence === null
       ? null
       : readQuestionById(evidence, snapshot.currentQuestionId);
+  const figures = question === null || evidence === null ? [] : readQuestionFigures(evidence, question.questionId);
+  const knowledge =
+    snapshot.profileId === null || evidence === null || !hasTable(evidence, "exam_profiles")
+      ? []
+      : (readProfiles(evidence).find((profile) => profile.profileId === snapshot.profileId)?.knowledge ?? []);
+  const sourceId = question === null || evidence === null ? null : bankSourceId(evidence, question.bankId);
+  const pinned = question === null ? null : pinnedQuestionLine(question, figures, knowledge, sourceId !== null);
 
   return {
     area: "exam.current",
@@ -1138,9 +1173,13 @@ function examCurrentView(
     index: snapshot.index,
     total: snapshot.total,
     kind: question?.kind ?? null,
-    statement: question?.statement ?? null,
+    statement: pinned?.statement ?? null,
     options: question?.options === undefined ? [] : [...question.options],
     figureIds: [...snapshot.questionFigureIds],
+    page: pinned?.page ?? null,
+    sourceId,
+    skillLabel: snapshot.skill === null ? null : skillLabel(snapshot.skill, knowledge),
+    skillLabels: pinned?.skillLabels ?? [],
     deadlineAt: snapshot.deadlineAt,
   };
 }
@@ -1270,14 +1309,58 @@ function positiveChapterOrd(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
 }
 
+/** True when the read-only database has the table; a legacy profile may not. */
+function hasTable(db: DatabaseSync, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+}
+
+/** S-194 — the source PDF a bank's questions can render a page from, when known. */
+function bankSourceId(evidence: DatabaseSync, bankId: string): string | null {
+  if (!hasTable(evidence, "question_banks")) return null;
+  const row = evidence.prepare("SELECT notice_json FROM question_banks WHERE bank_id = ?").get(bankId) as
+    | Row
+    | undefined;
+  const raw = row?.["notice_json"];
+  if (raw === null || raw === undefined) return null;
+  let notice: { sourceId?: unknown };
+  try {
+    notice = JSON.parse(String(raw)) as { sourceId?: unknown };
+  } catch {
+    return null;
+  }
+  const sourceId = notice.sourceId;
+  if (typeof sourceId !== "string" || sourceId.trim() === "") return null;
+  return evidence.prepare("SELECT 1 AS found FROM sources WHERE source_id = ?").get(sourceId) === undefined
+    ? null
+    : sourceId;
+}
+
 /** Same draw as `/exam`; a bank exam stores no explicit id list (S-118/S-125). */
 function drawExamQuestionIds(parameters: ExamParameters, evidence: DatabaseSync | null): string[] {
   if (evidence === null) return [];
-  return drawQuestions(readQuestions(evidence, parameters.bankId), parameters.n, parameters.seed, {
+  const questions = readQuestions(evidence, parameters.bankId);
+  const drawn = drawQuestions(questions, parameters.n, parameters.seed, {
     allowGenerated: parameters.allowGenerated,
     ...(parameters.skills === undefined ? {} : { skills: parameters.skills }),
     ...(parameters.kind === undefined ? {} : { kind: parameters.kind }),
   });
+  // S-194 — the diagnostic draw drops the questions whose figure the bank
+  // cannot present, so a garbled legacy statement never reaches the card.
+  if (parameters.mode !== "diagnostic") return drawn;
+  const byId = new Map(questions.map((question) => [question.questionId, question]));
+  const candidates = drawn.flatMap((questionId): DiagnosticFigureQuestion[] => {
+    const question = byId.get(questionId);
+    if (question === undefined) return [];
+    return [
+      {
+        questionId,
+        statement: question.statement,
+        figureIds: readQuestionFigures(evidence, questionId).map((figure) => figure.assetId),
+        sourceAvailable: bankSourceId(evidence, question.bankId) !== null,
+      },
+    ];
+  });
+  return selectDiagnosticQuestions(candidates).kept.map((question) => question.questionId);
 }
 
 function existingQuestionIds(evidence: DatabaseSync, questionIds: readonly string[]): string[] {

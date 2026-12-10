@@ -15,6 +15,8 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Harness, HarnessError } from "../../../../src/core/controller.ts";
 import {
   buildExamResult,
+  type DiagnosticFigureQuestion,
+  type DiagnosticFigureSelection,
   type DiagnosticParameters,
   type DiagnosticStep,
   drawProfileExam,
@@ -37,6 +39,7 @@ import {
   rulesFrom,
   scoreExam,
   scoreWithRules,
+  selectDiagnosticQuestions,
 } from "../../../../src/core/exam.ts";
 import { formatPaceReport, paceReport } from "../../../../src/core/pace.ts";
 import type { Rubric, RubricFeedback, RubricResult } from "../../../../src/core/rubric.ts";
@@ -243,6 +246,39 @@ function positiveNumber(value: string | undefined, flag: string): number {
   return parsed;
 }
 
+/**
+ * S-194 — the diagnostic draw keeps only the questions the pinned card can
+ * present: one with a figure asset (S-128), or a legacy "ver prova original,
+ * p. N" statement whose bank has a known source PDF. The rest are skipped and
+ * reported in the start notice instead of being shown as garbled extraction.
+ */
+function diagnosticSelection(
+  rt: LearningOsRuntime,
+  questionIds: readonly string[],
+  banks: readonly QuestionBankSummary[],
+): DiagnosticFigureSelection {
+  const byBank = new Map(banks.map((bank) => [bank.bankId, bank]));
+  const questions: DiagnosticFigureQuestion[] = [];
+  for (const questionId of questionIds) {
+    const question = rt.evidence.getQuestion(questionId);
+    if (question === null) continue;
+    const sourceId = byBank.get(question.bankId)?.notice?.sourceId;
+    questions.push({
+      questionId,
+      statement: question.statement,
+      figureIds: rt.evidence.questionFigures(questionId).map((figure) => figure.assetId),
+      sourceAvailable:
+        typeof sourceId === "string" && sourceId.trim() !== "" && rt.evidence.getSource(sourceId) !== null,
+    });
+  }
+  return selectDiagnosticQuestions(questions);
+}
+
+/** The lines a start notice adds for skipped questions; none when all were kept. */
+function selectionNotice(selection: DiagnosticFigureSelection | null): string[] {
+  return selection === null || selection.notice === null ? [] : [selection.notice];
+}
+
 function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedExam): void {
   const bankId = parsed.bankId;
   if (bankId === null) {
@@ -270,14 +306,22 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const allowGenerated = bank.origin === "ai_generated";
   const seed = Date.now();
   const all = rt.evidence.listQuestions(bankId);
-  const drawnIds = drawQuestions(all, parsed.n, seed, drawOptions(parsed.skills, allowGenerated, parsed.kind));
+  const candidates = drawQuestions(all, parsed.n, seed, drawOptions(parsed.skills, allowGenerated, parsed.kind));
+  const selection = parsed.diagnostic ? diagnosticSelection(rt, candidates, [bank]) : null;
+  const drawnIds = selection === null ? candidates : selection.kept.map((question) => question.questionId);
   const byId = new Map(all.map((question) => [question.questionId, question]));
   const drawn = drawnIds.flatMap((questionId) => {
     const question = byId.get(questionId);
     return question === undefined ? [] : [question];
   });
   if (drawn.length === 0) {
-    ctx.ui.notify(`Learning_OS: o banco '${bankId}' não tem questões compatíveis com os filtros pedidos.`, "error");
+    const skipped = selectionNotice(selection)[0];
+    ctx.ui.notify(
+      skipped === undefined
+        ? `Learning_OS: o banco '${bankId}' não tem questões compatíveis com os filtros pedidos.`
+        : `Learning_OS: ${skipped}. Nenhuma questão disponível para o treino diagnóstico.`,
+      "error",
+    );
     return;
   }
 
@@ -327,8 +371,10 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   const first = drawn[0];
   if (diagnostic) {
     ctx.ui.notify(
-      `Learning_OS: ${examTitle(bank)} · treino diagnóstico · ${drawn.length} questão(ões) · sem cronômetro.` +
-        (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
+      [
+        `Learning_OS: ${examTitle(bank)} · treino diagnóstico · ${drawn.length} questão(ões) · sem cronômetro.`,
+        ...selectionNotice(selection),
+      ].join("\n") + (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
       "info",
     );
     return;
@@ -386,8 +432,21 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
     return;
   }
 
+  const selection = parsed.diagnostic ? diagnosticSelection(rt, drawn.questionIds, linked) : null;
+  const questionIds = selection === null ? drawn.questionIds : selection.kept.map((question) => question.questionId);
+  if (questionIds.length === 0) {
+    const skipped = selectionNotice(selection)[0] ?? "nenhuma questão exibível";
+    ctx.ui.notify(`Learning_OS: ${skipped}. Nenhuma questão disponível para o treino diagnóstico.`, "error");
+    return;
+  }
+
   const minutes = parsed.minutesGiven ? parsed.minutes : profile.durationMinutes;
-  const sections = sectionByQuestion(profile, drawn.questionIds, drawn.shortfalls);
+  const drawnSections = sectionByQuestion(profile, drawn.questionIds, drawn.shortfalls);
+  const sections: Record<string, string> = {};
+  for (const questionId of questionIds) {
+    const sectionId = drawnSections[questionId];
+    if (sectionId !== undefined) sections[questionId] = sectionId;
+  }
   const warnings = shortfallWarnings(profile, drawn.shortfalls);
   const startedAt = new Date().toISOString();
   const deadlineAt = new Date(startedAt).getTime() + minutes * 60_000;
@@ -395,8 +454,8 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   const target: Target = {
     targetId: diagnostic ? `diagnostic:profile:${profileId}:${seed}` : `exam:profile:${profileId}:${seed}`,
     statement: diagnostic
-      ? `${profile.title} — treino diagnóstico · ${drawn.questionIds.length} questão(ões)`
-      : `${profile.title} — ${drawn.questionIds.length} questão(ões) · ${minutes} min`,
+      ? `${profile.title} — treino diagnóstico · ${questionIds.length} questão(ões)`
+      : `${profile.title} — ${questionIds.length} questão(ões) · ${minutes} min`,
     domainId: examSimulationPack.id,
     domainVersion: examSimulationPack.version,
     retention: "descartar",
@@ -405,13 +464,13 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
     publicParameters: {
       bankId: `profile:${profileId}`,
       seed,
-      n: drawn.questionIds.length,
+      n: questionIds.length,
       allowGenerated,
       startedAt,
       profileId,
-      questionIds: drawn.questionIds,
+      questionIds,
       sections,
-      ...(diagnostic ? { mode: "diagnostic", diagnostic: freshDiagnostic(drawn.questionIds) } : {}),
+      ...(diagnostic ? { mode: "diagnostic", diagnostic: freshDiagnostic(questionIds) } : {}),
     },
   };
 
@@ -433,14 +492,15 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   if (!diagnostic) armDeadline(rt, ctx, new Date(deadlineAt).toISOString());
   rt.refreshUi(ctx);
   startExamClock(rt, ctx);
-  const first = rt.evidence.getQuestion(drawn.questionIds[0] ?? "");
+  const first = rt.evidence.getQuestion(questionIds[0] ?? "");
   const lines = [
     diagnostic
-      ? `Learning_OS: ${profile.title} · treino diagnóstico · ${drawn.questionIds.length} questão(ões) · sem cronômetro.`
-      : `Learning_OS: ${profile.title} · ${drawn.questionIds.length} questão(ões) · ${minutes} min.`,
+      ? `Learning_OS: ${profile.title} · treino diagnóstico · ${questionIds.length} questão(ões) · sem cronômetro.`
+      : `Learning_OS: ${profile.title} · ${questionIds.length} questão(ões) · ${minutes} min.`,
     ...warnings,
+    ...(diagnostic ? selectionNotice(selection) : []),
   ];
-  if (first !== null) lines.push(promptWithFigures(rt, first, 0, drawn.questionIds.length));
+  if (first !== null) lines.push(promptWithFigures(rt, first, 0, questionIds.length));
   ctx.ui.notify(lines.join("\n"), warnings.length === 0 ? "info" : "error");
 }
 
