@@ -1,0 +1,103 @@
+/**
+ * S-202 — `npm run launcher:install` and `launcher:uninstall`.
+ *
+ * The shortcut layout is deterministic and injectable, so the test writes into
+ * a temp directory instead of the real Desktop or Start menu. The shortcut
+ * writer is injected too: on Windows the real writer is PowerShell's
+ * `WScript.Shell`, which CI cannot run.
+ *
+ * The second test is a static check of the PowerShell launcher: it must never
+ * read `.env` and must never print the session token it reads from the instance
+ * file.
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  installLauncher,
+  type LauncherOptions,
+  type ShortcutSpec,
+  shortcutPaths,
+  uninstallLauncher,
+} from "../../scripts/launcher-install.ts";
+
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+
+describe("S-202 — launcher install", () => {
+  it("install writes the desktop and start-menu shortcuts and uninstall removes them", () => {
+    const root = mkdtempSync(join(tmpdir(), "learning-os-launcher-"));
+    try {
+      const repoRoot = join(root, "repo");
+      mkdirSync(join(repoRoot, "launcher"), { recursive: true });
+      writeFileSync(join(repoRoot, "launcher", "learning-os.ps1"), "# launcher\n", "utf8");
+      writeFileSync(join(repoRoot, "launcher", "learning-os.ico"), "", "utf8");
+
+      const desktopDir = join(root, "Desktop");
+      const startMenuDir = join(root, "Start Menu");
+      const written: ShortcutSpec[] = [];
+      const options: LauncherOptions = {
+        repoRoot,
+        platform: "win32",
+        desktopDir,
+        startMenuDir,
+        writeShortcut: (spec: ShortcutSpec) => {
+          mkdirSync(dirname(spec.path), { recursive: true });
+          writeFileSync(spec.path, `${spec.target}\n${spec.args.join(" ")}\n`, "utf8");
+          written.push(spec);
+        },
+      };
+
+      assert.deepEqual(shortcutPaths(options), {
+        desktop: join(desktopDir, "Learning_OS.lnk"),
+        startMenu: join(startMenuDir, "Learning_OS.lnk"),
+      });
+
+      const installed = installLauncher(options);
+      const desktop = join(desktopDir, "Learning_OS.lnk");
+      const startMenu = join(startMenuDir, "Learning_OS.lnk");
+      assert.deepEqual([...installed.files].sort(), [desktop, startMenu].sort());
+      assert.ok(existsSync(desktop), "the Desktop shortcut exists");
+      assert.ok(existsSync(startMenu), "the Start menu shortcut exists");
+      assert.equal(written.length, 2);
+
+      const icon = join(repoRoot, "launcher", "learning-os.ico");
+      for (const spec of written) {
+        assert.equal(spec.icon, icon, "the shortcut carries the original mark");
+        assert.equal(spec.workingDirectory, repoRoot);
+        assert.match(spec.args.join(" "), /-File .*learning-os\.ps1/, "the shortcut runs the launcher script");
+      }
+
+      const removed = uninstallLauncher({ repoRoot, platform: "win32", desktopDir, startMenuDir });
+      assert.deepEqual([...removed.removed].sort(), [desktop, startMenu].sort());
+      assert.equal(existsSync(desktop), false);
+      assert.equal(existsSync(startMenu), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("the launcher script never references .env or prints the token", () => {
+    const script = readFileSync(join(REPO_ROOT, "launcher", "learning-os.ps1"), "utf8");
+
+    assert.doesNotMatch(script, /\.env\b/i, "the launcher never reads .env");
+    const printing =
+      /\b(?:Write-Host|Write-Output|Write-Verbose|Write-Debug|echo|Out-Host|Out-File|Set-Content|Add-Content)\b/i;
+    for (const line of script.split(/\r?\n/)) {
+      if (/token/i.test(line)) {
+        assert.doesNotMatch(line, printing, `the launcher must not print the token: ${line.trim()}`);
+      }
+    }
+
+    assert.match(script, /NotifyIcon/, "the launcher shows a tray icon");
+    assert.match(script, /web-instance\.json/, "the launcher reads the instance file");
+    assert.match(script, /\/api\/shutdown/, "Encerrar calls the shutdown route");
+    assert.match(script, /--open/, "the launcher lets the server open the browser");
+    assert.match(script, /Startup/, "Iniciar com o Windows uses the startup folder");
+    assert.match(script, /-Tail 20/, "the failure balloon carries the last 20 log lines");
+    assert.match(script, /o Learning_OS parou/, "the failure balloon names the stop");
+  });
+});

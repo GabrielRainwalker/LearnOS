@@ -10,6 +10,8 @@
  * Routes:
  * - POST /api/input  {text} -> RPC prompt, 202/503;
  * - POST /api/abort        -> Pi's RPC `abort`, cancels the running command (S-181);
+ * - POST /api/shutdown      -> runs "Exportar ao sair" (S-165) and stops Pi and
+ *                              the server; the launcher's tray uses it (S-202);
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
  *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
@@ -49,11 +51,22 @@
  *
  * No runtime dependency: node builtins only.
  */
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { basename, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -64,7 +77,8 @@ import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
 import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { readNotes } from "../src/state/notebook.ts";
-import { activeProfile, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import { activeProfile, PROFILE_NAME, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import { exportBundle } from "../src/state/sync.ts";
 import {
   authFilePath,
   type CatalogView,
@@ -76,6 +90,7 @@ import {
   mergeCatalog,
   mergeDefaultModel,
   modelsFilePath,
+  readSyncSettings,
   settingsFilePath,
   writeJsonAtomic,
 } from "./config.ts";
@@ -120,6 +135,178 @@ export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
 export const HELPER_CANCEL_FILE = ".helper-cancel";
 /** It is short-lived, so a stale click never cancels a later command. */
 const HELPER_CANCEL_TTL_MS = 30_000;
+
+/**
+ * S-202 — `<data>/web-instance.json`. The launcher reads it to find the live
+ * server (port + token) and to open the tokenised URL. It is the only place the
+ * token is stored on disk, and it is removed on a clean exit.
+ */
+export const WEB_INSTANCE_FILE = "web-instance.json";
+
+export interface WebInstance {
+  port: number;
+  token: string;
+  pid: number;
+  startedAt: string;
+}
+
+/** The instance file inside a data directory. */
+export function webInstancePath(dataDir: string): string {
+  return join(resolve(dataDir), WEB_INSTANCE_FILE);
+}
+
+/**
+ * Whether the pid recorded in an instance file still exists. A pid we may not
+ * signal (EPERM) counts as alive: the process is there, it just belongs to
+ * another user (a launcher for another account must not steal its instance).
+ */
+export function instanceAlive(instance: Pick<WebInstance, "pid">): boolean {
+  if (!Number.isInteger(instance.pid) || instance.pid <= 0) return false;
+  try {
+    process.kill(instance.pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Parses `web-instance.json`; anything unexpected counts as stale. */
+export function parseWebInstance(text: string): WebInstance | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(raw)) return null;
+  const port = raw["port"];
+  const token = raw["token"];
+  const pid = raw["pid"];
+  const startedAt = raw["startedAt"];
+  if (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  if (typeof token !== "string" || token.length === 0) return null;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return null;
+  return { port, token, pid, startedAt };
+}
+
+export function readWebInstance(dataDir: string): WebInstance | null {
+  try {
+    return parseWebInstance(readFileSync(webInstancePath(dataDir), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** `icacls` is the Windows way to say 0600: inheritance off, this user full. */
+function restrictWindowsAcl(path: string): void {
+  const user = process.env["USERNAME"]?.trim();
+  if (user === undefined || user.length === 0) return;
+  try {
+    spawnSync("icacls", [path, "/inheritance:r", "/grant:r", `${user}:F`], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+  } catch {
+    // The launcher still works if the ACL tool is unavailable.
+  }
+}
+
+/**
+ * Writes the instance atomically with mode 0600 (POSIX) and a single-user ACL
+ * (Windows). A previous file is replaced, so a stale instance never blocks a
+ * new one.
+ */
+export function writeWebInstance(dataDir: string, instance: WebInstance): string {
+  const path = webInstancePath(dataDir);
+  writeJsonAtomic(path, instance);
+  if (process.platform === "win32") {
+    restrictWindowsAcl(path);
+  } else {
+    try {
+      chmodSync(path, 0o600);
+    } catch {
+      // The write already used 0600; a filesystem without modes is harmless.
+    }
+  }
+  return path;
+}
+
+/** Removes the instance file, but only when it belongs to this server's token. */
+export function removeWebInstance(dataDir: string, token?: string): void {
+  const current = readWebInstance(dataDir);
+  if (current !== null && token !== undefined && current.token !== token) return;
+  try {
+    rmSync(webInstancePath(dataDir), { force: true });
+  } catch {
+    // A file that cannot be removed is replaced by the next start anyway.
+  }
+}
+
+/**
+ * S-202 — the browser opener. Windows goes through `rundll32`, never `cmd`:
+ * S-193 showed that `cmd /c start` treats `&` as a command separator, and the
+ * tokenised URL must reach the browser intact. macOS uses `open`, Linux
+ * `xdg-open`; no argument is ever shell-parsed.
+ */
+export interface BrowserOpenCommand {
+  command: string;
+  args: string[];
+}
+
+export function browserOpenCommand(url: string, platform: NodeJS.Platform = process.platform): BrowserOpenCommand {
+  if (platform === "win32") return { command: "rundll32", args: ["url.dll,FileProtocolHandler", url] };
+  if (platform === "darwin") return { command: "open", args: [url] };
+  return { command: "xdg-open", args: [url] };
+}
+
+/** Opens the default browser without blocking the server; a missing opener is silent. */
+export function openBrowser(url: string, platform: NodeJS.Platform = process.platform): BrowserOpenCommand {
+  const opener = browserOpenCommand(url, platform);
+  try {
+    const child = spawn(opener.command, opener.args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => undefined);
+    child.unref();
+  } catch {
+    // The URL is already printed; a missing browser must not stop the server.
+  }
+  return opener;
+}
+
+/**
+ * S-202 — when the launcher starts the server, `<data>/logs/web.log` keeps its
+ * stdout and stderr so the tray can show the last lines after a crash. The
+ * console (or the test runner) still receives every write.
+ */
+export function mirrorOutputToLog(path: string): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const log = createWriteStream(path, { flags: "a", mode: 0o600 });
+    log.on("error", () => undefined);
+    for (const stream of [process.stdout, process.stderr]) {
+      const original = stream.write.bind(stream) as (
+        chunk: string | Uint8Array,
+        encoding?: unknown,
+        callback?: unknown,
+      ) => boolean;
+      stream.write = ((
+        chunk: string | Uint8Array,
+        encoding?: BufferEncoding | ((error?: Error | null) => void),
+        callback?: (error?: Error | null) => void,
+      ): boolean => {
+        try {
+          log.write(chunk);
+        } catch {
+          // The console remains the source of truth.
+        }
+        if (typeof encoding === "function") return original(chunk, undefined, encoding);
+        return original(chunk, encoding, callback);
+      }) as typeof stream.write;
+    }
+  } catch {
+    // A log that cannot be opened must not stop the server.
+  }
+}
 
 const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
 const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
@@ -879,6 +1066,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
   let boundPort = requestedPort;
   let closing = false;
+  let closePromise: Promise<void> | null = null;
   let lastVisibility: SourceVisibility = "hidden";
 
   const readState = async (): Promise<WebState | null> => {
@@ -1617,6 +1805,57 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   // Seed the SSE side with the state at startup; requests still re-read it.
   lastVisibility = visibilityOf(await readState());
 
+  /**
+   * S-202 — "Exportar ao sair" (S-165) before the server goes away. The web
+   * layer may not import `extensions/`, so the same two steps are performed
+   * here through the same store settings row (`sync.folder`,
+   * `sync.autoExport`): read, then export the bundle. A failure never blocks
+   * closing, exactly like the terminal path.
+   */
+  const exportOnExit = (): boolean => {
+    let db: DatabaseSync | undefined;
+    try {
+      if (!existsSync(learnerDbPath)) return false;
+      db = new DatabaseSync(learnerDbPath, { readOnly: true });
+      const settings = readSyncSettings(db);
+      if (settings.folder === "" || !settings.autoExport) return false;
+      const configured = basename(profileDir);
+      const profile = PROFILE_NAME.test(configured) ? configured : activeProfile(dataDir);
+      exportBundle({
+        dataDir,
+        profile,
+        learnerDb: learnerDbPath,
+        evidenceDb,
+        backupsDir: join(profileDir, "backups"),
+        folder: settings.folder,
+      });
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "export failed";
+      process.stderr.write(`Learning_OS: exportação ao sair falhou: ${message}\n`);
+      return false;
+    } finally {
+      db?.close();
+    }
+  };
+
+  /**
+   * S-202 — stops Pi and the server from the page or from the tray. The reply
+   * leaves first: the listener closes only after the socket flushed it.
+   */
+  const handleShutdown = (res: ServerResponse): void => {
+    const exported = exportOnExit();
+    sendJson(res, 200, { ok: true, exported });
+    // Let the reply reach the browser before the listener and its sockets go.
+    const stop = (): void => {
+      setTimeout(() => {
+        void close();
+      }, 50);
+    };
+    if (res.writableFinished) stop();
+    else res.once("finish", stop);
+  };
+
   const server = createServer((req, res) => {
     res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
     void (async () => {
@@ -1820,6 +2059,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         await serveFont(res, publicDir, url.pathname);
         return;
       }
+      if (req.method === "POST" && url.pathname === "/api/shutdown") {
+        // S-202 — no body is used, so drain one before the 200 and the close.
+        const cut = await drainRequestBody(req);
+        handleShutdown(res);
+        if (cut) cutAfterReply(req, res);
+        return;
+      }
       if (req.method === "GET") {
         await serveStatic(res, publicDir, url.pathname);
         return;
@@ -1859,7 +2105,17 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
   const url = `http://${LOOPBACK}:${boundPort}/?t=${token}`;
 
-  const close = async (): Promise<void> => {
+  /**
+   * S-202 — one close, shared by SIGINT/SIGTERM, `/api/shutdown` and the tests.
+   * A second caller awaits the same promise instead of returning early while
+   * the listener is still shutting down.
+   */
+  const close = (): Promise<void> => {
+    if (closePromise === null) closePromise = doClose();
+    return closePromise;
+  };
+
+  const doClose = async (): Promise<void> => {
     if (closing) return;
     closing = true;
     clearInterval(poll);
@@ -1874,13 +2130,28 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     server.closeAllConnections();
     await closed;
     await pi.dispose();
+    removeWebInstance(dataDir, token);
   };
+
+  try {
+    writeWebInstance(dataDir, {
+      port: boundPort,
+      token,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
 
   return { server, pi, port: boundPort, token, url, close };
 }
 
 export interface CliOptions extends WebServerOptions {
   port: number;
+  /** S-202 — open the default browser at the tokenised URL once listening. */
+  open?: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): CliOptions {
@@ -1888,6 +2159,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === undefined) continue;
+    if (argument === "--open") {
+      options.open = true;
+      continue;
+    }
     if (argument === "--port" || argument.startsWith("--port=")) {
       const value = argument === "--port" ? argv[index + 1] : argument.slice("--port=".length);
       if (argument === "--port") index += 1;
@@ -1916,13 +2191,22 @@ async function main(): Promise<void> {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid arguments";
-    process.stderr.write(`${message}\nusage: npm run web -- [--port <number>] [--workspace <dir>]\n`);
+    process.stderr.write(`${message}\nusage: npm run web -- [--open] [--port <number>] [--workspace <dir>]\n`);
     process.exitCode = 1;
     return;
   }
 
+  // S-202 — launched by the tray, stdout/stderr go to `<data>/logs/web.log`.
+  const logPath = process.env["LEARNING_OS_WEB_LOG"]?.trim();
+  const launchedByTray = logPath !== undefined && logPath.length > 0;
+  if (launchedByTray) mirrorOutputToLog(logPath);
+
   const running = await startWebServer(options);
-  process.stdout.write(`${running.url}\n`);
+  // The URL carries the token. When the tray launched the server, the token
+  // already lives in the instance file and the opened URL; never copy it into
+  // the log as well.
+  if (!launchedByTray) process.stdout.write(`${running.url}\n`);
+  if (options.open === true) openBrowser(running.url);
 
   const shutdown = (): void => {
     void running.close().finally(() => process.exit(0));
