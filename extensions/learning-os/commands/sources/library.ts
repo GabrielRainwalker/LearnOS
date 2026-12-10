@@ -23,15 +23,23 @@
  * a helper as quoted data, every proposed item is checked (citation, give-away,
  * independent solve) and only the kept ones reach the EvidenceStore and the
  * reading overlay. The chapter text never enters the tutor's context.
+ *
+ * S-188 adds `/library reextract <fonte>`: the blocks are rebuilt from the PDF
+ * with the bbox extractor (margin notes separated, hyphenation joined, controls
+ * removed). An item whose quotes still match keeps its id; an item whose quote
+ * no longer matches is listed for review and is never deleted.
  */
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import { type Chapter, parseChapterSpec, validateChapters } from "../../../../src/ingestion/chapters.ts";
 import { type ImportReport, importPdf } from "../../../../src/ingestion/pdf-import.ts";
-import { pdfPageCount } from "../../../../src/ingestion/poppler.ts";
+import { reconcileReadingItems } from "../../../../src/ingestion/pdf-layout.ts";
+import { blocksFromExtraction, type ExtractedBlocks } from "../../../../src/ingestion/pdf-text.ts";
+import { pdfPageCount, pdfToBboxLayout, pdfToText } from "../../../../src/ingestion/poppler.ts";
+import { loadSourceCorpus } from "../../../../src/ingestion/source-pages.ts";
 import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
 import { proposeChapters } from "../../chapters-helper.ts";
 import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
@@ -90,13 +98,14 @@ export function register(rt: LearningOsRuntime): void {
     description:
       "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
       "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes, " +
-      "revê essas propostas uma a uma, define os capítulos de uma fonte ou gera os itens " +
-      "de um capítulo: " +
+      "revê essas propostas uma a uma, define os capítulos de uma fonte, gera os itens " +
+      "de um capítulo ou reextrai o texto de uma fonte já importada: " +
       '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
       "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
       "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
       '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
-      "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1]",
+      "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
+      "/library reextract <fonte>",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -120,6 +129,10 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (subcommand === "items") {
         await runReadingItems(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "reextract") {
+        handleReextract(rt, ctx, rest);
         return;
       }
       if (subcommand === "figures") {
@@ -170,7 +183,8 @@ export function register(rt: LearningOsRuntime): void {
 const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
   "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
-  '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] — ' +
+  '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
+  "/library reextract <fonte> — " +
   "ou /library para listar as fontes.\n" +
   REVIEW_USAGE +
   `\n${READING_ITEMS_USAGE}`;
@@ -395,6 +409,90 @@ function sourcePageCount(
     }
   }
   return chapters.reduce((highest, chapter) => Math.max(highest, chapter.endPage), 1);
+}
+
+/**
+ * S-188 — `/library reextract <fonte>` rebuilds the blocks with the bbox
+ * extractor (`-bbox-layout`, `-layout` as fallback) and writes them to the
+ * corpus file and the store. Reading items are reconciled afterwards: an item
+ * whose quotes all still exist keeps its id (only the citation block is
+ * repointed); an item whose quote no longer matches is listed for review and is
+ * never deleted or retired here.
+ */
+function handleReextract(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: readonly string[]): void {
+  const sourceId = tokens[0];
+  if (sourceId === undefined || tokens.length > 1) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+
+  const source = rt.evidence.getSource(sourceId);
+  if (!source) {
+    ctx.ui.notify(`fonte '${sourceId}' não encontrada no acervo.`, "error");
+    return;
+  }
+
+  const pdfPath = join(rt.paths.sourcesDir, sourceId, "original.pdf");
+  if (!existsSync(pdfPath)) {
+    ctx.ui.notify(`A fonte '${sourceId}' não tem PDF guardado para reextrair.`, "error");
+    return;
+  }
+
+  let extracted: ExtractedBlocks;
+  try {
+    let layout: string | null = null;
+    try {
+      layout = pdfToBboxLayout(pdfPath);
+    } catch {
+      // A host without the bbox mode still gets the `-layout` extraction.
+      layout = null;
+    }
+    extracted = blocksFromExtraction(layout, () => pdfToText(pdfPath));
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    return;
+  }
+
+  if (extracted.blocks.length === 0) {
+    ctx.ui.notify(`Nenhum texto extraível em '${sourceId}'; nada foi reescrito.`, "error");
+    return;
+  }
+
+  const items = rt.evidence.readingItems({ sourceId });
+  const report = reconcileReadingItems(items, extracted.blocks);
+
+  try {
+    const corpus = loadSourceCorpus(sourceId, rt.paths.sourcesDir);
+    writeFileSync(
+      join(rt.paths.sourcesDir, sourceId, "blocks.json"),
+      `${JSON.stringify({ source: corpus.source, blocks: extracted.blocks }, null, 2)}\n`,
+      "utf8",
+    );
+    rt.evidence.addBlocks(sourceId, extracted.blocks);
+
+    const citations = new Map(report.kept.map((item) => [item.itemId, item.citations]));
+    const keptItems = items
+      .filter((item) => citations.has(item.itemId))
+      .map((item) => ({ ...item, citations: citations.get(item.itemId) ?? item.citations }));
+    if (keptItems.length > 0) rt.evidence.addReadingItems(keptItems);
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    return;
+  }
+
+  const lines = [`Fonte '${sourceId}' reextraída: ${extracted.pages} páginas, ${extracted.blocks.length} blocos.`];
+  if (extracted.pagesWithoutText.length > 0) {
+    lines.push(`Páginas sem texto: ${extracted.pagesWithoutText.join(", ")}.`);
+  }
+  if (report.kept.length > 0) lines.push(`Itens mantidos: ${report.kept.length}.`);
+  if (report.review.length > 0) {
+    lines.push(`Itens para revisão (citação não encontrada): ${report.review.map((item) => item.itemId).join(", ")}.`);
+  }
+  ctx.ui.notify(lines.join("\n"), "info");
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 interface ImportArgs {
