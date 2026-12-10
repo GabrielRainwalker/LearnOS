@@ -16,9 +16,7 @@ const SESSION_SUFFIX =
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
-const { disciplineFilter, selectedDiscipline, disciplineHash } = await import(
-  `../discipline-filter.js${FILTER_SUFFIX}`
-);
+const { selectedDiscipline, disciplineHash } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 
 function element(tag, className, text) {
@@ -241,12 +239,12 @@ function chapterEditor(source, heading, note, onCommand) {
   return panel;
 }
 
-function sourceCard(source, onCommand, figureUrl) {
-  const closed = source?.title === undefined;
+function sourceCard(source, onCommand, figureUrl, closed) {
   const card = element("article", "library-source");
-  // S-191 — the learner sees the title; the source id only travels in commands.
-  const heading = closed ? "fonte fechada" : String(source.title);
-  card.append(element("h3", undefined, heading));
+  // S-191 — the title is not source text: the learner always sees it. Only the
+  // blocks (edition, figures, page text) stay closed with the source.
+  const heading = typeof source?.title === "string" && source.title.length > 0 ? source.title : "fonte";
+  card.append(element("h3", undefined, String(heading)));
 
   const chapters = Array.isArray(source.chapters) ? source.chapters : [];
   const chapterCount = typeof source.chapterCount === "number" ? source.chapterCount : chapters.length;
@@ -317,6 +315,9 @@ function gapsNotice(gaps, onCommand) {
     const item = element("li", "library-gap");
     const kind = gap.kind === "thin_source" ? "fonte rasa" : "sem fonte";
     item.append(element("span", "gap-line", `${gap.statement ?? gap.label} · ${kind}`));
+    // S-191 — an inline link after the line needs its own space, or the text
+    // runs together ("sem fonteprocurar fontes").
+    item.append(element("span", "sep", " "));
     if (gap.origin === "edital") {
       const link = element("a", "gap-link", "procurar fontes");
       link.href = "#/concursos/estudar";
@@ -342,7 +343,11 @@ export function renderLibrary(view, body, onCommand, options = {}) {
       ? options.figureUrl
       : (assetId) => `/api/figure/${encodeURIComponent(assetId)}`;
   body.append(
-    element("p", "area-note", closed ? "fonte fechada: apenas ids e contagens." : "fonte visível: material completo."),
+    element(
+      "p",
+      "area-note",
+      closed ? "fonte fechada: apenas títulos e contagens." : "fonte visível: material completo.",
+    ),
   );
 
   const disciplines = Array.isArray(view.disciplines) ? view.disciplines : [];
@@ -354,18 +359,33 @@ export function renderLibrary(view, body, onCommand, options = {}) {
     list.replaceChildren();
     for (const source of view.sources ?? []) {
       if (selected !== null && source.discipline !== selected) continue;
-      list.append(sourceCard(source, onCommand, figureUrl));
+      list.append(sourceCard(source, onCommand, figureUrl, closed));
     }
     if (list.children.length === 0) list.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };
 
-  body.append(
-    disciplineFilter(document, disciplines, selected, (choice) => {
-      selected = choice;
-      setHash(disciplineHash(currentHash(), choice));
+  // S-191 — the S-187 combobox, not the native select. The choice lives in the
+  // URL hash, so a reload or a shared link keeps the same list.
+  const disciplineItems = [
+    { id: "", label: "Todas" },
+    ...disciplines.map((discipline) => ({ id: discipline, label: discipline })),
+  ];
+  let picker = null;
+  picker = ui.combobox(document, {
+    label: "Disciplina",
+    currentLabel: selected ?? "Todas",
+    placeholder: "buscar disciplina",
+    className: "discipline-filter",
+    groups: [{ id: "disciplines", label: "Disciplinas", items: disciplineItems }],
+    onSelect: (item) => {
+      const choice = String(item.id);
+      selected = choice === "" ? null : choice;
+      setHash(disciplineHash(currentHash(), selected));
+      picker.setCurrent(String(item.label));
       renderSources();
-    }),
-  );
+    },
+  });
+  body.append(picker);
   body.append(list);
   renderSources();
 

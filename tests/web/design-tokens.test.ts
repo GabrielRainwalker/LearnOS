@@ -7,9 +7,14 @@
  * font files and the one-way theme migration (`system` → `light`).
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get as httpGet } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { startWebServer } from "../../web/server.ts";
 
 const DESIGN_DIR = new URL("../../docs/design/v3.2/", import.meta.url);
 const APP_CSS = new URL("../../web/public/app.css", import.meta.url);
@@ -128,6 +133,40 @@ function fakeThemeDocument(options: { prefersDark?: boolean; stored?: string | n
     },
   };
   return { document, values };
+}
+
+const FAKE_PI = `#!/usr/bin/env node
+// Fake Pi RPC endpoint: stays alive so the web server boots. The font routes
+// never reach Pi.
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+`;
+
+interface Fetched {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  text: string;
+  body: Buffer;
+}
+
+function fetchPath(origin: string, path: string): Promise<Fetched> {
+  return new Promise((resolve, reject) => {
+    const request = httpGet(new URL(path, origin), (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("end", () => {
+        const body = Buffer.concat(chunks);
+        resolve({
+          status: response.statusCode ?? 0,
+          headers: response.headers,
+          text: body.toString("utf8"),
+          body,
+        });
+      });
+    });
+    request.setTimeout(10_000, () => request.destroy(new Error("request timed out")));
+    request.on("error", reject);
+  });
 }
 
 describe("S-191 — design fidelity tokens", () => {
@@ -276,5 +315,54 @@ describe("S-191 — design fidelity tokens", () => {
     assert.equal(old.values.get(shell.THEME_KEY), "system");
     assert.equal(shell.storedThemeChoice(old.document), "system");
     assert.equal(shell.applyTheme(undefined, old.document), "dark");
+  });
+
+  it("the served fonts.css gives every url() the token and each woff2 answers 200", async () => {
+    const root = mkdtempSync(join(tmpdir(), "learning-os-fonts-"));
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace, { recursive: true });
+    const fakePi = join(root, "fake-pi.mjs");
+    writeFileSync(fakePi, FAKE_PI, "utf8");
+    chmodSync(fakePi, 0o755);
+
+    const running = await startWebServer({
+      port: 0,
+      workspace,
+      dataDir: join(root, "data"),
+      profileDir: join(root, "profile"),
+      piBin: fakePi,
+    });
+    try {
+      const origin = `http://127.0.0.1:${running.port}`;
+      assert.equal((await fetchPath(origin, "/fonts.css")).status, 401, "the stylesheet still needs the token");
+
+      const served = await fetchPath(origin, `/fonts.css?t=${running.token}`);
+      assert.equal(served.status, 200);
+      assert.equal(served.headers["content-type"], "text/css; charset=utf-8");
+
+      const urls = [...served.text.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((match) => match[1] ?? "");
+      assert.equal(urls.length, 5, "three Inter weights and two Source Serif 4 weights");
+
+      const directory = fileURLToPath(new URL("../../web/public/fonts/", import.meta.url));
+      const available = new Set(readdirSync(directory));
+      for (const raw of urls) {
+        assert.match(raw, /^\.\/fonts\/[A-Za-z0-9-]+\.woff2\?t=/, `${raw} carries the token`);
+        const target = new URL(raw, origin);
+        const file = target.pathname.split("/").at(-1) ?? "";
+        assert.ok(available.has(file), `${file} lives in web/public/fonts/`);
+        const font = await fetchPath(origin, `${target.pathname}${target.search}`);
+        assert.equal(font.status, 200, `${raw} answers with the token`);
+        assert.equal(font.headers["content-type"], "font/woff2");
+        assert.equal(font.body.subarray(0, 4).toString("latin1"), "wOF2", `${file} is a real woff2 file`);
+      }
+
+      const licence = await fetchPath(origin, `/fonts/OFL-Inter.txt?t=${running.token}`);
+      assert.equal(licence.status, 404, "only woff2 is served from the fonts folder");
+      const traversal = await fetchPath(origin, `/fonts/..%2findex.html?t=${running.token}`);
+      assert.equal(traversal.status, 404, "the font route cannot escape its folder");
+    } finally {
+      await running.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

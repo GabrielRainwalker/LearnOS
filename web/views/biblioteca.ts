@@ -8,8 +8,9 @@
  * the imported corpus through the pure `libraryGaps` helper.
  *
  * Visible and hidden behave as in S-112: while the harness hides source
- * material, the view lists ids and counts only — no title, edition, page count,
- * figure, synthesis text or video link. Chapter titles and item counts are
+ * material, the view lists ids, titles and counts only — no edition, page
+ * count, figure, synthesis text or video link (S-191: the title is not source
+ * text). Chapter titles and item counts are
  * outline metadata (S-137), like the source outline, and stay available.
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
@@ -148,7 +149,9 @@ export function bibliotecaLista(
 
   const sourceRows = (
     closed
-      ? evidence.prepare("SELECT source_id FROM sources ORDER BY source_id").all()
+      ? // S-191 — the title is not source text; it identifies the source even
+        // while the blocks are closed.
+        evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all()
       : evidence.prepare("SELECT source_id, title, edition, pages, language FROM sources ORDER BY source_id").all()
   ) as Row[];
 
@@ -183,10 +186,12 @@ export function bibliotecaLista(
     const chapters = chaptersBySource.get(sourceId) ?? [];
     return {
       sourceId,
+      // S-191 — the title identifies the source and stays visible while the
+      // blocks are closed; edition, pages and language are source material.
+      ...(row["title"] === null ? {} : { title: String(row["title"]) }),
       ...(closed
         ? {}
         : {
-            ...(row["title"] === null ? {} : { title: String(row["title"]) }),
             ...(row["edition"] === null ? {} : { edition: String(row["edition"]) }),
             ...(row["pages"] === null ? {} : { pages: Number(row["pages"]) }),
             ...(row["language"] === null ? {} : { language: String(row["language"]) as SourceLanguage }),

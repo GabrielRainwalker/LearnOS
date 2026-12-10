@@ -250,6 +250,42 @@ describe("S-191 — side panel in plain words", () => {
     assert.doesNotMatch(text, /ponder-bragg-2theta/, "the gap target id is not printed");
     assert.match(text, /Lei de Bragg para Cu \(111\)/);
     assert.doesNotMatch(text, /syn-0001/, "the synthesis id is not printed");
+
+    // S-191 — a space between the gap line and its link, or the words run
+    // together ("sem fonteprocurar fontes").
+    const gapItem = byClass(body, "library-gap")[0];
+    assert.ok(gapItem, "the gap is listed");
+    const lineAt = gapItem.children.findIndex((node) => node.textContent.includes("sem fonte"));
+    assert.ok(lineAt !== -1, "the gap line carries the kind");
+    assert.equal(gapItem.children[lineAt + 1]?.textContent, " ", "a space separates the line from the link");
+
+    // S-191 — the title is not source text: a closed source still shows it;
+    // only the blocks stay closed.
+    const closedBody = fakeNode("div");
+    library.renderLibrary(
+      libraryView({
+        closed: true,
+        sources: [
+          {
+            sourceId: "callister",
+            title: "Callister caps 4–5",
+            discipline: "Materiais",
+            blocks: 40,
+            figureCount: 0,
+            chapterCount: 0,
+            chapters: [],
+            itemCount: 0,
+            progress: { met: 0, total: 0 },
+            actions: [],
+          },
+        ],
+      }),
+      closedBody,
+      () => {},
+    );
+    const heading = allNodes(closedBody).find((node) => node.tag === "h3" && node.textContent === "Callister caps 4–5");
+    assert.ok(heading, "the heading is the source title, not 'fonte fechada'");
+    assert.doesNotMatch(textOf(closedBody), /callister-4-5/, "the source id is never the heading");
   });
 
   it("demo catalog targets are hidden from learner lists", async () => {
