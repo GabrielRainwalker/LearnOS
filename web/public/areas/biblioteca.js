@@ -25,10 +25,11 @@ function element(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
-function actionButton(action, onCommand) {
+function actionButton(action, onCommand, primary = false) {
   return ui.button(document, {
     label: action.label,
-    className: "area-action",
+    kind: primary ? "primary" : "secondary",
+    className: primary ? "area-action primary" : "area-action",
     onClick: () => onCommand(action.command),
   });
 }
@@ -104,7 +105,7 @@ function chapterRow(chapter, sourceId, onCommand) {
   const buttons = element("span", "target-actions");
   buttons.append(element("span", "sep", " "));
   if (typeof chapter?.targetId === "string" && chapter.targetId.length > 0) {
-    buttons.append(actionButton({ label: "Estudar", command: `/study ${chapter.targetId}` }, onCommand));
+    buttons.append(actionButton({ label: "Estudar", command: `/study ${chapter.targetId}` }, onCommand, true));
   }
   buttons.append(
     actionButton({ label: "Gerar perguntas", command: `/library items ${sourceId} --chapter ${ord}` }, onCommand),
@@ -312,20 +313,20 @@ function gapsNotice(gaps, onCommand) {
     // S-191 — catalog fixtures stay out of the learner's list; a real gap is
     // named by the target's statement, never by its id.
     if (gap.demo === true) continue;
-    const item = element("li", "library-gap");
+    const item = element("li", "library-gap list-row");
     const kind = gap.kind === "thin_source" ? "fonte rasa" : "sem fonte";
-    item.append(element("span", "gap-line", `${gap.statement ?? gap.label} · ${kind}`));
+    item.append(element("span", "gap-line list-row__title", `${gap.statement ?? gap.label} · ${kind}`));
     // S-191 — an inline link after the line needs its own space, or the text
     // runs together ("sem fonteprocurar fontes").
     item.append(element("span", "sep", " "));
     if (gap.origin === "edital") {
-      const link = element("a", "gap-link", "procurar fontes");
+      const link = element("a", "gap-link list-row__action", "procurar fontes");
       link.href = "#/concursos/estudar";
       item.append(link);
     } else {
       const node = ui.button(document, {
         label: "ver cobertura",
-        className: "area-action",
+        className: "area-action list-row__action",
         onClick: () => onCommand("/coverage"),
       });
       item.append(node);

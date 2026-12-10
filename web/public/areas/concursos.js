@@ -137,8 +137,12 @@ function ruleValueText(value) {
 }
 
 function commandButton(documentRef, label, command, onCommand, className = "area-action") {
+  // S-192 — a classifier that already carries `primary` must also be the filled
+  // button, not only the outlined secondary component.
+  const kind = String(className).split(/\s+/).includes("primary") ? "primary" : "secondary";
   return ui.button(documentRef, {
     label,
+    kind,
     className,
     onClick: () => {
       if (typeof onCommand === "function") onCommand(command);
@@ -1417,26 +1421,35 @@ function renderProvasPerfis(view, body, documentRef, handlers) {
     );
     const sectionList = domElement(documentRef, "ul", "area-list");
     for (const section of profile.sections ?? []) {
+      // S-192 — kinds and skill ids reach the card already labelled by the view.
+      const skills = Array.isArray(section.skillLabels)
+        ? section.skillLabels
+        : Array.isArray(section.skills)
+          ? section.skills
+          : [];
       sectionList.append(
         domElement(
           documentRef,
           "li",
           undefined,
-          `${section.label} · ${section.kind} · ${section.count} questão(ões)` +
-            (Array.isArray(section.skills) && section.skills.length > 0 ? ` · ${section.skills.join(", ")}` : ""),
+          `${section.label} · ${section.kindLabel ?? section.kind} · ${section.count} questão(ões)` +
+            (skills.length > 0 ? ` · ${skills.join(", ")}` : ""),
         ),
       );
     }
     card.append(sectionList);
-    if (Array.isArray(profile.knowledge) && profile.knowledge.length > 0) {
-      card.append(
-        domElement(
-          documentRef,
-          "p",
-          "area-note",
-          `objetos de conhecimento: ${profile.knowledge.map((entry) => entry.label ?? entry.skill).join(" · ")}`,
-        ),
-      );
+    const knowledge = Array.isArray(profile.knowledge) ? profile.knowledge : [];
+    if (knowledge.length > 0) {
+      // S-192 — the long object line becomes a count; "ver todos" opens the list.
+      const details = domElement(documentRef, "details", "profile-knowledge");
+      const total = knowledge.length === 1 ? "1 objeto de conhecimento" : `${knowledge.length} objetos de conhecimento`;
+      details.append(domElement(documentRef, "summary", "profile-knowledge-summary", `${total} · ver todos`));
+      const objects = domElement(documentRef, "ul", "area-list profile-knowledge-list");
+      for (const object of knowledge) {
+        objects.append(domElement(documentRef, "li", undefined, object.label ?? object.skill));
+      }
+      details.append(objects);
+      card.append(details);
     }
     if (typeof profile.scoringNotes === "string" && profile.scoringNotes.length > 0) {
       card.append(domElement(documentRef, "p", "area-note", profile.scoringNotes));

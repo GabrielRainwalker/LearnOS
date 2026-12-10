@@ -42,6 +42,8 @@ interface SimSpec {
   title: string;
   /** Paths listed under "Files touched"; the dispatcher computes overlap on exactly these. */
   files: string[];
+  /** `false` parks the spec in review with an open PR (auto-merge off). */
+  autoMerge?: boolean;
 }
 const DEFAULT_SPEC: SimSpec = {
   id: SPEC,
@@ -80,7 +82,7 @@ function specMd(spec: SimSpec): string {
     `# ${spec.id} — ${spec.title}`,
     "status: pending",
     "deps: []",
-    "auto-merge: true",
+    `auto-merge: ${spec.autoMerge === false ? "false" : "true"}`,
     "",
     "## Goal",
     "A feature that returns 42.",
@@ -104,7 +106,7 @@ function queueMd(specs: SimSpec[], status = "pending"): string {
     "",
     "| id | title | status | deps | auto-merge |",
     "|---|---|---|---|---|",
-    ...specs.map((s) => `| ${s.id} | ${s.title} | ${status} | — | true |`),
+    ...specs.map((s) => `| ${s.id} | ${s.title} | ${status} | — | ${s.autoMerge === false ? "false" : "true"} |`),
     "",
   ].join("\n");
 }
@@ -1112,6 +1114,56 @@ const scenarios: Scenario[] = [
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
       expect(f, w.gh.prs.length === 1, `PRs = ${w.gh.prs.length} (want 1: nothing new opened)`);
       expect(f, state(w) === null, "no worker state is left behind");
+      common(w, f);
+      return f;
+    },
+  },
+  {
+    id: "L29",
+    title: "review notes: queue reopen sends the coder back with the planner's notes and keeps the PR",
+    world: { specs: [{ ...DEFAULT_SPEC, autoMerge: false }] },
+    plan: {
+      coder: [
+        CODER_OK,
+        { files: { "src/feature.ts": "// after review notes\nexport const feature = (): number => 42;\n" } },
+      ],
+    },
+    run: async (w) => {
+      const f: string[] = [];
+      await runScheduler(w);
+      expect(
+        f,
+        developStatus(w) === "review" && state(w)?.phase === "published" && state(w)?.pr === 1,
+        `run 1: ${developStatus(w)} / phase ${state(w)?.phase} / PR ${state(w)?.pr} (want review / published / 1)`,
+      );
+
+      const notesFile = join(w.root, "review-notes.txt");
+      writeFileSync(notesFile, "- use Portuguese labels on profile cards\n- keep the gap action on one line\n");
+      const r = await runScheduler(w, { args: ["reopen", SPEC, "--notes", notesFile] });
+      expect(
+        f,
+        r.code === 0 && /status review → running/.test(r.out) && /PR #1 kept/.test(r.out),
+        `reopen output (exit ${r.code}):\n${r.out.slice(-500)}`,
+      );
+      expect(
+        f,
+        state(w)?.phase === "coding" &&
+          state(w)?.coderRuns === 0 &&
+          state(w)?.pr === 1 &&
+          state(w)?.feedback?.includes("Portuguese labels"),
+        `after reopen: phase ${state(w)?.phase} coderRuns ${state(w)?.coderRuns} pr ${state(w)?.pr}`,
+      );
+      expect(f, existsSync(join(w.root, ".workers", "s-901")), "the worker clone is kept");
+
+      await runScheduler(w);
+      expect(f, agentCalls(w, "coder").length === 2, `coder calls = ${agentCalls(w, "coder").length} (want 2)`);
+      expect(f, w.gh.prs.length === 1, `PRs = ${w.gh.prs.length} (want 1: the same PR)`);
+      expect(
+        f,
+        state(w)?.coderRuns === 1 && state(w)?.feedback === "",
+        `after the second pass: coderRuns ${state(w)?.coderRuns}, feedback ${JSON.stringify(state(w)?.feedback)}`,
+      );
+      expect(f, developStatus(w) === "review", `run 2: ${developStatus(w)} (want review again)`);
       common(w, f);
       return f;
     },

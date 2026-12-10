@@ -100,6 +100,67 @@ export interface ProfileBankLine {
   questionCount: number;
 }
 
+/**
+ * S-192 — one section with the labels the card shows. The learner never reads
+ * `multiple_choice`, `discursive` or a skill id; the raw fields stay for old
+ * callers and for the commands that still need the ids.
+ */
+export interface ProfileSectionLine {
+  id: string;
+  label: string;
+  kind: ExamProfile["sections"][number]["kind"];
+  kindLabel: string;
+  count: number;
+  skills: string[];
+  skillLabels: string[];
+}
+
+/** The learner-facing question kinds; an unknown kind keeps its words, never an underscore. */
+const KIND_LABELS: Readonly<Record<string, string>> = {
+  multiple_choice: "múltipla escolha",
+  true_false: "certo ou errado",
+  short_answer: "resposta curta",
+  discursive: "discursiva",
+};
+
+export function questionKindLabel(kind: string): string {
+  return KIND_LABELS[kind] ?? kind.replaceAll("_", " ").trim();
+}
+
+/**
+ * S-192 — a skill id becomes the edital's own label when the profile names one
+ * (`fg_formacao_geral` → "Formação Geral"); otherwise the words are separated
+ * so the card never prints an engine token.
+ */
+export function skillLabel(skill: string, knowledge: ExamProfile["knowledge"] = []): string {
+  const known = knowledge.find((entry) => entry.skill === skill);
+  if (known !== undefined && typeof known.label === "string" && known.label.trim().length > 0) {
+    return known.label.trim();
+  }
+  const words = skill.replaceAll("_", " ").replaceAll("-", " ").trim();
+  if (words.length === 0) return skill;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** S-192 — the sections of one profile card, labels included. */
+export function profileSectionLines(
+  sections: ExamProfile["sections"],
+  knowledge: ExamProfile["knowledge"] = [],
+): ProfileSectionLine[] {
+  return sections.map((section) => {
+    const skills = section.skills ?? [];
+    return {
+      id: section.id,
+      label: section.label,
+      kind: section.kind,
+      kindLabel: questionKindLabel(section.kind),
+      count: section.count,
+      skills,
+      skillLabels: skills.map((skill) => skillLabel(skill, knowledge)),
+    };
+  });
+}
+
 /** One edital with its sections, knowledge objects and linked banks (S-125). */
 export interface ExamProfileLine {
   profileId: string;
@@ -109,7 +170,7 @@ export interface ExamProfileLine {
   examDate?: string;
   durationMinutes: number;
   optionsPerQuestion: 4 | 5;
-  sections: ExamProfile["sections"];
+  sections: ProfileSectionLine[];
   knowledge: ExamProfile["knowledge"];
   scoringNotes?: string;
   banks: ProfileBankLine[];
@@ -793,7 +854,7 @@ export function provasPerfisView(evidence: DatabaseSync | null): ProvasPerfisVie
       ...(profile.examDate === undefined ? {} : { examDate: profile.examDate }),
       durationMinutes: profile.durationMinutes,
       optionsPerQuestion: profile.optionsPerQuestion,
-      sections: profile.sections,
+      sections: profileSectionLines(profile.sections, profile.knowledge),
       knowledge: profile.knowledge,
       ...(profile.scoringNotes === undefined ? {} : { scoringNotes: profile.scoringNotes }),
       banks: linked.map((bank) => ({
