@@ -38,6 +38,26 @@ jobs:
           if grep -rEn "from ['\"](@earendil-works|\.\./\.\./extensions|\.\./extensions)" src/ ; then
             echo "::error::src/ imports the runtime; see AGENTS.md dependency rule"; exit 1; fi
 
+  # S-193 — the learner's real machine runs Windows 11. This job mirrors
+  # `npm run check` + `npm test` there. It is **not** a required check yet:
+  # branch protection is unchanged, so a failure here is visible but never blocks
+  # a merge; a human promotes it once it has stayed green.
+  windows:
+    name: check + test (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # PDF import needs Poppler on PATH, as on the learner's machine.
+      - run: choco install poppler --no-progress -y
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm run check
+      - run: npm test
+
   runtime:
     name: runtime (pi)
     runs-on: ubuntu-latest

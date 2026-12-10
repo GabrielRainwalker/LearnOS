@@ -1,2 +1,5 @@
 * text=auto
 *.sh text eol=lf
+# S-193 — the sandbox test matches the mount points across Dockerfile lines;
+# a CRLF checkout would break the `\` continuation it reads.
+Dockerfile text eol=lf

@@ -464,6 +464,61 @@ describe("S-116 — trilha W routes", () => {
     }
   });
 
+  it("a refused request with a body larger than 1 MB is cut, not read to the end", async () => {
+    const fixture = makeFixture("oversize-refusal");
+    const running = await start(fixture);
+    try {
+      const totalBytes = 8 * 1024 * 1024;
+      const chunk = Buffer.alloc(64 * 1024, 0x61);
+      const outcome = await new Promise<{ status: number | null; sent: number }>((resolve, reject) => {
+        let sent = 0;
+        let settled = false;
+        const settle = (value: { status: number | null; sent: number }): void => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        const request = httpRequest(new URL("/", originOf(running)), {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream", "Content-Length": String(totalBytes) },
+        });
+        request.setTimeout(REQUEST_TIMEOUT_MS, () => request.destroy(new Error("request timed out")));
+        request.on("response", (response: IncomingMessage) => {
+          const status = response.statusCode ?? 0;
+          response.resume();
+          settle({ status, sent });
+          request.destroy();
+        });
+        request.on("error", (error: NodeJS.ErrnoException) => {
+          // Windows may cut the upload with a reset instead of delivering the
+          // refusal; both are the server refusing to read the whole body.
+          if (error.code === "ECONNRESET" || error.code === "EPIPE") settle({ status: null, sent });
+          else if (!settled) reject(error);
+        });
+        const pump = (): void => {
+          while (sent < totalBytes && !request.destroyed) {
+            const size = Math.min(chunk.length, totalBytes - sent);
+            sent += size;
+            if (!request.write(chunk.subarray(0, size))) {
+              request.once("drain", pump);
+              return;
+            }
+          }
+          if (!request.destroyed) request.end();
+        };
+        pump();
+      });
+      assert.ok(outcome.status === null || outcome.status === 401, "a reply is the refusal, never another status");
+      assert.ok(
+        outcome.sent < totalBytes,
+        `the server must stop at 1 MB, but the client wrote all ${totalBytes} bytes`,
+      );
+    } finally {
+      await running.close();
+      fixture.cleanup();
+    }
+  });
+
   it("refuses a foreign Host header", async () => {
     const fixture = makeFixture("host");
     const running = await start(fixture);
@@ -582,12 +637,17 @@ describe("S-116 — trilha W routes", () => {
       for (const path of routes) {
         for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
           if (method === "POST" && path === "/api/input") continue;
+          // S-193 — a body still in flight must be drained before the 405; on
+          // Windows the unread body makes the client see a reset instead.
+          // (`http.request` does not pair a body with DELETE, so only the
+          // methods that carry one exercise the drain.)
           const response = await jsonRequest(origin, path, {
             method,
             token: running.token,
-            ...(method === "POST" ? { body: {} } : {}),
+            ...(method === "DELETE" ? {} : { body: { probe: "the server drains this before refusing" } }),
           });
           assert.equal(response.status, 405, `${method} ${path} must not change state`);
+          assert.deepEqual(response.body, { error: "method not allowed" }, `${method} ${path} answers the refusal`);
         }
       }
       for (const path of routes) {
@@ -619,7 +679,11 @@ describe("S-116 — trilha W routes", () => {
       for (const route of configRoutes) {
         const refused = await jsonRequest(origin, concretize(route.pattern), {
           method: route.method,
-          ...(route.method === "GET" ? {} : { body: {} }),
+          // S-193 — the body is drained before the 401, never left unread.
+          // `http.request` does not pair a body with GET or DELETE.
+          ...(route.method === "GET" || route.method === "DELETE"
+            ? {}
+            : { body: { probe: "drained before the refusal" } }),
         });
         assert.equal(refused.status, 401, `${route.method} ${route.pattern} requires the token`);
       }
@@ -692,7 +756,10 @@ describe("S-116 — trilha W routes", () => {
       for (const route of WEB_ROUTES.filter((candidate) => candidate.access === "config")) {
         const refused = await jsonRequest(origin, concretize(route.pattern), {
           method: route.method,
-          ...(route.method === "GET" ? {} : { body: {} }),
+          // S-193 — a body still in flight is drained before the 401.
+          ...(route.method === "GET" || route.method === "DELETE"
+            ? {}
+            : { body: { probe: "drained before the refusal" } }),
         });
         assert.equal(refused.status, 401, `${route.method} ${route.pattern} requires the token`);
       }
@@ -764,7 +831,7 @@ describe("S-116 — trilha W routes", () => {
           const response = await jsonRequest(origin, concretize(route.pattern), {
             method,
             token: running.token,
-            body: {},
+            ...(method === "DELETE" ? {} : { body: { probe: "the server drains this before refusing" } }),
           });
           assert.equal(response.status, 405, `${method} ${route.pattern} is not a route`);
         }

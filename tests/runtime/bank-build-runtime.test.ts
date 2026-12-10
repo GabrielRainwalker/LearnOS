@@ -62,6 +62,12 @@ const DRAFTS = [
   },
 ];
 
+/**
+ * S-193 — a gabarito saved on Windows carries CRLF. The parser normalizes the
+ * line endings, so the keys are the same pairs on every platform.
+ */
+const GABARITO = "1 C\r\n2 A\r\n";
+
 interface CommandDefinition {
   description?: string;
   handler(args: string | undefined, ctx: unknown): Promise<void>;
@@ -260,7 +266,7 @@ describe("S-127 runtime — bank build", () => {
     await withRuntime(async ({ rt, commands, ui, stub, dir }) => {
       const prova = writeProva(dir);
       const gabarito = join(dir, "gabarito.txt");
-      writeFileSync(gabarito, "1 C\n2 A\n", "utf8");
+      writeFileSync(gabarito, GABARITO, "utf8");
       stub.setResponses(draftResponses());
 
       await command(commands, "bank").handler(
@@ -283,7 +289,7 @@ describe("S-127 runtime — bank build", () => {
     await withRuntime(async ({ commands, ui, stub, dir }) => {
       const prova = writeProva(dir);
       const gabarito = join(dir, "gabarito.txt");
-      writeFileSync(gabarito, "1 C\n2 A\n", "utf8");
+      writeFileSync(gabarito, GABARITO, "utf8");
       stub.setResponses(draftResponses());
 
       const args = `build --prova "${prova}" --gabarito "${gabarito}" --id prova-2026`;
@@ -302,7 +308,7 @@ describe("S-127 runtime — bank build", () => {
     await withRuntime(async ({ rt, commands, ui, stub, dir }) => {
       const prova = writeProva(dir);
       const gabarito = join(dir, "gabarito.txt");
-      writeFileSync(gabarito, "1 C\n2 A\n", "utf8");
+      writeFileSync(gabarito, GABARITO, "utf8");
       stub.setResponses(draftResponses());
 
       await command(commands, "bank").handler(
