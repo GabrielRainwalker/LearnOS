@@ -180,7 +180,7 @@
 | S-184 | First full study cycle in the web: show the item, keep the source closed in the transcript, hide internals, never lose a cost record | done | S-183 | false |
 | S-185 | Study cycle polish: whole tutor text, no duplicate echo, learner-facing notices, quotes that survive the PDF | done | S-184 | true |
 | S-186 | Diagnostic training and exam rules in the web: visible question, diagnosis buttons, remediation that finds the gap, rules on screen, text without eaten underscores | done | S-185 | false |
-| S-187 | Design pass 2: each control only where it is needed, a model picker instead of a long list, no words run together, honest context column | running | S-186 | false |
+| S-187 | Design pass 2: each control only where it is needed, a model picker instead of a long list, no words run together, honest context column | review | S-186 | false |
 | S-188 | Clean text from real PDFs: margin notes out of the body, hyphenation joined, control characters removed | done | — | true |
 | S-189 | The local gate catches what only CI caught: APIs above ES2022 and the extension type check without Pi | review | — | true |
 | S-190 | Diagnostic training never dead-ends: remediation for skills without a catalog target, a way to the retest always on screen | pending | S-187 | true |
