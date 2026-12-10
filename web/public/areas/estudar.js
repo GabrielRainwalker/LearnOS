@@ -668,11 +668,57 @@ export function diagnosisButtons(proposed) {
 }
 
 /**
+ * S-194 — the learner-facing skill label. The server sends the edital's own
+ * label (S-192); a bare id is only prettified so an underscore never reaches
+ * the screen.
+ */
+export function skillIdLabel(skill, label) {
+  if (typeof label === "string" && label.trim().length > 0) return label.trim();
+  const words = String(skill ?? "")
+    .replaceAll("_", " ")
+    .replaceAll("-", " ")
+    .trim();
+  if (words.length === 0) return "";
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * S-194 — a legacy ENADE question may carry a concrete poem extracted as a run
+ * of single letters. Runs of at least twelve one-letter tokens are display
+ * noise; the marker that names the original page is kept.
+ */
+export function diagnosticStatement(text) {
+  if (typeof text !== "string") return "";
+  const tokens = text.split(/\s+/).filter((token) => token.length > 0);
+  const dropped = new Set();
+  for (let index = 0; index < tokens.length; index++) {
+    if ([...tokens[index]].length !== 1) continue;
+    let end = index;
+    while (end < tokens.length && [...tokens[end]].length === 1) end++;
+    if (end - index >= 12) {
+      for (let position = index; position < end; position++) dropped.add(position);
+    }
+    index = end - 1;
+  }
+  if (dropped.size === 0) return text;
+  return tokens
+    .filter((_, index) => !dropped.has(index))
+    .join(" ")
+    .trim();
+}
+
+/** The page of the legacy extraction marker, or null when there is none. */
+export function diagnosticPage(statement) {
+  const match = /ver prova original,\s*p\.\s*(\d+)/i.exec(typeof statement === "string" ? statement : "");
+  return match === null ? null : Number(match[1]);
+}
+
+/**
  * The diagnostic training pinned like an S-184 item: the current question and
  * its options, the four diagnosis buttons, the remediation and the retest. The
  * view carries no key and no correctness signal, only what `exam.current` says.
  */
-export function renderDiagnosticPinned(view, container, documentRef, onCommand) {
+export function renderDiagnosticPinned(view, container, documentRef, onCommand, handlers = {}) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
   container.replaceChildren();
   const mode = view !== null && typeof view === "object" ? view.mode : null;
@@ -690,7 +736,7 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand) 
   panel.append(domElement(doc, "p", "study-pinned-progress", `questão ${index}/${total} · sem cronômetro`));
 
   if (step === "ask" || step === "retest") {
-    const statement = typeof view.statement === "string" ? view.statement.trim() : "";
+    const statement = diagnosticStatement(typeof view.statement === "string" ? view.statement.trim() : "");
     const options = Array.isArray(view.options) ? view.options : [];
     if (step === "retest" && statement.length === 0) {
       // S-190 — the bank has no other question of the gap's skill: say so and
@@ -709,6 +755,46 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand) 
     } else {
       if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
       panel.append(domElement(doc, "p", "study-pinned-prompt", statement));
+      // S-194 — a figure the bank holds is part of the item; without one, the
+      // legacy marker may still name the page of the source PDF.
+      const figureIds = Array.isArray(view.figureIds) ? view.figureIds : [];
+      if (figureIds.length > 0) {
+        const figures = domElement(doc, "div", "study-pinned-figures");
+        for (const assetId of figureIds) {
+          if (typeof assetId !== "string" || assetId.length === 0) continue;
+          const image = doc.createElement("img");
+          image.className = "study-pinned-figure";
+          image.alt = "figura da questão";
+          image.src =
+            typeof handlers.figureUrl === "function"
+              ? handlers.figureUrl(assetId)
+              : `/api/figure/${encodeURIComponent(assetId)}`;
+          figures.append(image);
+        }
+        if (figures.children.length > 0) panel.append(figures);
+      } else {
+        // "the bank's source PDF is known": the server names the source, so the
+        // existing page-render route can render the marker's page.
+        const sourceId = typeof view.sourceId === "string" && view.sourceId.length > 0 ? view.sourceId : null;
+        const page =
+          Number.isSafeInteger(view.page) && view.page > 0
+            ? view.page
+            : sourceId === null
+              ? null
+              : diagnosticPage(statement);
+        if (sourceId !== null && page !== null && Number.isSafeInteger(page) && page > 0) {
+          panel.append(
+            ui.button(doc, {
+              label: `ver a página ${page} da prova`,
+              className: "area-action study-pinned-page",
+              onClick: () => {
+                const url = typeof handlers.pageUrl === "function" ? handlers.pageUrl(sourceId, page) : null;
+                if (typeof url === "string" && url.length > 0) window.open(url, "_blank", "noopener");
+              },
+            }),
+          );
+        }
+      }
       if (options.length > 0) {
         const list = domElement(doc, "ol", "study-pinned-options");
         options.forEach((option, position) => {
@@ -750,6 +836,11 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand) 
   } else if (step === "remediate") {
     panel.append(domElement(doc, "p", "diagnostic-step", "Remediação"));
     const skill = typeof view.skill === "string" && view.skill.length > 0 ? view.skill : null;
+    // S-194 — the skill id becomes the edital's own label, never an engine token.
+    const skillText = skillIdLabel(skill, view.skillLabel);
+    if (skillText.length > 0) {
+      panel.append(domElement(doc, "p", "diagnostic-skill", `habilidade: ${skillText}`));
+    }
     // S-190 — the remediation and the retest are both on the card, so the step
     // never dead-ends on a single action.
     const actions = domElement(doc, "div", "diagnostic-actions");

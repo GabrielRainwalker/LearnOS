@@ -345,6 +345,113 @@ export function normalizeChoice(
   return letter;
 }
 
+/** S-194 — one question as the diagnostic selection sees it. */
+export interface DiagnosticFigureQuestion {
+  questionId: string;
+  statement: string;
+  /** S-128 figure assets the bank already holds for this question. */
+  figureIds?: readonly string[];
+  /** True when the bank's source PDF is known, so the marker's page can be rendered. */
+  sourceAvailable?: boolean;
+}
+
+/** S-194 — one kept question with the figure or the page the card may show. */
+export interface DiagnosticQuestionChoice {
+  questionId: string;
+  /** The statement without the meaningless single-letter extraction run. */
+  statement: string;
+  figureIds: string[];
+  /** The page named by "ver prova original, p. N"; null when there is no marker. */
+  page: number | null;
+}
+
+/** S-194 — what the diagnostic draw keeps and what the start notice reports. */
+export interface DiagnosticFigureSelection {
+  kept: DiagnosticQuestionChoice[];
+  /** Question ids removed because they need a figure the bank cannot show. */
+  skipped: string[];
+  /** One line for the session-start notice; null when nothing was skipped. */
+  notice: string | null;
+}
+
+/** The legacy extraction marker: "[… figuras/tabelas: ver prova original, p. N]". */
+const ORIGINAL_PAGE_MARKER = /ver prova original,\s*p\.\s*(\d+)/i;
+
+/**
+ * S-194 — chooses the diagnostic questions the card can actually present.
+ *
+ * A question with a figure asset is kept and exposes the asset. Without one, a
+ * "ver prova original, p. N" marker is kept only when the bank's source PDF is
+ * known, exposing the page to render. A question with neither is skipped and
+ * counted, so the learner reads why the training is shorter instead of a
+ * garbled statement. Single-letter extraction runs (≥ 12 tokens of length 1,
+ * such as the concrete poem of ENADE 2019 Q02) are dropped from the display.
+ */
+export function selectDiagnosticQuestions(questions: readonly DiagnosticFigureQuestion[]): DiagnosticFigureSelection {
+  const kept: DiagnosticQuestionChoice[] = [];
+  const skipped: string[] = [];
+
+  for (const question of questions) {
+    const marker = ORIGINAL_PAGE_MARKER.exec(question.statement);
+    const page = marker === null ? null : Number(marker[1]);
+    const figureIds = [...(question.figureIds ?? [])];
+    const statement = dropSingleLetterRuns(question.statement).trim();
+
+    if (figureIds.length > 0) {
+      kept.push({ questionId: question.questionId, statement, figureIds, page });
+      continue;
+    }
+    if (page !== null) {
+      if (question.sourceAvailable === true) {
+        kept.push({ questionId: question.questionId, statement, figureIds: [], page });
+      } else {
+        skipped.push(question.questionId);
+      }
+      continue;
+    }
+    kept.push({ questionId: question.questionId, statement, figureIds: [], page: null });
+  }
+
+  return { kept, skipped, notice: skippedNotice(skipped.length) };
+}
+
+/** The one-line start notice; singular and plural both read naturally. */
+function skippedNotice(count: number): string | null {
+  if (count <= 0) return null;
+  const questions = count === 1 ? "questão pulada" : "questões puladas";
+  return `${count} ${questions}: depende de figura que o banco não tem`;
+}
+
+/**
+ * S-194 — removes every run of at least twelve tokens whose length is one.
+ * Extraction of a concrete poem (or a broken column) leaves such a run; it is
+ * display noise, never a question. Text without such a run is returned exactly
+ * as it came, keeping its line breaks.
+ */
+function dropSingleLetterRuns(text: string): string {
+  const tokens = text.split(/\s+/).filter((token) => token.length > 0);
+  if (tokens.length === 0) return text;
+  const dropped = new Set<number>();
+  for (let index = 0; index < tokens.length; index++) {
+    if (letterCount(tokens[index] ?? "") !== 1) continue;
+    let end = index;
+    while (end < tokens.length && letterCount(tokens[end] ?? "") === 1) end++;
+    if (end - index >= 12) {
+      for (let position = index; position < end; position++) dropped.add(position);
+    }
+    index = end - 1;
+  }
+  if (dropped.size === 0) return text;
+  return tokens
+    .filter((_, index) => !dropped.has(index))
+    .join(" ")
+    .trim();
+}
+
+function letterCount(token: string): number {
+  return [...token].length;
+}
+
 /**
  * Deterministic draw. Only an official simulation is guaranteed to be free of
  * generated questions: `allowGenerated` is true only when the learner named an
