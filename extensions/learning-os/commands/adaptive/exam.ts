@@ -1492,7 +1492,7 @@ function recordGap(
   // origin, so `/remediate <skill>` finds it right away.
   if (skill.trim() !== "") {
     const attempts = session.harness.snapshot().attempts;
-    const attempt = attempts.findLast((candidate) => candidate.itemId === questionId) ?? attempts.at(-1);
+    const attempt = [...attempts].reverse().find((candidate) => candidate.itemId === questionId) ?? attempts.at(-1);
     rt.store.appendGapEvent({
       at: new Date().toISOString(),
       kind: "opened",
