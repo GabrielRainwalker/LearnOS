@@ -179,7 +179,7 @@
 | S-183 | Pre-run round 3: time limit per kind of call, and a chapter that reports why it has no target yet | done | S-182 | true |
 | S-184 | First full study cycle in the web: show the item, keep the source closed in the transcript, hide internals, never lose a cost record | done | S-183 | false |
 | S-185 | Study cycle polish: whole tutor text, no duplicate echo, learner-facing notices, quotes that survive the PDF | done | S-184 | true |
-| S-186 | Diagnostic training and exam rules in the web: visible question, diagnosis buttons, remediation that finds the gap, rules on screen, text without eaten underscores | running | S-185 | false |
+| S-186 | Diagnostic training and exam rules in the web: visible question, diagnosis buttons, remediation that finds the gap, rules on screen, text without eaten underscores | review | S-185 | false |
 | S-187 | Design pass 2: each control only where it is needed, a model picker instead of a long list, no words run together, honest context column | pending | S-186 | false |
 | S-188 | Clean text from real PDFs: margin notes out of the body, hyphenation joined, control characters removed | done | — | true |
 | S-189 | The local gate catches what only CI caught: APIs above ES2022 and the extension type check without Pi | pending | — | true |
