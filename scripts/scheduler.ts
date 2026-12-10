@@ -6,6 +6,7 @@
  *   npm run queue -- status
  *   npm run queue -- plan [--workers N]  # print the waves the queue would run (read-only)
  *   npm run queue -- clean [S-xx]      # remove worker clones/state (all, or one spec) and stale containers
+ *   npm run queue -- reopen S-xx --notes <file>  # review notes back to the coder (keeps worker + PR)
  *
  * Policy (2026-11-10/11): full autonomy into `develop`; `main` is never touched. Merge only after every
  * required CI check succeeded on the exact commit — absence of CI is never approval (ADR-013).
@@ -185,8 +186,13 @@ function refreshStatusRepo(): void {
 }
 
 function parseQueue(): Spec[] {
+  return parseQueueText(readFileSync(queueFile(), "utf8"));
+}
+
+/** The queue table as text, so `reopen` can read a fixture root and the real queue alike. */
+function parseQueueText(text: string): Spec[] {
   const specs: Spec[] = [];
-  for (const line of readFileSync(queueFile(), "utf8").split(/\r?\n/)) {
+  for (const line of text.split(/\r?\n/)) {
     const m = line.match(/^\|\s*(S-\d+)\s*\|\s*(.*?)\s*\|\s*(\w+)\s*\|\s*(.*?)\s*\|\s*(true|false)\s*\|\s*$/);
     if (!m) continue;
     const depsCell = m[4]!.trim();
@@ -266,16 +272,24 @@ function statePath(id: string): string {
   return join(STATE_DIR, `${id}.json`);
 }
 
+function statePathIn(root: string, id: string): string {
+  return join(root, ".opencode", "state", "specs", `${id}.json`);
+}
+
 function loadState(id: string): SpecState | null {
-  const p = statePath(id);
+  return loadStateIn(ROOT, id);
+}
+
+function loadStateIn(root: string, id: string): SpecState | null {
+  const p = statePathIn(root, id);
   return existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as SpecState) : null;
 }
 
-function saveState(st: SpecState, event: string): void {
+function saveState(st: SpecState, event: string, root = ROOT): void {
   st.history.push({ at: new Date().toISOString(), phase: st.phase, event });
   if (st.history.length > 200) st.history = st.history.slice(-200);
-  mkdirSync(STATE_DIR, { recursive: true });
-  writeFileSync(statePath(st.id), JSON.stringify(st, null, 2));
+  mkdirSync(join(root, ".opencode", "state", "specs"), { recursive: true });
+  writeFileSync(statePathIn(root, st.id), JSON.stringify(st, null, 2));
 }
 
 function newState(spec: Spec): SpecState {
@@ -1173,6 +1187,122 @@ function stop(st: SpecState, v: Verdict): Outcome {
 }
 
 // ---------------------------------------------------------------------------
+// Reopen: the planner's review notes back to the coder
+// ---------------------------------------------------------------------------
+
+/** What `reopen` changed, so the CLI can print it and a test can assert it. */
+export interface ReopenResult {
+  id: string;
+  previousStatus: Status;
+  status: Status;
+  previousPhase: Phase;
+  phase: Phase;
+  previousCoderRuns: number;
+  coderRuns: number;
+  /** The notes now waiting for the coder. */
+  feedback: string;
+  /** The PR is kept untouched. */
+  pr: number;
+}
+
+/**
+ * S-192 — sends a spec waiting in `review` back to `coding` with the planner's
+ * notes as feedback. Only the bookkeeping changes: the worker clone and the PR
+ * stay exactly where they are, so the next run continues the same branch and
+ * the same PR. Refuses anything that is not a review spec with an open PR.
+ *
+ * `root` points both the queue and the state at a fixture; the CLI uses the
+ * status clone for the queue and the human checkout for the state.
+ */
+export function reopenSpec(id: string, notes: string, options: { root?: string } = {}): ReopenResult {
+  const docsRoot = options.root ?? specsRoot();
+  const repoRoot = options.root ?? ROOT;
+  const queue = join(docsRoot, "docs", "specs", "QUEUE.md");
+  const queueText = readFileSync(queue, "utf8");
+  const spec = parseQueueText(queueText).find((entry) => entry.id === id);
+  if (spec === undefined) throw new Error(`${id} is not in docs/specs/QUEUE.md`);
+  if (spec.status !== "review") {
+    throw new Error(`${id} is ${spec.status}, not review; reopen only works on a spec waiting in review`);
+  }
+
+  const st = loadStateIn(repoRoot, id);
+  if (st === null) throw new Error(`${id} has no saved pipeline state; there is no worker to reopen`);
+  if (st.pr === null || st.phase === "merged") {
+    throw new Error(`${id} has no open PR recorded; reopen only works while review's PR is open`);
+  }
+  const feedback = notes.trim();
+  if (feedback.length === 0) throw new Error("reopen needs review notes: --notes <file> is empty");
+
+  const previousPhase = st.phase;
+  const previousCoderRuns = st.coderRuns;
+  st.phase = "coding";
+  st.coderRuns = 0;
+  // The next run must call the coder again, not only re-run a pending gate.
+  st.gatePending = false;
+  st.feedback = feedback;
+  saveState(st, "reopen with review notes", repoRoot);
+
+  // The queue owns the status: `running` is the resumable state the next run
+  // picks up, with the phase and the work kept.
+  const lines = queueText.split(/\r?\n/);
+  const index = lines.findIndex((line) => line.startsWith(`| ${id} `));
+  if (index < 0) throw new Error(`${id} is not in docs/specs/QUEUE.md`);
+  const cells = lines[index]!.split("|");
+  cells[3] = " running ";
+  lines[index] = cells.join("|");
+  writeFileSync(queue, lines.join("\n"));
+  const specFile = join(docsRoot, "docs", "specs", `${id}.md`);
+  if (existsSync(specFile)) {
+    writeFileSync(
+      specFile,
+      readFileSync(specFile, "utf8").replace(/^status:.*$/m, "status: running — reopened with review notes"),
+    );
+  }
+
+  return {
+    id,
+    previousStatus: spec.status,
+    status: "running",
+    previousPhase,
+    phase: st.phase,
+    previousCoderRuns,
+    coderRuns: st.coderRuns,
+    feedback,
+    pr: st.pr,
+  };
+}
+
+function cmdReopen(argv: string[]): Promise<void> {
+  const id = argv.find((arg) => /^S-\d+$/.test(arg));
+  const notesIndex = argv.indexOf("--notes");
+  const notesFile =
+    argv.find((arg) => arg.startsWith("--notes="))?.slice("--notes=".length) ??
+    (notesIndex >= 0 ? argv[notesIndex + 1] : undefined);
+  if (id === undefined || notesFile === undefined || notesFile.length === 0) {
+    console.error("usage: scheduler.ts reopen <S-xx> --notes <file>");
+    process.exitCode = 2;
+    return Promise.resolve();
+  }
+
+  if (publishing()) refreshStatusRepo();
+  let notes: string;
+  try {
+    notes = readFileSync(notesFile, "utf8");
+  } catch {
+    console.error(`cannot read the notes file: ${notesFile}`);
+    process.exitCode = 2;
+    return Promise.resolve();
+  }
+  const result = reopenSpec(id, notes);
+  console.log(
+    `${result.id}: status ${result.previousStatus} → ${result.status}; ` +
+      `phase ${result.previousPhase} → ${result.phase}; coderRuns ${result.previousCoderRuns} → ${result.coderRuns}; ` +
+      `PR #${result.pr} kept; notes stored as feedback (${result.feedback.length} chars).`,
+  );
+  return pushStatus().then(() => undefined);
+}
+
+// ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
 
@@ -1491,8 +1621,9 @@ if (invokedDirectly) {
   else if (cmd === "clean") cmdClean(rest);
   else if (cmd === "audit") cmdAudit(rest);
   else if (cmd === "plan") cmdPlan(rest);
+  else if (cmd === "reopen") await cmdReopen(rest);
   else {
-    console.error("usage: scheduler.ts run|status|plan|clean|audit");
+    console.error("usage: scheduler.ts run|status|plan|clean|audit|reopen");
     process.exit(2);
   }
 }

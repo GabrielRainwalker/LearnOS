@@ -275,6 +275,7 @@ textarea:focus {
   align-items: center;
   border-top: 1px solid var(--border);
   display: flex;
+  flex-wrap: nowrap;
   gap: var(--space-2);
   justify-content: space-between;
   min-height: var(--control-height);
@@ -293,7 +294,15 @@ textarea:focus {
 }
 
 .list-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* S-192 — the action of a gap row stays on the same line, aligned right. */
+.list-row__action {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .list-row__meta {

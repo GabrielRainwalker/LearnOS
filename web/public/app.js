@@ -605,11 +605,43 @@ export function contextForArea(area, state = {}) {
 }
 
 /**
+ * S-192 — a diagnostic or exam session with no activity for 12 h is not "being
+ * studied now": the side panel offers to resume or close it instead. Activity
+ * older than this (or never recorded, which is the same absence of evidence)
+ * means the page must not claim the learner is studying.
+ */
+export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+
+/** True when the last recorded activity is older than 12 h (or unknown). */
+export function sessionIdle(lastActivityAt, now = Date.now()) {
+  if (typeof lastActivityAt !== "number" || !Number.isFinite(lastActivityAt)) return true;
+  return now - lastActivityAt > SESSION_IDLE_MS;
+}
+
+/** S-192 — the plain sentence the side panel shows for a stale session. */
+export function idleSessionLines(view = {}) {
+  const kind = view?.mode === "diagnostic" ? "treino diagnóstico" : "simulado";
+  return [`Há um ${kind} sem atividade há mais de 12 h.`, "retomar para continuar ou encerrar para fechar a sessão."];
+}
+
+/** S-192 — the two existing commands that resume or close the stale session. */
+export function idleSessionActions() {
+  return [
+    { label: "retomar", command: "/exam next" },
+    { label: "encerrar", command: "/exam submit" },
+  ];
+}
+
+/**
  * S-191 — the same context in the learner's words. The engine's phase, visibility
  * tokens and allowed actions stay in `contextForArea` (the technical record);
  * the right column only shows what is happening and what to do next.
  */
 export function plainContextForArea(area, state = {}) {
+  // S-192 — a stale session is offered on every area, never drawn as "Estudando".
+  if (state !== null && typeof state === "object" && state.sessionIdle === true) {
+    return { title: "Sessão parada", lines: idleSessionLines(state.idleSession ?? {}) };
+  }
   if (area === "estudar") {
     return { title: "Estudar", lines: widgetCard.plainPanel(state).lines };
   }
@@ -641,6 +673,21 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
     row.className = "context-area__line";
     row.textContent = line;
     card.append(row);
+  }
+  // S-192 — resuming or closing a stale session is one click from any area.
+  if (state?.sessionIdle === true) {
+    for (const action of idleSessionActions()) {
+      card.append(
+        ui.button(documentRef, {
+          label: action.label,
+          kind: action.label === "retomar" ? "primary" : "secondary",
+          className: "area-action context-area__action",
+          onClick: () => {
+            if (typeof state.onCommand === "function") state.onCommand(action.command);
+          },
+        }),
+      );
+    }
   }
   container.append(card);
   return container;
@@ -756,6 +803,60 @@ function boot() {
   // S-187 — the study state card is a session card, not a permanent fixture.
   let studyActive = false;
   let examActive = false;
+  // S-192 — a stale diagnostic/exam session is offered, not claimed as current.
+  // `null` activity means no evidence of activity: treated as idle, never as
+  // "Estudando" (the review found a day-old diagnostic pinned on every area).
+  const SESSION_ACTIVITY_KEY = "learning-os.session-activity";
+  const storedSessionActivity = () => {
+    try {
+      const raw = window.localStorage?.getItem(SESSION_ACTIVITY_KEY);
+      const parsed = raw === undefined || raw === null ? null : JSON.parse(raw);
+      if (
+        parsed !== null &&
+        typeof parsed === "object" &&
+        typeof parsed.key === "string" &&
+        typeof parsed.marker === "string" &&
+        typeof parsed.at === "number"
+      ) {
+        return parsed;
+      }
+    } catch {
+      // A malformed record is the same as no record.
+    }
+    return null;
+  };
+  let sessionActivity = storedSessionActivity();
+  let idleSessionView = null;
+  const sessionKeyOf = (view) => `${view?.mode ?? "simulation"}:${view?.examId ?? ""}`;
+  const sessionMarkerOf = (view) => `${sessionKeyOf(view)}:${view?.index ?? 0}:${view?.step ?? ""}`;
+  const rememberSession = (view) => {
+    sessionActivity = { key: sessionKeyOf(view), marker: sessionMarkerOf(view), at: Date.now() };
+    idleSessionView = null;
+    try {
+      window.localStorage?.setItem(SESSION_ACTIVITY_KEY, JSON.stringify(sessionActivity));
+    } catch {
+      // Display only: storage full or disabled keeps the in-memory record.
+    }
+  };
+  /** Activity for this very session, or null when this page never saw it move. */
+  const sessionActivityFor = (view) => {
+    if (sessionActivity === null || sessionActivity.key !== sessionKeyOf(view)) return null;
+    return sessionActivity.at;
+  };
+  const sessionIsIdle = (view) => sessionIdle(sessionActivityFor(view));
+  /** Records movement of the session the page is looking at. */
+  const observeSession = (view) => {
+    const key = sessionKeyOf(view);
+    if (sessionActivity === null || sessionActivity.key !== key) return;
+    if (sessionActivity.marker !== sessionMarkerOf(view)) rememberSession(view);
+  };
+  const contextState = () => ({
+    ...state,
+    sessionActive: studyActive || examActive,
+    sessionIdle: idleSessionView !== null,
+    idleSession: idleSessionView,
+    onCommand: (command) => void send(command),
+  });
   const widgetSection =
     typeof widget.closest === "function" ? widget.closest(".widget") : (widget.parentElement ?? widget);
 
@@ -1028,7 +1129,7 @@ function boot() {
     renderWidget();
     renderToasts();
     renderSources();
-    renderContextColumn(contextHost, currentArea, { ...state, sessionActive: studyActive || examActive }, document);
+    renderContextColumn(contextHost, currentArea, contextState(), document);
   };
 
   const notifyLocally = (message, type) => {
@@ -1079,6 +1180,8 @@ function boot() {
 
   const send = async (text) => {
     // S-181 — the command is the learner's message; it appears before the result.
+    // S-192 — answering, resuming or closing a stale session is activity again.
+    if (idleSessionView !== null) rememberSession(idleSessionView);
     state = echoLearnerCommand(state, text);
     render();
     cancelButton.hidden = false;
@@ -1127,6 +1230,21 @@ function boot() {
           diagnosticView.mode === "diagnostic" &&
           typeof diagnosticView.examId === "string"
         ) {
+          observeSession(diagnosticView);
+          if (sessionIsIdle(diagnosticView)) {
+            // S-192 — a day-old training is not "being studied" on every area:
+            // the side panel offers retomar/encerrar instead of a pinned prompt.
+            idleSessionView = diagnosticView;
+            studyActive = false;
+            studyHost.hidden = true;
+            studyHost.replaceChildren();
+            render();
+            return;
+          }
+          if (idleSessionView !== null) {
+            idleSessionView = null;
+            renderContextColumn(contextHost, currentArea, contextState(), document);
+          }
           estudar.renderDiagnosticPinned(diagnosticView, studyHost, document, (command) => void send(command));
           studyHost.hidden = false;
           studyActive = true;
@@ -1145,6 +1263,10 @@ function boot() {
         return;
       }
       const view = await response.json();
+      if (idleSessionView !== null) {
+        idleSessionView = null;
+        renderContextColumn(contextHost, currentArea, contextState(), document);
+      }
       if (view !== null && typeof view === "object" && view.phase === "Gate" && view.fim !== null) {
         if (view.fim.visible === true) {
           estudar.renderFim(view.fim, studyHost, document, (command) => void send(command));
@@ -1246,7 +1368,7 @@ function boot() {
     if (menu !== null) shell.renderMenu(menu, "estudar");
     currentArea = "estudar";
     renderWidget();
-    renderContextColumn(contextHost, currentArea, { ...state, sessionActive: studyActive || examActive }, document);
+    renderContextColumn(contextHost, currentArea, contextState(), document);
     setConnection("conectado");
   };
 
@@ -1353,7 +1475,7 @@ function boot() {
     areaActions.replaceChildren();
     if (menu !== null) shell.renderMenu(menu, "concursos");
     currentArea = "concursos";
-    renderContextColumn(contextHost, currentArea, state, document);
+    renderContextColumn(contextHost, currentArea, contextState(), document);
     const query = typeof id === "string" && id.length > 0 ? `?id=${encodeURIComponent(id)}` : "";
     try {
       const response = await fetch(`/api/view/${encodeURIComponent(viewId)}${query}`, {
@@ -1406,6 +1528,19 @@ function boot() {
     if (view.mode === "diagnostic") {
       hideExamCard();
       return;
+    }
+    // S-192 — an exam with no activity for 12 h is a leftover, not a running
+    // simulation; the side panel offers retomar/encerrar instead.
+    observeSession(view);
+    if (sessionIsIdle(view)) {
+      idleSessionView = view;
+      hideExamCard();
+      render();
+      return;
+    }
+    if (idleSessionView !== null) {
+      idleSessionView = null;
+      renderContextColumn(contextHost, currentArea, contextState(), document);
     }
     // A refresh for the same question must not replace the card: the learner
     // may be halfway through a discursive answer.
@@ -1524,7 +1659,7 @@ function boot() {
     if (menu !== null) shell.renderMenu(menu, area);
     currentArea = area;
     renderWidget();
-    renderContextColumn(contextHost, currentArea, { ...state, sessionActive: studyActive || examActive }, document);
+    renderContextColumn(contextHost, currentArea, contextState(), document);
     if (area === "config") {
       await showConfigArea();
       return;
