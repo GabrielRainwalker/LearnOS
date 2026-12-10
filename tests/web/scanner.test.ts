@@ -7,19 +7,27 @@
  * model, no scanner and no network are involved.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { SCAN_TIMEOUT_MS, scanPage } from "../../web/scanner.ts";
 import { type RunningWebServer, startWebServer, WEB_STATE_FILE } from "../../web/server.ts";
 
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2ZQAAAABJRU5ErkJggg==",
-  "base64",
-);
+/** S-193 — the fake scanner is a `.mjs` run through `process.execPath`. */
+const SCANNER_FIXTURE = fileURLToPath(new URL("../fixtures/fake-scanner.mjs", import.meta.url));
 
 const FAKE_PI = `#!/usr/bin/env node
 // Fake Pi RPC endpoint: records each prompt and answers success.
@@ -56,25 +64,6 @@ function handle(line) {
 }
 `;
 
-const FAKE_NAPS2 = `#!/usr/bin/env node
-// Fake NAPS2.Console.exe: records the argv it really received and writes the PNG.
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-const argv = process.argv.slice(2);
-if (process.env.SCAN_LOG) appendFileSync(process.env.SCAN_LOG, JSON.stringify({ argv }) + "\\n");
-const at = argv.indexOf("-o");
-const output = at === -1 ? undefined : argv[at + 1];
-if (output !== undefined) {
-  mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, Buffer.from("${PNG.toString("base64")}", "base64"));
-}
-`;
-
-const HANGING_NAPS2 = `#!/usr/bin/env node
-// Fake NAPS2 that never answers, so the timeout is observable.
-setInterval(() => {}, 1000);
-`;
-
 interface JsonResponse {
   status: number;
   body: Record<string, unknown>;
@@ -91,7 +80,6 @@ interface PromptRecord {
 let tempDir = "";
 let fakePi = "";
 let fakeNaps2 = "";
-let hangingNaps2 = "";
 
 before(() => {
   tempDir = mkdtempSync(join(tmpdir(), "learnos-s115-scan-"));
@@ -103,12 +91,7 @@ before(() => {
   const scannerDir = join(tempDir, "naps 2");
   mkdirSync(scannerDir, { recursive: true });
   fakeNaps2 = join(scannerDir, "NAPS2 Console.mjs");
-  writeFileSync(fakeNaps2, FAKE_NAPS2, "utf8");
-  chmodSync(fakeNaps2, 0o755);
-
-  hangingNaps2 = join(scannerDir, "hanging NAPS2 Console.mjs");
-  writeFileSync(hangingNaps2, HANGING_NAPS2, "utf8");
-  chmodSync(hangingNaps2, 0o755);
+  copyFileSync(SCANNER_FIXTURE, fakeNaps2);
 });
 
 after(() => {
@@ -268,7 +251,7 @@ describe("S-115 — scanner service", () => {
 
       assert.equal(SCAN_TIMEOUT_MS, 120_000);
       const timedOut = await scanPage(join(dir, "timeout"), {
-        env: { ...env, LEARNING_OS_NAPS2: hangingNaps2 },
+        env: { ...env, LEARNING_OS_NAPS2: fakeNaps2, LEARNING_OS_FAKE_SCANNER_HANG: "1" },
         timeoutMs: 200,
       });
       assert.equal(timedOut.ok, false);

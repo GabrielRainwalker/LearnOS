@@ -341,6 +341,28 @@ async function readJsonBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): 
   return JSON.parse(text);
 }
 
+/**
+ * S-193 — Windows resets a socket when the server answers while the client is
+ * still sending the body, so a 405/403/401 becomes a network error instead of
+ * the refusal. Every early reply discards whatever body is left first.
+ */
+async function drainRequestBody(req: IncomingMessage): Promise<void> {
+  if (req.destroyed || req.readableEnded) return;
+  try {
+    for await (const _chunk of req) {
+      // The refusal below never reads the body; this only lets the client finish.
+    }
+  } catch {
+    // A client that aborted mid-body already stopped; the answer still ends.
+  }
+}
+
+/** S-193 — a refusal that arrives before any handler reads the request body. */
+async function refuse(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): Promise<void> {
+  await drainRequestBody(req);
+  sendJson(res, status, body);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -962,7 +984,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
    */
   const handleUiResponse = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (pi.exited) {
-      sendJson(res, 503, { error: "pi process has exited" });
+      await refuse(req, res, 503, { error: "pi process has exited" });
       return;
     }
     let body: unknown;
@@ -1036,7 +1058,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
   const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (pi.exited) {
-      sendJson(res, 503, { error: "pi process has exited" });
+      await refuse(req, res, 503, { error: "pi process has exited" });
       return;
     }
     let body: unknown;
@@ -1129,7 +1151,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
    */
   const handleEditalUpload = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (pi.exited) {
-      sendJson(res, 503, { error: "pi process has exited" });
+      await refuse(req, res, 503, { error: "pi process has exited" });
       return;
     }
     let body: unknown;
@@ -1347,7 +1369,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
     if (pathname === "/api/config/models") {
       if (req.method !== "GET") {
-        sendJson(res, 405, { error: "method not allowed" });
+        await refuse(req, res, 405, { error: "method not allowed" });
         return;
       }
       try {
@@ -1361,7 +1383,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
     if (pathname === "/api/config/model") {
       if (req.method !== "POST") {
-        sendJson(res, 405, { error: "method not allowed" });
+        await refuse(req, res, 405, { error: "method not allowed" });
         return;
       }
       const body = await readConfigBody(req, res);
@@ -1457,7 +1479,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         sendJson(res, 200, { ok: true });
         return;
       }
-      sendJson(res, 405, { error: "method not allowed" });
+      await refuse(req, res, 405, { error: "method not allowed" });
       return;
     }
 
@@ -1492,11 +1514,11 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         return;
       }
-      sendJson(res, 405, { error: "method not allowed" });
+      await refuse(req, res, 405, { error: "method not allowed" });
       return;
     }
 
-    sendJson(res, 404, { error: "not found" });
+    await refuse(req, res, 404, { error: "not found" });
   };
 
   /**
@@ -1584,11 +1606,11 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     void (async () => {
       const url = new URL(req.url ?? "/", `http://${LOOPBACK}:${boundPort}`);
       if (!hostAllowed(req.headers.host, boundPort)) {
-        sendJson(res, 403, { error: "forbidden host" });
+        await refuse(req, res, 403, { error: "forbidden host" });
         return;
       }
       if (!tokenMatches(token, requestToken(req, url))) {
-        sendJson(res, 401, { error: "missing or invalid token" });
+        await refuse(req, res, 401, { error: "missing or invalid token" });
         return;
       }
 
@@ -1620,7 +1642,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         // The capability probe lets the page hide the button; the POST below is
         // the only thing that touches the scanner.
         if (naps2Binary(env) === null) {
-          sendJson(res, 404, { error: "not found" });
+          await refuse(req, res, 404, { error: "not found" });
           return;
         }
         if (req.method === "GET") {
@@ -1628,10 +1650,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           return;
         }
         if (req.method === "POST") {
+          // S-193 — the scan body is never used, so drain it before the reply.
+          await drainRequestBody(req);
           await handleScan(res);
           return;
         }
-        sendJson(res, 405, { error: "method not allowed" });
+        await refuse(req, res, 405, { error: "method not allowed" });
         return;
       }
       const pageMatch = PAGE_ROUTE.exec(url.pathname);
@@ -1664,6 +1688,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/abort") {
+        // S-193 — the abort carries no body; drain one before the 503/202.
+        await drainRequestBody(req);
         await handleAbort(res);
         return;
       }
@@ -1780,7 +1806,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         await serveStatic(res, publicDir, url.pathname);
         return;
       }
-      sendJson(res, 405, { error: "method not allowed" });
+      // S-193 — a method the table does not list is refused only after the body
+      // the client already started sending is gone.
+      await refuse(req, res, 405, { error: "method not allowed" });
     })().catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "internal error";
       if (!res.headersSent) sendJson(res, 500, { error: message });

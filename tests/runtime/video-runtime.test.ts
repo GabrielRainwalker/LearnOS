@@ -2,17 +2,19 @@
  * S-100 runtime — `/video` adds, lists and opens segments.
  *
  * The extension modules, SQLite, the harness and the system opener (a recording
- * shell script via `LEARNING_OS_FIGURE_OPENER`) are real. Pi itself is a small
- * fake that records the handlers, as in the S-57 runtime test.
+ * `.mjs` fixture via `LEARNING_OS_FIGURE_OPENER`, run through `process.execPath`
+ * so Windows can spawn it) are real. Pi itself is a small fake that records the
+ * handlers, as in the S-57 runtime test.
  *
  * Opening a segment hands the link to the opener; the process never fetches the
  * page, so the second test replaces `fetch` with a counter and expects zero.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { Harness } from "../../src/core/controller.ts";
 import type { Target } from "../../src/core/types.ts";
@@ -165,9 +167,8 @@ async function withVideoRuntime(run: (context: VideoContext) => Promise<void>): 
 
   const ui = captureUi();
   const recordFile = join(dir, "opened.txt");
-  const opener = join(dir, "record-opener.sh");
-  writeFileSync(opener, '#!/bin/sh\nprintf \'%s\' "$1" > "$LEARNING_OS_FIGURE_OPENER_RECORD"\n');
-  chmodSync(opener, 0o755);
+  // S-193 — a `.mjs` fixture, run by `openerFor` through `process.execPath`.
+  const opener = fileURLToPath(new URL("../fixtures/fake-opener.mjs", import.meta.url));
   process.env["LEARNING_OS_FIGURE_OPENER"] = opener;
   process.env["LEARNING_OS_FIGURE_OPENER_RECORD"] = recordFile;
 

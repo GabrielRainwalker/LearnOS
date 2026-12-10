@@ -582,12 +582,17 @@ describe("S-116 — trilha W routes", () => {
       for (const path of routes) {
         for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
           if (method === "POST" && path === "/api/input") continue;
+          // S-193 — a body still in flight must be drained before the 405; on
+          // Windows the unread body makes the client see a reset instead.
+          // (`http.request` does not pair a body with DELETE, so only the
+          // methods that carry one exercise the drain.)
           const response = await jsonRequest(origin, path, {
             method,
             token: running.token,
-            ...(method === "POST" ? { body: {} } : {}),
+            ...(method === "DELETE" ? {} : { body: { probe: "the server drains this before refusing" } }),
           });
           assert.equal(response.status, 405, `${method} ${path} must not change state`);
+          assert.deepEqual(response.body, { error: "method not allowed" }, `${method} ${path} answers the refusal`);
         }
       }
       for (const path of routes) {
@@ -619,7 +624,11 @@ describe("S-116 — trilha W routes", () => {
       for (const route of configRoutes) {
         const refused = await jsonRequest(origin, concretize(route.pattern), {
           method: route.method,
-          ...(route.method === "GET" ? {} : { body: {} }),
+          // S-193 — the body is drained before the 401, never left unread.
+          // `http.request` does not pair a body with GET or DELETE.
+          ...(route.method === "GET" || route.method === "DELETE"
+            ? {}
+            : { body: { probe: "drained before the refusal" } }),
         });
         assert.equal(refused.status, 401, `${route.method} ${route.pattern} requires the token`);
       }
@@ -692,7 +701,10 @@ describe("S-116 — trilha W routes", () => {
       for (const route of WEB_ROUTES.filter((candidate) => candidate.access === "config")) {
         const refused = await jsonRequest(origin, concretize(route.pattern), {
           method: route.method,
-          ...(route.method === "GET" ? {} : { body: {} }),
+          // S-193 — a body still in flight is drained before the 401.
+          ...(route.method === "GET" || route.method === "DELETE"
+            ? {}
+            : { body: { probe: "drained before the refusal" } }),
         });
         assert.equal(refused.status, 401, `${route.method} ${route.pattern} requires the token`);
       }
@@ -764,7 +776,7 @@ describe("S-116 — trilha W routes", () => {
           const response = await jsonRequest(origin, concretize(route.pattern), {
             method,
             token: running.token,
-            body: {},
+            ...(method === "DELETE" ? {} : { body: { probe: "the server drains this before refusing" } }),
           });
           assert.equal(response.status, 405, `${method} ${route.pattern} is not a route`);
         }

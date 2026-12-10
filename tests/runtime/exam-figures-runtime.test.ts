@@ -5,12 +5,12 @@
  * `/exam` lists them under the question prompt, `/figure` opens only the current
  * question's figures while the simulation keeps the source closed, and handing
  * the exam in deletes the exported copies. The command modules, SQLite, the
- * harness and the system opener (a recording shell script via
- * `LEARNING_OS_FIGURE_OPENER`) are real; Pi is the same small fake the other
- * command runtime tests use.
+ * harness and the system opener (a recording `.mjs` fixture via
+ * `LEARNING_OS_FIGURE_OPENER`, run through `process.execPath`) are real; Pi is
+ * the same small fake the other command runtime tests use.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -125,9 +125,8 @@ async function withRuntime(run: (context: RuntimeContext) => Promise<void>): Pro
 
   const ui = captureUi();
   const recordFile = join(dir, "opened.txt");
-  const opener = join(dir, "record-opener.sh");
-  writeFileSync(opener, '#!/bin/sh\nprintf \'%s\' "$1" > "$LEARNING_OS_FIGURE_OPENER_RECORD"\n');
-  chmodSync(opener, 0o755);
+  // S-193 — a `.mjs` fixture, run by `openerFor` through `process.execPath`.
+  const opener = fileURLToPath(new URL("../fixtures/fake-opener.mjs", import.meta.url));
   process.env["LEARNING_OS_FIGURE_OPENER"] = opener;
   process.env[OPENED_RECORD] = recordFile;
 

@@ -4,14 +4,16 @@
  * ADR-009 class as short text.
  *
  * The extension modules, SQLite, the harness and the system opener (a recording
- * shell script via `LEARNING_OS_FIGURE_OPENER`) are real. Pi itself is a small
- * fake that records the handlers, as in the S-57 runtime test.
+ * `.mjs` fixture via `LEARNING_OS_FIGURE_OPENER`, run through `process.execPath`
+ * so Windows can spawn it) are real. Pi itself is a small fake that records the
+ * handlers, as in the S-57 runtime test.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { cleanupExports } from "../../extensions/learning-os/figure-exports.ts";
 import { Harness } from "../../src/core/controller.ts";
 import type { Target } from "../../src/core/types.ts";
@@ -231,9 +233,9 @@ async function withFigureRuntime(run: (context: FigureContext) => Promise<void>)
 
   const ui = captureUi();
   const recordFile = join(dir, "opened.txt");
-  const opener = join(dir, "record-opener.sh");
-  writeFileSync(opener, '#!/bin/sh\nprintf \'%s\' "$1" > "$LEARNING_OS_FIGURE_OPENER_RECORD"\n');
-  chmodSync(opener, 0o755);
+  // S-193 — a `.mjs` fixture chosen by `LEARNING_OS_FIGURE_OPENER`; `openerFor`
+  // runs it through `process.execPath`, the portable way on Windows.
+  const opener = fileURLToPath(new URL("../fixtures/fake-opener.mjs", import.meta.url));
   process.env["LEARNING_OS_FIGURE_OPENER"] = opener;
   process.env["LEARNING_OS_FIGURE_OPENER_RECORD"] = recordFile;
 

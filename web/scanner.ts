@@ -13,7 +13,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 /** Environment variable holding the full path of `NAPS2.Console.exe`. */
 export const NAPS2_ENV = "LEARNING_OS_NAPS2";
@@ -51,6 +51,18 @@ function timeoutSeconds(timeoutMs: number): string {
 }
 
 /**
+ * S-193 — a test double written as `.mjs`/`.js` runs through the current Node.
+ * NAPS2 itself is a native `.exe`; this only makes the portable fixture
+ * spawnable on Windows, where executing a script file fails with `EFTYPE`.
+ * The argument array and `shell: false` are unchanged.
+ */
+function scannerCommand(binary: string): { file: string; args: string[] } {
+  const extension = extname(binary).toLowerCase();
+  if (extension === ".mjs" || extension === ".js") return { file: process.execPath, args: [binary] };
+  return { file: binary, args: [] };
+}
+
+/**
  * Runs NAPS2 once, writing `scan-<timestamp>.png` into `outDir`.
  *
  * The arguments go to `spawn` as an array with `shell: false`, so a path with
@@ -83,7 +95,8 @@ export function scanPage(outDir: string, options: ScanOptions = {}): Promise<Sca
       resolve(result);
     };
 
-    const child = spawn(binary, ["-o", file, "--force"], {
+    const command = scannerCommand(binary);
+    const child = spawn(command.file, [...command.args, "-o", file, "--force"], {
       env: options.env ?? process.env,
       shell: false,
       stdio: "ignore",

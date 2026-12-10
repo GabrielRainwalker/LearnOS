@@ -10,6 +10,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 interface HelperModule {
   completeWithLimits(ctx: unknown, model: unknown, request: unknown, opts: Record<string, unknown>): Promise<unknown>;
@@ -22,7 +23,8 @@ interface HelperModule {
 }
 
 const HELPER_URL = new URL("../../extensions/learning-os/helper-call.ts", import.meta.url).href;
-const EXTENSIONS_DIR = new URL("../../extensions/", import.meta.url);
+/** S-193 — a real filesystem path; `.pathname` would be `C:\C:\…%20…` on Windows. */
+const EXTENSIONS_DIR = fileURLToPath(new URL("../../extensions/", import.meta.url));
 
 let cached: Promise<HelperModule> | null = null;
 
@@ -216,7 +218,7 @@ describe("S-181 — helper calls have a limit, progress and cancellation", () =>
 
   it("no extension file calls modelRegistry.complete directly", async () => {
     const helper = await loadHelper();
-    const root = EXTENSIONS_DIR.pathname;
+    const root = EXTENSIONS_DIR;
     const offenders: string[] = [];
     for (const file of extensionFiles(root)) {
       if (file.endsWith("helper-call.ts")) continue;

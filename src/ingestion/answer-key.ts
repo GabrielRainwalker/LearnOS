@@ -37,7 +37,10 @@ export function parseAnswerKey(text: string, expectedCount: number): ParsedAnswe
   const problems: string[] = [];
   const seen = new Set<number>();
 
-  for (const match of text.matchAll(ANSWER_CELL)) {
+  // S-193 — a gabarito saved on Windows can carry CRLF; the pairs are the same.
+  const normalized = text.replace(/\r\n?/gu, "\n");
+
+  for (const match of normalized.matchAll(ANSWER_CELL)) {
     const numberText = match[1];
     const answerText = match[2];
     if (numberText === undefined || answerText === undefined) continue;
