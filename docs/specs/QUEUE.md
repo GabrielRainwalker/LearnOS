@@ -191,7 +191,7 @@
 | S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | done | S-193 | false |
 | S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | done | S-194 | false |
 | S-197 | Command map: every command has a place in the web (or terminalOnly with a reason); the palette shows name and area | done | S-196 | false |
-| S-198 | Biblioteca without commands: generic upload to the data inbox, drop a PDF or images to import, a menu per source | pending | S-197 | false |
+| S-198 | Biblioteca without commands: generic upload to the data inbox, drop a PDF or images to import, a menu per source | running | S-197 | false |
 | S-199 | Provas without commands: import an exam by dropping it, build the bank with a cost confirm, profiles by name | pending | S-198 | false |
 | S-200 | Aprofundar, Progresso, Percursos and Idiomas without commands | pending | S-197 | false |
 | S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | pending | S-200 | false |
