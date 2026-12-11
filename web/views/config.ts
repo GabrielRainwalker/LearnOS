@@ -12,15 +12,21 @@
  * not have to guess them. All four are read-only.
  */
 import { hostname } from "node:os";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
-import { type BudgetLimits, DEFAULT_LIMITS } from "../../src/core/budget.ts";
+import { DEFAULT_LIMITS } from "../../src/core/budget.ts";
 import type { Routine, RoutineException, Slot, Weekday } from "../../src/core/routine.ts";
-import { dayKey } from "../../src/core/usage.ts";
+import { dayKey, monthKey } from "../../src/core/usage.ts";
 import { type BackupRecord, listBackups } from "../../src/state/backup.ts";
 import { listProfiles, type ProfilePaths } from "../../src/state/profiles.ts";
-import { decideImport, newestBundle, readLocalClock, type SyncDecision } from "../../src/state/sync.ts";
+import {
+  decideImport,
+  newestBundle,
+  readLocalClock,
+  type SyncDecision,
+  summarizeLearnerDatabase,
+} from "../../src/state/sync.ts";
 
 import { readSyncSettings, readSyncStateIfPresent } from "../config.ts";
 import type { ViewAction } from "./index.ts";
@@ -104,10 +110,24 @@ export interface ConfigProfilesView {
   actions: ViewAction[];
 }
 
+/** S-201 — the two limits the Orçamento fields set; the harness has no day limit. */
+export interface ConfigBudgetLimits {
+  sessionUsd: number;
+  monthUsd: number;
+}
+
+/** S-201 — what `/budget` prints as the current spend. */
+export interface ConfigBudgetUsage {
+  sessionUsd: number;
+  dayUsd: number;
+  monthUsd: number;
+}
+
 export interface ConfigBudgetView {
   area: "config.orcamento";
-  limits: BudgetLimits;
-  defaults: BudgetLimits;
+  limits: ConfigBudgetLimits;
+  defaults: ConfigBudgetLimits;
+  usage: ConfigBudgetUsage;
   actions: ViewAction[];
 }
 
@@ -122,6 +142,20 @@ export type ConfigSyncStatus =
   | "foreign_profile"
   | "error";
 
+/** S-201 — one side of a conflict as the dialog shows it. */
+export interface ConfigSyncSide {
+  deviceName: string;
+  /** ISO timestamp of the side's last activity or of the bundle. */
+  at: string | null;
+  /** Attempts in that side's learner database. */
+  sessions: number;
+}
+
+export interface ConfigSyncConflict {
+  local: ConfigSyncSide;
+  remote: ConfigSyncSide;
+}
+
 export interface ConfigSyncView {
   area: "config.sync";
   /** `sync.json`'s device name; the hostname before the first export or import. */
@@ -132,6 +166,8 @@ export interface ConfigSyncView {
   lastSync: string | null;
   status: ConfigSyncStatus;
   statusText: string;
+  /** S-201 — both sides when `status` is `conflict`; null otherwise. */
+  conflict: ConfigSyncConflict | null;
   error: string | null;
   actions: ViewAction[];
 }
@@ -196,7 +232,10 @@ export function configBackupsView(paths: Pick<ProfilePaths, "dir" | "backupsDir"
     last: records[0] ?? null,
     folder: dataDirectory(paths),
     records,
-    actions: [{ label: "Fazer backup agora", command: "/backup" }],
+    actions: [
+      { label: "Fazer backup agora", command: "/backup" },
+      { label: "Listar backups", command: "/backup list" },
+    ],
   };
 }
 
@@ -212,20 +251,59 @@ export function configProfilesView(paths: Pick<ProfilePaths, "dir" | "profile">)
   };
 }
 
-/** The saved limits and the shipped defaults the "Restaurar padrão" restores. */
-export function configBudgetView(learner: DatabaseSync | null): ConfigBudgetView {
+/** S-201 — the saved limits, the current spend and the fields the page sets. */
+export function configBudgetView(
+  learner: DatabaseSync | null,
+  now: Date = new Date(),
+  timeZone: string = "UTC",
+): ConfigBudgetView {
   return {
     area: "config.orcamento",
     limits: {
       sessionUsd: budgetSetting(learner, BUDGET_SESSION_KEY, DEFAULT_LIMITS.sessionUsd),
       monthUsd: budgetSetting(learner, BUDGET_MONTH_KEY, DEFAULT_LIMITS.monthUsd),
     },
-    defaults: { ...DEFAULT_LIMITS },
-    actions: [
-      { label: "orçamento no terminal", command: "/budget" },
-      { label: "Restaurar padrão", command: "/budget reset" },
-    ],
+    defaults: { sessionUsd: DEFAULT_LIMITS.sessionUsd, monthUsd: DEFAULT_LIMITS.monthUsd },
+    usage: budgetUsage(learner, now, timeZone),
+    actions: [{ label: "Atualizar o orçamento", command: "/budget" }],
   };
+}
+
+/** What `/budget` reports as spent: this session, today and this month. */
+function budgetUsage(learner: DatabaseSync | null, now: Date, timeZone: string): ConfigBudgetUsage {
+  const spent: ConfigBudgetUsage = { sessionUsd: 0, dayUsd: 0, monthUsd: 0 };
+  if (learner === null) return spent;
+
+  let rows: Row[];
+  try {
+    rows = learner.prepare("SELECT at, session_id, cost_usd FROM model_usage ORDER BY id").all() as Row[];
+  } catch {
+    return spent;
+  }
+  const latest = learner
+    .prepare("SELECT session_id FROM exercises ORDER BY updated_at DESC, session_id LIMIT 1")
+    .get() as Row | undefined;
+  const sessionId = latest === undefined || latest["session_id"] === null ? null : String(latest["session_id"]);
+  const today = dayKey(now.toISOString(), timeZone);
+  const month = monthKey(now.toISOString(), timeZone);
+
+  for (const row of rows) {
+    if (row["cost_usd"] === null || row["cost_usd"] === undefined) continue;
+    const cost = Number(row["cost_usd"]);
+    if (!Number.isFinite(cost)) continue;
+    const at = String(row["at"]);
+    if (sessionId !== null && String(row["session_id"] ?? "") === sessionId) spent.sessionUsd += cost;
+    if (dayKey(at, timeZone) === today) spent.dayUsd += cost;
+    if (monthKey(at, timeZone) === month) spent.monthUsd += cost;
+  }
+  spent.sessionUsd = roundUsd(spent.sessionUsd);
+  spent.dayUsd = roundUsd(spent.dayUsd);
+  spent.monthUsd = roundUsd(spent.monthUsd);
+  return spent;
+}
+
+function roundUsd(value: number): number {
+  return Math.round(value * 1e12) / 1e12;
 }
 
 /**
@@ -247,6 +325,7 @@ export function configSyncView(
   } catch {
     state = null;
   }
+  const deviceName = state?.deviceName ?? hostname();
 
   let bundle: ReturnType<typeof newestBundle> = null;
   let status: ConfigSyncStatus = folder === "" ? "no_folder" : "no_bundle";
@@ -267,19 +346,41 @@ export function configSyncView(
     }
   }
 
+  const conflict =
+    status === "conflict" && bundle !== null
+      ? conflictSides(paths, bundle.directory, bundle.manifest.deviceName, bundle.manifest.exportedAt, deviceName)
+      : null;
+
   return {
     area: "config.sync",
-    deviceName: state?.deviceName ?? hostname(),
+    deviceName,
     folder,
     autoExport: settings.autoExport,
     lastSync: bundle?.manifest.exportedAt ?? null,
     status,
     statusText: syncStatusText(status),
+    conflict,
     error,
     actions: [
       { label: "Exportar agora", command: `/sync export${folderCommand(folder)}` },
-      { label: "Importar agora", command: `/sync import${folderCommand(folder)}` },
+      { label: "Trazer do outro computador", command: `/sync import${folderCommand(folder)}` },
     ],
+  };
+}
+
+/** S-201 — both sides of a conflict: computer, date and sessions (attempts). */
+function conflictSides(
+  paths: Pick<ProfilePaths, "learnerDb">,
+  bundleDirectory: string,
+  remoteDevice: string,
+  remoteExportedAt: string,
+  localDevice: string,
+): ConfigSyncConflict {
+  const local = summarizeLearnerDatabase(paths.learnerDb);
+  const remote = summarizeLearnerDatabase(join(bundleDirectory, "learner.db"));
+  return {
+    local: { deviceName: localDevice, at: local.lastActivity, sessions: local.attempts },
+    remote: { deviceName: remoteDevice, at: remoteExportedAt, sessions: remote.attempts },
   };
 }
 
