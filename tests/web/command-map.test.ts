@@ -12,7 +12,7 @@
  * `data-command="<command> <sub>"` in that area.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +41,7 @@ interface FakePi {
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EXTENSION_URL = pathToFileURL(join(ROOT, "extensions", "learning-os", "index.ts")).href;
 const STORES_URL = pathToFileURL(join(ROOT, "extensions", "learning-os", "stores.ts")).href;
+const COMMANDS_DIR = join(ROOT, "extensions", "learning-os", "commands");
 const PAGE_HREF = "http://127.0.0.1:9/?t=map-token";
 
 /**
@@ -135,6 +136,56 @@ export function usageSubcommands(name: string, definition: CommandDefinition): s
     found.add(token);
   }
   return [...found].sort();
+}
+
+/**
+ * Accepted verbs that no usage string names. They are the handler's own
+ * verbs; the test checks them like the advertised ones, so a map entry that
+ * names a subcommand no command accepts still fails (S-201 review).
+ */
+const UNDOCUMENTED_SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
+  library: ["language", "remove"],
+  sources: ["list"],
+  budget: ["reset"],
+};
+
+let commandSources: string[] | null = null;
+
+function commandModuleSources(): string[] {
+  if (commandSources !== null) return commandSources;
+  const found: string[] = [];
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory)) {
+      const path = join(directory, entry);
+      if (statSync(path).isDirectory()) visit(path);
+      else if (path.endsWith(".ts")) found.push(readFileSync(path, "utf8"));
+    }
+  };
+  visit(COMMANDS_DIR);
+  commandSources = found;
+  return found;
+}
+
+/** Every `/command <sub>` a command module prints or registers. */
+function moduleSubcommands(name: string): string[] {
+  const found = new Set<string>();
+  const pattern = new RegExp(`/${escapeRegExp(name)}(?![A-Za-z0-9-])\\s+([^\\s,;|]+)`, "gu");
+  for (const source of commandModuleSources()) {
+    for (const match of source.matchAll(pattern)) {
+      const token = (match[1] ?? "").replace(/[.,;:|)\]]+$/gu, "");
+      if (!/^[a-z][a-z0-9-]*$/u.test(token)) continue;
+      if (USAGE_STOPWORDS.has(token)) continue;
+      found.add(token);
+    }
+  }
+  return [...found];
+}
+
+function acceptedSubcommands(name: string, definition: CommandDefinition): Set<string> {
+  const accepted = new Set(usageSubcommands(name, definition));
+  for (const sub of moduleSubcommands(name)) accepted.add(sub);
+  for (const sub of UNDOCUMENTED_SUBCOMMANDS[name] ?? []) accepted.add(sub);
+  return accepted;
 }
 
 function fakePi(): FakePi {
@@ -697,6 +748,22 @@ describe("S-197 — the command map", () => {
     for (const entry of COMMAND_MAP.filter((candidate) => candidate.status === "planned")) {
       assert.match(String(entry.reason ?? ""), /^S-\d{3}$/u, `/${commandKey(entry)} names no spec`);
     }
+  });
+
+  it("every map entry names a registered command and subcommand", () => {
+    const phantom: string[] = [];
+    for (const entry of COMMAND_MAP) {
+      const definition = registered.get(entry.command);
+      if (definition === undefined) {
+        phantom.push(`/${commandKey(entry)} (no such command)`);
+        continue;
+      }
+      if (entry.sub === "") continue;
+      if (!acceptedSubcommands(entry.command, definition).has(entry.sub)) {
+        phantom.push(`/${commandKey(entry)}`);
+      }
+    }
+    assert.deepEqual(phantom, [], `map entries without a real command: ${phantom.join(", ")}`);
   });
 
   it("every web entry has a control with data-command in its area", () => {

@@ -65,7 +65,6 @@ const CONFIG_SUBCOMMANDS = [
   "export",
   "import",
   "status",
-  "conflict",
   "ics",
   "auto",
 ];
@@ -747,6 +746,13 @@ function commandOf(handlers) {
   return typeof handlers.onCommand === "function" ? handlers.onCommand : () => {};
 }
 
+/** S-201 — the folder token of a `/sync` command; one token even with spaces. */
+function folderArgument(folder) {
+  const value = typeof folder === "string" ? folder.trim() : "";
+  if (value === "") return "";
+  return /\s/u.test(value) ? ` "${value.replaceAll('"', '\\"')}"` : ` ${value}`;
+}
+
 /**
  * The "Rotina" week grid: minutes per day and the future exceptions. Editing a
  * day sends `/routine set <dia> <início>-<fim>` (or `/routine clear <dia>` for
@@ -1118,7 +1124,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     toolbar.append(button);
   }
 
-  /** S-201 — the conflict dialog: both sides, then `/sync conflict local|remote`. */
+  /** S-201 — the conflict dialog: both sides, then `/sync import --keep local|remote`. */
   let conflictDialog = null;
   const closeConflict = () => {
     if (conflictDialog !== null && typeof conflictDialog.remove === "function") conflictDialog.remove();
@@ -1129,6 +1135,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     onCommand(command);
     return command;
   };
+  const conflictCommand = (keep) => `/sync import${folderArgument(folder)} --keep ${keep}`;
   const conflict = view.conflict !== null && typeof view.conflict === "object" ? view.conflict : null;
   const openConflict = () => {
     if (conflict === null) {
@@ -1163,18 +1170,18 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
         label: "Manter este computador",
         kind: "primary",
         className: "sync-conflict-keep-local",
-        onClick: () => chooseConflict("/sync conflict local"),
+        onClick: () => chooseConflict(conflictCommand("local")),
       }),
-      "sync conflict",
+      "sync import",
     );
     const keepRemote = markCommand(
       ui.button(documentRef, {
         label: "Trazer o outro computador",
         kind: "primary",
         className: "sync-conflict-keep-remote",
-        onClick: () => chooseConflict("/sync conflict remote"),
+        onClick: () => chooseConflict(conflictCommand("remote")),
       }),
-      "sync conflict",
+      "sync import",
     );
     const cancel = ui.button(documentRef, {
       label: "Cancelar",
@@ -1187,14 +1194,6 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     return card;
   };
 
-  const helpButton = markCommand(
-    ui.button(documentRef, {
-      label: "Dois computadores",
-      className: "sync-help",
-      onClick: () => onCommand("/sync"),
-    }),
-    "sync",
-  );
   const statusButton = markCommand(
     ui.button(documentRef, {
       label: "Ver estado do sync",
@@ -1209,10 +1208,10 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
       className: "sync-conflict-open",
       onClick: () => openConflict(),
     }),
-    "sync conflict",
+    "sync import",
   );
   conflictButton.disabled = view.status !== "conflict";
-  toolbar.append(helpButton, statusButton, conflictButton);
+  toolbar.append(statusButton, conflictButton);
   container.append(toolbar, note);
 
   if (typeof view.error === "string" && view.error.length > 0) {
@@ -1493,6 +1492,7 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
   container.append(autoRow);
 
   const toolbar = domElement(documentRef, "div", "reminder-toolbar");
+  let downloading = false;
   const download = assetUrl.length === 0 ? null : domElement(documentRef, "a", "reminder-download", "");
   if (download !== null) {
     download.href = assetUrl;
@@ -1504,20 +1504,10 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
       label: "Baixar calendário (.ics)",
       className: "reminder-generate",
       onClick: () => {
-        const command = onCommand("/remind ics");
-        if (download !== null) downloadClick(download);
-        return command;
+        void downloadIcs();
       },
     }),
     "remind ics",
-  );
-  const help = markCommand(
-    ui.button(documentRef, {
-      label: "Lembretes",
-      className: "reminder-help",
-      onClick: () => onCommand("/remind"),
-    }),
-    "remind",
   );
   const statusButton = markCommand(
     ui.button(documentRef, {
@@ -1530,9 +1520,35 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
   const browserButton = ui.button(documentRef, { label: "", className: "reminder-browser" });
   const status = domElement(documentRef, "p", "area-note reminder-status", statusText);
   const permission = domElement(documentRef, "p", "area-note reminder-permission", "");
-  toolbar.append(generate, help, statusButton, browserButton);
+  toolbar.append(generate, statusButton, browserButton);
   container.append(toolbar, status, permission);
   if (download !== null) container.append(download);
+
+  /**
+   * S-201 — `/remind ics` writes the file before the result notice; the hidden
+   * link must not be clicked in the same tick. Poll the asset route until its
+   * `Last-Modified` is newer than the click, for at most ten seconds.
+   */
+  const downloadIcs = async () => {
+    if (downloading) return null;
+    downloading = true;
+    generate.disabled = true;
+    const clickedAt = Date.now();
+    onCommand("/remind ics");
+    if (download === null) {
+      downloading = false;
+      generate.disabled = false;
+      return "/remind ics";
+    }
+    try {
+      const fresh = await waitForFreshAsset(viewRef, assetUrl, clickedAt);
+      if (fresh) downloadClick(download);
+    } finally {
+      downloading = false;
+      generate.disabled = false;
+    }
+    return "/remind ics";
+  };
 
   const phone = domElement(documentRef, "div", "reminder-phone-help");
   phone.append(
@@ -1593,7 +1609,65 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     permission.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
   }
 
-  return { auto: autoBox, generate, browser: browserButton, status, permission, enable, disable };
+  return {
+    auto: autoBox,
+    generate,
+    download: downloadIcs,
+    browser: browserButton,
+    status,
+    permission,
+    enable,
+    disable,
+  };
+}
+
+/** S-201 — how often the .ics asset route is polled while `/remind ics` runs. */
+export const ICS_DOWNLOAD_POLL_MS = 250;
+const ICS_DOWNLOAD_TIMEOUT_MS = 10_000;
+
+function sleepFor(viewRef, ms) {
+  if (viewRef !== null && viewRef !== undefined && typeof viewRef.setTimeout === "function") {
+    return new Promise((resolve) => viewRef.setTimeout(resolve, ms));
+  }
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function modifiedTime(response) {
+  const headers = response !== null && typeof response === "object" ? response.headers : null;
+  const value =
+    headers !== null && headers !== undefined && typeof headers.get === "function"
+      ? headers.get("Last-Modified")
+      : null;
+  const time = Date.parse(String(value ?? ""));
+  return Number.isFinite(time) ? time : null;
+}
+
+async function assetModified(viewRef, url) {
+  if (viewRef === null || viewRef === undefined || typeof viewRef.fetch !== "function") return null;
+  try {
+    const response = await viewRef.fetch(url, { cache: "no-store" });
+    if (response === null || typeof response !== "object" || response.ok !== true) return null;
+    return modifiedTime(response);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * S-201 — true once the asset route reports a file written after `clickedAt`.
+ * `Last-Modified` has one-second precision, so a write in the click's own
+ * second counts as fresh. A missing header or a failed request keeps polling;
+ * the wait is bounded.
+ */
+async function waitForFreshAsset(viewRef, url, clickedAt, timeoutMs = ICS_DOWNLOAD_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  const freshSince = Math.floor(clickedAt / 1000) * 1000;
+  for (;;) {
+    const modified = await assetModified(viewRef, url);
+    if (modified !== null && modified >= freshSince) return true;
+    if (Date.now() >= deadline) return false;
+    await sleepFor(viewRef, ICS_DOWNLOAD_POLL_MS);
+  }
 }
 
 /** S-201 — a browser click on the hidden asset link starts the .ics download. */

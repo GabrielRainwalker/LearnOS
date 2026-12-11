@@ -10,13 +10,14 @@ import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 
 import { COMMAND_MAP, type CommandMapEntry, commandKey } from "../../web/command-map.ts";
-import { createDom, type DomShim, installDom, type ShimElement } from "./dom-shim.ts";
+import { createDom, type DomShim, installDom, type ShimElement, type ShimResponse } from "./dom-shim.ts";
 
 interface ReviewsModule {
   renderReviews(view: unknown, body: ShimElement, onCommand: (command: string) => void): void;
 }
 
 interface ConfigModule {
+  readonly ICS_DOWNLOAD_POLL_MS: number;
   renderBackupsSection(
     view: unknown,
     container: ShimElement,
@@ -189,20 +190,58 @@ describe("S-201 — Revisões and Configurações without commands", () => {
 
     click(buttonByText(body, "Ver estado dos lembretes"));
     assert.ok(run.sent.includes("/remind status"), "the status button asks for /remind status");
+    assert.equal(buttonByTextOrNull(body, "Lembretes"), null, "the section title is not a bare-command button");
 
     const text = textOf(body);
     assert.match(text, /reescrita automática: desligada/u, "the status line shows the /remind status text");
     assert.match(text, /Android/u, "the help explains the phone import on Android");
     assert.match(text, /iPhone/u, "the help explains the phone import on iPhone");
 
-    for (const [command, sub] of [
-      ["remind", ""],
-      ["remind", "ics"],
-      ["remind", "auto"],
-      ["remind", "status"],
-    ] as const) {
-      assert.equal(mapEntry(command, sub).status, "web");
-      assert.equal(mapEntry(command, sub).area, "revisoes");
+    for (const sub of ["ics", "auto", "status"]) {
+      assert.equal(mapEntry("remind", sub).status, "web");
+      assert.equal(mapEntry("remind", sub).area, "revisoes");
+    }
+    assert.equal(mapEntry("remind", "").status, "terminalOnly", "a bare /remind only duplicates the status button");
+  });
+
+  it("the ics is downloaded only after the command finishes", async () => {
+    const previousFetch = dom.window.fetch;
+    let requests = 0;
+    const beforeClick = new Date(Date.now() - 60_000).toUTCString();
+    const afterClick = new Date(Date.now() + 60_000).toUTCString();
+    dom.window.fetch = async () => {
+      requests += 1;
+      return {
+        ok: true,
+        status: 200,
+        headers: {
+          get: (name: string) =>
+            String(name).toLowerCase() === "last-modified" ? (requests === 1 ? beforeClick : afterClick) : null,
+        },
+        json: async () => ({}),
+        text: async () => "",
+      } as unknown as ShimResponse;
+    };
+    try {
+      const body = dom.document.createElement("div");
+      const run = recorder();
+      revisoes.renderReviews(REVIEWS, body, run.onCommand);
+      const download = byClass(body, "reminder-download")[0];
+      assert.ok(download !== undefined);
+      let downloaded = 0;
+      download.addEventListener("click", () => {
+        downloaded += 1;
+      });
+
+      click(buttonByText(body, "Baixar calendário (.ics)"));
+      assert.ok(run.sent.includes("/remind ics"), "the command is sent first");
+      assert.equal(downloaded, 0, "the link is not clicked in the same tick as the command");
+
+      await new Promise((resolve) => setTimeout(resolve, config.ICS_DOWNLOAD_POLL_MS * 3));
+      assert.ok(requests >= 2, "the asset route is polled until the file is newer");
+      assert.equal(downloaded, 1, "the download starts once the file is fresh");
+    } finally {
+      dom.window.fetch = previousFetch;
     }
   });
 
@@ -244,19 +283,17 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     assert.deepEqual(run.sent, ["/sync export", "/sync import"]);
 
     click(buttonByText(body, "Ver estado do sync"));
-    click(buttonByText(body, "Dois computadores"));
     assert.ok(run.sent.includes("/sync status"));
-    assert.ok(run.sent.includes("/sync"));
+    assert.equal(buttonByTextOrNull(body, "Dois computadores"), null, "the section title is not a bare-command button");
 
-    for (const [command, sub] of [
-      ["sync", ""],
-      ["sync", "export"],
-      ["sync", "import"],
-      ["sync", "status"],
-      ["sync", "conflict"],
-    ] as const) {
-      assert.equal(mapEntry(command, sub).status, "web");
+    for (const sub of ["export", "import", "status"]) {
+      assert.equal(mapEntry("sync", sub).status, "web");
     }
+    assert.equal(mapEntry("sync", "").status, "terminalOnly", "a bare /sync only prints the usage text");
+    assert.equal(
+      COMMAND_MAP.some((entry) => entry.command === "sync" && entry.sub === "conflict"),
+      false,
+    );
     assert.ok(
       allNodes(body).some((node) => node.getAttribute("data-command") === commandKey(mapEntry("sync", "import"))),
     );
@@ -278,14 +315,42 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     assert.match(text, /2026-12-11T08:00:00\.000Z/u, "the remote date is shown");
 
     click(buttonByText(body, "Manter este computador"));
-    assert.deepEqual(run.sent, ["/sync conflict local"]);
+    assert.deepEqual(run.sent, ["/sync import --keep local"]);
 
     const second = dom.document.createElement("div");
     const runRemote = recorder();
     config.renderSyncSection(SYNC_CONFLICT, second, dom.document, { onCommand: runRemote.onCommand });
     click(buttonByText(second, "Resolver o conflito"));
     click(buttonByText(second, "Trazer o outro computador"));
-    assert.deepEqual(runRemote.sent, ["/sync conflict remote"]);
+    assert.deepEqual(runRemote.sent, ["/sync import --keep remote"]);
+  });
+
+  it("the conflict buttons send sync import --keep local|remote", () => {
+    const body = dom.document.createElement("div");
+    const run = recorder();
+    config.renderSyncSection(SYNC_CONFLICT, body, dom.document, { onCommand: run.onCommand });
+    click(buttonByText(body, "Resolver o conflito"));
+
+    const keepLocal = buttonByTextOrNull(body, "Manter este computador");
+    const keepRemote = buttonByTextOrNull(body, "Trazer o outro computador");
+    assert.ok(keepLocal !== null);
+    assert.ok(keepRemote !== null);
+    assert.equal(keepLocal!.getAttribute("data-command"), "sync import");
+    assert.equal(keepRemote!.getAttribute("data-command"), "sync import");
+
+    click(keepLocal!);
+    click(buttonByText(body, "Resolver o conflito"));
+    click(buttonByText(body, "Trazer o outro computador"));
+    assert.deepEqual(run.sent, ["/sync import --keep local", "/sync import --keep remote"]);
+
+    const withFolder = dom.document.createElement("div");
+    const runFolder = recorder();
+    config.renderSyncSection({ ...SYNC_CONFLICT, folder: "/dados sync" }, withFolder, dom.document, {
+      onCommand: runFolder.onCommand,
+    });
+    click(buttonByText(withFolder, "Resolver o conflito"));
+    click(buttonByText(withFolder, "Manter este computador"));
+    assert.deepEqual(runFolder.sent, ['/sync import "/dados sync" --keep local'], "the saved folder is passed");
   });
 
   it("budget limits are set from fields", () => {

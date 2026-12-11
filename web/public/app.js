@@ -100,12 +100,11 @@ export const PALETTE_COMMANDS = [
   { command: "routine", sub: "clear", label: "Limpar o horário do dia", area: "config", status: "planned" },
   { command: "routine", sub: "exception", label: "Adicionar exceção", area: "config", status: "web" },
   { command: "hoje", sub: "", label: "Plano de hoje", area: "inicio", status: "web" },
-  { command: "sync", sub: "", label: "Dois computadores", area: "config", status: "web" },
+  { command: "sync", sub: "", label: "Dois computadores", area: "config", status: "terminalOnly" },
   { command: "sync", sub: "export", label: "Exportar agora", area: "config", status: "web" },
   { command: "sync", sub: "import", label: "Trazer do outro computador", area: "config", status: "web" },
   { command: "sync", sub: "status", label: "Estado do sync", area: "config", status: "web" },
-  { command: "sync", sub: "conflict", label: "Resolver o conflito", area: "config", status: "web" },
-  { command: "remind", sub: "", label: "Lembretes", area: "revisoes", status: "web" },
+  { command: "remind", sub: "", label: "Lembretes", area: "revisoes", status: "terminalOnly" },
   { command: "remind", sub: "ics", label: "Baixar o calendário (.ics)", area: "revisoes", status: "web" },
   { command: "remind", sub: "auto", label: "Atualizar sozinho a cada sessão", area: "revisoes", status: "web" },
   { command: "remind", sub: "status", label: "Estado dos lembretes", area: "revisoes", status: "web" },
@@ -186,8 +185,6 @@ export const PALETTE_COMMANDS = [
   { command: "exam", sub: "confirm", label: "Confirmar o diagnóstico", area: "estudar", status: "web" },
   { command: "exam", sub: "contest", label: "Contestar o diagnóstico", area: "estudar", status: "web" },
   { command: "exam", sub: "next", label: "Próxima questão", area: "estudar", status: "web" },
-  { command: "exam", sub: "remediate", label: "Reteste de remediação", area: "concursos", status: "planned" },
-  { command: "exam", sub: "retest", label: "Reteste", area: "concursos", status: "planned" },
 ];
 
 /** S-197 — how long the picked control stays outlined. */
