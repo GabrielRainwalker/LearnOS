@@ -184,7 +184,7 @@ export type {
   ProvasSimuladoView,
   QuestionFigureLine,
 } from "./concursos.ts";
-export { isConcursosView, isProvasView, PROVAS_VIEWS } from "./concursos.ts";
+export { isConcursosView, isProvasView, PROVAS_VIEWS, resolveShippedProfilePath } from "./concursos.ts";
 export type {
   ConfigBackupsView,
   ConfigBudgetView,
@@ -782,14 +782,15 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
         );
       case "provas.perfis":
-        return provasPerfisView(databases.evidence);
+        return provasPerfisView(databases.evidence, { paths, learner: databases.learner });
       case "provas.bancos":
-        return provasBancosView(databases.evidence);
+        return provasBancosView(databases.evidence, { paths, learner: databases.learner });
       case "provas.banco":
         return provasBancoView(
           databases.evidence,
           options.id,
           simulationState(databases.learner, databases.evidence, harness.sessionId).active,
+          { paths, learner: databases.learner },
         );
       case "provas.simulados":
         return provasSimuladosView(databases.learner, databases.evidence);
