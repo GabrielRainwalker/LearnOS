@@ -7,13 +7,15 @@
  * exactly like every view: the caller owns the read-only databases and this
  * module opens no handle. The model is never called.
  */
+import { readFileSync } from "node:fs";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { ExamProfile, ExamResultSummary } from "../../src/core/exam.ts";
 import { blockingGaps, type Gap } from "../../src/core/gaps.ts";
 import type { ConceptRelationKind, MapMark } from "../../src/core/map.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
-import type { SlotKind, Target } from "../../src/core/types.ts";
+import type { Course, SlotKind, Target } from "../../src/core/types.ts";
+import { type CoverageReport, coverage } from "../../src/ingestion/coverage.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -77,6 +79,33 @@ export interface ProgressoRelation {
   locator?: unknown;
   sourceId?: string;
   status: "proposed" | "approved";
+}
+
+/** One coverage report as the section shows it: ids only, never source text. */
+export interface ProgressoCoverageReport {
+  targetsWithoutSources: string[];
+  missingSources: { targetId: string; sourceId: string }[];
+  uncoveredSkills: string[];
+  unusedSources: string[];
+}
+
+/** Overall coverage plus one report per course, so the selector needs no call. */
+export interface ProgressoCoverageLine {
+  courseId: string | null;
+  label: string;
+  report: ProgressoCoverageReport;
+}
+
+export interface ProgressoCoverage {
+  courses: { courseId: string; title: string; discipline: string }[];
+  lines: ProgressoCoverageLine[];
+}
+
+/** One rubric the learner can apply to the last written answer. */
+export interface ProgressoRubricLine {
+  rubricId: string;
+  official: boolean;
+  criteria: string[];
 }
 
 /** The S-120 summary, unchanged, for the Provas tab. */
@@ -207,6 +236,127 @@ export function progressoRelations(evidence: DatabaseSync | null): ProgressoRela
       status: String(row["status"]) as "proposed" | "approved",
     };
   });
+}
+
+/**
+ * S-200 — the coverage the `/coverage` command prints, computed here for the
+ * Progresso section. Overall first, then one line per course; the course
+ * selector picks a precomputed report, so opening the tab never calls Pi. Only
+ * ids are returned, exactly like the command.
+ */
+export function progressoCoverage(
+  evidence: DatabaseSync | null,
+  catalog: { targets: readonly Target[]; courses: readonly Course[] },
+): ProgressoCoverage {
+  const courses = catalog.courses.map((course) => ({
+    courseId: course.courseId,
+    title: course.title,
+    discipline: course.discipline,
+  }));
+  if (evidence === null) return { courses, lines: [] };
+
+  const sourceRows = evidence
+    .prepare(
+      `SELECT sources.source_id AS source_id, COUNT(blocks.block_id) AS blocks
+         FROM sources
+         LEFT JOIN evidence AS blocks ON blocks.source_id = sources.source_id
+        GROUP BY sources.source_id
+        ORDER BY sources.source_id`,
+    )
+    .all() as Row[];
+  const sources = sourceRows.map((row) => ({ sourceId: String(row["source_id"]), blocks: Number(row["blocks"]) }));
+  const byId = new Map(catalog.targets.map((target) => [target.targetId, target]));
+
+  const lines: ProgressoCoverageLine[] = [
+    { courseId: null, label: "todo o catálogo", report: copyCoverage(coverage({ targets: catalog.targets }, sources)) },
+  ];
+  for (const course of catalog.courses) {
+    const targets = course.targets
+      .map((targetId) => byId.get(targetId))
+      .filter((target): target is Target => target !== undefined);
+    lines.push({
+      courseId: course.courseId,
+      label: `percurso '${course.courseId}'`,
+      report: copyCoverage(coverage({ targets }, sources)),
+    });
+  }
+
+  return { courses, lines };
+}
+
+function copyCoverage(report: CoverageReport): ProgressoCoverageReport {
+  return {
+    targetsWithoutSources: [...report.targetsWithoutSources],
+    missingSources: report.missingSources.map((pair) => ({ targetId: pair.targetId, sourceId: pair.sourceId })),
+    uncoveredSkills: [...report.uncoveredSkills],
+    unusedSources: [...report.unusedSources],
+  };
+}
+
+/**
+ * S-200 — the rubrics `/rubric <id>` accepts: the ones a bank imported into the
+ * evidence store. The shipped writing rubric is always available, so the
+ * section never starts empty.
+ */
+export function progressoRubricas(evidence: DatabaseSync | null): ProgressoRubricLine[] {
+  const lines: ProgressoRubricLine[] = [shippedWritingRubric()];
+  if (evidence === null || !hasTable(evidence, "rubrics")) return lines;
+
+  const rows = evidence
+    .prepare("SELECT rubric_id, official, payload_json FROM rubrics ORDER BY rubric_id")
+    .all() as Row[];
+  for (const row of rows) {
+    const rubricId = String(row["rubric_id"]);
+    if (lines.some((line) => line.rubricId === rubricId)) continue;
+    lines.push({
+      rubricId,
+      official: Number(row["official"]) === 1,
+      criteria: rubricCriteria(row["payload_json"] ?? null),
+    });
+  }
+  return lines;
+}
+
+/** The rubric the English pack always ships, so the section never starts empty. */
+function shippedWritingRubric(): ProgressoRubricLine {
+  const fallback: ProgressoRubricLine = {
+    rubricId: "writing-basic",
+    official: false,
+    criteria: ["Tarefa", "Organização", "Língua"],
+  };
+  try {
+    const payload = readFileSync(
+      new URL("../../src/packs/language-en/rubrics/writing-basic.json", import.meta.url),
+      "utf8",
+    );
+    const parsed = JSON.parse(payload) as { rubricId?: unknown; official?: unknown; criteria?: unknown };
+    if (typeof parsed.rubricId !== "string" || !Array.isArray(parsed.criteria)) return fallback;
+    return {
+      rubricId: parsed.rubricId,
+      official: parsed.official === true,
+      criteria: parsed.criteria.flatMap((criterion) => {
+        if (criterion === null || typeof criterion !== "object") return [];
+        const title = (criterion as { title?: unknown }).title;
+        return typeof title === "string" && title.trim().length > 0 ? [title] : [];
+      }),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function rubricCriteria(payload: SQLOutputValue): string[] {
+  try {
+    const parsed = JSON.parse(String(payload)) as { criteria?: unknown };
+    if (!Array.isArray(parsed.criteria)) return [];
+    return parsed.criteria.flatMap((criterion) => {
+      if (criterion === null || typeof criterion !== "object") return [];
+      const title = (criterion as { title?: unknown }).title;
+      return typeof title === "string" && title.trim().length > 0 ? [title] : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
 function hasTable(db: DatabaseSync, name: string): boolean {

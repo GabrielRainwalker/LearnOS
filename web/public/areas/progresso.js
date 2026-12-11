@@ -20,6 +20,11 @@ const TABS = [
   { id: "concursos", label: "Concursos", hash: "#/progresso/concursos" },
   { id: "provas", label: "Provas", hash: "#/progresso/provas" },
   { id: "mapa", label: "Mapa", hash: "#/progresso/mapa" },
+  { id: "geral", label: "Visão geral", hash: "#/progresso/geral" },
+  { id: "uso", label: "Uso e custo", hash: "#/progresso/uso" },
+  { id: "cobertura", label: "Cobertura", hash: "#/progresso/cobertura" },
+  { id: "portfolio", label: "Portfólio", hash: "#/progresso/portfolio" },
+  { id: "rubricas", label: "Rubricas", hash: "#/progresso/rubricas" },
 ];
 
 const MARK_GLYPH = { met: "✓", open: "·", gap: "⚠" };
@@ -88,6 +93,186 @@ function line(head, detail) {
 
 function emptyNote(text) {
   return element("p", "area-note", text);
+}
+
+/** S-200 — a button that sends the same command the "/" would. */
+function commandButton(label, command, onCommand) {
+  const node = ui.button(document, {
+    label,
+    className: "area-action",
+    onClick: () => {
+      if (typeof onCommand === "function") onCommand(command);
+    },
+  });
+  node.setAttribute("data-command", command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? command);
+  return node;
+}
+
+function money(totals) {
+  return `US$ ${Number(totals?.costUsd ?? 0).toFixed(2)} · ${Number(totals?.requests ?? 0)} requisição(ões)`;
+}
+
+/* ------------------------------------------- S-200 Visão geral / uso / etc -- */
+
+function renderGeral(view, container, onCommand) {
+  const section = element("section", "progress-command geral");
+  section.append(element("h3", undefined, "Visão geral"));
+  section.append(
+    commandButton("Ver o progresso", "/progress", onCommand),
+    element("p", "area-note", "a mesma leitura de /progress: recorrências, lacunas e o resumo dos simulados."),
+  );
+
+  const recurrences = Array.isArray(view?.recurrences) ? view.recurrences : [];
+  const gaps = Array.isArray(view?.gaps) ? view.gaps : [];
+  section.append(
+    appendList(
+      "Recorrências",
+      recurrences.map(
+        (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · ${entry.sessions} sessões`,
+      ),
+    ),
+  );
+  section.append(
+    appendList(
+      "Lacunas",
+      gaps.map(
+        (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · aberta em ${entry.openedAt}`,
+      ),
+    ),
+  );
+  container.append(section);
+}
+
+function renderUso(view, container, onCommand) {
+  const section = element("section", "progress-command uso");
+  section.append(element("h3", undefined, "Uso e custo"));
+  section.append(commandButton("Atualizar o uso", "/usage", onCommand));
+  const usage = view?.usage ?? {};
+  const list = element("ul", "progress-usage");
+  for (const [label, totals] of [
+    ["sessão", usage.session],
+    ["hoje", usage.day],
+    ["mês", usage.month],
+  ]) {
+    list.append(line(label, money(totals)));
+  }
+  section.append(list);
+  section.append(element("p", "area-note", `fuso: ${usage.timeZone ?? "—"} · mesmos números de /usage.`));
+  container.append(section);
+}
+
+function renderCobertura(view, container, onCommand) {
+  const section = element("section", "progress-command cobertura");
+  section.append(element("h3", undefined, "Cobertura"));
+  const coverage = view?.coverage ?? {};
+  const courses = Array.isArray(coverage.courses) ? coverage.courses : [];
+  const lines = Array.isArray(coverage.lines) ? coverage.lines : [];
+  const select = ui.select(document, {
+    className: "select progress-coverage-course",
+    ariaLabel: "Percurso da cobertura",
+  });
+  const all = element("option", undefined, "todo o catálogo");
+  all.value = "";
+  all.selected = true;
+  select.append(all);
+  for (const course of courses) {
+    const option = element("option", undefined, `${course.title} (${course.discipline})`);
+    option.value = course.courseId;
+    select.append(option);
+  }
+  section.append(ui.field(document, { label: "Percurso", control: select }));
+
+  const reportBox = element("div", "progress-coverage-report");
+  const paint = () => {
+    reportBox.replaceChildren();
+    const wanted = typeof select.value === "string" ? select.value : "";
+    const chosen = lines.find((entry) => (entry.courseId ?? "") === wanted) ?? lines[0];
+    if (chosen === undefined) {
+      reportBox.append(emptyNote("sem dados de cobertura."));
+      return;
+    }
+    reportBox.append(element("p", "area-note", `cobertura — ${chosen.label}`));
+    const report = chosen.report ?? {};
+    const pairs = (report.missingSources ?? []).map((pair) => `${pair.targetId} → ${pair.sourceId}`);
+    const list = element("ul", "progress-coverage-lines");
+    list.append(line("Alvos sem fontes", joinList(report.targetsWithoutSources)));
+    list.append(line("Fontes não importadas", joinList(pairs)));
+    list.append(line("Habilidades sem cobertura", joinList(report.uncoveredSkills)));
+    list.append(line("Fontes importadas sem uso", joinList(report.unusedSources)));
+    reportBox.append(list);
+  };
+  select.addEventListener("change", paint);
+  paint();
+
+  section.append(
+    commandButton("Ver a cobertura", "/coverage", (command) => {
+      if (typeof onCommand !== "function") return;
+      const wanted = typeof select.value === "string" ? select.value : "";
+      onCommand(wanted === "" ? command : `/coverage --course ${wanted}`);
+    }),
+  );
+  section.append(reportBox);
+  container.append(section);
+}
+
+function joinList(values) {
+  const list = Array.isArray(values) ? values.filter((value) => value !== undefined && value !== null) : [];
+  return list.length > 0 ? list.join(", ") : "nenhum";
+}
+
+function renderPortfolio(view, container, onCommand) {
+  const section = element("section", "progress-command portfolio");
+  section.append(element("h3", undefined, "Portfólio"));
+  section.append(commandButton("Ver o portfólio", "/portfolio", onCommand));
+  const portfolio = view?.portfolio ?? {};
+  const counts = Array.isArray(portfolio.counts) ? portfolio.counts : [];
+  const closed = Array.isArray(portfolio.closed) ? portfolio.closed : [];
+  const list = element("ul", "progress-portfolio-lines");
+  for (const count of counts) list.append(line(count.label, String(count.value)));
+  for (const investigation of closed) {
+    list.append(line(investigation.investigationId, investigation.outcome ?? "sem avaliação"));
+  }
+  section.append(list.children.length > 0 ? list : emptyNote("nada registrado."));
+  container.append(section);
+}
+
+function renderRubricas(view, container, onCommand) {
+  const section = element("section", "progress-command rubricas");
+  section.append(element("h3", undefined, "Rubricas"));
+  const rubrics = Array.isArray(view?.rubrics) ? view.rubrics : [];
+  if (rubrics.length === 0) {
+    section.append(emptyNote("nenhuma rubrica disponível."));
+  }
+  const list = element("ul", "progress-rubric-lines");
+  for (const rubric of rubrics) {
+    const row = element("li", "progress-rubric");
+    row.append(element("span", "progress-rubric-title", rubric.rubricId));
+    row.append(
+      element("span", "sep", " "),
+      element(
+        "span",
+        "area-note",
+        `${rubric.official ? "oficial" : "formativa"} · ${(rubric.criteria ?? []).join(", ")}`,
+      ),
+    );
+    row.append(commandButton("Avaliar a última resposta", `/rubric ${rubric.rubricId}`, onCommand));
+    list.append(row);
+  }
+  section.append(list);
+
+  const manual = ui.input(document, { className: "input progress-rubric-id", ariaLabel: "Rubrica" });
+  section.append(ui.field(document, { label: "Rubrica", control: manual }));
+  section.append(
+    commandButton("Avaliar", "/rubric", (command) => {
+      if (typeof onCommand !== "function") return;
+      const value = typeof manual.value === "string" ? manual.value.trim() : "";
+      onCommand(value === "" ? command : `/rubric ${value}`);
+    }),
+  );
+  section.append(
+    element("p", "area-note", "a avaliação é formativa e nunca preenche slot; o resultado aparece nesta seção."),
+  );
+  container.append(section);
 }
 
 /* ---------------------------------------------------------------- Estudo -- */
@@ -517,6 +702,24 @@ export function renderProgress(view, body, onCommand, deps = {}) {
   else if (tab === "provas") renderProvas(view?.provas ?? {}, container);
   else if (tab === "mapa") renderMapa(view ?? {}, container, deps, onCommand);
   body.append(container);
+
+  // S-200 — each command section stays in the DOM so its control is always
+  // reachable (the palette can open the area); only the active tab is shown.
+  const commandSections = element("div", "progress-command-sections");
+  const commands = [
+    ["geral", (wrapper) => renderGeral(view ?? {}, wrapper, onCommand)],
+    ["uso", (wrapper) => renderUso(view ?? {}, wrapper, onCommand)],
+    ["cobertura", (wrapper) => renderCobertura(view ?? {}, wrapper, onCommand)],
+    ["portfolio", (wrapper) => renderPortfolio(view ?? {}, wrapper, onCommand)],
+    ["rubricas", (wrapper) => renderRubricas(view ?? {}, wrapper, onCommand)],
+  ];
+  for (const [id, render] of commands) {
+    const wrapper = element("div", `progress-command-section ${id}`);
+    wrapper.hidden = tab !== id;
+    render(wrapper);
+    commandSections.append(wrapper);
+  }
+  body.append(commandSections);
 
   // The S-112 registries stay available at the bottom of the area.
   const recurrences = (view?.recurrences ?? []).map(

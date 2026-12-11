@@ -213,6 +213,8 @@ interface AreaModule {
     onCommand?: unknown,
     handlers?: unknown,
   ) => void;
+  renderProgress?: (view: unknown, body: ShimElement, onCommand: (command: string) => void, deps?: unknown) => void;
+  renderIdiomas?: (view: unknown, body: ShimElement, onCommand: (command: string) => void, doc?: unknown) => void;
 }
 
 interface AreaModules {
@@ -225,6 +227,8 @@ interface AreaModules {
   inicio: AreaModule;
   config: AreaModule;
   estudar: AreaModule;
+  idiomas: AreaModule;
+  progresso: AreaModule;
 }
 
 let modules: AreaModules;
@@ -313,10 +317,20 @@ const BIBLIOTECA = {
 const APROFUNDAR_DRAFT = {
   selected: "bragg-2theta",
   closed: false,
+  exploring: true,
   subjects: [{ targetId: "bragg-2theta", statement: "Difração de Bragg", comparisonOpen: true }],
   sources: [{ sourceId: "manual", title: "Manual", role: "base", label: "livro base", inSynthesis: true }],
   candidates: [{ candidateId: "cand-1", title: "Artigo", mode: "suggest", status: "proposed" }],
   synthesis: { synthesisId: "syn-1", version: 1, status: "draft", statementCount: 1, sections: [] },
+  drafts: [{ synthesisId: "syn-1", targetId: "bragg-2theta", version: 1, statementCount: 1, flaggedCount: 0 }],
+  investigation: {
+    investigationId: "inv-1",
+    question: "Por que o céu é azul?",
+    phase: "first_solution",
+    outcome: null,
+    entryCount: 1,
+    lastEntry: { kind: "question", text: "Por que o céu é azul?" },
+  },
   actions: [
     { label: "Procurar livros e artigos", command: "/sources find bragg-2theta --mode suggest" },
     { label: "Abrir e aprovar", command: "/approve-synthesis syn-1" },
@@ -328,6 +342,8 @@ const APROFUNDAR_APPROVED = {
   synthesis: { synthesisId: "syn-1", version: 1, status: "approved", statementCount: 1, sections: [] },
   actions: [{ label: "Praticar o que é novo", command: "/deepen practice bragg-2theta" }],
 };
+
+const APROFUNDAR_IDLE = { ...APROFUNDAR_DRAFT, investigation: null, drafts: [] };
 
 const CONCURSOS = {
   area: "provas.perfis",
@@ -466,6 +482,67 @@ const CONFIG = {
   ],
 };
 
+const IDIOMAS = {
+  area: "idiomas",
+  selected: "en",
+  languages: [{ id: "en", label: "Inglês", available: true }],
+  addLanguageLabel: "+ adicionar idioma",
+  session: [],
+  minutes: 20,
+  noLookup: true,
+  streakDays: 0,
+  vocabulary: { due: 0, words: [] },
+  readings: [],
+  listening: null,
+  listeningSegments: [
+    {
+      segmentId: "listening-1",
+      title: "Tidal power",
+      lang: "en",
+      startSec: 45,
+      endSec: 150,
+      url: "https://www.youtube.com/watch?v=abc123",
+      level: "B1",
+      itemCount: 2,
+    },
+  ],
+  videos: [
+    {
+      segmentId: "video-1",
+      title: "Tidal power",
+      url: "https://www.youtube.com/watch?v=abc123",
+      startSec: 45,
+      endSec: 150,
+      provenance: "palestra",
+      targetIds: [],
+    },
+  ],
+  actions: [],
+};
+
+const PROGRESSO = {
+  area: "progress",
+  recurrences: [],
+  gaps: [],
+  portfolio: { counts: [], closed: [] },
+  usage: {
+    timeZone: "UTC",
+    sessionId: null,
+    session: { requests: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, unpricedRequests: 0 },
+    day: { requests: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, unpricedRequests: 0 },
+    month: { requests: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, unpricedRequests: 0 },
+  },
+  estudo: [],
+  concursos: [],
+  provas: { skills: [], banks: [], examCount: 0, text: "" },
+  concepts: [],
+  relations: [],
+  coverage: { courses: [], lines: [] },
+  rubrics: [{ rubricId: "writing-basic", official: false, criteria: ["tese"] }],
+  mapCourses: [],
+  actions: [],
+};
+
 const EXAM_CARD = {
   mode: "simulation",
   examId: "exam-1",
@@ -484,7 +561,7 @@ function renderAreas(): void {
   renderedControls.set("biblioteca", allWithDataCommand(bibliotecaBody));
 
   const aprofundarNodes: ShimElement[] = [];
-  for (const view of [APROFUNDAR_DRAFT, APROFUNDAR_APPROVED]) {
+  for (const view of [APROFUNDAR_DRAFT, APROFUNDAR_APPROVED, APROFUNDAR_IDLE]) {
     const body = areaBody();
     modules.aprofundar.renderAprofundar?.(view, body, noop, dom.document);
     aprofundarNodes.push(...allWithDataCommand(body));
@@ -545,6 +622,14 @@ function renderAreas(): void {
     estudarNodes.push(...allWithDataCommand(diagnostic));
   }
   renderedControls.set("estudar", estudarNodes);
+
+  const idiomasBody = areaBody();
+  modules.idiomas.renderIdiomas?.(IDIOMAS, idiomasBody, noop, dom.document);
+  renderedControls.set("idiomas", allWithDataCommand(idiomasBody));
+
+  const progressoBody = areaBody();
+  modules.progresso.renderProgress?.(PROGRESSO, progressoBody, noop);
+  renderedControls.set("progresso", allWithDataCommand(progressoBody));
 }
 
 before(async () => {
@@ -571,6 +656,8 @@ before(async () => {
     inicio: (await import(new URL("../../web/public/areas/inicio.js", import.meta.url).href)) as AreaModule,
     config: (await import(new URL("../../web/public/areas/config.js", import.meta.url).href)) as AreaModule,
     estudar: (await import(new URL("../../web/public/areas/estudar.js", import.meta.url).href)) as AreaModule,
+    idiomas: (await import(new URL("../../web/public/areas/idiomas.js", import.meta.url).href)) as AreaModule,
+    progresso: (await import(new URL("../../web/public/areas/progresso.js", import.meta.url).href)) as AreaModule,
   };
   renderAreas();
 });

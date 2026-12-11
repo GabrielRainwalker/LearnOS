@@ -28,6 +28,13 @@ const SECTIONS = [
   { kind: "divergence", label: "Onde as fontes divergem" },
 ];
 
+/**
+ * S-200 — `EXPLORATION_LINE` in `extensions/learning-os/widget.ts`, published
+ * verbatim through `/api/widget`. Free conversation lives in Pi's memory, so
+ * the status line is the only structured-enough signal the router can read.
+ */
+const EXPLORATION_STATUS = "modo exploração — /explore stop para voltar";
+
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
   if (className) node.className = className;
@@ -56,6 +63,246 @@ function actionFor(view, label) {
   return (view.actions ?? []).find((action) => action !== null && typeof action === "object" && action.label === label);
 }
 
+/** One command argument: quoted only when it would otherwise split into tokens. */
+function commandArgument(value) {
+  const text = String(value ?? "")
+    .trim()
+    .replace(/"/gu, "'");
+  if (text === "") return "";
+  return /[\s"]/u.test(text) ? `"${text}"` : text;
+}
+
+function fieldValue(control) {
+  return control !== null && typeof control.value === "string" ? control.value.trim() : "";
+}
+
+/** S-200 — "Conversa livre" starts `/explore [tema]`; the banner only reads state. */
+export function renderExplore(view, body, onCommand, documentRef = globalThis.document) {
+  const section = element(documentRef, "section", "aprofundar-explore");
+  section.append(sectionTitle(documentRef, "Conversa livre"));
+
+  if (view.exploring === true) {
+    const banner = element(documentRef, "div", "aprofundar-banner on");
+    banner.append(
+      element(documentRef, "strong", undefined, "conversa livre ligada"),
+      element(documentRef, "span", "area-note", "o tutor não está seguindo um exercício agora"),
+      button(documentRef, "Voltar ao tutor", () => onCommand("/explore stop"), "explore stop"),
+    );
+    section.append(banner);
+  }
+
+  const topic = ui.input(documentRef, { className: "input aprofundar-explore-topic", ariaLabel: "Tema" });
+  section.append(ui.field(documentRef, { label: "Tema (opcional)", control: topic }));
+  section.append(
+    button(
+      documentRef,
+      "Conversa livre",
+      () => {
+        const value = fieldValue(topic);
+        onCommand(value === "" ? "/explore" : `/explore ${commandArgument(value)}`);
+      },
+      "explore",
+    ),
+  );
+  section.append(
+    element(
+      documentRef,
+      "p",
+      "area-note",
+      "sem exercício ativo: nada preenche slot; /explore stop volta ao tutor guiado.",
+    ),
+  );
+  body.append(section);
+}
+
+/** S-200 — the investigation card: start, first solution, status and close. */
+export function renderInvestigate(view, body, onCommand, documentRef = globalThis.document) {
+  const section = element(documentRef, "section", "aprofundar-investigate");
+  section.append(sectionTitle(documentRef, "Investigar"));
+  const investigation = view.investigation ?? null;
+
+  if (investigation !== null && typeof investigation === "object") {
+    const cardNode = element(documentRef, "article", "aprofundar-investigation-card open");
+    cardNode.append(element(documentRef, "strong", undefined, investigation.question ?? investigation.investigationId));
+    cardNode.append(
+      element(
+        documentRef,
+        "span",
+        "area-note",
+        `fase: ${investigation.phase ?? "—"} · ${Number(investigation.entryCount ?? 0)} entrada(s)`,
+      ),
+    );
+    if (investigation.lastEntry !== null && typeof investigation.lastEntry === "object") {
+      cardNode.append(
+        element(
+          documentRef,
+          "p",
+          "aprofundar-investigation-last",
+          `${investigation.lastEntry.kind}: ${investigation.lastEntry.text}`,
+        ),
+      );
+    }
+
+    const prediction = ui.textarea(documentRef, {
+      className: "textarea aprofundar-investigation-prediction",
+      ariaLabel: "Primeira solução",
+    });
+    cardNode.append(ui.field(documentRef, { label: "Sua primeira solução (previsão)", control: prediction }));
+    // The first solution is the learner's own production, an utterance rather
+    // than `/investigate prediction`: it carries no `data-command`. The map
+    // entry stays on "Ver a previsão do tutor" below.
+    cardNode.append(
+      button(documentRef, "Enviar a primeira solução", () => {
+        const value = fieldValue(prediction);
+        if (value !== "") onCommand(value);
+      }),
+    );
+    cardNode.append(button(documentRef, "Ver o estado", () => onCommand("/investigate status"), "investigate status"));
+    cardNode.append(button(documentRef, "Encerrar", () => onCommand("/investigate close"), "investigate close"));
+    section.append(cardNode);
+  } else {
+    const question = ui.input(documentRef, {
+      className: "input aprofundar-investigate-question",
+      ariaLabel: "Pergunta da investigação",
+    });
+    section.append(ui.field(documentRef, { label: "Pergunta", control: question }));
+    section.append(
+      button(
+        documentRef,
+        "Investigar",
+        () => {
+          const value = fieldValue(question);
+          onCommand(value === "" ? "/investigate" : `/investigate ${commandArgument(value)}`);
+        },
+        "investigate",
+      ),
+    );
+    section.append(
+      button(
+        documentRef,
+        "Ver a previsão do tutor",
+        () => onCommand("/investigate prediction"),
+        "investigate prediction",
+      ),
+    );
+    section.append(
+      element(
+        documentRef,
+        "p",
+        "area-note",
+        "a investigação não preenche slot: primeiro a sua solução, depois a crítica, a revisão e a avaliação.",
+      ),
+    );
+  }
+
+  body.append(section);
+}
+
+/** S-200 — the drafts list: approve, review or reject with a reason. */
+export function renderSynthesisDesk(view, body, onCommand, documentRef = globalThis.document) {
+  const section = element(documentRef, "section", "aprofundar-synthesis-desk");
+  const heading = element(documentRef, "div", "aprofundar-section-heading");
+  heading.append(sectionTitle(documentRef, "Sínteses"));
+  heading.append(
+    button(
+      documentRef,
+      "Gerar síntese",
+      () => {
+        const selected = view.selected;
+        onCommand(selected ? `/synthesize ${selected}` : "/synthesize");
+      },
+      "synthesize",
+    ),
+  );
+  heading.append(
+    button(
+      documentRef,
+      "Ver a síntese aprovada",
+      () => {
+        const selected = view.selected;
+        onCommand(selected ? `/synthesis ${selected}` : "/synthesis");
+      },
+      "synthesis",
+    ),
+  );
+  section.append(heading);
+
+  const drafts = Array.isArray(view.drafts) ? view.drafts : [];
+  if (drafts.length === 0) {
+    section.append(element(documentRef, "p", "area-note", "nenhum rascunho de síntese esperando decisão."));
+    body.append(section);
+    return;
+  }
+
+  const list = element(documentRef, "ul", "aprofundar-draft-list");
+  for (const draft of drafts) {
+    if (draft === null || typeof draft !== "object") continue;
+    const row = element(documentRef, "li", "aprofundar-draft");
+    row.setAttribute("data-synthesis", String(draft.synthesisId ?? ""));
+    row.append(
+      element(
+        documentRef,
+        "span",
+        "aprofundar-draft-title",
+        `${draft.targetId} · v${draft.version} · ${draft.statementCount} afirmação(ões) · ${draft.flaggedCount} marcada(s)`,
+      ),
+    );
+
+    const approve =
+      Number(draft.flaggedCount ?? 0) > 0
+        ? `/approve-synthesis ${draft.synthesisId} --confirm --accept-flagged`
+        : `/approve-synthesis ${draft.synthesisId} --confirm`;
+    row.append(button(documentRef, "Aprovar", () => onCommand(approve), "approve-synthesis"));
+    row.append(
+      button(documentRef, "Revisar", () => onCommand(`/approve-synthesis ${draft.synthesisId}`), "approve-synthesis"),
+    );
+
+    const reject = button(
+      documentRef,
+      "Rejeitar",
+      () => openRejectReason(row, draft, onCommand, documentRef),
+      "reject-synthesis",
+    );
+    row.append(reject);
+    list.append(row);
+  }
+  section.append(list);
+  section.append(
+    element(documentRef, "p", "area-note", "rejeitar pede o motivo antes de enviar; o motivo fica anotado no caderno."),
+  );
+  body.append(section);
+}
+
+/** The S-180-style input the learner answers before `/reject-synthesis` is sent. */
+function openRejectReason(row, draft, onCommand, documentRef) {
+  const existing = row.querySelector?.(".aprofundar-reject-form");
+  if (existing !== null && existing !== undefined) return;
+
+  const form = element(documentRef, "div", "aprofundar-reject-form");
+  form.setAttribute("role", "dialog");
+  form.setAttribute("aria-label", `Motivo para rejeitar ${draft.synthesisId}`);
+  const reason = ui.input(documentRef, {
+    className: "input aprofundar-reject-reason",
+    ariaLabel: "Motivo da rejeição",
+  });
+  form.append(ui.field(documentRef, { label: "Motivo da rejeição", control: reason }));
+  form.append(
+    button(
+      documentRef,
+      "Rejeitar mesmo assim",
+      () => {
+        const value = fieldValue(reason);
+        if (value === "") return;
+        onCommand(`/reject-synthesis ${draft.synthesisId} ${commandArgument(value)}`);
+      },
+      "reject-synthesis",
+    ),
+  );
+  form.append(button(documentRef, "Cancelar", () => form.remove(), undefined));
+  row.append(form);
+  reason.focus?.();
+}
+
 /** Draws the subject list. A locked subject carries its reason, never a command. */
 export function renderSubjects(view, body, onCommand, documentRef = globalThis.document) {
   const section = element(documentRef, "section", "aprofundar-subjects");
@@ -78,6 +325,16 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
     );
     if (subject.comparisonOpen) {
       row.append(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`), "deepen"));
+      if (view.closed !== true) {
+        row.append(
+          button(
+            documentRef,
+            "Estado da comparação",
+            () => onCommand(`/deepen status ${subject.targetId}`),
+            "deepen status",
+          ),
+        );
+      }
     }
     section.append(row);
   }
@@ -112,6 +369,11 @@ export function renderSources(view, body, onCommand, documentRef = globalThis.do
       "sources find",
     ),
   );
+  const subject = view.selected ? ` ${view.selected}` : "";
+  heading.append(
+    button(documentRef, "Candidatos a fonte", () => onCommand(`/sources candidates${subject}`), "sources candidates"),
+  );
+  heading.append(button(documentRef, "Listar candidatos", () => onCommand(`/sources list${subject}`), "sources list"));
   section.append(heading);
 
   if ((view.sources ?? []).length === 0) {
@@ -188,12 +450,19 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
   heading.append(element(documentRef, "span", "aprofundar-tag", synthesis.status));
   if (synthesis.status === "draft") {
     const approve = actionFor(view, "Abrir e aprovar");
+    const flagged = (synthesis.sections ?? []).some((group) =>
+      (group.statements ?? []).some((statement) => statement.flagged === true),
+    );
     heading.append(
       button(
         documentRef,
         "Abrir e aprovar",
         () => {
-          onCommand(approve ? approve.command : `/approve-synthesis ${synthesis.synthesisId}`);
+          if (approve) {
+            onCommand(`${approve.command} --confirm${flagged ? " --accept-flagged" : ""}`);
+            return;
+          }
+          onCommand(`/approve-synthesis ${synthesis.synthesisId} --confirm${flagged ? " --accept-flagged" : ""}`);
         },
         "approve-synthesis",
       ),
@@ -281,8 +550,11 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
 
 export function renderAprofundar(view, body, onCommand, documentRef = globalThis.document) {
   body.replaceChildren();
+  renderExplore(view, body, onCommand, documentRef);
+  renderInvestigate(view, body, onCommand, documentRef);
   renderSubjects(view, body, onCommand, documentRef);
   renderSources(view, body, onCommand, documentRef);
+  renderSynthesisDesk(view, body, onCommand, documentRef);
   renderSynthesis(view, body, onCommand, documentRef);
   return body;
 }
@@ -360,6 +632,15 @@ export function render(body, documentRef = globalThis.document) {
   const reload = async () => {
     try {
       const payload = await requestJson(doc, token, withToken(path, token));
+      // S-200 — free conversation lives in Pi's memory, never in SQLite; the
+      // status line it publishes is the only thing the server can read.
+      try {
+        const widget = await requestJson(doc, token, withToken("/api/widget", token));
+        const lines = Array.isArray(widget?.widget) ? widget.widget : [];
+        payload.exploring = widget?.status === EXPLORATION_STATUS || lines.includes(EXPLORATION_STATUS);
+      } catch {
+        payload.exploring = false;
+      }
       renderAprofundar(payload, body, onCommand, doc);
     } catch (error) {
       body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));

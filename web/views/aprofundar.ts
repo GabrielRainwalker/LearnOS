@@ -96,15 +96,40 @@ export interface AprofundarSynthesis {
   sections: AprofundarSection[];
 }
 
+/** The open investigation the card shows while `/investigate` is active. */
+export interface AprofundarInvestigation {
+  investigationId: string;
+  question: string;
+  phase: string;
+  outcome: string | null;
+  entryCount: number;
+  lastEntry: { kind: string; text: string } | null;
+}
+
+/** One draft version the Sínteses section lists for approval or rejection. */
+export interface AprofundarDraft {
+  synthesisId: string;
+  targetId: string;
+  version: number;
+  statementCount: number;
+  flaggedCount: number;
+}
+
 export interface AprofundarView {
   area: "aprofundar";
   /** True while the harness hides source material. */
   closed: boolean;
+  /** True while free conversation is active; the router reads the Pi status line. */
+  exploring: boolean;
   selected: string | null;
   subjects: AprofundarSubject[];
   sources: AprofundarSourceLine[];
   candidates: AprofundarCandidateLine[];
   synthesis: AprofundarSynthesis | null;
+  /** Drafts of every subject, so rejecting one never needs a command first. */
+  drafts: AprofundarDraft[];
+  /** The investigation whose card is open, or null. */
+  investigation: AprofundarInvestigation | null;
   actions: ViewAction[];
 }
 
@@ -124,15 +149,21 @@ export function aprofundar(
     subjects[0]?.targetId ??
     null;
 
+  const investigation = readInvestigation(learner);
+  const drafts = readDrafts(evidence);
+
   if (selected === null) {
     return {
       area: "aprofundar",
       closed,
+      exploring: false,
       selected: null,
       subjects,
       sources: [],
       candidates: [],
       synthesis: null,
+      drafts,
+      investigation,
       actions: [{ label: "biblioteca", command: "/library" }],
     };
   }
@@ -159,13 +190,80 @@ export function aprofundar(
   return {
     area: "aprofundar",
     closed,
+    exploring: false,
     selected,
     subjects,
     sources,
     candidates,
     synthesis,
+    drafts,
+    investigation,
     actions,
   };
+}
+
+/** The open investigation, if any: the command writes it, the card only reads it. */
+function readInvestigation(learner: DatabaseSync | null): AprofundarInvestigation | null {
+  if (learner === null || !hasTable(learner, "investigations")) return null;
+  const row = learner
+    .prepare(
+      `SELECT id, question, phase, outcome FROM investigations
+        WHERE closed_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+    )
+    .get() as Row | undefined;
+  if (row === undefined) return null;
+
+  const investigationId = String(row["id"]);
+  const entries = learner
+    .prepare("SELECT kind, text FROM investigation_entries WHERE investigation_id = ? ORDER BY position")
+    .all(investigationId) as Row[];
+  const last = entries[entries.length - 1];
+  return {
+    investigationId,
+    question: String(row["question"]),
+    phase: String(row["phase"]),
+    outcome: row["outcome"] === null ? null : String(row["outcome"]),
+    entryCount: entries.length,
+    lastEntry: last === undefined ? null : { kind: String(last["kind"]), text: String(last["text"]) },
+  };
+}
+
+/** Every draft of every subject, newest first; approved and rejected versions are frozen. */
+function readDrafts(evidence: DatabaseSync | null): AprofundarDraft[] {
+  if (
+    evidence === null ||
+    !hasTable(evidence, "syntheses") ||
+    !hasTable(evidence, "synthesis_statements") ||
+    !hasTable(evidence, "claims")
+  ) {
+    return [];
+  }
+  const rows = evidence
+    .prepare(
+      `SELECT syntheses.synthesis_id AS synthesis_id, syntheses.target_id AS target_id,
+              syntheses.version AS version,
+              COUNT(statements.claim_id) AS statements,
+              SUM(CASE WHEN claims.support_status IN ('conflict', 'ambiguous', 'source_suspect') THEN 1 ELSE 0 END)
+                AS flagged
+         FROM syntheses
+         LEFT JOIN synthesis_statements AS statements ON statements.synthesis_id = syntheses.synthesis_id
+         LEFT JOIN claims ON claims.claim_id = statements.claim_id
+        WHERE syntheses.status = 'draft'
+        GROUP BY syntheses.synthesis_id
+        ORDER BY syntheses.created_at DESC, syntheses.rowid DESC`,
+    )
+    .all() as Row[];
+  return rows.map((row) => ({
+    synthesisId: String(row["synthesis_id"]),
+    targetId: String(row["target_id"]),
+    version: Number(row["version"]),
+    statementCount: Number(row["statements"]),
+    flaggedCount: Number(row["flagged"] ?? 0),
+  }));
+}
+
+function hasTable(db: DatabaseSync, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
 }
 
 function subjectsOf(

@@ -92,6 +92,29 @@ export interface IdiomasListeningLine {
   endSec: number;
 }
 
+/** S-200 — one listening segment with the number of items it already has. */
+export interface IdiomasListeningSegmentLine {
+  segmentId: string;
+  title: string;
+  lang: string;
+  startSec: number;
+  endSec: number;
+  url: string;
+  level: string | null;
+  itemCount: number;
+}
+
+/** S-200 — one video segment the Vídeo section lists and opens. */
+export interface IdiomasVideoLine {
+  segmentId: string;
+  title: string;
+  url: string;
+  startSec: number;
+  endSec: number;
+  provenance: string;
+  targetIds: string[];
+}
+
 export interface IdiomasView {
   area: "idiomas";
   selected: string;
@@ -107,6 +130,10 @@ export interface IdiomasView {
   };
   readings: IdiomasReadingLine[];
   listening: IdiomasListeningLine | null;
+  /** S-200 — every listening segment, with its item count. */
+  listeningSegments: IdiomasListeningSegmentLine[];
+  /** S-200 — every video segment, so the Vídeo section can list and open it. */
+  videos: IdiomasVideoLine[];
   actions: ViewAction[];
 }
 
@@ -383,6 +410,69 @@ function sessionBlocks(
   return blocks;
 }
 
+/**
+ * S-200 — every listening segment with its item count, so the Escuta section
+ * lists and generates items without a command first. Ids and titles only.
+ */
+function listeningSegmentLines(evidence: DatabaseSync | null): IdiomasListeningSegmentLine[] {
+  if (evidence === null || !tableExists(evidence, "listening_segments") || !tableExists(evidence, "listening_items")) {
+    return [];
+  }
+  const rows = evidence
+    .prepare(
+      `SELECT segments.segment_id AS segment_id, segments.title AS title, segments.lang AS lang,
+              segments.start_s AS start_s, segments.end_s AS end_s, segments.url AS url,
+              segments.level AS level,
+              (SELECT COUNT(*) FROM listening_items AS items WHERE items.segment_id = segments.segment_id) AS items
+         FROM listening_segments AS segments
+        ORDER BY segments.created_at, segments.rowid`,
+    )
+    .all() as Row[];
+  return rows.map((row) => {
+    const level = row["level"];
+    return {
+      segmentId: String(row["segment_id"]),
+      title: String(row["title"]),
+      lang: String(row["lang"]),
+      startSec: Number(row["start_s"]),
+      endSec: Number(row["end_s"]),
+      url: String(row["url"]),
+      level: level === null || level === undefined ? null : String(level),
+      itemCount: Number(row["items"]),
+    };
+  });
+}
+
+/** S-200 — every video segment, for the Vídeo section. Never a download. */
+function videoLines(evidence: DatabaseSync | null): IdiomasVideoLine[] {
+  if (evidence === null || !tableExists(evidence, "video_segments")) return [];
+  const rows = evidence
+    .prepare(
+      `SELECT segment_id, title, url, start_sec, end_sec, provenance, target_ids_json
+         FROM video_segments ORDER BY created_at, rowid`,
+    )
+    .all() as Row[];
+  return rows.map((row) => ({
+    segmentId: String(row["segment_id"]),
+    title: String(row["title"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_sec"]),
+    endSec: Number(row["end_sec"]),
+    provenance: String(row["provenance"]),
+    targetIds: parseStringArray(row["target_ids_json"]),
+  }));
+}
+
+function parseStringArray(value: SQLOutputValue | undefined): string[] {
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Builds `idiomas` and its `idiomas.sessao` payload. */
 export function idiomasView(
   learner: DatabaseSync | null,
@@ -409,6 +499,8 @@ export function idiomasView(
     vocabulary: { due: due.length, words: [...due, ...mistakes] },
     readings,
     listening,
+    listeningSegments: listeningSegmentLines(evidence),
+    videos: videoLines(evidence),
     actions: [],
   };
 }

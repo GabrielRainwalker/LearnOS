@@ -106,6 +106,38 @@ function button(documentRef, label, onClick) {
   return ui.button(documentRef, { label, className: "area-action", onClick });
 }
 
+/** S-197/S-200 — the exact command the control sends, as the map spells it. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    node.setAttribute("data-command", command.trim().replace(/^\/+/u, ""));
+  }
+  return node;
+}
+
+function commandButton(documentRef, label, command, onClick) {
+  return markCommand(
+    ui.button(documentRef, {
+      label,
+      className: "area-action",
+      onClick,
+    }),
+    command,
+  );
+}
+
+/** One command argument: quoted only when it would otherwise split into tokens. */
+function commandArgument(value) {
+  const text = String(value ?? "")
+    .trim()
+    .replace(/"/gu, "'");
+  if (text === "") return "";
+  return /[\s"]/u.test(text) ? `"${text}"` : text;
+}
+
+function controlValue(control) {
+  return control !== null && typeof control.value === "string" ? control.value.trim() : "";
+}
+
 function link(documentRef, label, href, className = "area-action") {
   const node = element(documentRef, "a", className, label);
   node.href = href;
@@ -134,6 +166,144 @@ function renderPlaceholder(body, documentRef) {
 
 function sectionTitle(documentRef, text) {
   return element(documentRef, "h2", "area-section-title", text);
+}
+
+/**
+ * S-200 — "Listening": the segments and their items plus the form that sends
+ * `/listening add`. The transcript is the path of a file the server can read;
+ * dropping files waits for S-198's `/api/upload`, which this worker does not
+ * have (S-198 is still in review).
+ */
+export function renderListeningSection(view, body, onCommand, documentRef = globalThis.document) {
+  const section = element(documentRef, "section", "idiomas-listening-admin");
+  const heading = element(documentRef, "div", "idiomas-section-heading");
+  heading.append(
+    sectionTitle(documentRef, "Listening"),
+    commandButton(documentRef, "Listar trechos", "/listening", () => onCommand("/listening")),
+  );
+  section.append(heading);
+
+  const segments = Array.isArray(view.listeningSegments) ? view.listeningSegments : [];
+  if (segments.length === 0) {
+    section.append(element(documentRef, "p", "area-note", "nenhum trecho de escuta ainda."));
+  }
+  const list = element(documentRef, "ul", "idiomas-listening-list");
+  for (const segment of segments) {
+    const row = element(documentRef, "li", "idiomas-listening");
+    row.setAttribute("data-segment", segment.segmentId);
+    row.append(element(documentRef, "strong", "idiomas-listening-title", segment.title));
+    row.append(
+      element(
+        documentRef,
+        "span",
+        "area-note",
+        `${segment.lang} · ${intervalText(segment.startSec, segment.endSec)} · ${segment.itemCount} item(ns)`,
+      ),
+    );
+    row.append(
+      commandButton(documentRef, "Gerar itens", "/listening items", () =>
+        onCommand(`/listening items ${segment.segmentId}`),
+      ),
+    );
+    list.append(row);
+  }
+  section.append(list);
+
+  const url = ui.input(documentRef, { className: "input idiomas-listening-url", ariaLabel: "Link do trecho" });
+  const interval = ui.input(documentRef, {
+    className: "input idiomas-listening-interval",
+    placeholder: "00:45-02:30",
+    ariaLabel: "Intervalo do trecho",
+  });
+  const lang = ui.input(documentRef, { className: "input idiomas-listening-lang", value: "en", ariaLabel: "Idioma" });
+  const transcript = ui.input(documentRef, {
+    className: "input idiomas-listening-transcript-path",
+    ariaLabel: "Caminho da transcrição",
+  });
+  const title = ui.input(documentRef, { className: "input idiomas-listening-title-input", ariaLabel: "Título" });
+
+  section.append(ui.field(documentRef, { label: "Link do trecho", control: url }));
+  section.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
+  section.append(ui.field(documentRef, { label: "Idioma", control: lang }));
+  section.append(ui.field(documentRef, { label: "Transcrição (caminho)", control: transcript }));
+  section.append(ui.field(documentRef, { label: "Título (opcional)", control: title }));
+  section.append(
+    commandButton(documentRef, "Adicionar trecho", "/listening add", () => {
+      const transcriptPath = controlValue(transcript);
+      if (transcriptPath === "") return;
+      const pieces = [
+        "/listening add",
+        commandArgument(controlValue(url)),
+        commandArgument(controlValue(interval)),
+        "--lang",
+        commandArgument(controlValue(lang)),
+        "--transcript",
+        commandArgument(transcriptPath),
+      ];
+      if (controlValue(title) !== "") pieces.push("--title", commandArgument(controlValue(title)));
+      onCommand(pieces.join(" "));
+    }),
+  );
+  body.append(section);
+}
+
+/** S-200 — "Vídeo": add by link, open, list. Nothing is downloaded or embedded. */
+export function renderVideoSection(view, body, onCommand, documentRef = globalThis.document) {
+  const section = element(documentRef, "section", "idiomas-video-admin");
+  const heading = element(documentRef, "div", "idiomas-section-heading");
+  heading.append(
+    sectionTitle(documentRef, "Vídeo"),
+    commandButton(documentRef, "Listar vídeos", "/video", () => onCommand("/video")),
+  );
+  section.append(heading);
+
+  const videos = Array.isArray(view.videos) ? view.videos : [];
+  if (videos.length === 0) {
+    section.append(element(documentRef, "p", "area-note", "nenhum segmento de vídeo ainda."));
+  }
+  const list = element(documentRef, "ul", "idiomas-video-list");
+  for (const video of videos) {
+    const row = element(documentRef, "li", "idiomas-video");
+    row.setAttribute("data-segment", video.segmentId);
+    row.append(element(documentRef, "strong", "idiomas-video-title", video.title));
+    row.append(
+      element(documentRef, "span", "area-note", `${intervalText(video.startSec, video.endSec)} · ${video.provenance}`),
+    );
+    row.append(commandButton(documentRef, "Abrir", "/video open", () => onCommand(`/video open ${video.segmentId}`)));
+    list.append(row);
+  }
+  section.append(list);
+
+  const url = ui.input(documentRef, { className: "input idiomas-video-url", ariaLabel: "Link do vídeo" });
+  const interval = ui.input(documentRef, {
+    className: "input idiomas-video-interval",
+    placeholder: "00:45-02:30",
+    ariaLabel: "Intervalo do vídeo",
+  });
+  const title = ui.input(documentRef, { className: "input idiomas-video-title-input", ariaLabel: "Título do vídeo" });
+  const provenance = ui.input(documentRef, {
+    className: "input idiomas-video-provenance",
+    ariaLabel: "Procedência do vídeo",
+  });
+  section.append(ui.field(documentRef, { label: "Link do vídeo", control: url }));
+  section.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
+  section.append(ui.field(documentRef, { label: "Título", control: title }));
+  section.append(ui.field(documentRef, { label: "Procedência", control: provenance }));
+  section.append(
+    commandButton(documentRef, "Adicionar vídeo", "/video add", () => {
+      const pieces = [
+        "/video add",
+        commandArgument(controlValue(url)),
+        commandArgument(controlValue(interval)),
+        "--title",
+        commandArgument(controlValue(title)),
+        "--prov",
+        commandArgument(controlValue(provenance)),
+      ];
+      onCommand(pieces.join(" "));
+    }),
+  );
+  body.append(section);
 }
 
 /** Draws the language select, the section tabs and the Hoje/Vocabulário tabs. */
@@ -189,7 +359,7 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
     );
     if (typeof block.command === "string" && block.command !== "") {
       const action = block.kind === "vocabulary" ? "Revisar" : block.kind === "reading" ? "Ler" : "Ouvir";
-      row.append(button(documentRef, action, () => onCommand(block.command)));
+      row.append(commandButton(documentRef, action, block.command, () => onCommand(block.command)));
     }
     list.append(row);
   }
@@ -223,6 +393,8 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   vocabulary.append(words);
 
   body.append(header, nav, session, vocabulary);
+  renderListeningSection(view, body, onCommand, documentRef);
+  renderVideoSection(view, body, onCommand, documentRef);
   return body;
 }
 

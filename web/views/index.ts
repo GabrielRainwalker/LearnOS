@@ -44,6 +44,7 @@ import {
 import { formatProgress, summarizeProgress } from "../../src/core/progress.ts";
 import { type Recurrence, type RecurrenceAttempt, recurring } from "../../src/core/recurrence.ts";
 import { nextSlot, type Routine, type RoutineException, type Slot } from "../../src/core/routine.ts";
+import { PHASES, parseRouting, type ThinkingLevel } from "../../src/core/routing.ts";
 import type { Attempt, Diagnosis, ExerciseState, HintLevel, Phase, SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey, learnerTimeZone, monthKey, type UsageTotals } from "../../src/core/usage.ts";
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
@@ -130,16 +131,22 @@ import {
   type ProgressoBook,
   type ProgressoConcept,
   type ProgressoConcurso,
+  type ProgressoCoverage,
   type ProgressoProvas,
   type ProgressoRelation,
+  type ProgressoRubricLine,
   progressoConcepts,
   progressoConcursos,
+  progressoCoverage,
   progressoEstudo,
   progressoRelations,
+  progressoRubricas,
 } from "./progresso.ts";
 
 export type {
   AprofundarCandidateLine,
+  AprofundarDraft,
+  AprofundarInvestigation,
   AprofundarLocator,
   AprofundarSection,
   AprofundarSourceLine,
@@ -214,9 +221,11 @@ export type {
   IdiomasEscutaView,
   IdiomasLanguage,
   IdiomasListeningLine,
+  IdiomasListeningSegmentLine,
   IdiomasReadingLine,
   IdiomasSessionBlock,
   IdiomasSessionView,
+  IdiomasVideoLine,
   IdiomasView,
   IdiomasVocabularyWord,
 } from "./idiomas.ts";
@@ -237,8 +246,12 @@ export type {
   ProgressoConcept,
   ProgressoConcurso,
   ProgressoConcursoObject,
+  ProgressoCoverage,
+  ProgressoCoverageLine,
+  ProgressoCoverageReport,
   ProgressoProvas,
   ProgressoRelation,
+  ProgressoRubricLine,
   ReadingCategory,
 } from "./progresso.ts";
 
@@ -407,10 +420,19 @@ export interface CourseLine {
   actions: ViewAction[];
 }
 
+/** S-200 — one phase route, read-only. Setting it stays terminal-only (S-197). */
+export interface CourseRouteLine {
+  phase: string;
+  model: string;
+  thinking: ThinkingLevel | null;
+}
+
 export interface DisciplinesView {
   area: "disciplines";
   disciplines: DisciplineGroup[];
   courses: CourseLine[];
+  /** S-200 — the stored per-phase routes, shown read-only in Percursos. */
+  routes: CourseRouteLine[];
   actions: ViewAction[];
 }
 
@@ -466,6 +488,10 @@ export interface ProgressView {
   concepts: ProgressoConcept[];
   /** S-169 — proposed and approved relations drawn on the Mapa tab. */
   relations: ProgressoRelation[];
+  /** S-200 — the course coverage the `/coverage` section renders in place. */
+  coverage: ProgressoCoverage;
+  /** S-200 — the rubrics `/rubric` accepts, shown in the Rubricas section. */
+  rubrics: ProgressoRubricLine[];
   /** S-151 — the courses the Mapa can draw with `/api/view/map`. */
   mapCourses: { courseId: string; title: string; discipline: string }[];
   actions: ViewAction[];
@@ -1412,8 +1438,31 @@ function disciplinesView(catalog: CatalogSet, learner: DatabaseSync | null): Dis
         .map((target) => targetLine(target, marks.get(target.targetId) ?? "open")),
       actions: [{ label: "mapa", command: `/map --course ${course.courseId}` }],
     })),
+    routes: routingLines(learner),
     actions: [{ label: "próximo", command: "/next" }],
   };
+}
+
+/**
+ * S-200 — the stored phase routes, read-only. `/route set|clear` stays in the
+ * terminal (S-197); the area only shows what is already configured.
+ */
+function routingLines(learner: DatabaseSync | null): CourseRouteLine[] {
+  if (learner === null || !hasTable(learner, "settings")) return [];
+  const row = learner.prepare("SELECT value FROM settings WHERE key = 'routing'").get() as Row | undefined;
+  const value = row?.["value"];
+  if (typeof value !== "string" || value.trim() === "") return [];
+
+  let routing: ReturnType<typeof parseRouting>;
+  try {
+    routing = parseRouting(value);
+  } catch {
+    return [];
+  }
+  return PHASES.flatMap((phase) => {
+    const route = routing[phase];
+    return route === undefined ? [] : [{ phase, model: route.model, thinking: route.thinking ?? null }];
+  });
 }
 
 function targetLine(target: Target, mark: ViewMark): TargetLine {
@@ -1600,6 +1649,8 @@ function progressView(
     },
     concepts: progressoConcepts(catalog.targets, filledSlots(learner), gapList),
     relations: progressoRelations(evidence),
+    coverage: progressoCoverage(evidence, catalog),
+    rubrics: progressoRubricas(evidence),
     mapCourses: catalog.courses.map((course) => ({
       courseId: course.courseId,
       title: course.title,
