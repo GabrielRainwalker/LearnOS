@@ -195,7 +195,7 @@
 | S-199 | Provas without commands: import an exam by dropping it, build the bank with a cost confirm, profiles by name | pending | S-198 | false |
 | S-200 | Aprofundar, Progresso, Percursos and Idiomas without commands | pending | S-197 | false |
 | S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | pending | S-200 | false |
-| S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | running | S-193 | false |
+| S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | review | S-193 | false |
 | S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
