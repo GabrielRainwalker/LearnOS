@@ -132,6 +132,15 @@ export const WEB_STATE_FILE = ".web-state.json";
 /** A state file older than this is hidden, even if it says otherwise. */
 export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
 
+/**
+ * S-206 — after a restart Pi needs a moment to read `auth.json` and the model
+ * catalog; a `set_model` sent too early answers "Model not found". The server
+ * waits for `get_state` to answer and for `get_available_models` to list the
+ * pending model, for at most this long.
+ */
+const MODEL_READY_TIMEOUT_MS = 15_000;
+const MODEL_READY_POLL_MS = 150;
+
 /** S-181: the cross-process cancel flag the helper wrapper consumes once. */
 export const HELPER_CANCEL_FILE = ".helper-cancel";
 /** It is short-lived, so a stale click never cancels a later command. */
@@ -459,6 +468,11 @@ export interface WebServerOptions {
   piBin?: string | undefined;
   /** Environment for Pi; defaults to `process.env`, keys included. */
   env?: NodeJS.ProcessEnv | undefined;
+  /**
+   * S-206 — how long a restarted child gets to answer `get_state` and list a
+   * pending model. The production default is 15 s; tests shorten it.
+   */
+  modelReadyTimeoutMs?: number | undefined;
 }
 
 export interface RunningWebServer {
@@ -1153,6 +1167,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const token = randomBytes(32).toString("hex");
   const sseClients = new Set<ServerResponse>();
   const env = options.env ?? process.env;
+  const modelReadyTimeoutMs =
+    typeof options.modelReadyTimeoutMs === "number" && Number.isFinite(options.modelReadyTimeoutMs)
+      ? Math.max(0, options.modelReadyTimeoutMs)
+      : MODEL_READY_TIMEOUT_MS;
   const profileDir = resolve(options.profileDir ?? activeProfileDir(env));
   const stateFile = join(profileDir, WEB_STATE_FILE);
   const sourcesDir = join(profileDir, "sources");
@@ -1253,6 +1271,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     sseClients.add(res);
     const visibility = visibilityOf(await readState());
     writeSse(res, "visibility", { sourceVisibility: visibility });
+    // S-206 — a page opened after the startup check still sees its notice.
+    if (modelNotice !== null) writeSse(res, "model_notice", { message: modelNotice });
     announce(visibility);
     const remove = (): void => {
       sseClients.delete(res);
@@ -1633,10 +1653,85 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   };
 
   /**
+   * S-206 — the pt-BR notice for a model the child does not know yet. Shown
+   * after a restart and at server start; the chosen model is never replaced by
+   * another one behind the learner's back.
+   */
+  const modelNoticeText = (model: ModelRef): string =>
+    `o modelo escolhido (${model.provider}/${model.id}) ainda não está disponível; confira a chave em Configurações`;
+
+  /** S-206 — the last notice, replayed to a page that opens after it fired. */
+  let modelNotice: string | null = null;
+
+  const announceModelNotice = (message: string | null): void => {
+    modelNotice = message;
+    if (message === null) return;
+    for (const client of sseClients) writeSse(client, "model_notice", { message });
+  };
+
+  /** Resolves `undefined` when `work` has not answered by `deadline`. */
+  const beforeDeadline = <T>(work: Promise<T>, deadline: number): Promise<T | undefined> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return Promise.resolve(undefined);
+    return new Promise<T | undefined>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(undefined), remaining);
+      timer.unref();
+      work.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+  };
+
+  const waitForTurn = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  const listsModel = async (model: ModelRef): Promise<boolean> => {
+    const models = await pi.getAvailableModels();
+    return models.some((entry) => isRecord(entry) && entry["provider"] === model.provider && entry["id"] === model.id);
+  };
+
+  /**
+   * S-206 — waits for the restarted child to answer `get_state` and to list the
+   * pending model, so `set_model` no longer races the catalog load. Returns
+   * false when the deadline passes first; the caller keeps the model pending.
+   */
+  const waitForModel = async (model: ModelRef): Promise<boolean> => {
+    const deadline = Date.now() + modelReadyTimeoutMs;
+    let answered = false;
+    // `get_state` answering is half of readiness; the catalog is the other half.
+    while (!answered && !pi.exited && Date.now() < deadline) {
+      const state = await beforeDeadline(pi.getState(), deadline).catch(() => undefined);
+      if (state !== undefined) {
+        answered = true;
+        break;
+      }
+      if (Date.now() < deadline) await waitForTurn(MODEL_READY_POLL_MS);
+    }
+    if (!answered) return false;
+    while (!pi.exited && Date.now() < deadline) {
+      const listed = await beforeDeadline(listsModel(model), deadline).catch(() => undefined);
+      if (listed === true) return true;
+      if (listed === undefined) return false;
+      await waitForTurn(MODEL_READY_POLL_MS);
+    }
+    return false;
+  };
+
+  /**
    * S-174 — a saved or removed key changes what Pi can authenticate, and Pi
    * reads auth.json only at startup. Restart the child with the same arguments,
-   * apply a model that was waiting for that credential, then publish the new
-   * catalog over SSE so the open page refreshes without a reload.
+   * wait for it to load its catalog, apply a model that was waiting for that
+   * credential, then publish the new catalog over SSE so the open page
+   * refreshes without a reload.
    */
   const restartPi = async (): Promise<void> => {
     await pi.restart();
@@ -1644,17 +1739,44 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     commandsCache = null;
     const pending = pendingModel;
     if (pending !== null) {
-      try {
-        await pi.setModel(pending.provider, pending.id);
-        const settings = await readOptionalJson(configSettingsPath);
-        writeJsonAtomic(configSettingsPath, mergeDefaultModel(settings, pending.provider, pending.id));
-        pendingModel = null;
-      } catch {
-        // Still unavailable: keep it pending for the next restart.
+      if (!(await waitForModel(pending))) {
+        // S-206 — keep it pending for the next restart and say why, in pt-BR.
+        announceModelNotice(modelNoticeText(pending));
+      } else {
+        try {
+          await pi.setModel(pending.provider, pending.id);
+          const settings = await readOptionalJson(configSettingsPath);
+          writeJsonAtomic(configSettingsPath, mergeDefaultModel(settings, pending.provider, pending.id));
+          pendingModel = null;
+          announceModelNotice(null);
+        } catch {
+          // Still unavailable after the wait: keep it pending for the next restart.
+          announceModelNotice(modelNoticeText(pending));
+        }
       }
     }
     const catalog = await loadCatalogView();
     for (const client of sseClients) writeSse(client, "models_changed", catalog);
+  };
+
+  /**
+   * S-206 — the launcher (S-202) starts Pi with the settings' default model. If
+   * the child reports a different one, the learner sees the same notice as
+   * after a restart; Pi never falls back to another model silently.
+   */
+  const checkStartupModel = async (): Promise<void> => {
+    const settings = await readOptionalJson(configSettingsPath);
+    if (!isRecord(settings)) return;
+    const provider = settings["defaultProvider"];
+    const id = settings["defaultModel"];
+    if (typeof provider !== "string" || provider.length === 0) return;
+    if (typeof id !== "string" || id.length === 0) return;
+    const deadline = Date.now() + modelReadyTimeoutMs;
+    const state = await beforeDeadline(pi.getState(), deadline).catch(() => undefined);
+    if (state === undefined || closing) return;
+    const model = state["model"];
+    if (isRecord(model) && model["provider"] === provider && model["id"] === id) return;
+    announceModelNotice(modelNoticeText({ provider, id }));
   };
 
   const readConfigBody = async (req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | null> => {
@@ -2224,6 +2346,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   if (typeof address === "object" && address !== null) boundPort = address.port;
 
   const url = `http://${LOOPBACK}:${boundPort}/?t=${token}`;
+
+  // S-206 — do not block the first page: the child may still be loading the
+  // catalog. The notice is stored and replayed to every new SSE client.
+  void checkStartupModel().catch(() => undefined);
 
   /**
    * S-202 — one close, shared by SIGINT/SIGTERM, `/api/shutdown` and the tests.
