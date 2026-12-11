@@ -23,6 +23,8 @@
  * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
  * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
  *                       closed attempt awaiting production (S-115);
+ * - POST /api/upload {name, kind, base64} -> one file under `<data>/inbox`,
+ *                       answers `{ path }`; the page sends the command (S-198);
  * - GET  /api/notebook/export -> the Caderno daily Markdown files as a zip,
  *                              refused with 423 while the notebook is closed (S-150);
  * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
@@ -116,6 +118,14 @@ const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
 /** S-166 — an edital PDF is larger than an ordinary JSON body, and it is a file upload. */
 const MAX_EDITAL_BYTES = 25_000_000;
+/** S-198 — the generic upload ceiling is 300 MB per file (ADR-019 decision 3). */
+export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
+/** Base64 costs a third more; the JSON body is capped before decoding. */
+const MAX_UPLOAD_BODY_BYTES = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024;
+/** S-198 — an inbox file older than this and unreferenced is removed at start. */
+export const INBOX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** S-198 — the destination of a dropped file. */
+export const INBOX_FOLDER = "inbox";
 const DEFAULT_WORKSPACE = "examples/learner-workspace";
 
 /**
@@ -382,6 +392,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "POST", pattern: "/api/ui-response", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/scan", access: "read", closure: "none" },
   { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
+  { method: "POST", pattern: "/api/upload", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
   { method: "GET", pattern: "/api/figure/:assetId", access: "read", closure: "gated" },
   { method: "GET", pattern: "/api/config/models", access: "config", closure: "none" },
@@ -888,6 +899,149 @@ export function awaitingProduction(state: WebState | null, now: number = Date.no
   return true;
 }
 
+/** S-198 — the four footer kinds the generic upload route accepts. */
+export type UploadKind = "pdf" | "image" | "profile" | "ics";
+
+const UPLOAD_EXTENSIONS: Readonly<Record<UploadKind, readonly string[]>> = {
+  pdf: [".pdf"],
+  image: [".png", ".jpg", ".jpeg"],
+  profile: [".json"],
+  ics: [".ics"],
+};
+
+/** The kind when the request's `kind` and the name's extension agree, else null. */
+export function uploadKindFor(name: string, kind: string): UploadKind | null {
+  if (!Object.hasOwn(UPLOAD_EXTENSIONS, kind)) return null;
+  const extension = extname(basename(String(name ?? ""))).toLowerCase();
+  const accepted = UPLOAD_EXTENSIONS[kind as UploadKind];
+  return accepted.includes(extension) ? (kind as UploadKind) : null;
+}
+
+/** A file name that cannot escape the inbox and keeps a recognisable extension. */
+export function sanitiseUploadName(name: string): string {
+  const base = String(name ?? "")
+    .split(/[\\/]/u)
+    .at(-1)
+    ?.normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase();
+  const extension = extname(base ?? "").toLowerCase();
+  const stem = (base ?? "").slice(0, (base ?? "").length - extension.length);
+  const clean = stem
+    .replaceAll(/[^a-z0-9._-]+/gu, "-")
+    .replaceAll(/\.+/gu, ".")
+    .replaceAll(/^-+|-+$/gu, "");
+  if (clean === "" || clean === "." || clean === "..") return `arquivo${extension}`;
+  return `${clean.slice(0, 160)}${extension}`;
+}
+
+/** `yyyymmdd-hhmmss` in UTC, the prefix that orders the inbox. */
+export function inboxTimestamp(at: Date): string {
+  const pad = (value: number, width = 2): string => String(value).padStart(width, "0");
+  return (
+    `${at.getUTCFullYear()}${pad(at.getUTCMonth() + 1)}${pad(at.getUTCDate())}-` +
+    `${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}${pad(at.getUTCSeconds())}`
+  );
+}
+
+/** `<yyyymmdd-hhmmss>-<sanitised name>`, the leaf name inside the inbox. */
+export function inboxFileName(name: string, at: Date = new Date()): string {
+  return `${inboxTimestamp(at)}-${sanitiseUploadName(name)}`;
+}
+
+/** First free name for the inbox, so two files with the same name never collide. */
+function uniqueInboxPath(folder: string, name: string): string {
+  const extension = extname(name);
+  const base = extension.length > 0 ? name.slice(0, -extension.length) : name;
+  for (let index = 0; index < 1000; index += 1) {
+    const candidate = join(folder, index === 0 ? name : `${base}-${index}${extension}`);
+    if (!existsSync(candidate)) return candidate;
+  }
+  return join(folder, name);
+}
+
+/** S-198 — writes one uploaded file and returns its inbox path. */
+export function writeInboxFile(dataDir: string, name: string, bytes: Buffer, at: Date = new Date()): string {
+  const folder = join(dataDir, INBOX_FOLDER);
+  mkdirSync(folder, { recursive: true });
+  const path = uniqueInboxPath(folder, inboxFileName(name, at));
+  writeFileSync(path, bytes);
+  return path;
+}
+
+/** The source origins (inbox leaf names) the evidence store still references. */
+export function inboxReferences(evidenceDb: string): Set<string> {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(evidenceDb, { readOnly: true });
+    const rows = db.prepare("SELECT origin FROM sources WHERE origin IS NOT NULL AND origin <> ''").all() as Record<
+      string,
+      unknown
+    >[];
+    return new Set(rows.map((row) => String(row["origin"])));
+  } catch {
+    return new Set();
+  } finally {
+    db?.close();
+  }
+}
+
+/**
+ * S-198 — removes inbox files older than 30 days that no source references.
+ * A file the evidence store still names as its origin stays, however old; a
+ * recent file stays because the import may still be running.
+ */
+export function pruneInbox(inboxDir: string, referenced: ReadonlySet<string>, now: number = Date.now()): string[] {
+  const removed: string[] = [];
+  let names: string[];
+  try {
+    names = readdirSync(inboxDir);
+  } catch {
+    return removed;
+  }
+  for (const name of names) {
+    if (referenced.has(name)) continue;
+    const path = join(inboxDir, name);
+    try {
+      const stat = statSync(path);
+      if (!stat.isFile()) continue;
+      if (now - stat.mtimeMs <= INBOX_MAX_AGE_MS) continue;
+      rmSync(path, { force: true });
+      removed.push(name);
+    } catch {
+      // A file that disappeared between the listing and the stat is already gone.
+    }
+  }
+  return removed;
+}
+
+/** One accepted upload: the decoded bytes and the leaf name the inbox will use. */
+interface DecodedUpload {
+  kind: UploadKind;
+  name: string;
+  bytes: Buffer;
+}
+
+/**
+ * S-198 — validates one `{ name, kind, base64 }` payload. Returns a refusal
+ * message instead of throwing; nothing is written until this succeeds.
+ */
+function decodeUpload(
+  name: string,
+  kind: string,
+  base64: string,
+): { upload: DecodedUpload } | { error: "kind" | "name" | "data" | "size" } {
+  const uploadKind = uploadKindFor(name, kind);
+  if (uploadKind === null) return { error: "kind" };
+  const base = basename(name).trim();
+  if (base.length === 0) return { error: "name" };
+  if (base64.trim().length === 0) return { error: "data" };
+  const bytes = Buffer.from(base64, "base64");
+  if (bytes.length === 0) return { error: "data" };
+  if (bytes.length > MAX_UPLOAD_BYTES) return { error: "size" };
+  return { upload: { kind: uploadKind, name: base, bytes } };
+}
+
 /** S-166 — a plain file/draft id from the uploaded edital's name. */
 function editalSlug(value: string): string {
   return value
@@ -1158,6 +1312,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const sourcesDir = join(profileDir, "sources");
   const figuresDir = join(profileDir, "figures");
   const evidenceDb = join(profileDir, "evidence.sqlite");
+  // S-198 — start clean: an inbox file older than 30 days that no source still
+  // names as its origin is removed. A running import is recent, so it survives.
+  try {
+    pruneInbox(join(dataDir, INBOX_FOLDER), inboxReferences(evidenceDb));
+  } catch {
+    // A broken inbox must not stop the server from starting.
+  }
   const renders = new PageRenderCache(token);
 
   const pi = new PiRpc({
@@ -1452,10 +1613,69 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   };
 
   /**
+   * S-198 — the generic upload route (ADR-019 decision 3). It writes one file
+   * under `<data>/inbox/<yyyymmdd-hhmmss>-<sanitised name>` and answers
+   * `{ path }`; the page then sends the ordinary `/library import` or `/scan`
+   * command with that path. It never reaches Pi itself.
+   */
+  const handleUpload = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > MAX_UPLOAD_BODY_BYTES) {
+      // Refuse before reading (or writing) anything; a body this large cannot
+      // become a legal file, and draining it would keep the connection open.
+      sendJson(res, 413, { error: "arquivo maior que 300 MB" });
+      cutAfterReply(req, res);
+      return;
+    }
+
+    let body: unknown;
+    try {
+      body = await readJsonBody(req, MAX_UPLOAD_BODY_BYTES);
+    } catch (error) {
+      const tooLarge = error instanceof Error && error.message.includes("too large");
+      sendJson(res, tooLarge ? 413 : 400, {
+        error: tooLarge ? "arquivo maior que 300 MB" : error instanceof Error ? error.message : "invalid JSON body",
+      });
+      return;
+    }
+    if (!isRecord(body)) {
+      sendJson(res, 400, { error: "expected a JSON object with name, kind and base64" });
+      return;
+    }
+    const name = typeof body["name"] === "string" ? body["name"] : "";
+    const kind = typeof body["kind"] === "string" ? body["kind"] : "";
+    const base64 = typeof body["base64"] === "string" ? body["base64"] : "";
+    const decoded = decodeUpload(name, kind, base64);
+    if ("error" in decoded) {
+      switch (decoded.error) {
+        case "kind":
+          sendJson(res, 415, { error: "tipo de arquivo não aceito" });
+          return;
+        case "size":
+          sendJson(res, 413, { error: "arquivo maior que 300 MB" });
+          return;
+        case "data":
+          sendJson(res, 400, { error: "base64 must be a non-empty base64 string" });
+          return;
+        case "name":
+          sendJson(res, 400, { error: "name must be a non-empty file name" });
+          return;
+      }
+    }
+    try {
+      const path = writeInboxFile(dataDir, decoded.upload.name, decoded.upload.bytes);
+      sendJson(res, 200, { path });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "could not write the file";
+      sendJson(res, 500, { error: message });
+    }
+  };
+
+  /**
    * S-166 — the browser uploads an edital as base64; the server writes it under
    * `<dataDir>/editais/` and sends `/concurso from-edital <file> --id <slug>` to
-   * Pi. The route is `access: "pi"`: it changes nothing itself, the harness
-   * reads the PDF and leaves only a draft for review.
+   * Pi. S-198 generalises the upload, but the edital keeps its own id and .txt
+   * allowance because `/concurso from-edital` names the draft by the file.
    */
   const handleEditalUpload = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (pi.exited) {
@@ -2068,6 +2288,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         const cut = await drainRequestBody(req);
         await handleAbort(res);
         if (cut) cutAfterReply(req, res);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/upload") {
+        await handleUpload(req, res);
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/concurso/edital") {

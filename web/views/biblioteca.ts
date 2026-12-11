@@ -31,6 +31,17 @@ export interface FigureLine {
   figureClass: FigureClass;
   file: string;
   locator: string | null;
+  /** S-198 — the learner already approved this figure as a stimulus. */
+  approved: boolean;
+}
+
+/** S-198 — one pending proposal, as the source's review list shows it. */
+export interface ReviewItemLine {
+  proposalId: string;
+  targetId: string;
+  statement: string;
+  skills: string[];
+  uncertainty: string;
 }
 
 export interface VideoLine {
@@ -94,6 +105,8 @@ export interface LibrarySourceLine {
   figureCount: number;
   /** Visible only: the figure assets of this source. */
   figureList?: FigureLine[];
+  /** S-198 — pending proposals the review menu decides, statement only. */
+  reviewItems?: ReviewItemLine[];
   /** The catalog discipline the source supports, when a target names it. */
   discipline: string | null;
   chapterCount: number;
@@ -160,7 +173,11 @@ export function bibliotecaLista(
   const figureRows = closed
     ? []
     : (evidence
-        .prepare("SELECT asset_id, source_id, figure_class, file, locator FROM assets ORDER BY asset_id")
+        .prepare(
+          `SELECT asset_id, source_id, figure_class, file, locator,
+                  EXISTS(SELECT 1 FROM stimulus_approvals WHERE stimulus_approvals.asset_id = assets.asset_id) AS approved
+             FROM assets ORDER BY asset_id`,
+        )
         .all() as Row[]);
   const figuresBySource = new Map<string, FigureLine[]>();
   for (const row of figureRows) {
@@ -172,10 +189,12 @@ export function bibliotecaLista(
       figureClass: String(row["figure_class"]) as FigureClass,
       file: String(row["file"]),
       locator: row["locator"] === null ? null : String(row["locator"]),
+      approved: Number(row["approved"] ?? 0) === 1,
     });
     figuresBySource.set(sourceId, list);
   }
 
+  const reviewBySource = readReviewItems(evidence);
   const itemCounts = readingItemCounts(evidence);
   const targetsByChapter = chapterTargets(catalog.targets);
   const filled = filledSlots(learner);
@@ -199,6 +218,7 @@ export function bibliotecaLista(
       blocks: blockCounts.get(sourceId) ?? 0,
       figureCount: figureCounts.get(sourceId) ?? 0,
       ...(closed ? {} : { figureList: figuresBySource.get(sourceId) ?? [] }),
+      reviewItems: reviewBySource.get(sourceId) ?? [],
       discipline: sourceDiscipline(sourceId, catalog.targets),
       chapterCount: chapters.length,
       chapters,
@@ -288,6 +308,45 @@ export function chapterNumber(ord: number, title: string): number {
   const match = /^\s*(\d+)\s*[.)\-–]\s+\S/u.exec(title);
   const own = match === null ? Number.NaN : Number(match[1]);
   return Number.isSafeInteger(own) && own > 0 ? own : ord;
+}
+
+/**
+ * S-198 — the pending proposals of every source, grouped by source id. The
+ * review menu only needs what it shows and what the command needs: the id, the
+ * target's statement, skills and how sure the helper was. Block text is never
+ * read here.
+ */
+function readReviewItems(evidence: DatabaseSync): Map<string, ReviewItemLine[]> {
+  const rows = evidence
+    .prepare(
+      `SELECT source_id, proposal_id, payload_json, uncertainty
+         FROM proposals
+        WHERE status = 'pending'
+        ORDER BY created_at, proposal_id`,
+    )
+    .all() as Row[];
+
+  const bySource = new Map<string, ReviewItemLine[]>();
+  for (const row of rows) {
+    let target: Target;
+    try {
+      target = JSON.parse(String(row["payload_json"])) as Target;
+    } catch {
+      continue;
+    }
+    if (typeof target?.targetId !== "string") continue;
+    const sourceId = String(row["source_id"]);
+    const list = bySource.get(sourceId) ?? [];
+    list.push({
+      proposalId: String(row["proposal_id"]),
+      targetId: target.targetId,
+      statement: target.statement,
+      skills: [...(target.skills ?? [])],
+      uncertainty: String(row["uncertainty"]),
+    });
+    bySource.set(sourceId, list);
+  }
+  return bySource;
 }
 
 /** Active reading items per `sourceId:chapterOrd`. */

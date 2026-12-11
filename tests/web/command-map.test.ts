@@ -265,6 +265,26 @@ const BIBLIOTECA = {
       pages: 120,
       chapterCount: 1,
       itemCount: 4,
+      figureCount: 2,
+      figureList: [
+        {
+          assetId: "fig-1",
+          figureClass: "original_source_figure",
+          file: "fig-1.png",
+          locator: "p. 10",
+          approved: false,
+        },
+        {
+          assetId: "fig-2",
+          figureClass: "original_source_figure",
+          file: "fig-2.png",
+          locator: "p. 11",
+          approved: true,
+        },
+      ],
+      reviewItems: [
+        { proposalId: "prop-1", targetId: "t-1", statement: "Lei de Bragg", skills: [], uncertainty: "low" },
+      ],
       progress: { met: 1, total: 3 },
       chapters: [
         {

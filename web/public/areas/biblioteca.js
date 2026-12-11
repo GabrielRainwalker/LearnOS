@@ -19,6 +19,77 @@ const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSI
 const { selectedDiscipline, disciplineHash } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 
+/** S-198 — the token of the page, read when a request is sent. */
+function sessionToken() {
+  try {
+    return new URL(window.location.href).searchParams.get("t") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** The kind the generic upload route accepts, from the file name. */
+export function uploadKindFor(name) {
+  const lower = String(name ?? "").toLowerCase();
+  if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image";
+  if (lower.endsWith(".json")) return "profile";
+  if (lower.endsWith(".ics")) return "ics";
+  return null;
+}
+
+/** A binary string for `btoa`, in chunks so a large file does not overflow. */
+export function base64Of(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** S-198 — uploads one file to the generic route and returns its inbox path. */
+export async function uploadInboxFile(file, kind) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const token = sessionToken();
+  const response = await fetch("/api/upload", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token.length > 0 ? { "X-Learning-OS-Token": token } : {}),
+    },
+    body: JSON.stringify({ name: file.name, kind, base64: base64Of(bytes) }),
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const message =
+      payload !== null && typeof payload === "object" && typeof payload.error === "string"
+        ? payload.error
+        : `resposta ${response.status}`;
+    throw new Error(message);
+  }
+  return typeof payload?.path === "string" ? payload.path : "";
+}
+
+/** S-198 — the command a dropped PDF or image becomes. */
+export function dropCommand(kind, path) {
+  if (kind === "pdf") return `/library import "${path}"`;
+  if (kind === "image") return `/scan "${path}"`;
+  return null;
+}
+
+/** S-198 — "importando… página X de Y" when the extension reports it. */
+export function importProgressText(statusText) {
+  if (typeof statusText !== "string" || !/importando/iu.test(statusText)) return null;
+  const pages = /p[áa]gina\s+(\d+)\s+de\s+(\d+)/iu.exec(statusText);
+  if (pages === null) return "importando…";
+  return `importando… página ${Number(pages[1])} de ${Number(pages[2])}`;
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -220,7 +291,7 @@ function generationCard(statusText, onCancel) {
 }
 
 /** S-187 — the figures are thumbnails; internal ids stay in "detalhes técnicos". */
-function figureGrid(source, figureUrl) {
+function figureGrid(source, figureUrl, onCommand) {
   const figures = Array.isArray(source?.figureList) ? source.figureList : [];
   if (figures.length === 0) return null;
 
@@ -228,12 +299,40 @@ function figureGrid(source, figureUrl) {
   details.append(element("summary", "library-figures-title", `${figures.length} figuras`));
   const grid = element("div", "library-figure-grid");
   figures.forEach((figure, index) => {
+    const card = element("figure", "library-figure");
     const image = document.createElement("img");
     image.className = "library-figure-thumb";
     image.src = figureUrl(figure.assetId);
     image.alt = `figura ${index + 1} de ${source.title ?? "fonte"}`;
     image.loading = "lazy";
-    grid.append(image);
+    card.append(image);
+
+    // S-198 — each figure offers "abrir" and the one stimulus action it can
+    // take now: approve when it is not approved, revoke when it is.
+    const actions = element("div", "library-figure-actions");
+    actions.append(
+      markCommand(
+        ui.button(document, {
+          label: "abrir",
+          className: "area-action library-figure-open",
+          onClick: () => onCommand(`/figure ${figure.assetId}`),
+        }),
+        "figure",
+      ),
+    );
+    const approve = figure.approved === true;
+    actions.append(
+      markCommand(
+        ui.button(document, {
+          label: approve ? "retirar" : "usar como estímulo",
+          className: "area-action library-figure-stimulus",
+          onClick: () => onCommand(approve ? `/figure revoke ${figure.assetId}` : `/figure approve ${figure.assetId}`),
+        }),
+        approve ? "figure revoke" : "figure approve",
+      ),
+    );
+    card.append(actions);
+    grid.append(card);
   });
   details.append(grid);
   return details;
@@ -262,10 +361,230 @@ function languageField(source, onCommand) {
   return ui.field(document, { label: "Idioma", control: select, className: "library-language-field" });
 }
 
+/** S-198 — one command argument, quoted; the library tokenizer has no escapes. */
+function commandArgument(value) {
+  return `"${String(value ?? "")
+    .replaceAll('"', "'")
+    .replaceAll(/\s+/gu, " ")
+    .trim()}"`;
+}
+
+/** S-198 — the pending proposals of one source and the three decisions. */
+function reviewPanel(source, onCommand) {
+  const panel = element("section", "library-review");
+  panel.hidden = true;
+  const items = Array.isArray(source?.reviewItems) ? source.reviewItems : [];
+  panel.append(element("h4", undefined, "Revisar itens"));
+  if (items.length === 0) {
+    panel.append(element("p", "area-note", "nenhuma proposta pendente."));
+    return panel;
+  }
+
+  for (const item of items) {
+    const row = element("div", "library-review-item");
+    row.append(element("p", "area-note", String(item.statement ?? item.targetId ?? "")));
+    const statement = ui.input(document, {
+      className: "input library-review-edit",
+      ariaLabel: "Enunciado do item",
+      value: String(item.statement ?? ""),
+    });
+    const reason = ui.input(document, {
+      className: "input library-review-reason",
+      placeholder: "motivo (opcional)",
+      ariaLabel: "Motivo da rejeição",
+    });
+    const actions = element("span", "area-actions");
+    actions.append(
+      markCommand(
+        ui.button(document, {
+          label: "aprovar",
+          kind: "primary",
+          className: "area-action primary",
+          onClick: () => onCommand(`/library review ${source.sourceId} approve`),
+        }),
+        "library review",
+      ),
+      markCommand(
+        ui.button(document, {
+          label: "editar",
+          className: "area-action",
+          onClick: () =>
+            onCommand(`/library review ${source.sourceId} edit statement ${commandArgument(statement.value)}`),
+        }),
+        "library review",
+      ),
+      markCommand(
+        ui.button(document, {
+          label: "rejeitar",
+          className: "area-action",
+          onClick: () =>
+            onCommand(
+              `/library review ${source.sourceId} reject${reason.value.trim() === "" ? "" : ` ${commandArgument(reason.value)}`}`,
+            ),
+        }),
+        "library review",
+      ),
+    );
+    row.append(ui.field(document, { label: "Enunciado", control: statement }), reason, actions);
+    panel.append(row);
+  }
+  return panel;
+}
+
 /**
- * The editable chapter list. The same panel is the AI proposal (shown after
- * "Dividir pela IA", for confirmation) and the manual split ("Dividir à mão").
+ * S-198 — the "⋯" menu of one source. Every entry sends an existing command:
+ * reextract, figures, classify, language and review. Removal has no command
+ * yet, so no button is invented; `web/command-map.ts` marks it planned.
  */
+function sourceMenu(source, onCommand, onShowFigures, onShowReview, closed) {
+  const wrapper = element("span", "library-menu");
+  const panel = element("div", "library-menu-panel");
+  panel.hidden = true;
+  const toggle = ui.button(document, {
+    label: "⋯",
+    className: "area-action library-menu-toggle",
+    onClick: () => {
+      panel.hidden = !panel.hidden;
+    },
+  });
+  toggle.setAttribute("aria-label", "Menu da fonte");
+
+  const confirmFn =
+    typeof window !== "undefined" && typeof window.confirm === "function" ? window.confirm.bind(window) : () => true;
+
+  panel.append(
+    markCommand(
+      ui.button(document, {
+        label: "Reprocessar texto",
+        className: "area-action",
+        onClick: () => {
+          if (!confirmFn("Os itens são mantidos; só o texto é reconstruído. Reprocessar?")) return;
+          onCommand(`/library reextract ${source.sourceId}`);
+        },
+      }),
+      "library reextract",
+    ),
+    markCommand(
+      ui.button(document, {
+        label: "Figuras",
+        className: "area-action",
+        onClick: () => {
+          onShowFigures();
+          onCommand(`/library figures ${source.sourceId}`);
+        },
+      }),
+      "library figures",
+    ),
+    markCommand(
+      ui.button(document, {
+        label: "Classificar",
+        className: "area-action",
+        onClick: () => onCommand(`/library classify ${source.sourceId}`),
+      }),
+      "library classify",
+    ),
+  );
+  if (!closed) panel.append(languageField(source, onCommand));
+  panel.append(
+    markCommand(
+      ui.button(document, {
+        label: "Revisar itens",
+        className: "area-action",
+        onClick: () => {
+          onShowReview();
+          onCommand(`/library review ${source.sourceId}`);
+        },
+      }),
+      "library review",
+    ),
+  );
+
+  wrapper.append(toggle, panel);
+  return wrapper;
+}
+
+/** S-198 — the top of the Biblioteca: drop a file or pick one, no command. */
+function uploadArea(onCommand, options) {
+  const section = element("section", "library-drop");
+  section.append(
+    element("p", "library-drop-title", "Solte aqui um PDF ou fotos de páginas"),
+    element("p", "area-note", "os arquivos ficam na pasta de dados; nada entra no repositório."),
+  );
+
+  const input = ui.input(document, { type: "file", className: "input library-file-input" });
+  input.multiple = true;
+  input.accept = ".pdf,.png,.jpg,.jpeg,.json,.ics";
+  const open = markCommand(
+    ui.button(document, {
+      label: "Abrir arquivo",
+      kind: "primary",
+      className: "area-action primary library-file-open",
+      onClick: () => input.click(),
+    }),
+    "library import",
+  );
+  const progress = element("p", "area-note library-import-progress", "");
+  progress.hidden = true;
+
+  const report = (message, error = false) => {
+    progress.hidden = false;
+    progress.className = error ? "toast error library-import-progress" : "area-note library-import-progress";
+    progress.textContent = message;
+  };
+
+  const handleFiles = async (files) => {
+    for (const file of Array.from(files ?? [])) {
+      const kind = uploadKindFor(file.name);
+      if (kind === null) {
+        report("tipo de arquivo não aceito", true);
+        continue;
+      }
+      const startedAt = Date.now();
+      report(`importando… ${clockText(0)}`);
+      let handedOff = false;
+      try {
+        const path = await uploadInboxFile(file, kind);
+        const command = dropCommand(kind, path);
+        if (command !== null) {
+          onCommand(command);
+          handedOff = true;
+          progress.hidden = true;
+        } else report(`arquivo enviado: ${path}`);
+      } catch (error) {
+        report(`falha ao enviar: ${error instanceof Error ? error.message : String(error)}`, true);
+      } finally {
+        const elapsed = Date.now() - startedAt;
+        if (!handedOff && progress.textContent.startsWith("importando")) {
+          report(`importando… ${clockText(elapsed)}`);
+        }
+      }
+    }
+  };
+
+  input.addEventListener("change", () => void handleFiles(input.files));
+  section.addEventListener("dragover", (event) => {
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    section.classList.add("library-drop-active");
+  });
+  section.addEventListener("dragleave", () => section.classList.remove("library-drop-active"));
+  section.addEventListener("drop", (event) => {
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    section.classList.remove("library-drop-active");
+    void handleFiles(event?.dataTransfer?.files);
+  });
+
+  const status = importProgressText(options?.status);
+  if (status !== null) report(status);
+
+  section.append(open, input, progress);
+  return section;
+}
+
+function clockText(elapsedMs) {
+  const total = Math.max(0, Math.floor(Number(elapsedMs) / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 function chapterEditor(source, heading, note, onCommand) {
   const panel = element("section", "library-chapter-editor");
   panel.hidden = true;
@@ -356,14 +675,15 @@ function sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel) 
   // S-191 — the title is not source text: the learner always sees it. Only the
   // blocks (edition, figures, page text) stay closed with the source.
   const heading = typeof source?.title === "string" && source.title.length > 0 ? source.title : "fonte";
-  card.append(element("h3", undefined, String(heading)));
+  const titleRow = element("div", "library-source-head");
+  titleRow.append(element("h3", undefined, String(heading)));
 
   const chapters = Array.isArray(source.chapters) ? source.chapters : [];
   const chapterCount = typeof source.chapterCount === "number" ? source.chapterCount : chapters.length;
   const pages = typeof source.pages === "number" ? `${source.pages} páginas · ` : "";
   const total = Number(source.progress?.total ?? 0);
   const met = Number(source.progress?.met ?? 0);
-  card.append(
+  titleRow.append(
     element(
       "p",
       "area-note",
@@ -371,8 +691,22 @@ function sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel) 
         `${Number(source.itemCount ?? 0)} itens · ${met}/${total} alvos`,
     ),
   );
+  card.append(titleRow);
 
-  if (!closed) card.append(languageField(source, onCommand));
+  const figures = figureGrid(source, figureUrl, onCommand);
+  const review = reviewPanel(source, onCommand);
+  const menu = sourceMenu(
+    source,
+    onCommand,
+    () => {
+      if (figures !== null) figures.open = true;
+    },
+    () => {
+      review.hidden = false;
+    },
+    closed,
+  );
+  titleRow.append(menu);
 
   if (chapters.length > 0) {
     const list = element("ol", "library-chapters");
@@ -407,8 +741,8 @@ function sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel) 
   });
   buttons.append(manualButton);
 
-  const figures = figureGrid(source, figureUrl);
   if (figures !== null) card.append(figures);
+  card.append(review);
 
   appendActions(buttons, source.actions, onCommand);
   card.append(buttons, proposal, manual);
@@ -466,6 +800,7 @@ export function renderLibrary(view, body, onCommand, options = {}) {
       closed ? "fonte fechada: apenas títulos e contagens." : "fonte visível: material completo.",
     ),
   );
+  body.append(uploadArea(onCommand, options));
 
   const disciplines = Array.isArray(view.disciplines) ? view.disciplines : [];
   const wanted = selectedDiscipline(currentHash());

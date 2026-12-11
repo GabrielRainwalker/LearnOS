@@ -68,6 +68,42 @@ export function isFrontOrBackMatter(title) {
 }
 
 /**
+ * S-198 — a chapter editor prefill is one `n|título|a-b` line per chapter, with
+ * front/back matter commented as `# n|título|a-b`. `src/core/chapters.ts` is
+ * the same rule on the extension side; this copy is the browser's, since the
+ * static server only serves `web/public/`.
+ */
+const CHAPTER_EDITOR_LINE = /^#?\s*\d+\|.+\|\d+-\d+$/u;
+
+/** The prefill lines when they are a chapter list, null for any other editor. */
+export function chapterEditorLines(prefill) {
+  if (typeof prefill !== "string") return null;
+  const lines = prefill.split(/\r?\n/u).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) return null;
+  if (!lines.every((line) => CHAPTER_EDITOR_LINE.test(line.trim()))) return null;
+  return lines;
+}
+
+/** `# 3|Contents|1-8` → the checkbox view; the `# ` prefix means unchecked. */
+export function chapterEditorChoices(lines) {
+  return lines.map((line, index) => {
+    const commented = line.trimStart().startsWith("#");
+    const body = commented ? line.trimStart().slice(1).trimStart() : line.trim();
+    const match = /^(\d+)\|(.+)\|(\d+)-(\d+)$/u.exec(body);
+    const ord = match?.[1] ?? String(index + 1);
+    const title = match?.[2] ?? body;
+    const range = match === null ? "" : ` · p. ${match[3]}-${match[4]}`;
+    return {
+      id: String(index),
+      title,
+      label: `${ord} · ${title}${range}`,
+      checked: !commented,
+      line: body,
+    };
+  });
+}
+
+/**
  * S-194 — the checkbox list of a chapter outline. `ord`/`title` and the page
  * range become the visible label; front and back matter start unchecked.
  */
@@ -225,10 +261,58 @@ export function createDialogQueue({ document: doc, ui, respond, container }) {
     );
   };
 
+  /**
+   * S-198 — a chapter editor is drawn as the S-194 checkbox list. Each box
+   * carries the line it represents, so Confirmar answers the rebuilt text with
+   * only the checked lines, in order.
+   */
+  const chapterEditor = (dialog, body, card) => {
+    const lines = chapterEditorLines(dialog.prefill) ?? [];
+    const list = element(doc, "div", "ui-dialog__choices");
+    const boxes = [];
+    for (const choice of chapterEditorChoices(lines)) {
+      const label = element(doc, "label", "ui-dialog__choice");
+      const box = ui.input(doc, {
+        type: "checkbox",
+        className: "ui-dialog__checkbox",
+        value: choice.id,
+        checked: choice.checked,
+      });
+      box.value = choice.id;
+      box.checked = choice.checked;
+      box.chapterLine = choice.line;
+      label.append(box, element(doc, "span", "ui-dialog__choice-label", String(choice.label)));
+      list.append(label);
+      boxes.push(box);
+    }
+    body.append(list);
+    card.append(
+      actions(doc, [
+        ui.button(doc, {
+          label: "Confirmar",
+          kind: "primary",
+          onClick: () =>
+            settle({
+              value: boxes
+                .filter((box) => box.checked === true)
+                .map((box) => String(box.chapterLine ?? ""))
+                .filter((line) => line.length > 0)
+                .join("\n"),
+            }),
+        }),
+        cancelButton(doc),
+      ]),
+    );
+  };
+
   const textDialog = (dialog, body, card, multiline) => {
     const control = multiline
       ? ui.textarea(doc, { value: dialog.prefill ?? "", rows: 6, className: "textarea ui-dialog__control" })
-      : ui.input(doc, { placeholder: dialog.placeholder ?? "", className: "input ui-dialog__control" });
+      : ui.input(doc, {
+          value: dialog.prefill ?? "",
+          placeholder: dialog.placeholder ?? "",
+          className: "input ui-dialog__control",
+        });
     const value = () => (typeof control.value === "string" ? control.value : "");
     control.addEventListener("keydown", (event) => {
       if (multiline || event?.key !== "Enter") return;
@@ -285,6 +369,9 @@ export function createDialogQueue({ document: doc, ui, respond, container }) {
     } else if (dialog.method === "select") {
       card.append(body);
       choose(dialog, card);
+    } else if (dialog.method === "editor" && chapterEditorLines(dialog.prefill) !== null) {
+      card.append(body);
+      chapterEditor(dialog, body, card);
     } else {
       card.append(body);
       textDialog(dialog, body, card, dialog.method === "editor");

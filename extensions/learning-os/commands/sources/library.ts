@@ -30,10 +30,11 @@
  * no longer matches is listed for review and is never deleted.
  */
 import { existsSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
+import { isFrontOrBackMatter } from "../../../../src/core/chapters.ts";
 import { type Chapter, parseChapterSpec, validateChapters } from "../../../../src/ingestion/chapters.ts";
 import { type ImportReport, importPdf } from "../../../../src/ingestion/pdf-import.ts";
 import { reconcileReadingItems } from "../../../../src/ingestion/pdf-layout.ts";
@@ -91,6 +92,122 @@ export function formatChapterLines(chapters: readonly Chapter[]): string[] {
   return chapters.map(
     (chapter) => `${chapter.ord} · ${chapter.title} · p. ${chapter.startPage}-${chapter.endPage} · ${chapter.origin}`,
   );
+}
+
+/** S-198 — the title of the chapter editor dialog. */
+export const CHAPTERS_EDITOR_TITLE = "Capítulos desta fonte";
+
+/**
+ * S-198 — one `--set` line per proposed chapter. Front and back matter is
+ * commented out, exactly as the S-194 outline list starts those entries
+ * unchecked; the learner may uncomment one before saving.
+ */
+export function chapterEditorText(chapters: readonly Chapter[]): string {
+  return chapters
+    .map((chapter) => {
+      const title = String(chapter.title ?? "")
+        .replaceAll("|", " ")
+        .replaceAll(/\s+/gu, " ")
+        .trim();
+      const spec = `${chapter.ord}|${title}|${chapter.startPage}-${chapter.endPage}`;
+      return isFrontOrBackMatter(title) ? `# ${spec}` : spec;
+    })
+    .join("\n");
+}
+
+/** The result of reading an edited chapter list; `invalid` names the bad lines. */
+export interface ChapterEditorParse {
+  chapters: Omit<Chapter, "origin">[];
+  invalid: string[];
+}
+
+/**
+ * S-198 — reads the editor's text: blank and `#` lines are skipped, every other
+ * line is one `parseChapterSpec`, and the order numbers are renumbered from 1.
+ * Nothing is invented: a malformed line makes the whole save fail.
+ */
+export function parseChapterEditor(text: string): ChapterEditorParse {
+  const parsed: Omit<Chapter, "origin">[] = [];
+  const invalid: string[] = [];
+  for (const raw of text.split(/\r?\n/u)) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const chapter = parseChapterSpec(line);
+    if (chapter === null) invalid.push(line);
+    else parsed.push(chapter);
+  }
+  return {
+    chapters: parsed.map((chapter, index) => ({ ...chapter, ord: index + 1 })),
+    invalid,
+  };
+}
+
+/** S-198 — the UI surface the chapter editor and import title need. */
+interface EditorUi {
+  editor?(title: string, text: string): Promise<string | null> | string | null;
+  input?(title: string, prefill?: string): Promise<string | null> | string | null;
+}
+
+/**
+ * S-198 — asks for the chapter list with `ctx.ui.editor` and returns the
+ * chapters to save, or `null` when the editor was cancelled, the text had a
+ * malformed line or nothing was left checked. A host without `editor` keeps the
+ * S-137 confirm so the terminal/runtime path never regresses.
+ */
+export async function askChapterEditor(
+  ctx: ExtensionCommandContext,
+  chapters: readonly Chapter[],
+): Promise<Chapter[] | null> {
+  const ui = ctx.ui as ExtensionCommandContext["ui"] & EditorUi;
+  if (ctx.hasUI !== false && typeof ui.editor === "function") {
+    const text = await ui.editor(CHAPTERS_EDITOR_TITLE, chapterEditorText(chapters));
+    if (text === null || text === undefined) return null;
+    const parsed = parseChapterEditor(text);
+    if (parsed.invalid.length > 0) {
+      ctx.ui.notify(
+        `Especificação inválida: '${parsed.invalid[0]}'. Use "n|título|página inicial-página final".`,
+        "error",
+      );
+      return null;
+    }
+    if (parsed.chapters.length === 0) {
+      ctx.ui.notify("Nenhum capítulo selecionado; nada foi salvo.", "info");
+      return null;
+    }
+    const origin = chapters[0]?.origin ?? "manual";
+    return parsed.chapters.map((chapter) => ({ ...chapter, origin }));
+  }
+
+  const list = formatChapterLines(chapters).join("\n");
+  const confirmed = await ctx.ui.confirm("Salvar os capítulos desta fonte?", list);
+  return confirmed ? [...chapters] : null;
+}
+
+/**
+ * S-198 — the title a dropped file suggests: the inbox name without its
+ * `yyyymmdd-hhmmss-` prefix and extension, with the sanitised hyphens read
+ * back as spaces. The learner edits it in the S-180 input dialog.
+ */
+export function titleFromImportPath(path: string): string {
+  return basename(path)
+    .replace(/^\d{8}-\d{6}-/u, "")
+    .replace(/\.[^.]+$/u, "")
+    .replaceAll(/[-_]+/gu, " ")
+    .trim();
+}
+
+/**
+ * S-198 — asks for the source title before an import without `--title`.
+ * Returns `null` when the learner cancels, `undefined` when there is no title
+ * to apply, and the trimmed title otherwise.
+ */
+export async function askImportTitle(ctx: ExtensionCommandContext, path: string): Promise<string | null | undefined> {
+  const ui = ctx.ui as ExtensionCommandContext["ui"] & EditorUi;
+  if (ctx.hasUI === false || typeof ui.input !== "function") return undefined;
+  const value = await ui.input("Título da fonte", titleFromImportPath(path));
+  if (value === null || value === undefined) return null;
+  const title = String(value).trim();
+  return title === "" ? undefined : title;
 }
 
 export function register(rt: LearningOsRuntime): void {
@@ -159,6 +276,16 @@ export function register(rt: LearningOsRuntime): void {
         return;
       }
 
+      // S-198 — the web drops a file without typing a command. The title is
+      // asked here, prefilled from the file name, in the same S-180 input
+      // dialog the rest of the page uses. Without a UI (runtime/tests) the
+      // import proceeds exactly as before.
+      const title = parsed.title ?? (await askImportTitle(ctx, parsed.path));
+      if (title === null) {
+        ctx.ui.notify("Importação cancelada.", "info");
+        return;
+      }
+
       try {
         const report = importPdf(
           resolve(parsed.path),
@@ -166,8 +293,8 @@ export function register(rt: LearningOsRuntime): void {
           rt.evidence,
           {
             ...(parsed.sourceId === undefined ? {} : { sourceId: parsed.sourceId }),
-            ...(parsed.title === undefined ? {} : { title: parsed.title }),
             ...(parsed.edition === undefined ? {} : { edition: parsed.edition }),
+            ...(title === undefined ? {} : { title }),
           },
           rt.paths.figuresDir,
         );
@@ -350,7 +477,7 @@ function applyManualChapters(
   saveChapters(rt, ctx, sourceId, chapters, `Capítulos de '${sourceId}' definidos: ${chapters.length}.`);
 }
 
-/** `--auto`: show the proposal, ask with `ctx.ui.confirm`, then store it. */
+/** `--auto`: show the proposal, ask with the chapter editor, then store it. */
 async function applyProposedChapters(
   rt: LearningOsRuntime,
   ctx: ExtensionCommandContext,
@@ -362,14 +489,17 @@ async function applyProposedChapters(
     return;
   }
 
-  const list = formatChapterLines(result.chapters).join("\n");
-  const confirmed = await ctx.ui.confirm("Salvar os capítulos desta fonte?", `${result.message}\n\n${list}`);
-  if (!confirmed) {
+  // S-198 — the same editor in the terminal and in the web: one line per
+  // chapter, front/back matter commented out. Cancelling or emptying it saves
+  // nothing; the store keeps the previous list.
+  const chapters = await askChapterEditor(ctx, result.chapters);
+  if (chapters === null) {
     ctx.ui.notify("Capítulos não salvos.", "info");
     return;
   }
 
-  saveChapters(rt, ctx, sourceId, result.chapters, `${result.message}\n${list}`);
+  const list = formatChapterLines(chapters).join("\n");
+  saveChapters(rt, ctx, sourceId, chapters, `${result.message}\n${list}`);
 }
 
 function saveChapters(
