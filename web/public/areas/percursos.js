@@ -30,6 +30,26 @@ function currentHash() {
 function setHash(hash) {
   if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
+
+/** S-197/S-200 — the exact command the control sends, as the map spells it. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    node.setAttribute("data-command", command.trim().replace(/^\/+/u, ""));
+  }
+  return node;
+}
+
+function commandButton(label, command, onClick) {
+  return markCommand(
+    ui.button(document, {
+      label,
+      className: "area-action",
+      onClick,
+    }),
+    command,
+  );
+}
+
 function actionButton(action, onCommand) {
   const node = ui.button(document, {
     label: action.label,
@@ -235,13 +255,77 @@ function renderGroups(view, container, selected, onCommand, loadMap) {
   }
 }
 
+/**
+ * S-200 — "Começar o próximo alvo" for the chosen course, plus the read-only
+ * phase routes. `/route` stays terminal-only (S-197): no control sets a route.
+ */
+function renderCourseStart(view, body, onCommand, discipline = null) {
+  const section = element("section", "percursos-start");
+  section.append(element("h2", "area-section-title", "Começar"));
+
+  const courses = (Array.isArray(view.courses) ? view.courses : []).filter(
+    (course) => discipline === null || course.discipline === discipline,
+  );
+  const select = ui.select(document, { className: "select percursos-course", ariaLabel: "Percurso" });
+  for (const course of courses) {
+    const option = element("option", undefined, `${course.title} (${course.discipline})`);
+    option.value = course.courseId;
+    select.append(option);
+  }
+  if (courses.length > 0) select.value = courses[0].courseId;
+  section.append(ui.field(document, { label: "Percurso", control: select }));
+  section.append(
+    commandButton("Começar o próximo alvo", "/next", () => {
+      if (typeof onCommand !== "function") return;
+      const courseId = typeof select.value === "string" ? select.value : "";
+      onCommand(courseId === "" ? "/next" : `/next --course ${courseId}`);
+    }),
+  );
+
+  const chosenDiscipline = selectedDiscipline(currentHash());
+  section.append(
+    commandButton("Sugerir relações", "/map suggest", () => {
+      if (typeof onCommand !== "function") return;
+      onCommand(chosenDiscipline === null ? "/map suggest" : `/map suggest ${chosenDiscipline}`);
+    }),
+  );
+  section.append(
+    commandButton("Relações aprovadas", "/map relations", () => {
+      if (typeof onCommand === "function") onCommand("/map relations");
+    }),
+  );
+
+  const routes = Array.isArray(view.routes) ? view.routes : [];
+  if (routes.length > 0) {
+    const details = element("details", "percursos-routes");
+    details.append(element("summary", undefined, "Rota por fase (somente leitura)"));
+    const list = element("ul", "percursos-route-list");
+    for (const route of routes) {
+      list.append(
+        element(
+          "li",
+          "percursos-route",
+          `${route.phase} → ${route.model}${route.thinking === null ? "" : ` (${route.thinking})`}`,
+        ),
+      );
+    }
+    details.append(list);
+    section.append(details);
+  }
+
+  body.append(section);
+}
+
 export function renderDisciplines(view, body, onCommand, loadMap) {
   const disciplines = [...new Set((view.disciplines ?? []).map((group) => group.name))];
   const wanted = selectedDiscipline(currentHash());
   let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
 
+  const start = element("div", "percursos-start-host");
   const groups = element("div", "discipline-groups");
   const paint = () => {
+    start.replaceChildren();
+    renderCourseStart(view, start, onCommand, selected);
     groups.replaceChildren();
     renderGroups(view, groups, selected, onCommand, loadMap);
   };
@@ -253,6 +337,7 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
       paint();
     }),
   );
+  body.append(start);
   body.append(groups);
   paint();
 }
