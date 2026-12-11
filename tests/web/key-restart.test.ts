@@ -73,12 +73,19 @@ const hintTurn = () => ({
   diagnosis: "sem_execucao" as const,
 });
 
-function fakePiScript(logPath: string, authPath: string): string {
+interface FakePiOptions {
+  /** S-206 — answer `get_available_models` only this long after startup. */
+  catalogDelayMs?: number;
+}
+
+function fakePiScript(logPath: string, authPath: string, options: FakePiOptions = {}): string {
+  const catalogDelayMs = options.catalogDelayMs ?? 0;
   return `#!/usr/bin/env node
 // Fake Pi 1.5.2 RPC endpoint for tests/web/key-restart.test.ts.
 import { appendFileSync, readFileSync } from "node:fs";
 const logPath = ${JSON.stringify(logPath)};
 const authPath = ${JSON.stringify(authPath)};
+const catalogDelayMs = ${catalogDelayMs};
 let buffer = "";
 
 function model(provider, id, name) {
@@ -97,6 +104,10 @@ function authKeyPresent() {
 
 // Pi resolves credentials when it starts; this is the property a restart fixes.
 const availableAtStart = authKeyPresent();
+// S-206 — the catalog loads asynchronously. Until it is ready the child answers
+// "Model not found", exactly as the real one does while it reads auth.json.
+const catalogReadyAt = Date.now() + catalogDelayMs;
+const catalogReady = () => Date.now() >= catalogReadyAt;
 let current = availableAtStart ? model("moonshot", "kimi-k3", "Kimi K3") : model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter");
 appendFileSync(logPath, JSON.stringify({ event: "start", moonshot: availableAtStart }) + "\\n");
 
@@ -129,10 +140,15 @@ function handle(line) {
   const command = JSON.parse(line);
   appendFileSync(logPath, JSON.stringify({ event: "command", ...command }) + "\\n");
   if (command.type === "get_available_models") {
-    const models = availableAtStart
-      ? [model("moonshot", "kimi-k3", "Kimi K3"), model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")]
-      : [model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")];
-    respond(command, { models });
+    const answer = () => {
+      const models = availableAtStart && catalogReady()
+        ? [model("moonshot", "kimi-k3", "Kimi K3"), model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")]
+        : [model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")];
+      respond(command, { models });
+    };
+    const delay = catalogReadyAt - Date.now();
+    if (delay > 0) setTimeout(answer, delay);
+    else answer();
     return;
   }
   if (command.type === "get_state") {
@@ -140,7 +156,7 @@ function handle(line) {
     return;
   }
   if (command.type === "set_model") {
-    if (!availableAtStart || command.provider !== "moonshot" || command.modelId !== "kimi-k3") {
+    if (!catalogReady() || !availableAtStart || command.provider !== "moonshot" || command.modelId !== "kimi-k3") {
       refuse(command, "Model not found: " + command.provider + "/" + command.modelId);
       return;
     }
@@ -194,7 +210,14 @@ after(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-function makeFixture(withExistingKey: boolean): Fixture {
+interface FixtureOptions {
+  /** Pi's `settings.json`; the default is the theme-only file of S-174. */
+  settings?: Record<string, unknown>;
+  /** S-206 — how slow the fake child is to load its model catalog. */
+  catalogDelayMs?: number;
+}
+
+function makeFixture(withExistingKey: boolean, options: FixtureOptions = {}): Fixture {
   counter += 1;
   const root = join(tempDir, `fixture-${counter}`);
   const agentDir = join(root, "agent");
@@ -214,7 +237,7 @@ function makeFixture(withExistingKey: boolean): Fixture {
     `${JSON.stringify(withExistingKey ? { moonshot: { type: "api_key", key: SENTINELA_FICTICIA } } : {})}\n`,
     "utf8",
   );
-  writeFileSync(settingsPath, `${JSON.stringify({ theme: "dark" })}\n`, "utf8");
+  writeFileSync(settingsPath, `${JSON.stringify(options.settings ?? { theme: "dark" })}\n`, "utf8");
   writeFileSync(
     join(agentDir, "models.json"),
     `${JSON.stringify({
@@ -227,7 +250,7 @@ function makeFixture(withExistingKey: boolean): Fixture {
   );
 
   const fakePi = join(root, "fake-pi.mjs");
-  writeFileSync(fakePi, fakePiScript(rpcLog, authPath), "utf8");
+  writeFileSync(fakePi, fakePiScript(rpcLog, authPath, { catalogDelayMs: options.catalogDelayMs ?? 0 }), "utf8");
   chmodSync(fakePi, 0o755);
 
   return {
@@ -250,7 +273,7 @@ function originOf(running: RunningWebServer): string {
   return `http://127.0.0.1:${running.port}`;
 }
 
-async function start(fixture: Fixture): Promise<RunningWebServer> {
+async function start(fixture: Fixture, modelReadyTimeoutMs?: number): Promise<RunningWebServer> {
   return startWebServer({
     port: 0,
     workspace: fixture.workspace,
@@ -258,6 +281,7 @@ async function start(fixture: Fixture): Promise<RunningWebServer> {
     profileDir: profilePaths(fixture.dataDir, "default").dir,
     piBin: fixture.fakePi,
     env: { ...process.env, PI_CODING_AGENT_DIR: fixture.agentDir },
+    ...(modelReadyTimeoutMs === undefined ? {} : { modelReadyTimeoutMs }),
   });
 }
 
@@ -435,7 +459,9 @@ describe("S-174 — a saved key restarts Pi", () => {
   });
 
   it("a pending default model is applied after the restart", async () => {
-    const fixture = makeFixture(false);
+    // S-206 — the catalog takes 300 ms to load, the window where "Model not
+    // found" used to drop the pending model.
+    const fixture = makeFixture(false, { catalogDelayMs: 300 });
     const running = await start(fixture);
     try {
       const refused = await jsonRequest(originOf(running), "/api/config/model", {
@@ -474,6 +500,122 @@ describe("S-174 — a saved key restarts Pi", () => {
       assert.equal(settings["defaultProvider"], "moonshot");
       assert.equal(settings["defaultModel"], "kimi-k3");
     } finally {
+      await running.close();
+      fixture.cleanup();
+    }
+  });
+
+  it("a model still unknown after the wait stays pending and raises a notice", async () => {
+    const fixture = makeFixture(false);
+    // The fake never lists moonshot; the wait is shortened so the test is fast.
+    const running = await start(fixture, 400);
+    const stream = await openRawStream(originOf(running), running.token);
+    try {
+      const refused = await jsonRequest(originOf(running), "/api/config/model", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "moonshot", modelId: "kimi-k3", makeDefault: true },
+      });
+      assert.equal(refused.status, 502, "without the key the first child cannot switch");
+
+      // A restart for another provider: moonshot stays unknown to the child.
+      const saved = await jsonRequest(originOf(running), "/api/config/key", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "deepseek", key: SENTINELA_FICTICIA },
+      });
+      assert.equal(saved.status, 200, saved.text);
+
+      const notice = await waitForEvent(
+        stream,
+        "model_notice",
+        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+      );
+      const message = String(notice["message"]);
+      assert.match(message, /ainda não está disponível/, "the notice is in pt-BR");
+      assert.match(message, /Configurações/, "the notice says where to check the key");
+
+      const settings = JSON.parse(readFileSync(fixture.settingsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(settings["defaultModel"], undefined, "the unknown default is not written");
+
+      // It really stayed pending: the restart that sees the key applies it.
+      const applied = await jsonRequest(originOf(running), "/api/config/key", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "moonshot", key: SENTINELA_FICTICIA },
+      });
+      assert.equal(applied.status, 200, applied.text);
+      const after = JSON.parse(readFileSync(fixture.settingsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(after["defaultProvider"], "moonshot");
+      assert.equal(after["defaultModel"], "kimi-k3");
+    } finally {
+      stream.close();
+      await running.close();
+      fixture.cleanup();
+    }
+  });
+
+  it("the header shows the model the child reports, not the requested one", async () => {
+    const fixture = makeFixture(false);
+    const running = await start(fixture, 400);
+    const stream = await openRawStream(originOf(running), running.token);
+    try {
+      const refused = await jsonRequest(originOf(running), "/api/config/model", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "moonshot", modelId: "kimi-k3", makeDefault: true },
+      });
+      assert.equal(refused.status, 502);
+
+      const saved = await jsonRequest(originOf(running), "/api/config/key", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "deepseek", key: SENTINELA_FICTICIA },
+      });
+      assert.equal(saved.status, 200, saved.text);
+
+      // `current` is what `get_state` reports, and the header reads it; the
+      // requested moonshot/kimi-k3 is never used as a fallback.
+      const event = await waitForEvent(
+        stream,
+        "models_changed",
+        (data) => data["current"] !== null && typeof data["current"] === "object",
+      );
+      assert.deepEqual(event["current"], { provider: "openrouter", id: "kimi-k3" });
+
+      const catalog = await jsonRequest(originOf(running), "/api/config/models", { token: running.token });
+      assert.equal(catalog.status, 200, catalog.text);
+      assert.deepEqual(catalog.body["current"], { provider: "openrouter", id: "kimi-k3" });
+    } finally {
+      stream.close();
+      await running.close();
+      fixture.cleanup();
+    }
+  });
+
+  it("on start, a settings default that is not the current model raises the notice", async () => {
+    // The launcher (S-202) starts Pi with this default; without the key the
+    // child reports its own model instead.
+    const fixture = makeFixture(false, {
+      settings: { theme: "dark", defaultProvider: "moonshot", defaultModel: "kimi-k3" },
+    });
+    const running = await start(fixture);
+    const stream = await openRawStream(originOf(running), running.token);
+    try {
+      const notice = await waitForEvent(
+        stream,
+        "model_notice",
+        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+      );
+      const message = String(notice["message"]);
+      assert.match(message, /ainda não está disponível/);
+      assert.match(message, /Configurações/);
+
+      const state = await running.pi.getState();
+      const current = state?.["model"] as { provider?: string; id?: string } | undefined;
+      assert.equal(current?.provider, "openrouter", "the child reports its own model");
+    } finally {
+      stream.close();
       await running.close();
       fixture.cleanup();
     }

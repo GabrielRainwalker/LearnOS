@@ -2362,6 +2362,36 @@ function boot() {
     void refreshExam();
     void refreshStudy();
   });
+  /**
+   * S-206 — after any restart the header shows the model the child reports in
+   * `get_state` (the catalog's `current`), never the model that was requested.
+   */
+  stream.addEventListener("models_changed", (message) => {
+    let payload;
+    try {
+      payload = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    if (payload === null || typeof payload !== "object") return;
+    catalog = payload;
+    updateModelChip();
+  });
+  /**
+   * S-206 — the chosen model is still unknown to Pi; the notice is pt-BR and
+   * explains which key to check, instead of leaving another model unexplained.
+   */
+  stream.addEventListener("model_notice", (message) => {
+    let payload;
+    try {
+      payload = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    if (payload !== null && typeof payload === "object" && typeof payload.message === "string") {
+      notifyLocally(payload.message, "warning");
+    }
+  });
   stream.addEventListener("visibility", (message) => {
     let payload;
     try {
