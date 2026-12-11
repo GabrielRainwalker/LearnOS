@@ -52,10 +52,10 @@ import {
   tutorPathAfterWrongAttempt,
   varyParametersNote,
 } from "./live-scenarios.ts";
+import { piPackageMissingMessage, resolvePiPackage } from "./pi-package.ts";
 import { redact } from "./redact.ts";
 import { generateReport } from "./report.ts";
 
-const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 const DEFAULT_PROVIDER_ID = "opencode-go";
 const DEFAULT_MODEL_ID = "glm-5.3-flash";
 /** The cheap regression model the live UAT uses unless `--model` says otherwise. */
@@ -336,12 +336,9 @@ interface LivePi {
 }
 
 function resolvePiEntry(): string {
-  try {
-    return fileURLToPath(import.meta.resolve(PI_PACKAGE));
-  } catch {
-    const globalRoot = execFileSync("npm", ["root", "--global"], { encoding: "utf8" }).trim();
-    return join(globalRoot, "@earendil-works", "pi-coding-agent", "dist", "index.js");
-  }
+  const search = resolvePiPackage();
+  if (search.found === undefined) throw new Error(piPackageMissingMessage(search));
+  return search.found.entry;
 }
 
 async function loadPiAi(piEntry: string): Promise<PiAiSdk> {

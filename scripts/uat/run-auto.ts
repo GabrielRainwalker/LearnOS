@@ -13,45 +13,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { makeIsolatedDirs } from "./isolation.ts";
+import { piPackageMissingMessage, resolvePiPackage } from "./pi-package.ts";
 import { redact } from "./redact.ts";
 import { generateReport, parseTap, reportExitCode, type UatReport } from "./report.ts";
-
-const PI_PACKAGE = "@earendil-works/pi-coding-agent";
-
-interface PiPackageInfo {
-  entry: string;
-  version: string;
-}
-
-function readPackageVersion(packageJson: string): string | undefined {
-  try {
-    const parsed = JSON.parse(readFileSync(packageJson, "utf8")) as { version?: unknown };
-    return typeof parsed.version === "string" ? parsed.version : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Pi is resolvable from the project, or from the global install used by the Docker image. */
-export function resolvePiPackage(): PiPackageInfo | undefined {
-  try {
-    const entry = fileURLToPath(import.meta.resolve(PI_PACKAGE));
-    const version = readPackageVersion(join(entry, "..", "..", "package.json"));
-    if (version) return { entry, version };
-  } catch {
-    // Fall through to the global install.
-  }
-
-  try {
-    const globalRoot = execFileSync("npm", ["root", "--global"], { encoding: "utf8" }).trim();
-    const packageDir = join(globalRoot, "@earendil-works", "pi-coding-agent");
-    const version = readPackageVersion(join(packageDir, "package.json"));
-    if (version) return { entry: join(packageDir, "dist", "index.js"), version };
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
 
 /**
  * System variables the child needs to start Node, resolve executables and find a
@@ -214,11 +178,9 @@ function printSummary(report: UatReport, childStatus: number | null, tapPath: st
 
 export async function main(): Promise<number> {
   const cwd = process.cwd();
-  const pi = resolvePiPackage();
-  if (!pi) {
-    return blockedRun(
-      `Pi não resolvido (${PI_PACKAGE} ausente no projeto e no global); a UAT automática não pode iniciar.`,
-    );
+  const search = resolvePiPackage();
+  if (search.found === undefined) {
+    return blockedRun(`${piPackageMissingMessage(search)} A UAT automática não pode iniciar.`);
   }
 
   const startedAt = new Date();
@@ -255,7 +217,7 @@ export async function main(): Promise<number> {
   writeFileSync(runLogPath, `${redact(`# uat:auto\n$ node ${args.join(" ")}\n\n${log}`, process.env)}\n`, "utf8");
 
   const meta = {
-    ...baseMeta(cwd, pi.version, startedAt.toISOString()),
+    ...baseMeta(cwd, search.found.version, startedAt.toISOString()),
     endedAt: new Date().toISOString(),
     exitCode: child.status ?? 1,
   };

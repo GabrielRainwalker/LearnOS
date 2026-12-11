@@ -16,7 +16,6 @@
  * shared budget, the report and redaction with `runLive` injected; no request
  * leaves the process.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,6 +30,7 @@ import {
 } from "./bakeoff-report.ts";
 import type { Budget, BudgetUsage } from "./budget.ts";
 import { LIVE_SCENARIO_IDS, type LiveScenarioId, liveScenario } from "./live-scenarios.ts";
+import { piPackageMissingMessage, resolvePiPackage } from "./pi-package.ts";
 import { redact } from "./redact.ts";
 import {
   type LiveRunDeps,
@@ -42,7 +42,6 @@ import {
   runLive,
 } from "./run-live.ts";
 
-const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 const STUB_PROVIDER = "learning-os-live-stub";
 const DEFAULT_MAX_REQUESTS = 30;
 const DEFAULT_MAX_TOKENS = 200_000;
@@ -434,12 +433,9 @@ interface BakeoffPi {
 }
 
 function resolvePiEntry(): string {
-  try {
-    return fileURLToPath(import.meta.resolve(PI_PACKAGE));
-  } catch {
-    const globalRoot = execFileSync("npm", ["root", "--global"], { encoding: "utf8" }).trim();
-    return join(globalRoot, "@earendil-works", "pi-coding-agent", "dist", "index.js");
-  }
+  const search = resolvePiPackage();
+  if (search.found === undefined) throw new Error(piPackageMissingMessage(search));
+  return search.found.entry;
 }
 
 async function loadPiAi(piEntry: string): Promise<BakeoffPiAiSdk> {
