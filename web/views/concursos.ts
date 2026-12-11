@@ -7,9 +7,11 @@
  * stay as aliases so an old link keeps answering. Every function is read-only:
  * the caller owns the database handles and this module opens none.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 
 import { concursoPlan, type ObjectStanding } from "../../src/core/concurso-plan.ts";
 import type { ExamProfile, ExamResult, ExamResultSummary, ExamRuleKey, RuleOrigin } from "../../src/core/exam.ts";
@@ -18,6 +20,7 @@ import { isVisualStatement } from "../../src/core/statement-readability.ts";
 import type { Target } from "../../src/core/types.ts";
 import { regionCropAssetId } from "../../src/ingestion/question-regions.ts";
 import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
+import { listProfiles, type ProfilePaths } from "../../src/state/profiles.ts";
 import type { ViewAction } from "./index.ts";
 import { progressoConcursos } from "./progresso.ts";
 
@@ -100,6 +103,39 @@ export interface ProfileBankLine {
   board?: string;
   year?: number;
   questionCount: number;
+  /** S-199 — how many stored simulations reference this bank. */
+  attemptCount: number;
+}
+
+/**
+ * S-199 — one exam profile shipped with the system. The learner sees the
+ * title only; the absolute path stays on the server (the resolver route).
+ */
+export interface ShippedProfileLine {
+  profileId: string;
+  title: string;
+}
+
+/**
+ * S-199 — the inputs of the S-127/S-128 estimate, in the same units the
+ * extension uses: calls per page, tokens per call and the model price per
+ * million tokens. A null price is the "modelo sem preço" case.
+ */
+export interface BankBuildEstimate {
+  callsPerPage: number;
+  tokensPerCall: number;
+  model: string | null;
+  inputPerMTok: number | null;
+  outputPerMTok: number | null;
+}
+
+/** S-199 — what every Provas tab needs from the profile directory. */
+export interface ProvasViewContext {
+  paths?: Pick<ProfilePaths, "dir" | "profile">;
+  learner?: DatabaseSync | null;
+  /** Test/worker override; defaults to the repository the module lives in. */
+  shippedProfileRoot?: string;
+  estimate?: BankBuildEstimate;
 }
 
 /**
@@ -184,6 +220,12 @@ export interface ProvasPerfisView {
   profiles: ExamProfileLine[];
   concursoProfiles: ConcursoSelectorLine[];
   selectedProfileId: string | null;
+  /** S-199 — the learner profiles the "Perfil" selector switches. */
+  learnerProfiles: string[];
+  activeLearnerProfile: string | null;
+  /** S-199 — the edital profiles shipped with the system, by name. */
+  shippedProfiles: ShippedProfileLine[];
+  buildEstimate: BankBuildEstimate;
   actions: ViewAction[];
 }
 
@@ -198,6 +240,8 @@ export interface BankLine {
   stats: BankStats;
   /** S-196 — true when `/bank build` stored the source PDF path. */
   hasPdf: boolean;
+  /** S-199 — how many stored simulations reference this bank. */
+  attemptCount: number;
 }
 
 export interface ProvasBancosView {
@@ -205,6 +249,10 @@ export interface ProvasBancosView {
   banks: BankLine[];
   concursoProfiles: ConcursoSelectorLine[];
   selectedProfileId: string | null;
+  learnerProfiles: string[];
+  activeLearnerProfile: string | null;
+  shippedProfiles: ShippedProfileLine[];
+  buildEstimate: BankBuildEstimate;
   actions: ViewAction[];
 }
 
@@ -956,8 +1004,9 @@ function optionalText(value: SQLOutputValue | undefined): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-export function provasPerfisView(evidence: DatabaseSync | null): ProvasPerfisView {
-  const banks = readBanks(evidence);
+export function provasPerfisView(evidence: DatabaseSync | null, context: ProvasViewContext = {}): ProvasPerfisView {
+  const attempts = readAttemptCounts(context.learner ?? null);
+  const banks = readBanks(evidence, attempts);
   const profiles = readProfiles(evidence);
   const lines = profiles.map((profile): ExamProfileLine => {
     const linked = banks.filter((bank) => bank.profileId === profile.profileId);
@@ -978,27 +1027,32 @@ export function provasPerfisView(evidence: DatabaseSync | null): ProvasPerfisVie
         ...(bank.board === undefined ? {} : { board: bank.board }),
         ...(bank.year === undefined ? {} : { year: bank.year }),
         questionCount: bank.questionCount,
+        attemptCount: bank.attemptCount,
       })),
       actions: [...examActions(profile.profileId), { label: "edital", command: `/concurso show ${profile.profileId}` }],
     };
   });
+  const shared = provasSharedView(context);
 
   return {
     area: "provas.perfis",
     profiles: lines,
     concursoProfiles: selectorOf(profiles),
     selectedProfileId: profiles[0]?.profileId ?? null,
+    ...shared,
     actions: provasActions(),
   };
 }
 
-export function provasBancosView(evidence: DatabaseSync | null): ProvasBancosView {
+export function provasBancosView(evidence: DatabaseSync | null, context: ProvasViewContext = {}): ProvasBancosView {
+  const attempts = readAttemptCounts(context.learner ?? null);
   const profiles = readProfiles(evidence);
   return {
     area: "provas.bancos",
-    banks: readBanks(evidence),
+    banks: readBanks(evidence, attempts),
     concursoProfiles: selectorOf(profiles),
     selectedProfileId: profiles[0]?.profileId ?? null,
+    ...provasSharedView(context),
     actions: provasActions(),
   };
 }
@@ -1008,8 +1062,9 @@ export function provasBancoView(
   evidence: DatabaseSync | null,
   bankId: string | undefined,
   blocked: boolean,
+  context: ProvasViewContext = {},
 ): ProvasBancoView {
-  const banks = readBanks(evidence);
+  const banks = readBanks(evidence, readAttemptCounts(context.learner ?? null));
   const profiles = readProfiles(evidence);
   const bank = bankId === undefined ? null : (banks.find((entry) => entry.bankId === bankId) ?? null);
 
@@ -1148,7 +1203,7 @@ function ruleOrigin(kind: string, ref: string): RuleOrigin {
 }
 
 /** Mirrors `listBanks` plus `bankStats`; never a key value. */
-function readBanks(evidence: DatabaseSync | null): BankLine[] {
+function readBanks(evidence: DatabaseSync | null, attempts: ReadonlyMap<string, number> = new Map()): BankLine[] {
   if (evidence === null) return [];
   const rows = evidence
     .prepare(
@@ -1173,8 +1228,179 @@ function readBanks(evidence: DatabaseSync | null): BankLine[] {
       questionCount: Number(row["question_count"]),
       stats: readBankStats(evidence, bankId),
       hasPdf: sourcePdfs.has(bankId),
+      attemptCount: attempts.get(bankId) ?? 0,
     };
   });
+}
+
+/** S-199 — stored simulations per bank, for the removal confirmation. */
+function readAttemptCounts(learner: DatabaseSync | null): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (learner === null) return counts;
+  try {
+    const rows = learner.prepare("SELECT bank_id, COUNT(*) AS n FROM exam_results GROUP BY bank_id").all() as Row[];
+    for (const row of rows) counts.set(String(row["bank_id"]), Number(row["n"]));
+  } catch {
+    // A profile without the exam table yet has no attempts.
+  }
+  return counts;
+}
+
+/** S-199 — the profile selector, shipped profiles and build estimate of every Provas tab. */
+function provasSharedView(context: ProvasViewContext): {
+  learnerProfiles: string[];
+  activeLearnerProfile: string | null;
+  shippedProfiles: ShippedProfileLine[];
+  buildEstimate: BankBuildEstimate;
+} {
+  const dataDir = context.paths === undefined ? null : dirname(dirname(context.paths.dir));
+  const active = context.paths?.profile ?? null;
+  const learnerProfiles =
+    dataDir === null ? [] : [...new Set([...listProfiles(dataDir), ...(active === null ? [] : [active])])].sort();
+  return {
+    learnerProfiles,
+    activeLearnerProfile: active,
+    shippedProfiles: shippedProfiles(context.shippedProfileRoot),
+    buildEstimate: context.estimate ?? readBuildEstimate(),
+  };
+}
+
+/** Files under the repository root; the module lives at `<root>/web/views/`. */
+function repositoryRoot(): string {
+  return resolve(fileURLToPath(new URL("../../", import.meta.url)));
+}
+
+interface ShippedProfileFile extends ShippedProfileLine {
+  path: string;
+}
+
+/** S-199 — the edital JSONs shipped under `tests/fixtures/profiles/` and `examples/`. */
+function shippedProfileFiles(root = repositoryRoot()): ShippedProfileFile[] {
+  const found = new Map<string, ShippedProfileFile>();
+  const visit = (directory: string): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+        visit(path);
+        continue;
+      }
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".json")) continue;
+      const profile = readShippedProfile(path);
+      if (profile !== null && !found.has(profile.profileId)) found.set(profile.profileId, profile);
+    }
+  };
+  for (const relative of ["tests/fixtures/profiles", "examples"]) visit(join(root, relative));
+  return [...found.values()].sort((left, right) => left.profileId.localeCompare(right.profileId));
+}
+
+function readShippedProfile(path: string): ShippedProfileFile | null {
+  try {
+    if (statSync(path).size > 1_000_000) return null;
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    const profileId = typeof record["profileId"] === "string" ? record["profileId"] : null;
+    if (profileId === null || !Array.isArray(record["sections"]) || !Array.isArray(record["knowledge"])) return null;
+    const title = typeof record["title"] === "string" ? record["title"] : profileId;
+    return { profileId, title, path };
+  } catch {
+    return null;
+  }
+}
+
+/** S-199 — the shipped profiles as the page lists them: name and title, never a path. */
+export function shippedProfiles(root?: string): ShippedProfileLine[] {
+  return shippedProfileFiles(root).map(({ profileId, title }) => ({ profileId, title }));
+}
+
+/**
+ * S-199 — resolves one shipped profile to its absolute path. The page never
+ * carries or shows the path; the server answers it for the button that adds
+ * the profile.
+ */
+export function resolveShippedProfilePath(profileId: string, root?: string): string | null {
+  const wanted = profileId.trim();
+  if (wanted.length === 0) return null;
+  return shippedProfileFiles(root).find((profile) => profile.profileId === wanted)?.path ?? null;
+}
+
+/**
+ * S-199 — the same S-128 inputs `/bank build` prints: three calls per page,
+ * 1500 tokens per call, and the price of the configured extraction model.
+ */
+export function readBuildEstimate(env: NodeJS.ProcessEnv = process.env): BankBuildEstimate {
+  const defaults: BankBuildEstimate = {
+    callsPerPage: 3,
+    tokensPerCall: 1500,
+    model: null,
+    inputPerMTok: null,
+    outputPerMTok: null,
+  };
+  const agentDir = env["PI_CODING_AGENT_DIR"]?.trim() || join(homedir(), ".pi", "agent");
+  const models =
+    readJsonFile(join(agentDir, "models.json")) ??
+    readJsonFile(join(repositoryRoot(), "examples/learner-workspace/models.json"));
+  const settings = readJsonFile(join(agentDir, "settings.json"));
+  const wantedProvider =
+    settings !== null && typeof settings["defaultProvider"] === "string" ? settings["defaultProvider"] : null;
+  const wantedModel =
+    settings !== null && typeof settings["defaultModel"] === "string" ? settings["defaultModel"] : null;
+
+  let chosen: { provider: string; id: string; cost: Record<string, unknown> } | null = null;
+  if (models !== null && typeof models === "object") {
+    const providers = (models as Record<string, unknown>)["providers"];
+    if (providers !== null && typeof providers === "object" && !Array.isArray(providers)) {
+      for (const [provider, config] of Object.entries(providers as Record<string, unknown>)) {
+        if (config === null || typeof config !== "object" || Array.isArray(config)) continue;
+        const entries = (config as Record<string, unknown>)["models"];
+        if (!Array.isArray(entries)) continue;
+        for (const raw of entries) {
+          if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+          const modelId = (raw as Record<string, unknown>)["id"];
+          if (typeof modelId !== "string" || modelId.length === 0) continue;
+          const cost = (raw as Record<string, unknown>)["cost"];
+          const priced = cost !== null && typeof cost === "object" && !Array.isArray(cost);
+          const candidate = {
+            provider,
+            id: modelId,
+            cost: priced ? (cost as Record<string, unknown>) : {},
+          };
+          if (chosen === null && priced) chosen = candidate;
+          if (wantedProvider === provider && wantedModel === modelId) {
+            chosen = candidate;
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (chosen === null) return defaults;
+  const input = typeof chosen.cost["input"] === "number" ? chosen.cost["input"] : null;
+  const output = typeof chosen.cost["output"] === "number" ? chosen.cost["output"] : null;
+  return {
+    ...defaults,
+    model: `${chosen.provider}/${chosen.id}`,
+    inputPerMTok: input,
+    outputPerMTok: output,
+  };
+}
+
+function readJsonFile(path: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** S-196 — the PDF a build recorded, when the file is still there. */

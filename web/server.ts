@@ -110,6 +110,7 @@ import {
   isViewArea,
   loadView,
   readSimulation,
+  resolveShippedProfilePath,
   StudyNotActiveError,
   type ViewAction,
 } from "./views.ts";
@@ -413,6 +414,7 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
   { method: "POST", pattern: "/api/abort", access: "pi", closure: "none" },
   { method: "POST", pattern: "/api/concurso/edital", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/concurso/profile", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/notebook/export", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/study.current", access: "read", closure: "view" },
@@ -2418,6 +2420,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
       if (req.method === "POST" && url.pathname === "/api/concurso/edital") {
         await handleEditalUpload(req, res);
+        return;
+      }
+      // S-199 — the server resolves a shipped edital profile by name; the page
+      // never carries the path the learner used to have to type.
+      if (req.method === "GET" && url.pathname === "/api/concurso/profile") {
+        const name = url.searchParams.get("name") ?? "";
+        sendJson(res, 200, { path: resolveShippedProfilePath(name) });
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/view/map") {

@@ -1465,6 +1465,500 @@ function renderProgresso(view, body, documentRef, handlers) {
   body.append(simulations);
 }
 
+/** S-199 — the file name's exam name and year: "enade-2023-prova.pdf" -> "ENADE 2023", "2023". */
+export function examFieldsFromFileName(name) {
+  const base = String(name ?? "")
+    .split(/[\\/]/u)
+    .at(-1)
+    ?.replace(/\.[^.]+$/u, "")
+    .trim();
+  if (base === undefined || base.length === 0) return { name: "", year: "" };
+  const named = /(enade|enem|fuvest|unicamp|concurso)\s*[-_ ]\s*(\d{4})/iu.exec(base);
+  if (named !== null) {
+    const year = named[2] ?? "";
+    const prefix = (named[1] ?? "").toUpperCase();
+    return { name: `${prefix} ${year}`, year };
+  }
+  const year = /(?:^|[^0-9])(\d{4})(?:[^0-9]|$)/u.exec(base);
+  if (year !== null) {
+    const found = year[1] ?? "";
+    const title = base.replaceAll(/[-_]+/gu, " ").replaceAll(/\s+/gu, " ").trim();
+    return { name: title.charAt(0).toUpperCase() + title.slice(1), year: found };
+  }
+  return { name: "", year: "" };
+}
+
+/** S-199 — a bank id from the exam name; the command token stays plain. */
+export function bankIdFromName(name) {
+  return String(name ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9._-]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "")
+    .slice(0, 80);
+}
+
+/** One argument in a command line; quotes only when the value needs them. */
+function commandArgument(value) {
+  const text = String(value ?? "");
+  return /^[A-Za-z0-9._/-]+$/u.test(text) ? text : JSON.stringify(text);
+}
+
+/** A file path in a command line is always quoted, as the library drop already does. */
+function pathArgument(value) {
+  return JSON.stringify(String(value ?? ""));
+}
+
+/** S-199 — the "Só texto (sem custo)" path is the ordinary bank import. */
+export function bankImportCommand(provaPath) {
+  const path = typeof provaPath === "string" ? provaPath.trim() : "";
+  return path.length === 0 ? "" : `/bank import ${pathArgument(path)}`;
+}
+
+/** S-199 — the "Montar banco com figuras" path; the answer key is optional. */
+export function bankBuildCommand({ prova, gabarito, name, year, profile } = {}) {
+  const path = typeof prova === "string" ? prova.trim() : "";
+  if (path.length === 0) return "";
+  const parts = ["/bank", "build", "--prova", pathArgument(path)];
+  const key = typeof gabarito === "string" ? gabarito.trim() : "";
+  if (key.length > 0) parts.push("--gabarito", pathArgument(key));
+  const id = bankIdFromName(name);
+  if (id.length > 0) parts.push("--id", commandArgument(id));
+  const yearText = String(year ?? "").trim();
+  if (/^\d{4}$/u.test(yearText)) parts.push("--year", yearText);
+  const profileId = typeof profile === "string" ? profile.trim() : "";
+  if (profileId.length > 0) parts.push("--profile", commandArgument(profileId));
+  return parts.join(" ");
+}
+
+/** S-199 — a bank id in `/bank remove` and `/bank generate`. */
+export function bankGenerateCommand(bankId, n = 10) {
+  const id = typeof bankId === "string" ? bankId.trim() : "";
+  if (id.length === 0) return "";
+  const count = Number.isInteger(n) && n > 0 ? n : 10;
+  return `/bank generate --like ${commandArgument(id)} --n ${count}`;
+}
+
+/** S-199 — how many pages a PDF bytes buffer declares, without a dependency. */
+export function pdfPageCountFromBytes(bytes) {
+  let text = "";
+  try {
+    const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes ?? []);
+    text = new TextDecoder("latin1").decode(view);
+  } catch {
+    return 0;
+  }
+  const counted = /\/Type\s*\/Pages\b[\s\S]{0,300}?\/Count\s+(\d+)/u.exec(text);
+  if (counted?.[1] !== undefined) return Number(counted[1]);
+  const pages = text.match(/\/Type\s*\/Page\b/gu);
+  return pages === null ? 0 : pages.length;
+}
+
+/**
+ * S-199 — the S-128 estimate: pages × three calls per page × 1500 tokens × the
+ * model price. A model with no price keeps the count and says the limit cannot
+ * be applied.
+ */
+export function buildEstimateFor({ pages, estimate } = {}) {
+  const count = Math.max(1, Math.floor(Number(pages) || 1));
+  const callsPerPage = Math.max(1, Number(estimate?.callsPerPage) || 3);
+  const tokensPerCall = Math.max(1, Number(estimate?.tokensPerCall) || 1500);
+  const input = typeof estimate?.inputPerMTok === "number" ? estimate.inputPerMTok : null;
+  const output = typeof estimate?.outputPerMTok === "number" ? estimate.outputPerMTok : null;
+  const priced = input !== null || output !== null;
+  const calls = count * callsPerPage;
+  const usd = priced ? (calls * tokensPerCall * ((input ?? 0) + (output ?? 0))) / 1_000_000 : null;
+  return {
+    pages: count,
+    calls,
+    model: typeof estimate?.model === "string" ? estimate.model : null,
+    priced,
+    usd,
+  };
+}
+
+export function buildEstimateText(result) {
+  const model = result?.model === null || result?.model === undefined ? "" : ` · ${result.model}`;
+  if (result?.priced !== true) {
+    return `${result?.pages ?? 1} página(s) × ${result?.calls ?? 3} chamada(s) × preço do modelo${model} · modelo sem preço: o limite não pode ser aplicado`;
+  }
+  return `${result.calls} chamada(s) em ${result.pages} página(s) · US$ ${Number(result.usd ?? 0).toFixed(3)}${model}`;
+}
+
+/** S-199 — the removal confirm names how many attempts still reference the bank. */
+export function removeBankConfirmText(bank) {
+  const id = typeof bank?.bankId === "string" ? bank.bankId : "";
+  const attempts = Number(bank?.attemptCount ?? 0);
+  const head = `Remover o banco '${id}'?`;
+  if (attempts > 0) {
+    const plural = attempts === 1 ? "1 simulado referencia" : `${attempts} simulados referenciam`;
+    return `${head} ${plural} este banco; eles continuam legíveis. As questões, os gabaritos e as rubricas serão apagados.`;
+  }
+  return `${head} As questões, os gabaritos e as rubricas serão apagados. Nenhum simulado referencia este banco.`;
+}
+
+/** S-199 — the generation confirm carries the S-129 call count. */
+export function generateBankConfirmText(bankId, n = 10) {
+  const id = typeof bankId === "string" ? bankId : "";
+  const count = Number.isInteger(n) && n > 0 ? n : 10;
+  return `Gerar ${count} questões parecidas com o banco '${id}'? São ~${count * 2} chamadas ao modelo. Continuar?`;
+}
+
+function confirmAction(message) {
+  try {
+    if (typeof window !== "undefined" && typeof window.confirm === "function") {
+      return window.confirm(message) !== false;
+    }
+  } catch {
+    return true;
+  }
+  return true;
+}
+
+function base64Of(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function sessionTokenOf(documentRef) {
+  try {
+    return new URL(documentRef.defaultView.location.href).searchParams.get("t") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** S-198's generic upload, with the S-199 kinds the Provas area drops. */
+async function uploadInbox(documentRef, file, kind) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const token = sessionTokenOf(documentRef);
+  const fetchFn =
+    typeof documentRef.defaultView?.fetch === "function"
+      ? documentRef.defaultView.fetch.bind(documentRef.defaultView)
+      : globalThis.fetch;
+  const response = await fetchFn("/api/upload", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token.length > 0 ? { "X-Learning-OS-Token": token } : {}),
+    },
+    body: JSON.stringify({ name: file.name, kind, base64: base64Of(bytes) }),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message =
+      payload !== null && typeof payload === "object" && typeof payload.error === "string"
+        ? payload.error
+        : `resposta ${response.status}`;
+    throw new Error(message);
+  }
+  return { path: typeof payload?.path === "string" ? payload.path : "", bytes };
+}
+
+async function shippedProfilePath(documentRef, profileId) {
+  const token = sessionTokenOf(documentRef);
+  const fetchFn =
+    typeof documentRef.defaultView?.fetch === "function"
+      ? documentRef.defaultView.fetch.bind(documentRef.defaultView)
+      : globalThis.fetch;
+  const response = await fetchFn(`/api/concurso/profile?name=${encodeURIComponent(profileId)}`, {
+    headers: token.length > 0 ? { "X-Learning-OS-Token": token } : {},
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) return "";
+  return typeof payload?.path === "string" ? payload.path : "";
+}
+
+/** S-199 — the "Perfil" selector and "Adicionar perfil" at the top of Provas. */
+function renderProvasProfileBar(view, body, documentRef, handlers) {
+  const bar = domElement(documentRef, "section", "provas-profile-bar");
+  const row = domElement(documentRef, "div", "provas-profile-row");
+  row.append(domElement(documentRef, "span", "area-note", "Perfil"));
+
+  const profiles = Array.isArray(view?.learnerProfiles) ? view.learnerProfiles : [];
+  const current = typeof view?.activeLearnerProfile === "string" ? view.activeLearnerProfile : "";
+  const select = ui.select(documentRef, {
+    className: "select provas-profile-select",
+    ariaLabel: "Perfil",
+    value: current,
+    options: profiles.map((name) => ({ value: String(name), label: String(name), selected: String(name) === current })),
+    onChange: () => {
+      const name = String(select.value ?? "").trim();
+      if (name.length > 0 && typeof handlers.onCommand === "function") handlers.onCommand(`/profile ${name}`);
+    },
+  });
+  row.append(select);
+
+  const panel = domElement(documentRef, "div", "provas-profile-add-panel");
+  panel.hidden = true;
+  const add = ui.button(documentRef, {
+    label: "Adicionar perfil",
+    className: "area-action provas-profile-add",
+    onClick: () => {
+      panel.hidden = !panel.hidden;
+    },
+  });
+  row.append(add);
+  row.append(
+    markCommand(
+      ui.button(documentRef, {
+        label: "Listar os bancos",
+        className: "area-action provas-bank-list",
+        onClick: () => {
+          if (typeof handlers.onCommand === "function") handlers.onCommand("/bank");
+        },
+      }),
+      "bank",
+    ),
+  );
+  bar.append(row);
+
+  const shipped = Array.isArray(view?.shippedProfiles) ? view.shippedProfiles : [];
+  const shippedTitle = domElement(documentRef, "p", "area-note", "Perfis do sistema");
+  panel.append(shippedTitle);
+  if (shipped.length === 0) panel.append(domElement(documentRef, "p", "area-note", "nenhum perfil do sistema."));
+  for (const profile of shipped) {
+    const title = typeof profile?.title === "string" ? profile.title : String(profile?.profileId ?? "");
+    const id = typeof profile?.profileId === "string" ? profile.profileId : "";
+    panel.append(
+      ui.button(documentRef, {
+        label: title,
+        className: "area-action provas-shipped-profile",
+        onClick: () => {
+          void (async () => {
+            try {
+              const path = await shippedProfilePath(documentRef, id);
+              if (path.length === 0) {
+                shippedTitle.textContent = `Perfil '${title}' não encontrado no sistema.`;
+                return;
+              }
+              if (typeof handlers.onCommand === "function") handlers.onCommand(`/concurso add ${pathArgument(path)}`);
+            } catch {
+              shippedTitle.textContent = "Não foi possível abrir o perfil do sistema.";
+            }
+          })();
+        },
+      }),
+    );
+  }
+
+  const file = ui.input(documentRef, { type: "file", className: "input provas-profile-file" });
+  file.accept = ".json";
+  file.addEventListener("change", () => {
+    const chosen = file.files?.[0];
+    if (chosen === null || chosen === undefined) return;
+    void (async () => {
+      try {
+        const uploaded = await uploadInbox(documentRef, chosen, "profile");
+        if (uploaded.path.length === 0) return;
+        if (typeof handlers.onCommand === "function") {
+          handlers.onCommand(`/concurso add ${pathArgument(uploaded.path)}`);
+        }
+      } catch (error) {
+        shippedTitle.textContent = `falha ao enviar: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    })();
+  });
+  panel.append(ui.field(documentRef, { label: "de um arquivo", control: file }));
+  bar.append(panel);
+  body.append(bar);
+}
+
+/** S-199 — drop the exam, fill name and year from its name, then pick the command. */
+function renderProvaImport(view, body, documentRef, handlers) {
+  const state = { provaPath: "", gabaritoPath: "", pages: 0 };
+  const section = domElement(documentRef, "section", "provas-import");
+  section.append(domElement(documentRef, "h3", "provas-import-title", "Importar prova"));
+  section.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "Arraste o PDF da prova; o gabarito é opcional. Nada é enviado ao modelo sem a sua confirmação.",
+    ),
+  );
+
+  const fields = examFieldsFromFileName("");
+  const nameInput = ui.input(documentRef, { className: "input provas-import-name", value: fields.name });
+  const yearInput = ui.input(documentRef, {
+    type: "number",
+    className: "input provas-import-year",
+    value: fields.year,
+  });
+  const profileOptions = (
+    Array.isArray(view?.profiles) && view.profiles.length > 0 ? view.profiles : (view?.concursoProfiles ?? [])
+  ).map((profile) => ({
+    value: String(profile?.profileId ?? ""),
+    label: String(profile?.title ?? profile?.profileId ?? ""),
+  }));
+  const profileSelect = ui.select(documentRef, {
+    className: "select provas-import-profile",
+    ariaLabel: "Perfil da prova",
+    options: profileOptions,
+    value: profileOptions[0]?.value ?? "",
+  });
+
+  // S-195 — the same progress card the Biblioteca uses while a helper runs.
+  const progress = domElement(documentRef, "div", "library-generation provas-generation");
+  progress.hidden = true;
+  progress.setAttribute("role", "status");
+  const progressText = domElement(documentRef, "span", "library-generation-text", "");
+  const cancel = ui.button(documentRef, {
+    label: "cancelar",
+    className: "area-action library-generation-cancel",
+    onClick: () => {
+      if (typeof handlers.onCancel === "function") handlers.onCancel();
+    },
+  });
+  progress.append(progressText, cancel);
+  const report = (message, error = false) => {
+    progress.hidden = false;
+    progress.className = error ? "toast error provas-import-progress" : "library-generation provas-generation";
+    progressText.textContent = message;
+  };
+
+  const drop = domElement(documentRef, "div", "provas-drop");
+  drop.append(domElement(documentRef, "p", "provas-drop-title", "Solte aqui o PDF da prova"));
+  const provaInput = ui.input(documentRef, { type: "file", className: "input provas-prova-input" });
+  provaInput.accept = ".pdf";
+  const gabaritoInput = ui.input(documentRef, { type: "file", className: "input provas-gabarito-input" });
+  gabaritoInput.accept = ".pdf";
+  drop.append(
+    ui.field(documentRef, { label: "PDF da prova", control: provaInput }),
+    ui.field(documentRef, { label: "Gabarito (opcional)", control: gabaritoInput }),
+  );
+
+  const receiveProva = async (file) => {
+    if (file === null || file === undefined) return;
+    const guessed = examFieldsFromFileName(file.name);
+    if (guessed.name.length > 0) nameInput.value = guessed.name;
+    if (guessed.year.length > 0) yearInput.value = guessed.year;
+    report("enviando a prova…");
+    try {
+      const uploaded = await uploadInbox(documentRef, file, "pdf");
+      state.provaPath = uploaded.path;
+      state.pages = pdfPageCountFromBytes(uploaded.bytes);
+      report(`prova enviada: ${uploaded.path}`);
+    } catch (error) {
+      report(`falha ao enviar a prova: ${error instanceof Error ? error.message : String(error)}`, true);
+    }
+  };
+  const receiveGabarito = async (file) => {
+    if (file === null || file === undefined) return;
+    report("enviando o gabarito…");
+    try {
+      const uploaded = await uploadInbox(documentRef, file, "pdf");
+      state.gabaritoPath = uploaded.path;
+      report(`gabarito enviado: ${uploaded.path}`);
+    } catch (error) {
+      report(`falha ao enviar o gabarito: ${error instanceof Error ? error.message : String(error)}`, true);
+    }
+  };
+
+  provaInput.addEventListener("change", () => void receiveProva(provaInput.files?.[0]));
+  gabaritoInput.addEventListener("change", () => void receiveGabarito(gabaritoInput.files?.[0]));
+  drop.addEventListener("dragover", (event) => {
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    drop.classList.add("provas-drop-active");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("provas-drop-active"));
+  drop.addEventListener("drop", (event) => {
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    drop.classList.remove("provas-drop-active");
+    void receiveProva(event?.dataTransfer?.files?.[0]);
+  });
+  section.append(drop);
+
+  section.append(
+    ui.field(documentRef, { label: "Nome da prova", control: nameInput }),
+    ui.field(documentRef, { label: "Ano", control: yearInput }),
+    ui.field(documentRef, { label: "Perfil", control: profileSelect }),
+  );
+
+  const estimate = domElement(documentRef, "p", "area-note provas-build-estimate");
+  estimate.hidden = true;
+  const textOnly = markCommand(
+    ui.button(documentRef, {
+      label: "Só texto (sem custo)",
+      className: "area-action provas-text-only",
+      onClick: () => {
+        if (state.provaPath.length === 0) {
+          report("envie o PDF da prova primeiro.", true);
+          return;
+        }
+        if (typeof handlers.onCommand === "function") handlers.onCommand(bankImportCommand(state.provaPath));
+      },
+    }),
+    "bank import",
+  );
+  const build = markCommand(
+    ui.button(documentRef, {
+      label: "Montar banco com figuras",
+      kind: "primary",
+      className: "area-action primary provas-build",
+      onClick: () => {
+        if (state.provaPath.length === 0) {
+          report("envie o PDF da prova primeiro.", true);
+          return;
+        }
+        const result = buildEstimateFor({ pages: state.pages, estimate: view?.buildEstimate });
+        const text = buildEstimateText(result);
+        estimate.hidden = false;
+        estimate.textContent = text;
+        if (!confirmAction(`Montar o banco a partir da prova? ${text}. Continuar?`)) return;
+        const command = bankBuildCommand({
+          prova: state.provaPath,
+          gabarito: state.gabaritoPath,
+          name: nameInput.value,
+          year: yearInput.value,
+          profile: profileSelect.value,
+        });
+        if (command.length === 0) return;
+        if (typeof handlers.onCommand === "function") handlers.onCommand(command);
+        report(`montando o banco · ${result.calls} chamada(s) previstas · ${result.pages} página(s)`);
+      },
+    }),
+    "bank build",
+  );
+  const actionRow = domElement(documentRef, "div", "provas-import-actions");
+  actionRow.append(textOnly, build);
+  section.append(actionRow, estimate, progress);
+  body.append(section);
+}
+
+function removeBankButton(documentRef, bank, handlers) {
+  return markCommand(
+    ui.button(documentRef, {
+      label: "Remover banco",
+      className: "area-action provas-bank-remove",
+      onClick: () => {
+        if (!confirmAction(removeBankConfirmText(bank))) return;
+        if (typeof handlers.onCommand === "function")
+          handlers.onCommand(`/bank remove ${commandArgument(bank.bankId)}`);
+      },
+    }),
+    "bank remove",
+  );
+}
+
+function generateBankButton(documentRef, bank, handlers) {
+  return markCommand(
+    ui.button(documentRef, {
+      label: "Gerar questões parecidas",
+      className: "area-action provas-bank-generate",
+      onClick: () => {
+        if (!confirmAction(generateBankConfirmText(bank.bankId))) return;
+        if (typeof handlers.onCommand === "function") handlers.onCommand(bankGenerateCommand(bank.bankId));
+      },
+    }),
+    "bank generate",
+  );
+}
+
 function renderProvasPerfis(view, body, documentRef, handlers) {
   for (const profile of view.profiles ?? []) {
     const card = domElement(documentRef, "article", "profile-card");
@@ -1523,6 +2017,15 @@ function renderProvasPerfis(view, body, documentRef, handlers) {
           handlers.onCommand,
         ),
       );
+      banks.append(
+        domElement(
+          documentRef,
+          "span",
+          "area-note profile-bank-attempts",
+          `${Number(bank.attemptCount ?? 0)} simulado(s)`,
+        ),
+        removeBankButton(documentRef, bank, handlers),
+      );
     }
     if ((profile.banks ?? []).length === 0) banks.append(domElement(documentRef, "span", "area-note", "nenhum."));
     card.append(banks);
@@ -1551,6 +2054,7 @@ function renderProvasBancos(view, body, documentRef, handlers) {
         "p",
         "area-note",
         `${stats.total ?? bank.questionCount} questões · ${stats.withFigures ?? 0} com figura` +
+          ` · ${Number(bank.attemptCount ?? 0)} simulado(s)` +
           (kinds.length > 0 ? ` · ${kinds}` : "") +
           (skills.length > 0 ? ` · ${skills}` : ""),
       ),
@@ -1562,14 +2066,30 @@ function renderProvasBancos(view, body, documentRef, handlers) {
       onClick: () => handlers.open?.("provas.banco", bank.bankId),
     });
     buttons.append(open);
-    appendActions(
-      buttons,
-      [
-        { label: "simulado", command: `/exam ${bank.bankId}` },
-        { label: "Gerar recortes da prova", command: `/bank regions ${bank.bankId}` },
-      ],
-      handlers.onCommand,
-      documentRef,
+    buttons.append(
+      commandButton(
+        documentRef,
+        "Ver questões",
+        `/bank show ${bank.bankId}`,
+        handlers.onCommand,
+        "area-action provas-bank-show",
+      ),
+      commandButton(
+        documentRef,
+        "Gerar recortes da prova",
+        `/bank regions ${bank.bankId}`,
+        handlers.onCommand,
+        "area-action provas-bank-regions",
+      ),
+      generateBankButton(documentRef, bank, handlers),
+      removeBankButton(documentRef, bank, handlers),
+      commandButton(
+        documentRef,
+        "simulado",
+        `/exam ${bank.bankId}`,
+        handlers.onCommand,
+        "area-action provas-bank-exam",
+      ),
     );
     card.append(buttons);
     if (bank.hasPdf === false) card.append(renderRegionUpload(documentRef, bank.bankId, handlers));
@@ -1857,6 +2377,7 @@ function renderConcursoTabs(active, body, documentRef, handlers) {
 
 function renderProvasSection(view, body, documentRef, handlers) {
   renderNovoSimulado(body, view, documentRef, handlers.onCommand);
+  renderProvasProfileBar(view, body, documentRef, handlers);
 
   const active = provasSubTabFor(view?.area);
   const tabs = ui.tabs(documentRef, {
@@ -1871,6 +2392,10 @@ function renderProvasSection(view, body, documentRef, handlers) {
     className: "provas-tabs",
   });
   body.append(tabs);
+
+  if (view.area === "provas.perfis" || view.area === "provas.bancos") {
+    renderProvaImport(view, body, documentRef, handlers);
+  }
 
   if (view.area === "provas.perfis") renderProvasPerfis(view, body, documentRef, handlers);
   else if (view.area === "provas.bancos") renderProvasBancos(view, body, documentRef, handlers);
