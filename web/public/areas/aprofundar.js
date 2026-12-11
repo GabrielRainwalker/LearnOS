@@ -35,8 +35,17 @@ function element(documentRef, tag, className, text) {
   return node;
 }
 
-function button(documentRef, label, onClick) {
-  return ui.button(documentRef, { label, className: "area-action", onClick });
+function button(documentRef, label, onClick, dataCommand) {
+  const node = ui.button(documentRef, { label, className: "area-action", onClick });
+  return markCommand(node, dataCommand);
+}
+
+/** S-197 — the command the control sends, in the map's `data-command` form. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    node.setAttribute("data-command", command.trim().replace(/^\/+/, ""));
+  }
+  return node;
 }
 
 function sectionTitle(documentRef, text) {
@@ -68,7 +77,7 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
       ),
     );
     if (subject.comparisonOpen) {
-      row.append(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`)));
+      row.append(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`), "deepen"));
     }
     section.append(row);
   }
@@ -94,9 +103,14 @@ export function renderSources(view, body, onCommand, documentRef = globalThis.do
   heading.append(sectionTitle(documentRef, "Fontes da comparação"));
   const find = actionFor(view, "Procurar livros e artigos");
   heading.append(
-    button(documentRef, "Procurar livros e artigos", () => {
-      onCommand(find ? find.command : `/sources find ${view.selected ?? ""} --mode suggest`);
-    }),
+    button(
+      documentRef,
+      "Procurar livros e artigos",
+      () => {
+        onCommand(find ? find.command : `/sources find ${view.selected ?? ""} --mode suggest`);
+      },
+      "sources find",
+    ),
   );
   section.append(heading);
 
@@ -125,8 +139,22 @@ export function renderSources(view, body, onCommand, documentRef = globalThis.do
       item.append(element(documentRef, "span", "aprofundar-tag", candidate.mode));
       item.append(element(documentRef, "span", "aprofundar-tag", candidate.status));
       if (candidate.status === "proposed") {
-        item.append(button(documentRef, "Aprovar fonte", () => onCommand(`/sources approve ${candidate.candidateId}`)));
-        item.append(button(documentRef, "Recusar fonte", () => onCommand(`/sources reject ${candidate.candidateId}`)));
+        item.append(
+          button(
+            documentRef,
+            "Aprovar fonte",
+            () => onCommand(`/sources approve ${candidate.candidateId}`),
+            "sources approve",
+          ),
+        );
+        item.append(
+          button(
+            documentRef,
+            "Recusar fonte",
+            () => onCommand(`/sources reject ${candidate.candidateId}`),
+            "sources reject",
+          ),
+        );
       }
       candidates.append(item);
     }
@@ -161,17 +189,27 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
   if (synthesis.status === "draft") {
     const approve = actionFor(view, "Abrir e aprovar");
     heading.append(
-      button(documentRef, "Abrir e aprovar", () => {
-        onCommand(approve ? approve.command : `/approve-synthesis ${synthesis.synthesisId}`);
-      }),
+      button(
+        documentRef,
+        "Abrir e aprovar",
+        () => {
+          onCommand(approve ? approve.command : `/approve-synthesis ${synthesis.synthesisId}`);
+        },
+        "approve-synthesis",
+      ),
     );
   }
   if (synthesis.status === "approved") {
     const redo = actionFor(view, "Refazer com as fontes novas");
     heading.append(
-      button(documentRef, "Refazer com as fontes novas", () => {
-        onCommand(redo ? redo.command : `/deepen ${view.selected ?? ""}`);
-      }),
+      button(
+        documentRef,
+        "Refazer com as fontes novas",
+        () => {
+          onCommand(redo ? redo.command : `/deepen ${view.selected ?? ""}`);
+        },
+        "deepen",
+      ),
     );
   }
   section.append(heading);
@@ -218,9 +256,14 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
     const practice = actionFor(view, "Praticar o que é novo");
     const footer = element(documentRef, "div", "aprofundar-practice");
     footer.append(
-      button(documentRef, "Praticar o que é novo", () => {
-        onCommand(practice ? practice.command : `/deepen practice ${view.selected ?? ""}`);
-      }),
+      button(
+        documentRef,
+        "Praticar o que é novo",
+        () => {
+          onCommand(practice ? practice.command : `/deepen practice ${view.selected ?? ""}`);
+        },
+        "deepen practice",
+      ),
     );
     footer.append(
       element(

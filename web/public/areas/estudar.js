@@ -370,6 +370,27 @@ function domElement(documentRef, tag, className, text) {
   return node;
 }
 
+/** S-197 — the command the control sends, in the map's `data-command` form. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    node.setAttribute("data-command", command.trim().replace(/^\/+/, ""));
+  }
+  return node;
+}
+
+const STUDY_SUBCOMMANDS = ["status", "close", "prediction", "next", "confirm", "contest"];
+
+/** S-197 — the map key of a command: the first token, plus a known subcommand. */
+function commandFamily(command) {
+  const tokens = String(command ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .split(/\s+/u);
+  const first = tokens[0] ?? "";
+  const second = tokens[1] ?? "";
+  return STUDY_SUBCOMMANDS.includes(second) ? `${first} ${second}` : first;
+}
+
 /** Fills a message body: markdown for prose, a red block for a provider error. */
 export function renderMessageBody(body, message, documentRef) {
   body.replaceChildren();
@@ -492,13 +513,16 @@ export function renderCapitulos(view, container, documentRef, onCommand) {
       const item = domElement(doc, "li", "estudar-chapter");
       const line = `Capítulo ${chapter.ord} · ${chapter.title} · pp. ${chapter.startPage}–${chapter.endPage} · ${chapter.met}/${chapter.targets} alvos`;
       item.append(domElement(doc, "span", "estudar-chapter-line", line));
-      const node = ui.button(doc, {
-        label: "Estudar",
-        className: "area-action",
-        onClick: () => {
-          if (typeof onCommand === "function") onCommand(`/study ${source.sourceId} --chapter ${chapter.ord}`);
-        },
-      });
+      const node = markCommand(
+        ui.button(doc, {
+          label: "Estudar",
+          className: "area-action",
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand(`/study ${source.sourceId} --chapter ${chapter.ord}`);
+          },
+        }),
+        "study",
+      );
       item.append(node);
       list.append(item);
     }
@@ -743,14 +767,17 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand, 
       // offer the way on instead of a card with nothing to do.
       panel.append(domElement(doc, "p", "diagnostic-step", "Sem outra questão desta habilidade."));
       panel.append(
-        ui.button(doc, {
-          label: "Próxima questão",
-          kind: "primary",
-          className: "area-action primary diagnostic-next",
-          onClick: () => {
-            if (typeof onCommand === "function") onCommand("/exam next");
-          },
-        }),
+        markCommand(
+          ui.button(doc, {
+            label: "Próxima questão",
+            kind: "primary",
+            className: "area-action primary diagnostic-next",
+            onClick: () => {
+              if (typeof onCommand === "function") onCommand("/exam next");
+            },
+          }),
+          "exam next",
+        ),
       );
     } else {
       if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
@@ -874,14 +901,17 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand, 
     const list = domElement(doc, "div", "diagnosis-choices");
     for (const choice of diagnosisButtons(proposed)) {
       list.append(
-        ui.button(doc, {
-          label: choice.label,
-          kind: choice.diagnosis === proposed ? "primary" : "secondary",
-          className: `area-action diagnosis-choice${choice.diagnosis === proposed ? " primary" : ""}`,
-          onClick: () => {
-            if (typeof onCommand === "function") onCommand(choice.command);
-          },
-        }),
+        markCommand(
+          ui.button(doc, {
+            label: choice.label,
+            kind: choice.diagnosis === proposed ? "primary" : "secondary",
+            className: `area-action diagnosis-choice${choice.diagnosis === proposed ? " primary" : ""}`,
+            onClick: () => {
+              if (typeof onCommand === "function") onCommand(choice.command);
+            },
+          }),
+          commandFamily(choice.command),
+        ),
       );
     }
     panel.append(list);
@@ -897,23 +927,29 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand, 
     // never dead-ends on a single action.
     const actions = domElement(doc, "div", "diagnostic-actions");
     actions.append(
-      ui.button(doc, {
-        label: "Abrir remediação",
-        kind: "primary",
-        className: "area-action primary diagnostic-remediate",
-        onClick: () => {
-          if (typeof onCommand === "function") onCommand(skill === null ? "/remediate" : `/remediate ${skill}`);
-        },
-      }),
+      markCommand(
+        ui.button(doc, {
+          label: "Abrir remediação",
+          kind: "primary",
+          className: "area-action primary diagnostic-remediate",
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand(skill === null ? "/remediate" : `/remediate ${skill}`);
+          },
+        }),
+        "remediate",
+      ),
     );
     actions.append(
-      ui.button(doc, {
-        label: "Ir para o reteste",
-        className: "area-action diagnostic-retest",
-        onClick: () => {
-          if (typeof onCommand === "function") onCommand("/exam next");
-        },
-      }),
+      markCommand(
+        ui.button(doc, {
+          label: "Ir para o reteste",
+          className: "area-action diagnostic-retest",
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand("/exam next");
+          },
+        }),
+        "exam next",
+      ),
     );
     panel.append(actions);
   }
@@ -1002,14 +1038,17 @@ export function renderFim(view, container, documentRef, onCommand) {
   for (const action of entries) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
     const primary = typeof action.label === "string" && action.label.startsWith("Próxima");
-    const node = ui.button(doc, {
-      label: action.label,
-      kind: primary ? "primary" : "secondary",
-      className: `area-action${primary ? " primary" : ""}`,
-      onClick: () => {
-        if (typeof onCommand === "function") onCommand(action.command);
-      },
-    });
+    const node = markCommand(
+      ui.button(doc, {
+        label: action.label,
+        kind: primary ? "primary" : "secondary",
+        className: `area-action${primary ? " primary" : ""}`,
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(action.command);
+        },
+      }),
+      commandFamily(action.command),
+    );
     actions.append(node);
   }
   section.append(actions);
@@ -1201,13 +1240,16 @@ export function renderComposerExtras(documentRef, handlers = {}) {
 function appendActionButtons(container, actions, documentRef, onCommand) {
   for (const action of actions) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
-    const node = ui.button(documentRef, {
-      label: action.label,
-      className: "area-action",
-      onClick: () => {
-        if (typeof onCommand === "function") onCommand(action.command);
-      },
-    });
+    const node = markCommand(
+      ui.button(documentRef, {
+        label: action.label,
+        className: "area-action",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(action.command);
+        },
+      }),
+      commandFamily(action.command),
+    );
     container.append(node);
   }
 }

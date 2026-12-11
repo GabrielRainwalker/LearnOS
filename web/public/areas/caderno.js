@@ -36,8 +36,12 @@ function element(documentRef, tag, className, text) {
   return node;
 }
 
-function button(documentRef, label, onClick, className = "area-action") {
-  return ui.button(documentRef, { label, className, onClick });
+function button(documentRef, label, onClick, className = "area-action", dataCommand) {
+  const node = ui.button(documentRef, { label, className, onClick });
+  if (typeof dataCommand === "string" && dataCommand.trim().length > 0) {
+    node.setAttribute("data-command", dataCommand.trim().replace(/^\/+/, ""));
+  }
+  return node;
 }
 
 function textOf(value) {
@@ -306,9 +310,15 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
 
       const actions = element(doc, "div", "caderno-note-actions");
       actions.append(
-        button(doc, "Salvar", () => {
-          if (typeof edit.onSave === "function") edit.onSave(selected, textarea.value);
-        }),
+        button(
+          doc,
+          "Salvar",
+          () => {
+            if (typeof edit.onSave === "function") edit.onSave(selected, textarea.value);
+          },
+          "area-action",
+          "note edit",
+        ),
         button(doc, "Cancelar", () => {
           if (typeof edit.onCancel === "function") edit.onCancel();
         }),
@@ -323,12 +333,24 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
       if (canEdit) {
         const actions = element(doc, "div", "caderno-note-actions");
         actions.append(
-          button(doc, "Editar", () => {
-            if (typeof edit.onEdit === "function") edit.onEdit(selected);
-          }),
-          button(doc, "Apagar", () => {
-            if (typeof edit.onDelete === "function") edit.onDelete(selected);
-          }),
+          button(
+            doc,
+            "Editar",
+            () => {
+              if (typeof edit.onEdit === "function") edit.onEdit(selected);
+            },
+            "area-action",
+            "note edit",
+          ),
+          button(
+            doc,
+            "Apagar",
+            () => {
+              if (typeof edit.onDelete === "function") edit.onDelete(selected);
+            },
+            "area-action",
+            "note delete",
+          ),
         );
         section.append(actions);
       }
@@ -361,12 +383,18 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   composer.append(ui.field(doc, { label: "Texto da nova nota", control: textarea }));
 
   composer.append(
-    button(doc, "Nova nota", () => {
-      const value = textOf(textarea.value).trim();
-      if (value.length === 0) return;
-      onCommand(noteCommand(value));
-      textarea.value = "";
-    }),
+    button(
+      doc,
+      "Nova nota",
+      () => {
+        const value = textOf(textarea.value).trim();
+        if (value.length === 0) return;
+        onCommand(noteCommand(value));
+        textarea.value = "";
+      },
+      "area-action",
+      "note",
+    ),
   );
 
   composer.append(
@@ -377,6 +405,7 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
         if (typeof options?.onScan === "function") void options.onScan();
       },
       "area-action caderno-scan",
+      "scan",
     ),
   );
 
