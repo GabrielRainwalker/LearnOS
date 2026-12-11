@@ -8,13 +8,15 @@
  * the caller owns the database handles and this module opens none.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { concursoPlan, type ObjectStanding } from "../../src/core/concurso-plan.ts";
 import type { ExamProfile, ExamResult, ExamResultSummary, ExamRuleKey, RuleOrigin } from "../../src/core/exam.ts";
 import { formatProgress, type ProgressSummary, summarizeProgress } from "../../src/core/progress.ts";
+import { isVisualStatement } from "../../src/core/statement-readability.ts";
 import type { Target } from "../../src/core/types.ts";
+import { regionCropAssetId } from "../../src/ingestion/question-regions.ts";
 import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
 import type { ViewAction } from "./index.ts";
 import { progressoConcursos } from "./progresso.ts";
@@ -194,6 +196,8 @@ export interface BankLine {
   profileId?: string;
   questionCount: number;
   stats: BankStats;
+  /** S-196 — true when `/bank build` stored the source PDF path. */
+  hasPdf: boolean;
 }
 
 export interface ProvasBancosView {
@@ -219,6 +223,10 @@ export interface BrowserQuestion {
   options?: string[];
   skills?: string[];
   figures: QuestionFigureLine[];
+  /** S-196 — the crop of the question's own region in the source PDF. */
+  cropAssetIds: string[];
+  /** S-196 — the crop replaces the extracted statement. */
+  visual: boolean;
 }
 
 /**
@@ -226,10 +234,18 @@ export interface BrowserQuestion {
  * cannot show is not pinned at all; when the source PDF is known, the legacy
  * "ver prova original, p. N" marker becomes the page to render. Skill ids are
  * paired with the S-192 labels so no engine token reaches the screen.
+ *
+ * S-196 adds the question's own crop: a visual question shows the crop as its
+ * statement and keeps the raw extraction in `extractedText`, collapsed.
  */
 export interface PinnedQuestionLine {
   statement: string;
+  extractedText: string;
   figures: QuestionFigureLine[];
+  /** S-196 — crops of the question's region, in page order. */
+  cropAssetIds: string[];
+  /** S-196 — true when the crop is the statement. */
+  visual: boolean;
   /** 1-based page of the source PDF; null when there is nothing to render. */
   page: number | null;
   skills: string[];
@@ -275,21 +291,49 @@ function letterCount(token: string): number {
 
 /** S-194 — the pinned card data of one question, with no key and no rubric. */
 export function pinnedQuestionLine(
-  question: { statement: string; skills?: readonly string[] },
+  question: { statement: string; skills?: readonly string[]; needsFigure?: boolean },
   figures: readonly QuestionFigureLine[] = [],
   knowledge: ExamProfile["knowledge"] = [],
   sourceAvailable = false,
+  cropAssetIds: readonly string[] = [],
 ): PinnedQuestionLine {
-  const statement = questionDisplayStatement(question.statement);
+  const extractedText = typeof question.statement === "string" ? question.statement : "";
+  const crops = uniqueIds([
+    ...figures.filter((figure) => isRegionCrop(figure.assetId)).map((figure) => figure.assetId),
+    ...cropAssetIds,
+  ]);
+  const visual = crops.length > 0 && isVisualStatement(extractedText, question.needsFigure === true);
+  // A visual question is its crop; the raw extraction is kept for the collapsed
+  // block. A readable question keeps the S-194 cleaned display text.
+  const statement = visual ? extractedText : questionDisplayStatement(extractedText);
   const page = sourceAvailable && figures.length === 0 ? questionPageMarker(statement) : null;
   const skills = [...(question.skills ?? [])];
   return {
     statement,
-    figures: figures.map((figure) => ({ ...figure })),
+    extractedText,
+    figures: figures.filter((figure) => !isRegionCrop(figure.assetId)).map((figure) => ({ ...figure })),
+    cropAssetIds: crops,
+    visual,
     page,
     skills,
     skillLabels: skills.map((skill) => skillLabel(skill, knowledge)),
   };
+}
+
+/** S-196 — an asset id made by the region crop, never a figure of the question. */
+export function isRegionCrop(assetId: string): boolean {
+  return /-crop\d+$/u.test(assetId);
+}
+
+/**
+ * S-196 — the deterministic asset id of one region crop. `/bank build` and
+ * `/bank regions` write the same id, so the browser can ask for it without a
+ * second table; the route still answers only when the asset exists.
+ */
+export { regionCropAssetId };
+
+function uniqueIds(ids: readonly string[]): string[] {
+  return [...new Set(ids.filter((id) => typeof id === "string" && id.length > 0))];
 }
 
 export interface ProvasBancoView {
@@ -986,16 +1030,21 @@ export function provasBancoView(
   const questions =
     bank === null || evidence === null
       ? []
-      : readQuestions(evidence, bank.bankId).map(
-          (question): BrowserQuestion => ({
+      : readQuestions(evidence, bank.bankId).map((question): BrowserQuestion => {
+          const figures = readQuestionFigures(evidence, question.questionId);
+          const cropAssetIds = readQuestionCropAssetIds(evidence, bank.bankId, question.questionId);
+          const pinned = pinnedQuestionLine(question, figures, [], true, cropAssetIds);
+          return {
             questionId: question.questionId,
             kind: question.kind,
-            statement: question.statement,
+            statement: pinned.statement,
             ...(question.options === undefined ? {} : { options: question.options }),
             ...(question.skills === undefined ? {} : { skills: question.skills }),
-            figures: readQuestionFigures(evidence, question.questionId),
-          }),
-        );
+            figures: pinned.figures,
+            cropAssetIds: pinned.cropAssetIds,
+            visual: pinned.visual,
+          };
+        });
 
   return {
     area: "provas.banco",
@@ -1108,6 +1157,7 @@ function readBanks(evidence: DatabaseSync | null): BankLine[] {
         GROUP BY b.bank_id ORDER BY b.bank_id`,
     )
     .all() as Row[];
+  const sourcePdfs = readBankPdfPaths(evidence);
 
   return rows.map((row): BankLine => {
     const bankId = String(row["bank_id"]);
@@ -1122,8 +1172,28 @@ function readBanks(evidence: DatabaseSync | null): BankLine[] {
       ...(profileId === null || profileId === undefined ? {} : { profileId: String(profileId) }),
       questionCount: Number(row["question_count"]),
       stats: readBankStats(evidence, bankId),
+      hasPdf: sourcePdfs.has(bankId),
     };
   });
+}
+
+/** S-196 — the PDF a build recorded, when the file is still there. */
+function readBankPdfPaths(evidence: DatabaseSync): Set<string> {
+  const found = new Set<string>();
+  if (!hasTable(evidence, "bank_builds")) return found;
+  const rows = evidence.prepare("SELECT bank_id, args_json FROM bank_builds").all() as Row[];
+  for (const row of rows) {
+    let args: { prova?: unknown };
+    try {
+      args = JSON.parse(String(row["args_json"])) as { prova?: unknown };
+    } catch {
+      continue;
+    }
+    if (typeof args.prova === "string" && args.prova.trim() !== "" && existsSync(resolve(args.prova))) {
+      found.add(String(row["bank_id"]));
+    }
+  }
+  return found;
 }
 
 /** Mirrors `bankStats`: counts by kind and skill and the questions with figures. */
@@ -1230,6 +1300,18 @@ export function readQuestionFigures(evidence: DatabaseSync, questionId: string):
       ord: Number(row["ord"]),
     };
   });
+}
+
+/** S-196 — the region crops the bank already rendered, by deterministic asset id. */
+export function readQuestionCropAssetIds(evidence: DatabaseSync, bankId: string, questionId: string): string[] {
+  if (!hasTable(evidence, "assets")) return [];
+  const found: string[] = [];
+  for (let ord = 1; ord <= 2; ord += 1) {
+    const assetId = regionCropAssetId(bankId, questionId, ord);
+    const row = evidence.prepare("SELECT 1 AS found FROM assets WHERE asset_id = ?").get(assetId);
+    if (row !== undefined) found.push(assetId);
+  }
+  return found;
 }
 
 const EXAM_SUMMARY_COLUMNS =

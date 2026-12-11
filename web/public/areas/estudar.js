@@ -754,45 +754,97 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand, 
       );
     } else {
       if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
-      panel.append(domElement(doc, "p", "study-pinned-prompt", statement));
-      // S-194 — a figure the bank holds is part of the item; without one, the
-      // legacy marker may still name the page of the source PDF.
-      const figureIds = Array.isArray(view.figureIds) ? view.figureIds : [];
-      if (figureIds.length > 0) {
-        const figures = domElement(doc, "div", "study-pinned-figures");
-        for (const assetId of figureIds) {
-          if (typeof assetId !== "string" || assetId.length === 0) continue;
+      // S-196 — a visual question is the crop of its region in the source PDF.
+      // The extracted text stays searchable in a collapsed block; the options
+      // remain ordinary buttons and the answer path does not change.
+      const figureIds = (Array.isArray(view.figureIds) ? view.figureIds : []).filter(
+        (assetId) => typeof assetId === "string" && assetId.length > 0,
+      );
+      const explicitCrops = (Array.isArray(view.cropAssetIds) ? view.cropAssetIds : []).filter(
+        (assetId) => typeof assetId === "string" && assetId.length > 0,
+      );
+      const cropAssetIds =
+        explicitCrops.length > 0 ? explicitCrops : figureIds.filter((assetId) => /-crop\d+$/.test(assetId));
+      const otherFigureIds = figureIds.filter((assetId) => !cropAssetIds.includes(assetId));
+      const visual = cropAssetIds.length > 0 && view.visual !== false;
+      if (visual) {
+        const crops = domElement(doc, "div", "study-pinned-figures study-pinned-crop");
+        for (const assetId of cropAssetIds) {
           const image = doc.createElement("img");
-          image.className = "study-pinned-figure";
-          image.alt = "figura da questão";
+          image.className = "study-pinned-crop-image";
+          image.alt = "enunciado da questão";
           image.src =
             typeof handlers.figureUrl === "function"
               ? handlers.figureUrl(assetId)
               : `/api/figure/${encodeURIComponent(assetId)}`;
-          figures.append(image);
+          crops.append(image);
         }
-        if (figures.children.length > 0) panel.append(figures);
+        panel.append(crops);
+        const extracted =
+          typeof view.extractedText === "string" && view.extractedText.length > 0 ? view.extractedText : statement;
+        const details = domElement(doc, "details", "study-pinned-extracted");
+        details.append(domElement(doc, "summary", undefined, "texto extraído"));
+        details.append(domElement(doc, "p", undefined, extracted));
+        panel.append(details);
       } else {
-        // "the bank's source PDF is known": the server names the source, so the
-        // existing page-render route can render the marker's page.
-        const sourceId = typeof view.sourceId === "string" && view.sourceId.length > 0 ? view.sourceId : null;
-        const page =
-          Number.isSafeInteger(view.page) && view.page > 0
-            ? view.page
-            : sourceId === null
-              ? null
-              : diagnosticPage(statement);
-        if (sourceId !== null && page !== null && Number.isSafeInteger(page) && page > 0) {
-          panel.append(
-            ui.button(doc, {
-              label: `ver a página ${page} da prova`,
-              className: "area-action study-pinned-page",
-              onClick: () => {
-                const url = typeof handlers.pageUrl === "function" ? handlers.pageUrl(sourceId, page) : null;
-                if (typeof url === "string" && url.length > 0) window.open(url, "_blank", "noopener");
-              },
-            }),
-          );
+        panel.append(domElement(doc, "p", "study-pinned-prompt", statement));
+        if (cropAssetIds.length > 0) {
+          // S-196 — the text stays the statement; the crop of the source page is
+          // one click away.
+          const original = domElement(doc, "details", "study-pinned-original");
+          original.append(domElement(doc, "summary", undefined, "ver como na prova"));
+          const crops = domElement(doc, "div", "study-pinned-crop");
+          for (const assetId of cropAssetIds) {
+            const image = doc.createElement("img");
+            image.className = "study-pinned-crop-image";
+            image.alt = "enunciado como na prova";
+            image.src =
+              typeof handlers.figureUrl === "function"
+                ? handlers.figureUrl(assetId)
+                : `/api/figure/${encodeURIComponent(assetId)}`;
+            crops.append(image);
+          }
+          original.append(crops);
+          panel.append(original);
+        }
+        // S-194 — a figure the bank holds is part of the item; without one, the
+        // legacy marker may still name the page of the source PDF.
+        if (otherFigureIds.length > 0) {
+          const figures = domElement(doc, "div", "study-pinned-figures");
+          for (const assetId of otherFigureIds) {
+            if (typeof assetId !== "string" || assetId.length === 0) continue;
+            const image = doc.createElement("img");
+            image.className = "study-pinned-figure";
+            image.alt = "figura da questão";
+            image.src =
+              typeof handlers.figureUrl === "function"
+                ? handlers.figureUrl(assetId)
+                : `/api/figure/${encodeURIComponent(assetId)}`;
+            figures.append(image);
+          }
+          if (figures.children.length > 0) panel.append(figures);
+        } else {
+          // "the bank's source PDF is known": the server names the source, so the
+          // existing page-render route can render the marker's page.
+          const sourceId = typeof view.sourceId === "string" && view.sourceId.length > 0 ? view.sourceId : null;
+          const page =
+            Number.isSafeInteger(view.page) && view.page > 0
+              ? view.page
+              : sourceId === null
+                ? null
+                : diagnosticPage(statement);
+          if (sourceId !== null && page !== null && Number.isSafeInteger(page) && page > 0) {
+            panel.append(
+              ui.button(doc, {
+                label: `ver a página ${page} da prova`,
+                className: "area-action study-pinned-page",
+                onClick: () => {
+                  const url = typeof handlers.pageUrl === "function" ? handlers.pageUrl(sourceId, page) : null;
+                  if (typeof url === "string" && url.length > 0) window.open(url, "_blank", "noopener");
+                },
+              }),
+            );
+          }
         }
       }
       if (options.length > 0) {

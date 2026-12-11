@@ -121,11 +121,20 @@ interface ConcursosModule {
 interface ConcursosViewModule {
   skillLabel(skill: string, knowledge?: { skill: string; label: string }[]): string;
   pinnedQuestionLine(
-    question: { statement: string; skills?: string[] },
+    question: { statement: string; skills?: string[]; needsFigure?: boolean },
     figures?: { assetId: string; caption: string | null; ord: number }[],
     knowledge?: { skill: string; label: string }[],
     sourceAvailable?: boolean,
-  ): { statement: string; figures: { assetId: string }[]; page: number | null; skillLabels: string[] };
+    cropAssetIds?: string[],
+  ): {
+    statement: string;
+    extractedText: string;
+    figures: { assetId: string }[];
+    cropAssetIds: string[];
+    visual: boolean;
+    page: number | null;
+    skillLabels: string[];
+  };
 }
 
 async function load<T>(url: string): Promise<T> {
@@ -254,5 +263,54 @@ describe("S-194 — training area", () => {
     );
     assert.deepEqual(pinned.skillLabels, ["Formação Geral"]);
     assert.equal(pinned.page, null, "no marker, no page button");
+  });
+
+  it("a visual question renders the crop as the statement and keeps the options as buttons", async () => {
+    const estudar = await load<EstudarModule>(ESTUDAR_URL);
+    const views = await load<ConcursosViewModule>(CONCURSOS_VIEW_URL);
+    const poem = "b a p b o a a w m u n d o q r s t Qual é a leitura do poema visual?";
+    const cropAssetId = "enade-2019-enade-2019-q02-crop1";
+
+    const pinned = views.pinnedQuestionLine(
+      { statement: poem, skills: [] },
+      [{ assetId: cropAssetId, caption: null, ord: 0 }],
+      [],
+      true,
+    );
+    assert.equal(pinned.visual, true, "the unreadable statement is shown as a crop");
+    assert.deepEqual(pinned.cropAssetIds, [cropAssetId]);
+    assert.deepEqual(pinned.figures, [], "the crop is not repeated as an ordinary figure");
+    assert.equal(pinned.extractedText, poem, "the raw extraction stays available for search");
+
+    const container = fakeNode("section");
+    const commands: string[] = [];
+    estudar.renderDiagnosticPinned(
+      {
+        mode: "diagnostic",
+        examId: "diagnostic-session",
+        step: "ask",
+        index: 1,
+        total: 10,
+        statement: pinned.statement,
+        extractedText: pinned.extractedText,
+        options: ["uma", "duas", "três", "quatro", "cinco"],
+        visual: pinned.visual,
+        cropAssetIds: pinned.cropAssetIds,
+      },
+      container,
+      fakeDocument(),
+      (command: string) => commands.push(command),
+    );
+
+    const images = allNodes(container).filter((node) => node.tag === "img");
+    assert.equal(images.length, 1, "the crop is the statement");
+    assert.match(images[0]?.className ?? "", /crop/);
+    assert.match(images[0]?.src ?? "", /enade-2019-enade-2019-q02-crop1/);
+    assert.match(textOf(container), /texto extraído/i, "the extraction is collapsed, not lost");
+
+    const option = buttonByText(container, "A) uma");
+    assert.ok(option !== undefined, "the option is still a button");
+    option.dispatch("click");
+    assert.deepEqual(commands, ["A"], "the answer path is unchanged");
   });
 });

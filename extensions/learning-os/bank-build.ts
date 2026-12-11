@@ -15,8 +15,12 @@
  * call per page locates the figure of each `needsFigure` question, Poppler
  * crops it at 150 dpi, and the S-124 import copies it into the profile. When no
  * region is found the whole page is attached and the report names the problem.
+ *
+ * S-196 finds the region of every question with `pdfToBboxLayout`, records it in
+ * the bank file and renders a 150 dpi crop per region. A visual question keeps
+ * its crop as the statement; the S-128 figure stage is unchanged.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -44,10 +48,30 @@ import {
 import { chunkQuestions, type DraftQuestion, pageQuality, type QuestionChunk } from "../../src/ingestion/exam-pdf.ts";
 import { parseProfileFile } from "../../src/ingestion/exam-profile.ts";
 import { type Box, cropBox } from "../../src/ingestion/figure-box.ts";
-import { pdfCropToPng, pdfPageCount, pdfPageSize, pdfPageToPng, pdfToTextPages } from "../../src/ingestion/poppler.ts";
-import { type BankFile, type BankQuestionFigure, captionProblem } from "../../src/ingestion/question-bank.ts";
+import { parseBboxLayout } from "../../src/ingestion/pdf-layout.ts";
+import {
+  pdfCropToPng,
+  pdfPageCount,
+  pdfPageSize,
+  pdfPageToPng,
+  pdfToBboxLayout,
+  pdfToTextPages,
+} from "../../src/ingestion/poppler.ts";
+import {
+  type BankFile,
+  type BankQuestion,
+  type BankQuestionFigure,
+  captionProblem,
+} from "../../src/ingestion/question-bank.ts";
+import {
+  findQuestionRegions,
+  type QuestionRegion,
+  regionBox,
+  regionCropAssetId,
+  safeSegment,
+} from "../../src/ingestion/question-regions.ts";
 import { openDatabase } from "../../src/state/db.ts";
-import type { ExamRuleInput, ExamRuleOrigin } from "../../src/state/evidence-store.ts";
+import type { ExamRuleInput, ExamRuleOrigin, FigureAssetInput, SourceInput } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import {
   type DraftChunk,
@@ -107,6 +131,8 @@ interface SavedBuild {
   skills: [string, string[]][];
   /** S-128: figure links by `bankQuestionId`; the file paths are relative to the bank JSON. */
   figures: [string, BankQuestionFigure[]][];
+  /** S-196: the region(s) each question occupies, by `bankQuestionId`. */
+  regions: [string, QuestionRegion[]][];
   problems: BuildProblem[];
   costUsd: number;
   argsJson?: string;
@@ -220,6 +246,8 @@ export async function runBankBuild(
     state.provaPath = provaPath;
     // S-127 drafts predate the figures stage; an old draft resumes with none.
     state.figures ??= [];
+    // S-196 drafts predate the regions step; they resume without one.
+    state.regions ??= [];
     state.argsJson = JSON.stringify(args);
 
     if (state.stage === "done") {
@@ -363,6 +391,7 @@ async function runStages(
     }
 
     if (stage === "write") {
+      collectQuestionRegions(state);
       const assembled = assembleBank({
         bankId: state.bankId,
         board: args.board ?? profile?.board ?? "",
@@ -374,6 +403,7 @@ async function runStages(
         skills: new Map(state.skills),
       });
       attachFigures(assembled.bank, state);
+      attachRegions(assembled.bank, state);
       assembled.report.problems.unshift(...state.problems);
       assembled.report.costUsd = state.costUsd;
       const bankPath = join(dirname(resolve(state.provaPath)), `${state.bankId}.json`);
@@ -394,6 +424,14 @@ async function runStages(
       // the crops are copied into the profile and linked as assets.
       const { bankFiguresDir, planBankFigures } = await import("./commands/sources/bank.ts");
       const plan = planBankFigures(bank, bankPath, rt.paths.figuresDir);
+      // S-196 — the question regions become one crop asset per page region,
+      // rendered at 150 dpi into the learner's figures directory (never Git).
+      const crops = planRegionCrops(state, bank, rt.paths.figuresDir);
+      if (crops.assets.length > 0) {
+        plan.source ??= builtBankSource(state);
+        plan.assets.push(...crops.assets);
+        plan.files.push(...crops.files);
+      }
       if (plan.problems.length > 0) {
         const report = state.report;
         for (const problem of plan.problems) {
@@ -442,6 +480,7 @@ function newSavedBuild(bankId: string, provaPath: string): SavedBuild {
     rubrics: [],
     skills: [],
     figures: [],
+    regions: [],
     problems: [],
     costUsd: 0,
   };
@@ -717,6 +756,105 @@ function defaultCaption(questionId: string): string {
   return match?.[2] === undefined ? "Figura da questão" : `Figura da questão ${Number(match[2])}`;
 }
 
+/** A `BankQuestion` that also carries its S-196 region list in the bank file. */
+type RegionQuestion = BankQuestion & { region?: QuestionRegion[] };
+
+/**
+ * S-196 — finds each draft's region with the S-188 bbox layout, without a model
+ * call, and keeps it by question id. A draft with no header in the PDF keeps no
+ * region and is reported; the question still imports as text.
+ */
+function collectQuestionRegions(state: SavedBuild): void {
+  if (state.regions.length > 0) return;
+  if (extname(state.provaPath).toLowerCase() === ".txt") return;
+
+  let entries: ReturnType<typeof findQuestionRegions>;
+  try {
+    entries = findQuestionRegions(parseBboxLayout(pdfToBboxLayout(state.provaPath)));
+  } catch (error) {
+    state.problems.push({ question: "recortes", problem: `a busca de regiões falhou (${messageOf(error)})` });
+    return;
+  }
+
+  const byNumber = new Map<number, QuestionRegion[][]>();
+  for (const entry of entries) {
+    const list = byNumber.get(entry.number) ?? [];
+    list.push(entry.regions);
+    byNumber.set(entry.number, list);
+  }
+
+  for (const draft of state.drafts) {
+    const questionId = bankQuestionId(state.bankId, draft);
+    const regions = byNumber.get(draft.number)?.shift();
+    if (regions === undefined || regions.length === 0) {
+      state.problems.push({ question: questionId, problem: `região da questão ${draft.number} não encontrada no PDF` });
+      continue;
+    }
+    state.regions.push([questionId, regions]);
+  }
+}
+
+/** Writes each region into the question so the bank file keeps the locator. */
+function attachRegions(bank: BankFile, state: SavedBuild): void {
+  const byId = new Map(state.regions);
+  for (const question of bank.questions as RegionQuestion[]) {
+    const regions = byId.get(question.questionId);
+    if (regions !== undefined && regions.length > 0) question.region = regions.map((region) => ({ ...region }));
+  }
+}
+
+/** The crop assets and files one build's regions produce. */
+function planRegionCrops(
+  state: SavedBuild,
+  bank: BankFile,
+  figuresDir: string,
+): { assets: FigureAssetInput[]; files: { path: string; bytes: Buffer }[] } {
+  const assets: FigureAssetInput[] = [];
+  const files: { path: string; bytes: Buffer }[] = [];
+  const byId = new Map(state.regions);
+
+  for (const question of bank.questions) {
+    const regions = byId.get(question.questionId) ?? [];
+    regions.forEach((region, index) => {
+      const assetId = regionCropAssetId(state.bankId, question.questionId, index + 1);
+      const file = ["banks", safeSegment(state.bankId), `${assetId}.png`].join("/");
+      const absolute = join(figuresDir, file);
+      const page = pdfPageSize(resolve(state.provaPath), region.page);
+      mkdirSync(dirname(absolute), { recursive: true });
+      pdfCropToPng(resolve(state.provaPath), region.page, regionBox(region, page), absolute, CROP_DPI);
+      const bytes = readFileSync(absolute);
+      assets.push({
+        assetId,
+        figureClass: "original_source_figure",
+        file,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sourceId: `bank:${state.bankId}`,
+        locator: `p. ${region.page}`,
+      });
+      files.push({ path: absolute, bytes });
+    });
+  }
+
+  return { assets, files };
+}
+
+/** A bank whose only assets are region crops still needs its exercise source. */
+function builtBankSource(state: SavedBuild): SourceInput {
+  const hash =
+    state.bankPath === undefined
+      ? createHash("sha256").update(state.bankId).digest("hex")
+      : createHash("sha256").update(readFileSync(state.bankPath)).digest("hex");
+  return {
+    sourceId: `bank:${state.bankId}`,
+    hash,
+    role: "exercise",
+    authority: 1,
+    lineage: "independent",
+    title: `Banco de questões ${state.bankId}`,
+    origin: basename(state.provaPath),
+  };
+}
+
 /** Writes the S-124 copies and drops the files a replacement no longer names. */
 function writeFigureCopies(files: readonly { path: string; bytes: Buffer }[]): void {
   if (files.length === 0) return;
@@ -727,11 +865,6 @@ function writeFigureCopies(files: readonly { path: string; bytes: Buffer }[]): v
     if (!keep.has(entry)) rmSync(join(directory, entry), { recursive: true, force: true });
   }
   for (const file of files) writeFileSync(file.path, file.bytes);
-}
-
-/** Bank ids may carry spaces; the figure folder and file names stay plain. */
-function safeSegment(value: string): string {
-  return value.replaceAll(/[^A-Za-z0-9._-]+/g, "-") || "bank";
 }
 
 async function readExamPages(
