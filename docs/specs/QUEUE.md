@@ -202,6 +202,11 @@
 | S-206 | The pending default model is applied reliably after a key restart (flaky key-restart test; header showed another model) | done | — | false |
 | S-207 | The chosen model sticks (always saved as default), unpriced model confirmed, header in plain words, one file picker | pending | — | false |
 | S-208 | Concursos › Estudar opens (concursos.estudar was never wired); every view the client requests exists | pending | — | false |
+| S-209 | Biblioteca as a bookshelf, one page per material (tabs, folded front/back matter, title fallback) | pending | S-203 | false |
+| S-210 | The material's history: sessions, attempts and errors of this material only | pending | S-209 | false |
+| S-211 | Estudar by material: continue where you left off, one conversation per material | pending | S-210 | false |
+| S-212 | Padrões que se repetem: the only view that crosses materials | pending | S-209 | false |
+| S-213 | UAT V3.5: two books and a concurso on the same day, without mixing | pending | S-211, S-212 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -234,3 +239,5 @@ V3.2 wave B (2026-11-30, Gabriel approved the canvas; design copied to `docs/des
 V3.3 (2026-12-02, scope chosen by Gabriel; plan `docs/plans/learning-os-v3.3.md`, ADR-018): S-162…S-172. Wave 0: S-162, S-163, S-166, S-167, S-168, S-170, S-171. Reserved migrations: learner 0018 and evidence 0017 = S-163 (change clock; every later table needs its triggers), evidence 0018 = S-169. Human merge: S-172.
 
 V3.4 (2026-12-10, Gabriel: "sem comandos" and no terminal; plan `docs/plans/learning-os-v3.4.md`, ADR-019): S-197…S-203. S-197 (command map) first; S-198→S-199 share `web/server.ts`, S-200→S-201 share `app.js`; S-202 (launcher) runs in parallel after S-193. All stop in review: area specs are checked in the browser; S-197 touches AGENTS.md, S-202 adds `launcher/` and `scripts/`. No migrations reserved.
+
+V3.5 (2026-12-11, Gabriel: "cada material no seu lugar"; plan `docs/plans/learning-os-v3.5.md`, ADR-020): S-209…S-213. Runs after V3.4 closes (S-203). S-209 first; S-210 → S-211; S-212 parallel to S-210 (both touch biblioteca.js — the scheduler serialises them by shared paths). All stop in review for a browser check.
