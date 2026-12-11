@@ -586,6 +586,7 @@ async function generateChapterItems(
     key: item.key,
     citations: item.citations,
     origin: "ai",
+    ...(item.promptFigure === undefined ? {} : { promptFigure: item.promptFigure }),
   }));
 
   try {

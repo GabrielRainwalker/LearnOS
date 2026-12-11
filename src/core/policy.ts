@@ -44,6 +44,24 @@ export interface FigureVisibilityInput {
   questionFigureIds: readonly string[];
   /** S-136: the learner approved this figure as a stimulus. */
   approvedStimulus: boolean;
+  /**
+   * S-196: the figure the current reading item's own prompt names, with the
+   * source and chapter range it must belong to. Resolved from the stores, so a
+   * request never chooses it.
+   */
+  promptFigure?: PromptFigureVisibility | null;
+  /** S-196: the asset's own source, read from the store. */
+  assetSourceId?: string | null;
+  /** S-196: the asset's own page, read from its locator. */
+  assetPage?: number | null;
+}
+
+/** S-196 — the reading item's `promptFigure` plus the chapter it must sit in. */
+export interface PromptFigureVisibility {
+  assetId: string;
+  sourceId: string;
+  startPage: number;
+  endPage: number;
 }
 
 /**
@@ -61,6 +79,11 @@ export interface FigureVisibilityInput {
  * approved it as a stimulus (ADR-014 §4). The figure must be both approved and
  * named by the current item; an approved figure of another item stays hidden,
  * exactly like every unapproved one.
+ *
+ * S-196 adds a second exception for a reading item: while the source is hidden,
+ * the figure its own prompt names stays visible, but only while that item is in
+ * front of the learner and only for the same source and chapter. Every other
+ * figure of the book remains hidden (invariant 3).
  */
 export function figureVisible(input: FigureVisibilityInput): boolean {
   const phaseVisible = visibilityForPhase(input.phase) === "visible";
@@ -75,7 +98,19 @@ export function figureVisible(input: FigureVisibilityInput): boolean {
   if (!phaseVisible && input.approvedStimulus && input.questionFigureIds.includes(input.assetId)) {
     return true;
   }
+  // S-196: the current reading item's own prompt figure is part of the question.
+  if (!phaseVisible && promptFigureVisible(input)) return true;
   return phaseVisible;
+}
+
+/** S-196 — the asset is exactly the current reading item's promptFigure. */
+function promptFigureVisible(input: FigureVisibilityInput): boolean {
+  const prompt = input.promptFigure;
+  if (prompt === undefined || prompt === null) return false;
+  if (prompt.assetId !== input.assetId) return false;
+  if (input.assetSourceId === undefined || input.assetSourceId !== prompt.sourceId) return false;
+  if (input.assetPage === undefined || input.assetPage === null) return false;
+  return input.assetPage >= prompt.startPage && input.assetPage <= prompt.endPage;
 }
 
 /** Phases in which a learner message is a production and may become an attempt. */

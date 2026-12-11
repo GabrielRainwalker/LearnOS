@@ -90,6 +90,7 @@ import {
   readExamResults,
   readProfiles,
   readQuestionById,
+  readQuestionCropAssetIds,
   readQuestionFigures,
   readQuestions,
   skillLabel,
@@ -1035,9 +1036,7 @@ function examSnapshot(
   const total = existing.length > 0 ? existing.length : parameters.n;
   const currentQuestionId = existing[answered] ?? null;
   const questionFigureIds =
-    currentQuestionId === null || evidence === null
-      ? []
-      : readQuestionFigures(evidence, currentQuestionId).map((figure) => figure.assetId);
+    currentQuestionId === null || evidence === null ? [] : questionFigureIdsFor(evidence, currentQuestionId);
 
   return {
     active: true,
@@ -1055,6 +1054,18 @@ function examSnapshot(
     questionFigureIds,
     profileId: parameters.profileId ?? null,
   };
+}
+
+/**
+ * S-196 — the figures the current question may show: its linked figures plus the
+ * page crops of its own region. A crop of another question never enters the
+ * list, so the figure route keeps refusing it (ADR-014 §2).
+ */
+function questionFigureIdsFor(evidence: DatabaseSync, questionId: string): string[] {
+  const figures = readQuestionFigures(evidence, questionId).map((figure) => figure.assetId);
+  const question = readQuestionById(evidence, questionId);
+  const crops = question === null ? [] : readQuestionCropAssetIds(evidence, question.bankId, questionId);
+  return [...new Set([...figures, ...crops])];
 }
 
 /**
@@ -1098,9 +1109,7 @@ function diagnosticSnapshot(
   const asked = diagnostic.asked.length;
   const total = Math.max(parameters.n, asked + (currentQuestionId === null ? 0 : 1), 1);
   const questionFigureIds =
-    currentQuestionId === null || evidence === null
-      ? []
-      : readQuestionFigures(evidence, currentQuestionId).map((figure) => figure.assetId);
+    currentQuestionId === null || evidence === null ? [] : questionFigureIdsFor(evidence, currentQuestionId);
 
   return {
     active: diagnostic.done !== true,

@@ -159,6 +159,8 @@ export interface ReadingItemInput {
   citations: ReadingCitation[];
   /** Who produced it (`ai`, `manual`, …); free text, never a mastery claim. */
   origin: string;
+  /** S-196 — the chapter figure this item's prompt is about, when there is one. */
+  promptFigure?: string;
 }
 
 export interface ReadingItem extends ReadingItemInput {
@@ -666,6 +668,28 @@ const READING_ITEM_SELECT = `SELECT item_id, source_id, chapter_ord, kind, categ
          key_json, citations_json, origin, status, created_at
   FROM reading_items`;
 
+/**
+ * S-196 — `promptFigure` rides inside the free-text `origin` column, so an
+ * existing evidence database needs no migration: `ai\u001ffigura-id`. The store
+ * decodes it again, so callers only ever see the plain origin and the field.
+ */
+const READING_ORIGIN_FIGURE_SEPARATOR = "\u001f";
+
+function encodeReadingOrigin(origin: string, promptFigure?: string): string {
+  const clean = origin.trim();
+  if (promptFigure === undefined || promptFigure.trim() === "") return clean;
+  return `${clean}${READING_ORIGIN_FIGURE_SEPARATOR}${promptFigure.trim()}`;
+}
+
+/** S-196 — splits the stored origin back into its plain text and promptFigure. */
+export function decodeReadingOrigin(value: string): { origin: string; promptFigure?: string } {
+  const index = value.indexOf(READING_ORIGIN_FIGURE_SEPARATOR);
+  if (index === -1) return { origin: value };
+  const origin = value.slice(0, index);
+  const promptFigure = value.slice(index + 1);
+  return promptFigure === "" ? { origin } : { origin, promptFigure };
+}
+
 const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
          uncertainty, rationale, status, created_at, decided_at, helper_model
   FROM proposals`;
@@ -921,7 +945,7 @@ export class SqliteEvidenceStore {
           item.options === undefined ? null : JSON.stringify(item.options.map((option: string) => option.trim())),
           JSON.stringify(item.key),
           JSON.stringify(item.citations),
-          item.origin.trim(),
+          encodeReadingOrigin(item.origin, item.promptFigure),
           createdAt,
         );
       }
@@ -978,6 +1002,7 @@ export class SqliteEvidenceStore {
     requireReadingString(item.sourceId, "sourceId");
     requireReadingString(item.prompt, "prompt");
     requireReadingString(item.origin, "origin");
+    if (item.promptFigure !== undefined) requireReadingString(item.promptFigure, "promptFigure");
     if (!Number.isInteger(item.chapterOrd) || item.chapterOrd < 1) {
       throw invalidReading(`chapterOrd must be a positive integer, got ${item.chapterOrd}`);
     }
@@ -2870,6 +2895,7 @@ function validateChapterList(chapters: readonly SourceChapter[], pageCount: numb
 
 function hydrateReadingItem(row: Row): ReadingItem {
   const options = row["options_json"];
+  const decoded = decodeReadingOrigin(String(row["origin"]));
   return {
     itemId: String(row["item_id"]),
     sourceId: String(row["source_id"]),
@@ -2880,7 +2906,8 @@ function hydrateReadingItem(row: Row): ReadingItem {
     ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
     key: JSON.parse(String(row["key_json"])) as ReadingItemKey,
     citations: JSON.parse(String(row["citations_json"])) as ReadingCitation[],
-    origin: String(row["origin"]),
+    origin: decoded.origin,
+    ...(decoded.promptFigure === undefined ? {} : { promptFigure: decoded.promptFigure }),
     status: String(row["status"]) as ReadingItemStatus,
     createdAt: String(row["created_at"]),
   };
