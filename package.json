@@ -30,6 +30,8 @@
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
     "study": "node --import tsx web/study.ts",
     "web": "node --import tsx web/server.ts",
+    "launcher:install": "node --import tsx scripts/launcher-install.ts",
+    "launcher:uninstall": "node --import tsx scripts/launcher-install.ts --uninstall",
     "format": "biome format --write .",
     "lint": "biome ci .",
     "queue": "node --import tsx scripts/scheduler.ts",
