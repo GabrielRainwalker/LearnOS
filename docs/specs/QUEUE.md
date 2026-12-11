@@ -189,7 +189,7 @@
 | S-193 | The suite passes on Windows: portable test helpers, and two real Windows bugs (URLs with & and early 405 replies) | done | — | true |
 | S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | done | S-193 | false |
 | S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | done | S-193 | false |
-| S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | review | S-194 | false |
+| S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | done | S-194 | false |
 | S-197 | Command map: every command has a place in the web (or terminalOnly with a reason); the palette shows name and area | pending | S-196 | false |
 | S-198 | Biblioteca without commands: generic upload to the data inbox, drop a PDF or images to import, a menu per source | pending | S-197 | false |
 | S-199 | Provas without commands: import an exam by dropping it, build the bank with a cost confirm, profiles by name | pending | S-198 | false |
@@ -197,6 +197,7 @@
 | S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | pending | S-200 | false |
 | S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | done | S-193 | false |
 | S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
+| S-204 | promptFigure gets its own column in reading_items (replaces the S-196 encoding inside origin) | pending | S-203 | true |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
