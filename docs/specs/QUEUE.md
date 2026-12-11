@@ -199,7 +199,7 @@
 | S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
 | S-204 | promptFigure gets its own column in reading_items (replaces the S-196 encoding inside origin) | pending | S-203 | true |
 | S-205 | uat:auto, uat:live and uat:bakeoff find Pi on Windows (no bare npm spawn) | done | — | false |
-| S-206 | The pending default model is applied reliably after a key restart (flaky key-restart test; header showed another model) | running | — | false |
+| S-206 | The pending default model is applied reliably after a key restart (flaky key-restart test; header showed another model) | review | — | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
