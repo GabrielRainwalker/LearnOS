@@ -71,10 +71,11 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildMap, type MapMark, type MapNode } from "../src/core/map.ts";
-import { figureVisible, isProductionPhase } from "../src/core/policy.ts";
+import { figureVisible, isProductionPhase, type PromptFigureVisibility } from "../src/core/policy.ts";
 import type { Phase } from "../src/core/types.ts";
 import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
+import { decodeReadingOrigin } from "../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { readNotes } from "../src/state/notebook.ts";
 import { activeProfile, PROFILE_NAME, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
@@ -912,8 +913,13 @@ function safeSegment(value: string): string | null {
 
 /** One asset row: the file under `figuresDir` and its source (`bank:<id>` for a bank). */
 interface FigureAssetFile {
+  assetId: string;
   file: string;
   sourceId: string | null;
+  /** S-196 — the ADR-009 class; only an original source figure may be a prompt. */
+  figureClass: string | null;
+  /** S-196 — the page the locator names, when it names one. */
+  page: number | null;
 }
 
 /** The file and source of one asset from the profile's evidence database. */
@@ -921,19 +927,117 @@ function figureAsset(evidenceDb: string, figuresDir: string, assetId: string): F
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(evidenceDb, { readOnly: true });
-    const row = db.prepare("SELECT file, source_id FROM assets WHERE asset_id = ?").get(assetId) as
-      | Record<string, unknown>
-      | undefined;
+    const row = db
+      .prepare("SELECT file, source_id, figure_class, locator FROM assets WHERE asset_id = ?")
+      .get(assetId) as Record<string, unknown> | undefined;
     const relative = row?.["file"];
     if (typeof relative !== "string" || relative.length === 0) return null;
     const candidate = resolve(figuresDir, relative);
     if (candidate !== figuresDir && !candidate.startsWith(figuresDir + sep)) return null;
     const sourceId = row?.["source_id"];
-    return { file: candidate, sourceId: typeof sourceId === "string" ? sourceId : null };
+    const figureClass = row?.["figure_class"];
+    const locator = row?.["locator"];
+    return {
+      assetId,
+      file: candidate,
+      sourceId: typeof sourceId === "string" ? sourceId : null,
+      figureClass: typeof figureClass === "string" ? figureClass : null,
+      page: typeof locator === "string" ? figurePage(locator) : null,
+    };
   } catch {
     return null;
   } finally {
     db?.close();
+  }
+}
+
+/** S-196 — the page a figure locator names (`"p. 12, fig. 2"` → 12). */
+function figurePage(locator: string): number | null {
+  const match = /^p\.?\s*(\d+)/iu.exec(locator.trim());
+  return match?.[1] === undefined ? null : Number(match[1]);
+}
+
+/**
+ * S-196 — the figure named by the item in front of the learner, read from the
+ * stores rather than the request. Null unless the active study session's bound
+ * item is an active reading item that names this asset of the same source and
+ * chapter. Every other book figure stays behind the source gate.
+ */
+function readingPromptFigure(
+  learnerDb: string,
+  evidenceDb: string,
+  sessionId: string | null,
+  asset: FigureAssetFile,
+): { promptFigure: PromptFigureVisibility; assetSourceId: string; assetPage: number } | null {
+  if (sessionId === null) return null;
+  if (asset.figureClass !== "original_source_figure") return null;
+  if (asset.sourceId === null || asset.page === null) return null;
+
+  let learner: DatabaseSync | undefined;
+  let evidence: DatabaseSync | undefined;
+  try {
+    learner = new DatabaseSync(learnerDb, { readOnly: true });
+    evidence = new DatabaseSync(evidenceDb, { readOnly: true });
+
+    const row = learner
+      .prepare("SELECT mode, target_json, current_item_json FROM exercises WHERE session_id = ?")
+      .get(sessionId) as Record<string, unknown> | undefined;
+    if (row === undefined) return null;
+    if (String(row["mode"] ?? "study") !== "study") return null;
+
+    const itemId = currentReadingItemId(row);
+    if (itemId === null) return null;
+
+    const item = evidence
+      .prepare("SELECT source_id, chapter_ord, origin FROM reading_items WHERE item_id = ? AND status = 'active'")
+      .get(itemId) as Record<string, unknown> | undefined;
+    if (item === undefined) return null;
+    const promptFigure = decodeReadingOrigin(String(item["origin"])).promptFigure;
+    const sourceId = item["source_id"];
+    if (promptFigure === undefined || promptFigure !== asset.assetId) return null;
+    if (typeof sourceId !== "string" || sourceId !== asset.sourceId) return null;
+
+    const chapter = evidence
+      .prepare("SELECT start_page, end_page FROM source_chapters WHERE source_id = ? AND ord = ?")
+      .get(sourceId, Number(item["chapter_ord"])) as Record<string, unknown> | undefined;
+    if (chapter === undefined) return null;
+
+    return {
+      promptFigure: {
+        assetId: asset.assetId,
+        sourceId,
+        startPage: Number(chapter["start_page"]),
+        endPage: Number(chapter["end_page"]),
+      },
+      assetSourceId: asset.sourceId,
+      assetPage: asset.page,
+    };
+  } catch {
+    return null;
+  } finally {
+    learner?.close();
+    evidence?.close();
+  }
+}
+
+/** The bound item id, exactly as `study.current` resolves it. */
+function currentReadingItemId(row: Record<string, unknown>): string | null {
+  const current = row["current_item_json"];
+  if (current !== null && current !== undefined) {
+    try {
+      const item = JSON.parse(String(current)) as { publicParameters?: Record<string, unknown> };
+      const itemId = item.publicParameters?.["itemId"];
+      if (typeof itemId === "string" && itemId.length > 0) return itemId;
+    } catch {
+      // A malformed item falls through to the target's original id.
+    }
+  }
+  try {
+    const target = JSON.parse(String(row["target_json"])) as { publicParameters?: Record<string, unknown> };
+    const itemId = target.publicParameters?.["itemId"];
+    return typeof itemId === "string" && itemId.length > 0 ? itemId : null;
+  } catch {
+    return null;
   }
 }
 
@@ -1791,7 +1895,23 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         return;
       }
     } else if (asset.sourceId === null || !asset.sourceId.startsWith("bank:")) {
-      if (!(await requireVisible(res))) return;
+      // S-196: while the source is closed, the figure the current reading item's
+      // own prompt names is part of the question. Nothing else of the book is.
+      const reading = readingPromptFigure(learnerDbPath, evidenceDb, state?.sessionId ?? null, asset);
+      const promptVisible =
+        reading !== null &&
+        figureVisible({
+          phase: "ClosedAttempt",
+          mode: "study",
+          assetId,
+          currentQuestionId: null,
+          questionFigureIds: [],
+          approvedStimulus: false,
+          promptFigure: reading.promptFigure,
+          assetSourceId: reading.assetSourceId,
+          assetPage: reading.assetPage,
+        });
+      if (!promptVisible && !(await requireVisible(res))) return;
     }
 
     const contentType = FIGURE_TYPES[extname(asset.file).toLowerCase()];

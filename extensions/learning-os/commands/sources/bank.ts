@@ -21,13 +21,22 @@
  * a copy check (see `bank-generate.ts`).
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import { readExamParameters } from "../../../../src/core/exam.ts";
+import { parseBboxLayout } from "../../../../src/ingestion/pdf-layout.ts";
+import { pdfCropToPng, pdfPageSize, pdfToBboxLayout } from "../../../../src/ingestion/poppler.ts";
 import { type BankFile, parseBankFile } from "../../../../src/ingestion/question-bank.ts";
+import {
+  findQuestionRegions,
+  type QuestionRegion,
+  regionBox,
+  regionCropAssetId,
+} from "../../../../src/ingestion/question-regions.ts";
+import { openDatabase } from "../../../../src/state/db.ts";
 import {
   type BankQuestionFigureInput,
   EvidenceError,
@@ -46,6 +55,7 @@ export const BANK_COMMAND = "bank";
 
 const USAGE =
   "Uso: /bank import <arquivo.json> [--replace] — /bank show <id> — /bank remove <id> — " +
+  "/bank regions <id> [--prova <pdf>] — " +
   "/bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] — " +
   "/bank generate --like <banco|perfil> --n <n> — ou /bank para listar os bancos importados.";
 
@@ -94,6 +104,10 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
         showBank(rt, ctx, bankId);
+        return;
+      }
+      if (subcommand === "regions") {
+        await runBankRegions(rt, ctx, rest);
         return;
       }
       if (subcommand === "remove") {
@@ -348,6 +362,217 @@ function safeSegment(value: string): string {
   return value.replaceAll(/[^A-Za-z0-9._-]+/g, "-") || "bank";
 }
 
+/** S-196 — 150 dpi is the crop resolution `/bank build` already uses (S-128). */
+const REGION_CROP_DPI = 150;
+
+interface RegionArgs {
+  bankId?: string;
+  prova?: string;
+  invalid?: string;
+}
+
+function parseRegionArgs(tokens: readonly string[]): RegionArgs {
+  const args: RegionArgs = {};
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === undefined) continue;
+    if (token === "--prova") {
+      const value = tokens[index + 1];
+      if (value === undefined || value.startsWith("--")) return { ...args, invalid: token };
+      args.prova = value;
+      index += 1;
+      continue;
+    }
+    if (token.startsWith("--") || args.bankId !== undefined) return { ...args, invalid: token };
+    args.bankId = token;
+  }
+  return args;
+}
+
+/**
+ * S-196 — `/bank regions <id>`: finds each question's region with the bbox
+ * layout and renders one 150 dpi crop per region into the learner's figures
+ * directory. No model call is made. The PDF comes from `--prova`, from the
+ * build that produced the bank, or from the S-166 upload folder.
+ */
+export async function runBankRegions(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  tokens: readonly string[],
+): Promise<void> {
+  const args = parseRegionArgs(tokens);
+  if (args.invalid !== undefined || args.bankId === undefined) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+  const bankId = args.bankId;
+  const bank = rt.evidence.getBank(bankId);
+  if (bank === null) {
+    ctx.ui.notify(`Learning_OS: banco '${bankId}' não existe.`, "error");
+    return;
+  }
+
+  const pdfPath = resolveBankPdf(rt, bankId, args.prova);
+  if (pdfPath === null) {
+    ctx.ui.notify(
+      `Learning_OS: o PDF da prova de '${bankId}' não é conhecido. ` +
+        "Envie-o pela rota de upload do edital e rode /bank regions " +
+        `${bankId} --prova <arquivo>.`,
+      "error",
+    );
+    return;
+  }
+
+  let entries: ReturnType<typeof findQuestionRegions>;
+  try {
+    entries = findQuestionRegions(parseBboxLayout(pdfToBboxLayout(pdfPath)));
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: não consegui ler o PDF da prova (${messageOf(error)}).`, "error");
+    return;
+  }
+
+  const byNumber = new Map<number, QuestionRegion[][]>();
+  for (const entry of entries) {
+    const list = byNumber.get(entry.number) ?? [];
+    list.push(entry.regions);
+    byNumber.set(entry.number, list);
+  }
+
+  const regions: [string, QuestionRegion[]][] = [];
+  const questions = rt.evidence.listQuestions(bankId);
+  for (const question of questions) {
+    const number = questionNumber(question.questionId);
+    if (number === null) continue;
+    const found = byNumber.get(number)?.shift();
+    if (found !== undefined && found.length > 0) regions.push([question.questionId, found]);
+  }
+  if (regions.length === 0) {
+    ctx.ui.notify(
+      `Learning_OS: nenhum cabeçalho de questão foi encontrado no PDF de '${bankId}'; nenhum recorte foi gerado.`,
+      "error",
+    );
+    return;
+  }
+
+  ensureBankSource(rt, bankId);
+  const assets: FigureAssetInput[] = [];
+  for (const [questionId, questionRegions] of regions) {
+    questionRegions.forEach((region, index) => {
+      const assetId = regionCropAssetId(bankId, questionId, index + 1);
+      const file = ["banks", safeSegment(bankId), `${assetId}.png`].join("/");
+      const absolute = join(rt.paths.figuresDir, file);
+      const page = pdfPageSize(pdfPath, region.page);
+      mkdirSync(dirname(absolute), { recursive: true });
+      pdfCropToPng(pdfPath, region.page, regionBox(region, page), absolute, REGION_CROP_DPI);
+      const bytes = readFileSync(absolute);
+      assets.push({
+        assetId,
+        figureClass: "original_source_figure",
+        file,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sourceId: `bank:${bankId}`,
+        locator: `p. ${region.page}`,
+      });
+    });
+  }
+
+  try {
+    for (const asset of assets) rt.evidence.addAsset(asset);
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: os recortes foram gerados, mas não registrados (${messageOf(error)}).`, "error");
+    return;
+  }
+  writeBankRegionsJson(rt, bankId, regions);
+  const count = assets.length === 1 ? "1 recorte" : `${assets.length} recortes`;
+  ctx.ui.notify(`Learning_OS: banco '${bankId}' · ${count} gerado(s) no perfil · nenhuma chamada ao modelo.`, "info");
+}
+
+/** `--prova`, the build's `args_json.prova`, or the S-166 upload folder. */
+function resolveBankPdf(rt: LearningOsRuntime, bankId: string, explicit: string | undefined): string | null {
+  if (explicit !== undefined) {
+    const path = resolve(explicit);
+    return existsSync(path) ? path : null;
+  }
+  const built = buildPdfPath(rt, bankId);
+  if (built !== null && existsSync(built)) return built;
+  for (const extension of [".pdf", ".PDF"]) {
+    const uploaded = join(rt.paths.dataDir, "editais", `${safeSegment(bankId)}${extension}`);
+    if (existsSync(uploaded)) return uploaded;
+  }
+  return null;
+}
+
+function buildPdfPath(rt: LearningOsRuntime, bankId: string): string | null {
+  let db: ReturnType<typeof openDatabase> | null = null;
+  try {
+    db = openDatabase(rt.paths.evidenceDb, "evidence");
+    const row = db.prepare("SELECT args_json FROM bank_builds WHERE bank_id = ?").get(bankId);
+    if (row === undefined) return null;
+    const args = JSON.parse(String(row.args_json)) as { prova?: unknown };
+    return typeof args.prova === "string" && args.prova.trim() !== "" ? resolve(args.prova) : null;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
+/** The number in `<bank>-q12` or `<bank>-d3`; null for any other id. */
+function questionNumber(questionId: string): number | null {
+  const match = /-[qd](\d+)$/u.exec(questionId);
+  if (match?.[1] === undefined) return null;
+  const number = Number(match[1]);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function ensureBankSource(rt: LearningOsRuntime, bankId: string): void {
+  const sourceId = `bank:${bankId}`;
+  if (rt.evidence.getSource(sourceId) !== null) return;
+  rt.evidence.addSource({
+    sourceId,
+    hash: createHash("sha256").update(bankId).digest("hex"),
+    role: "exercise",
+    authority: 1,
+    lineage: "independent",
+    title: `Banco de questões ${bankId}`,
+  });
+}
+
+/** Adds the regions to the bank JSON beside the source PDF, when it exists. */
+function writeBankRegionsJson(
+  rt: LearningOsRuntime,
+  bankId: string,
+  regions: readonly [string, QuestionRegion[]][],
+): void {
+  const path = bankJsonPath(rt, bankId);
+  if (path === null) return;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as BankFile;
+    if (!Array.isArray(parsed.questions)) return;
+    const byId = new Map(regions);
+    for (const question of parsed.questions) {
+      const found = byId.get(question.questionId);
+      if (found !== undefined) {
+        (question as BankFile["questions"][number] & { region?: QuestionRegion[] }).region = found.map((region) => ({
+          ...region,
+        }));
+      }
+    }
+    writeFileSync(path, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  } catch {
+    // The crops are already registered; a missing bank file is not fatal.
+  }
+}
+
+function bankJsonPath(rt: LearningOsRuntime, bankId: string): string | null {
+  const built = buildPdfPath(rt, bankId);
+  const candidates = [
+    ...(built === null ? [] : [join(dirname(built), `${bankId}.json`)]),
+    join(rt.paths.dataDir, "editais", `${bankId}.json`),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
 /**
  * The header (origin, board, year, notice), the counts and one line per
  * question: `id · tipo · habilidades · primeiros 60 caracteres`. Keys and
@@ -460,4 +685,8 @@ function formatCounts(
 
 function truncate(text: string, limit: number): string {
   return text.length <= limit ? text : text.slice(0, limit);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

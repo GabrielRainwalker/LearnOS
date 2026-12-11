@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
@@ -57,7 +57,12 @@ import {
 } from "../../src/ingestion/reading-items.ts";
 import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../src/packs/reading/index.ts";
-import type { EvidenceBlock, ReadingItemInput, SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
+import type {
+  EvidenceBlock,
+  FigureAsset,
+  ReadingItemInput,
+  SqliteEvidenceStore,
+} from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice, unpricedModelNotice, warnUnpricedModelOnce } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
 import {
@@ -88,13 +93,22 @@ export interface ReadingItemsArgs {
 
 /** What one run kept and dropped, with one reason per dropped item. */
 export interface ReadingItemsReport {
-  kept: { itemId: string; prompt: string }[];
+  kept: { itemId: string; prompt: string; promptFigure?: string }[];
   discarded: { prompt: string; reason: string; detail?: string }[];
   costUsd: number;
   /** True when at least one call ran on a model with no price metadata. */
   unpriced: boolean;
   modelCalls: number;
   stoppedForBudget: boolean;
+}
+
+/** S-196 — one figure of the chapter, as the generation and solve prompts see it. */
+export interface ChapterFigure {
+  assetId: string;
+  page: number;
+  caption: string | null;
+  /** Path relative to the profile's figures directory, for the solver call. */
+  file: string;
 }
 
 interface Completion {
@@ -131,6 +145,124 @@ const MAX_WINDOW_PAGES = 15;
 
 /** Chapters currently generating, per source and chapter ordinal (S-195). */
 const activeGeneration = new Set<string>();
+
+/**
+ * S-196 — the figures printed inside the chapter's pages. A reading item may
+ * name one of them as `promptFigure` when the question is about that figure.
+ * The caption comes from the store's locator; the figure itself is only read
+ * from the learner's profile, never fetched.
+ */
+export function chapterFigureList(assets: readonly FigureAsset[], chapter: Chapter): ChapterFigure[] {
+  const figures: ChapterFigure[] = [];
+  for (const asset of assets) {
+    if (asset.figureClass !== "original_source_figure") continue;
+    const page = figurePage(asset.locator);
+    if (page === null || page < chapter.startPage || page > chapter.endPage) continue;
+    figures.push({ assetId: asset.assetId, page, caption: figureCaption(asset.locator), file: asset.file });
+  }
+  return figures;
+}
+
+/**
+ * S-196 — while the source is hidden, only the figure the item's own prompt
+ * names may be exposed; the chapter's other figures come from the hidden pages
+ * and stay hidden (invariant 3). While it is visible, the chapter's figures are
+ * ordinary material.
+ */
+export function exposedFigureIds(
+  sourceVisible: boolean,
+  chapterFigures: readonly Pick<ChapterFigure, "assetId">[],
+  promptFigure?: string,
+): string[] {
+  const ids = chapterFigures.map((figure) => figure.assetId);
+  if (sourceVisible) return ids;
+  return promptFigure !== undefined && ids.includes(promptFigure) ? [promptFigure] : [];
+}
+
+/**
+ * S-196 — reads the `promptFigure` each candidate item named. The generation
+ * reply keeps the field beside the prompt; `parseGeneratedItems` validates the
+ * rest of the item and this map puts the figure back on the accepted candidate.
+ */
+export function promptFiguresFromReply(text: string): Map<string, string> {
+  const figures = new Map<string, string>();
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return figures;
+  try {
+    const raw = JSON.parse(text.slice(start, end + 1)) as { items?: unknown };
+    if (!Array.isArray(raw.items)) return figures;
+    for (const item of raw.items) {
+      if (typeof item !== "object" || item === null) continue;
+      const record = item as Record<string, unknown>;
+      const prompt = record["prompt"];
+      const promptFigure = record["promptFigure"];
+      if (typeof prompt !== "string" || prompt.trim() === "") continue;
+      if (typeof promptFigure !== "string" || promptFigure.trim() === "") continue;
+      figures.set(normalizeItemPrompt(prompt), promptFigure.trim());
+    }
+  } catch {
+    return figures;
+  }
+  return figures;
+}
+
+/** The figure prompt line appended to the S-139 generation prompt. */
+function figurePromptSection(figures: readonly ChapterFigure[]): string {
+  const lines = [
+    "Se o item for sobre uma figura do capítulo, cite-a em promptFigure com o id exato da lista.",
+    "Só use ids desta lista; uma figura de outro capítulo invalida o item.",
+  ];
+  if (figures.length === 0) lines.push("Este capítulo não tem figuras.");
+  else
+    lines.push(
+      "Figuras do capítulo:",
+      ...figures.map(
+        (figure) => `- ${figure.assetId} (p. ${figure.page})${figure.caption === null ? "" : ` — ${figure.caption}`}`,
+      ),
+    );
+  return lines.join("\n");
+}
+
+/** The caption part of a locator: "p. 12 — Figura 3" keeps "Figura 3". */
+function figureCaption(locator: string | undefined): string | null {
+  if (locator === undefined) return null;
+  const caption = locator.replace(/^p\.?\s*\d+\s*(?:[,;—–-]\s*)?/iu, "").trim();
+  return caption === "" ? null : caption;
+}
+
+function figurePage(locator: string | undefined): number | null {
+  if (locator === undefined) return null;
+  const match = /^p\.?\s*(\d+)/iu.exec(locator.trim());
+  return match?.[1] === undefined ? null : Number(match[1]);
+}
+
+const FIGURE_MIME: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
+
+function figureExists(rt: LearningOsRuntime, figure: ChapterFigure): boolean {
+  try {
+    readFileSync(join(rt.paths.figuresDir, figure.file));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The figure as one image block for the solver; null when the file cannot be read. */
+function figureImage(rt: LearningOsRuntime, figure: ChapterFigure): { data: string; mimeType: string } | null {
+  const mimeType = FIGURE_MIME[extname(figure.file).toLowerCase()];
+  if (mimeType === undefined) return null;
+  try {
+    return { data: readFileSync(join(rt.paths.figuresDir, figure.file)).toString("base64"), mimeType };
+  } catch {
+    return null;
+  }
+}
 
 /** Parses `/library items`; every value is validated before any paid call. */
 export function parseReadingItemsArgs(tokens: readonly string[]): { args: ReadingItemsArgs | null; invalid?: string } {
@@ -255,6 +387,7 @@ async function generateChapterItems(
     );
     return;
   }
+  const figures = chapterFigureList(rt.evidence.listAssets(args.sourceId), chapter);
 
   const resolved = resolveReadingModel(ctx, args.model);
   if (resolved === null) {
@@ -306,13 +439,14 @@ async function generateChapterItems(
     return;
   }
 
-  const generatedItems: GeneratedItem[] = [];
+  const generatedItems: (GeneratedItem & { promptFigure?: string })[] = [];
   const invalidAnswers: string[] = [];
   for (const [index, window] of plan.windows.entries()) {
     const part = plan.windowed ? ` · parte ${index + 1} de ${plan.windows.length}` : "";
     const label = `gerando itens · ${args.sourceId} capítulo ${chapter.ord}${part}`;
     const buildPrompt = (count: number): string =>
-      buildReadingItemsPrompt(sourceTitle, window.chapter, window.blocks, count, DEFAULT_READING_OPTIONS);
+      `${buildReadingItemsPrompt(sourceTitle, window.chapter, window.blocks, count, DEFAULT_READING_OPTIONS)}\n\n` +
+      figurePromptSection(figures);
     const generated = await generateWithRetry(rt, ctx, resolved.model, buildPrompt, window.count, {
       label,
       step: { n: report.modelCalls + 1, of: estimatedCalls },
@@ -327,7 +461,11 @@ async function generateChapterItems(
     report.modelCalls += generated.calls;
 
     const parsed = parseGeneratedItems(generated.text, DEFAULT_READING_OPTIONS);
-    generatedItems.push(...parsed.items);
+    const promptFigures = promptFiguresFromReply(generated.text);
+    for (const item of parsed.items) {
+      const promptFigure = promptFigures.get(normalizeItemPrompt(item.prompt));
+      generatedItems.push(promptFigure === undefined ? item : { ...item, promptFigure });
+    }
     for (let invalid = 0; invalid < parsed.invalid; invalid += 1) {
       invalidAnswers.push(answerExcerpt(generated.text));
     }
@@ -340,7 +478,7 @@ async function generateChapterItems(
     chapter.ord,
     existing.map((item) => item.itemId),
   );
-  const accepted: { item: GeneratedItem; itemId: string }[] = [];
+  const accepted: { item: GeneratedItem & { promptFigure?: string }; itemId: string }[] = [];
   let refusal: string | null = null;
 
   for (const item of generatedItems) {
@@ -348,6 +486,22 @@ async function generateChapterItems(
     if (overCap(args.maxUsd, report.costUsd)) {
       report.stoppedForBudget = true;
       break;
+    }
+
+    const itemFigure =
+      item.promptFigure === undefined ? undefined : figures.find((figure) => figure.assetId === item.promptFigure);
+    if (item.promptFigure !== undefined && itemFigure === undefined) {
+      report.discarded.push({ prompt: item.prompt, reason: "invalid_figure", detail: item.promptFigure });
+      continue;
+    }
+    if (itemFigure !== undefined && !figureExists(rt, itemFigure)) {
+      report.discarded.push({ prompt: item.prompt, reason: "invalid_figure", detail: itemFigure.assetId });
+      continue;
+    }
+    const itemImage = itemFigure === undefined ? null : figureImage(rt, itemFigure);
+    if (itemFigure !== undefined && itemImage === null) {
+      report.discarded.push({ prompt: item.prompt, reason: "invalid_figure", detail: itemFigure.assetId });
+      continue;
     }
 
     const citation = citationProblem(item, blocks, chapter);
@@ -365,11 +519,20 @@ async function generateChapterItems(
       continue;
     }
 
-    const solved = await completeText(rt, ctx, resolved.model, buildReadingSolvePrompt(item, blocks), {
-      label: "conferindo itens",
-      step: { n: report.modelCalls + 1, of: estimatedCalls },
-      kind: "solve",
-    });
+    const solved = await completeText(
+      rt,
+      ctx,
+      resolved.model,
+      itemFigure === undefined
+        ? buildReadingSolvePrompt(item, blocks)
+        : `${buildReadingSolvePrompt(item, blocks)}\nA figura da questão está na imagem anexa.`,
+      {
+        label: "conferindo itens",
+        step: { n: report.modelCalls + 1, of: estimatedCalls },
+        kind: "solve",
+      },
+      itemFigure === undefined ? {} : { image: itemImage },
+    );
     if ("refused" in solved) {
       refusal = solved.refused;
       report.stoppedForBudget = true;
@@ -423,6 +586,7 @@ async function generateChapterItems(
     key: item.key,
     citations: item.citations,
     origin: "ai",
+    ...(item.promptFigure === undefined ? {} : { promptFigure: item.promptFigure }),
   }));
 
   try {
@@ -433,7 +597,11 @@ async function generateChapterItems(
   }
 
   for (const { itemId, item } of accepted) {
-    report.kept.push({ itemId, prompt: item.prompt });
+    report.kept.push({
+      itemId,
+      prompt: item.prompt,
+      ...(item.promptFigure === undefined ? {} : { promptFigure: item.promptFigure }),
+    });
   }
 
   const chapterItems = activeChapterItems(rt.evidence, args.sourceId, chapter.ord);
@@ -671,17 +839,24 @@ async function completeText(
   model: Model,
   prompt: string,
   call: { label: string; step: { n: number; of: number }; kind: HelperCallKind },
-  limits: { maxTokens?: number | undefined } = {},
+  limits: { maxTokens?: number | undefined; image?: { data: string; mimeType: string } | null } = {},
 ): Promise<Completion | CutCompletion | Refusal> {
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) return { refused: refusalNotice(decision) };
+
+  const content = limits.image
+    ? [
+        { type: "image", data: limits.image.data, mimeType: limits.image.mimeType },
+        { type: "text", text: prompt },
+      ]
+    : prompt;
 
   try {
     const message = await completeWithLimits(
       ctx,
       model,
       {
-        messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
+        messages: [{ role: "user", content, timestamp: Date.now() }],
         ...(limits.maxTokens === undefined ? {} : { maxTokens: limits.maxTokens }),
       } as Parameters<ExtensionCommandContext["modelRegistry"]["complete"]>[1],
       call,

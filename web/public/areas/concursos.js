@@ -1504,11 +1504,67 @@ function renderProvasBancos(view, body, documentRef, handlers) {
       onClick: () => handlers.open?.("provas.banco", bank.bankId),
     });
     buttons.append(open);
-    appendActions(buttons, [{ label: "simulado", command: `/exam ${bank.bankId}` }], handlers.onCommand, documentRef);
+    appendActions(
+      buttons,
+      [
+        { label: "simulado", command: `/exam ${bank.bankId}` },
+        { label: "Gerar recortes da prova", command: `/bank regions ${bank.bankId}` },
+      ],
+      handlers.onCommand,
+      documentRef,
+    );
     card.append(buttons);
+    if (bank.hasPdf === false) card.append(renderRegionUpload(documentRef, bank.bankId, handlers));
     renderExamForm(card, documentRef, handlers.onCommand, { source: "bank", id: bank.bankId });
     body.append(card);
   }
+}
+
+/**
+ * S-196 — the bank card asked for its PDF. The S-166 upload route stores the
+ * file under the learner data dir; the command then renders the crops from it.
+ */
+function renderRegionUpload(documentRef, bankId, handlers) {
+  const panel = domElement(documentRef, "span", "area-note bank-regions-upload");
+  panel.append(domElement(documentRef, "span", undefined, "O PDF da prova não é conhecido. "));
+  const input = ui.input(documentRef, { type: "file", className: "input bank-prova-file" });
+  input.accept = ".pdf";
+  const send = ui.button(documentRef, {
+    label: "enviar a prova",
+    className: "area-action bank-prova-send",
+    onClick: () => {
+      const file = input.files?.[0];
+      if (file === null || file === undefined) return;
+      void uploadProva(documentRef, file, handlers).then(
+        (path) => {
+          if (typeof path === "string" && path.length > 0 && typeof handlers.onCommand === "function") {
+            handlers.onCommand(`/bank regions ${bankId} --prova ${path}`);
+          }
+        },
+        () => {},
+      );
+    },
+  });
+  panel.append(input, send);
+  return panel;
+}
+
+async function uploadProva(documentRef, file, handlers) {
+  const token =
+    typeof handlers.token === "string"
+      ? handlers.token
+      : (new URL(documentRef.defaultView.location.href).searchParams.get("t") ?? "");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const response = await documentRef.defaultView.fetch("/api/concurso/edital", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Learning-OS-Token": token },
+    body: JSON.stringify({ filename: file.name, data: btoa(binary) }),
+  });
+  if (!response.ok) return "";
+  const payload = await response.json();
+  return typeof payload.file === "string" ? payload.file : "";
 }
 
 function renderProvasBanco(view, body, documentRef, handlers) {
@@ -1531,7 +1587,33 @@ function renderProvasBanco(view, body, documentRef, handlers) {
   for (const question of view.questions ?? []) {
     const card = domElement(documentRef, "article", "question");
     card.append(domElement(documentRef, "h3", undefined, `${question.questionId} · ${question.kind}`));
-    card.append(writeMath(domElement(documentRef, "p", "question-statement"), question.statement, documentRef));
+    const cropAssetIds = Array.isArray(question.cropAssetIds) ? question.cropAssetIds : [];
+    if (cropAssetIds.length > 0) {
+      // S-196 — the crop is the question as it looks in the source. While the
+      // question is visual it replaces the text; otherwise it is one click away.
+      const crops = domElement(documentRef, "div", "question-crops");
+      for (const assetId of cropAssetIds) {
+        const image = domElement(documentRef, "img", "question-crop");
+        image.src = typeof handlers.figureUrl === "function" ? handlers.figureUrl(assetId) : "";
+        image.alt = "enunciado como na prova";
+        crops.append(image);
+      }
+      if (question.visual === true) {
+        card.append(crops);
+        const extracted = domElement(documentRef, "details", "question-extracted");
+        extracted.append(domElement(documentRef, "summary", undefined, "texto extraído"));
+        extracted.append(writeMath(domElement(documentRef, "p"), question.statement, documentRef));
+        card.append(extracted);
+      } else {
+        const original = domElement(documentRef, "details", "question-original");
+        original.append(domElement(documentRef, "summary", undefined, "ver como na prova"));
+        original.append(crops);
+        card.append(writeMath(domElement(documentRef, "p", "question-statement"), question.statement, documentRef));
+        card.append(original);
+      }
+    } else {
+      card.append(writeMath(domElement(documentRef, "p", "question-statement"), question.statement, documentRef));
+    }
     if (Array.isArray(question.options) && question.options.length > 0) {
       const list = domElement(documentRef, "ol", "question-options");
       question.options.forEach((option, index) => {
