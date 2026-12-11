@@ -413,24 +413,29 @@ function notifyLevel(type) {
  * UI request used to become a toast only; command results and errors now stay
  * in the chat as a system message with their level.
  */
-export function applyPiRecord(state, record) {
-  const next = carryMessageDetails(reduce(state, record), record);
+export function applyPiRecord(state, record, session = null) {
+  // S-194 — a pinned question is already on screen; the notice collapses to one line.
+  const effective =
+    record !== null && typeof record === "object" && record.method === "notify" && typeof record.message === "string"
+      ? { ...record, message: collapseQuestionNotice(record.message, session) }
+      : record;
+  const next = carryMessageDetails(reduce(state, effective), effective);
   if (
-    record === null ||
-    typeof record !== "object" ||
-    record.type !== "extension_ui_request" ||
-    record.method !== "notify" ||
-    typeof record.message !== "string" ||
-    record.message.length === 0
+    effective === null ||
+    typeof effective !== "object" ||
+    effective.type !== "extension_ui_request" ||
+    effective.method !== "notify" ||
+    typeof effective.message !== "string" ||
+    effective.message.length === 0
   ) {
     return next;
   }
-  const level = notifyLevel(record.notifyType);
+  const level = notifyLevel(effective.notifyType);
   return {
     ...next,
     // The conversation carries info and warning; only an error keeps the toast.
     toasts: level === "error" ? next.toasts : state.toasts,
-    messages: [...next.messages, { role: "system", text: record.message, streaming: false, error: null, level }],
+    messages: [...next.messages, { role: "system", text: effective.message, streaming: false, error: null, level }],
   };
 }
 
@@ -646,6 +651,57 @@ export function idleSessionActions() {
   ];
 }
 
+/** S-194 — the one hash a running session has, under Concursos. */
+export const SESSION_HASH = "#/concursos/sessao";
+
+/** S-194 — "voltar para Concursos" leaves the session running and shows its overview. */
+export const CONCURSOS_HASH = "#/concursos";
+
+/** True while the page is showing the session pane rather than an area. */
+export function isSessionHash(hash) {
+  return typeof hash === "string" && hash.startsWith(SESSION_HASH);
+}
+
+/**
+ * S-194 — a diagnostic training and a simulated exam belong to Concursos, not
+ * to Estudar. The conversation pane stays the one place turns happen; only the
+ * menu highlight, the header and the hash change. A study session is Estudar.
+ */
+export function sessionLocation(view) {
+  const mode = view !== null && typeof view === "object" ? view.mode : null;
+  if (mode === "diagnostic") {
+    return { area: "concursos", header: "Concursos › Treino diagnóstico", hash: SESSION_HASH };
+  }
+  if (mode === "simulation") {
+    return { area: "concursos", header: "Concursos › Simulado", hash: SESSION_HASH };
+  }
+  return { area: "estudar", header: "Estudar", hash: "#/estudar" };
+}
+
+/**
+ * S-194 — while a question is pinned, the system notice in the stream must not
+ * repeat the statement. It collapses to one line; the pinned card is the only
+ * full copy. Text that is not a question notice comes back untouched.
+ */
+export function collapseQuestionNotice(text, session = null) {
+  if (typeof text !== "string" || text.trim().length === 0) return text;
+  const active = session !== null && typeof session === "object";
+  if (!active || (session.mode !== "diagnostic" && session.mode !== "simulation")) return text;
+  const questionLine = text
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => /^Questão\s+\d+\s*\/\s*\d+/u.test(line));
+  const match = questionLine === undefined ? null : /^Questão\s+(\d+)\s*\/\s*(\d+)/u.exec(questionLine);
+  if (match === null) return text;
+  const detail =
+    session.mode === "diagnostic"
+      ? session.step === "retest"
+        ? "reteste sem ajuda, fonte fechada"
+        : "treino sem ajuda, fonte fechada"
+      : "simulado em andamento";
+  return `Questão ${match[1]}/${match[2]} · ${detail}`;
+}
+
 /**
  * S-191 — the same context in the learner's words. The engine's phase, visibility
  * tokens and allowed actions stay in `contextForArea` (the technical record);
@@ -818,6 +874,10 @@ function boot() {
   // S-187 — the study state card is a session card, not a permanent fixture.
   let studyActive = false;
   let examActive = false;
+  // S-194 — a diagnostic or exam session belongs to Concursos; `detached` means
+  // the learner pressed "voltar para Concursos" and the overview shows the card.
+  let activeSessionView = null;
+  let sessionDetached = false;
   // S-192 — a stale diagnostic/exam session is offered, not claimed as current.
   // `null` activity means no evidence of activity: treated as idle, never as
   // "Estudando" (the review found a day-old diagnostic pinned on every area).
@@ -938,6 +998,27 @@ function boot() {
   const headerElement = document.querySelector("header");
   if (headerElement !== null) headerElement.insertBefore(modelChip, connection);
   if (headerElement !== null) headerElement.insertBefore(headerStatus, connection);
+
+  // S-194 — while a diagnostic training or a simulation runs, the header says
+  // where the learner is and offers the way back to the Concursos overview.
+  const sessionCrumbLabel = document.createElement("span");
+  sessionCrumbLabel.className = "session-crumb__label";
+  const sessionCrumb = document.createElement("span");
+  sessionCrumb.id = "session-crumb";
+  sessionCrumb.className = "session-crumb";
+  sessionCrumb.hidden = true;
+  const backToConcursos = ui.button(document, {
+    label: "voltar para Concursos",
+    kind: "quiet",
+    className: "session-back",
+    onClick: () => {
+      sessionDetached = true;
+      window.location.hash = CONCURSOS_HASH;
+      void showArea("concursos");
+    },
+  });
+  sessionCrumb.append(sessionCrumbLabel, backToConcursos);
+  if (headerElement !== null) headerElement.insertBefore(sessionCrumb, connection);
 
   // S-187 — the composer lives in Estudar only. Every other area gets a small
   // "/" button in the header; the one-line command bar stays closed by default.
@@ -1263,6 +1344,7 @@ function boot() {
             // S-192 — a day-old training is not "being studied" on every area:
             // the side panel offers retomar/encerrar instead of a pinned prompt.
             idleSessionView = diagnosticView;
+            activeSessionView = null;
             studyActive = false;
             studyHost.hidden = true;
             studyHost.replaceChildren();
@@ -1273,12 +1355,30 @@ function boot() {
             idleSessionView = null;
             renderContextColumn(contextHost, currentArea, contextState(), document);
           }
-          estudar.renderDiagnosticPinned(diagnosticView, studyHost, document, (command) => void send(command));
+          // S-194 — a training belongs to Concursos. Estudar and the overview
+          // show the "continuar treino" card instead of the pinned question.
+          activeSessionView = diagnosticView;
+          if (sessionDetached) {
+            studyActive = false;
+            showContinueTraining(diagnosticView);
+            renderWidget();
+            return;
+          }
+          showSessionChrome(diagnosticView);
+          estudar.renderDiagnosticPinned(diagnosticView, studyHost, document, (command) => void send(command), {
+            figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+            pageUrl: (sourceId, page) =>
+              sourceUrl(`/api/source/${encodeURIComponent(sourceId)}/page/${encodeURIComponent(page)}.png`),
+          });
           studyHost.hidden = false;
           studyActive = true;
           renderWidget();
           return;
         }
+      }
+      if (activeSessionView !== null && activeSessionView.mode === "diagnostic") {
+        activeSessionView = null;
+        sessionDetached = false;
       }
       const response = await fetch("/api/view/study.current", {
         headers: { "X-Learning-OS-Token": token },
@@ -1395,9 +1495,53 @@ function boot() {
     commandToggle.setAttribute("aria-expanded", "false");
     if (menu !== null) shell.renderMenu(menu, "estudar");
     currentArea = "estudar";
+    sessionCrumb.hidden = true;
+    // S-194 — a training keeps running under Concursos; Estudar offers the card.
+    if (activeSessionView !== null) showContinueTraining(activeSessionView);
     renderWidget();
     renderContextColumn(contextHost, currentArea, contextState(), document);
     setConnection("conectado");
+  };
+
+  /**
+   * S-194 — the session pane: the same conversation column, but Concursos owns
+   * the menu highlight, the header and the hash. Turns still happen here.
+   */
+  const showSessionChrome = (view) => {
+    const location = sessionLocation(view);
+    areaPanel.hidden = true;
+    conversation.hidden = false;
+    form.hidden = view.mode === "simulation" || conversation.classList.contains("exam-active");
+    if (footerElement !== null && footerElement !== undefined) footerElement.hidden = false;
+    commandToggle.hidden = true;
+    commandBar.close();
+    commandToggle.setAttribute("aria-expanded", "false");
+    if (menu !== null) shell.renderMenu(menu, location.area);
+    currentArea = location.area;
+    sessionCrumbLabel.textContent = location.header;
+    sessionCrumb.hidden = false;
+    renderWidget();
+    renderContextColumn(contextHost, currentArea, contextState(), document);
+    setConnection("conectado");
+    if (window.location.hash !== location.hash && !sessionDetached) window.location.hash = location.hash;
+  };
+
+  /** S-194 — back to the session pane, keeping the session running. */
+  const resumeSession = (view) => {
+    sessionDetached = false;
+    window.location.hash = SESSION_HASH;
+    showSessionChrome(view);
+    void refreshStudy();
+    void refreshExam();
+  };
+
+  /** S-194 — the card that keeps the session reachable after it was left. */
+  const showContinueTraining = (view) => {
+    if (view === null || typeof view !== "object") return;
+    concursos.renderContinueTraining(view, studyHost, document, {
+      resume: () => resumeSession(view),
+    });
+    studyHost.hidden = false;
   };
 
   const loadMap = async (courseId, container, onCommand) => {
@@ -1516,6 +1660,15 @@ function boot() {
         onCommand: (command) => void send(command),
         figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
       });
+      // S-194 — a running session stays reachable from the overview.
+      if (activeSessionView !== null) {
+        const cardHost = document.createElement("div");
+        cardHost.className = "continue-training-host";
+        concursos.renderContinueTraining(activeSessionView, cardHost, document, {
+          resume: () => resumeSession(activeSessionView),
+        });
+        areaBody.prepend(cardHost);
+      }
     } catch (error) {
       areaBody.replaceChildren(
         areaError(`falha ao carregar a área: ${String(error)}`, () => void showProvasArea(viewId, id)),
@@ -1622,8 +1775,23 @@ function boot() {
       if (response.ok) {
         const view = await response.json();
         if (view !== null && typeof view === "object" && typeof view.examId === "string") {
+          // S-194 — a simulation lives under Concursos; the overview and Estudar
+          // offer "continuar treino" instead of the timed card.
+          if (view.mode === "simulation") {
+            activeSessionView = view;
+            if (sessionDetached) {
+              hideExamCard();
+              showContinueTraining(view);
+              return;
+            }
+            showSessionChrome(view);
+          }
           showExamCard(view);
           return;
+        }
+        if (activeSessionView !== null && activeSessionView.mode === "simulation") {
+          activeSessionView = null;
+          sessionDetached = false;
         }
         hideExamCard();
         return;
@@ -1667,6 +1835,9 @@ function boot() {
   };
 
   const showArea = async (area) => {
+    // S-194 — leaving the session pane for an area keeps the session running
+    // behind the "continuar treino" card.
+    if (activeSessionView !== null && !isSessionHash(window.location.hash)) sessionDetached = true;
     if (area === "estudar") {
       showConversation();
       return;
@@ -1736,6 +1907,14 @@ function boot() {
       return;
     }
     const next = shell.routeFor(hash);
+    // S-194 — `#/concursos/sessao` is the live training/simulation pane.
+    if (isSessionHash(hash) && activeSessionView !== null) {
+      const sessionKey = `sessao/${sessionKeyOf(activeSessionView)}`;
+      if (sessionKey === routed) return;
+      routed = sessionKey;
+      resumeSession(activeSessionView);
+      return;
+    }
     const key = `${next.area}/${next.tab ?? ""}`;
     if (key === routed) return;
     routed = key;
@@ -1774,7 +1953,7 @@ function boot() {
     }
     if (uiDialog.isDialogRequest(record)) dialogs.enqueue(record);
     if (record.type === "agent_settled") cancelButton.hidden = true;
-    state = applyPiRecord(state, record);
+    state = applyPiRecord(state, record, activeSessionView);
     render();
     void refreshExam();
     void refreshStudy();

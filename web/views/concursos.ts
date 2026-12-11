@@ -221,6 +221,77 @@ export interface BrowserQuestion {
   figures: QuestionFigureLine[];
 }
 
+/**
+ * S-194 — one question as the pinned card shows it. A figure question the bank
+ * cannot show is not pinned at all; when the source PDF is known, the legacy
+ * "ver prova original, p. N" marker becomes the page to render. Skill ids are
+ * paired with the S-192 labels so no engine token reaches the screen.
+ */
+export interface PinnedQuestionLine {
+  statement: string;
+  figures: QuestionFigureLine[];
+  /** 1-based page of the source PDF; null when there is nothing to render. */
+  page: number | null;
+  skills: string[];
+  skillLabels: string[];
+}
+
+/**
+ * S-194 — the page a legacy extraction marker names, or null. Example:
+ * "[… figuras/tabelas: ver prova original, p. 12]".
+ */
+export function questionPageMarker(statement: string): number | null {
+  const match = /ver prova original,\s*p\.\s*(\d+)/i.exec(typeof statement === "string" ? statement : "");
+  return match === null ? null : Number(match[1]);
+}
+
+/**
+ * S-194 — the displayed statement without the single-letter extraction run
+ * (≥ 12 tokens of length 1). Text with no such run keeps its line breaks.
+ */
+export function questionDisplayStatement(statement: string): string {
+  const text = typeof statement === "string" ? statement : "";
+  const tokens = text.split(/\s+/).filter((token) => token.length > 0);
+  const dropped = new Set<number>();
+  for (let index = 0; index < tokens.length; index++) {
+    if (letterCount(tokens[index] ?? "") !== 1) continue;
+    let end = index;
+    while (end < tokens.length && letterCount(tokens[end] ?? "") === 1) end++;
+    if (end - index >= 12) {
+      for (let position = index; position < end; position++) dropped.add(position);
+    }
+    index = end - 1;
+  }
+  if (dropped.size === 0) return text;
+  return tokens
+    .filter((_, index) => !dropped.has(index))
+    .join(" ")
+    .trim();
+}
+
+function letterCount(token: string): number {
+  return [...token].length;
+}
+
+/** S-194 — the pinned card data of one question, with no key and no rubric. */
+export function pinnedQuestionLine(
+  question: { statement: string; skills?: readonly string[] },
+  figures: readonly QuestionFigureLine[] = [],
+  knowledge: ExamProfile["knowledge"] = [],
+  sourceAvailable = false,
+): PinnedQuestionLine {
+  const statement = questionDisplayStatement(question.statement);
+  const page = sourceAvailable && figures.length === 0 ? questionPageMarker(statement) : null;
+  const skills = [...(question.skills ?? [])];
+  return {
+    statement,
+    figures: figures.map((figure) => ({ ...figure })),
+    page,
+    skills,
+    skillLabels: skills.map((skill) => skillLabel(skill, knowledge)),
+  };
+}
+
 export interface ProvasBancoView {
   area: "provas.banco";
   bank: BankLine | null;

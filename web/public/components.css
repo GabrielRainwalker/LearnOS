@@ -568,3 +568,70 @@ textarea:focus {
   font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
+
+/* — S-194: dialogs float above the page — */
+
+.ui-dialog-backdrop {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: var(--space-4);
+  position: fixed;
+  z-index: 1001;
+}
+
+.ui-dialog {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 80vh;
+  overflow: hidden;
+  padding: 22px;
+  width: min(560px, 92vw);
+}
+
+.ui-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ui-dialog__message {
+  margin: 0;
+}
+
+.ui-dialog__choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ui-dialog__choice {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  min-height: 2rem;
+}
+
+.ui-dialog__checkbox {
+  flex: 0 0 auto;
+}
+
+.ui-dialog__actions {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  position: sticky;
+}

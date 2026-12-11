@@ -109,6 +109,22 @@ body {
   padding: 0;
 }
 
+/*
+ * S-194 — the dialog host floats above the page. The fixed position keeps it
+ * out of the three-column body grid, so opening a dialog never changes a row's
+ * height; the host is invisible while it has no child.
+ */
+#ui-dialogs {
+  display: none;
+  inset: 0;
+  position: fixed;
+  z-index: 1000;
+}
+
+#ui-dialogs:not(:empty) {
+  display: block;
+}
+
 /* — Side menu — */
 #menu {
   background: var(--surface-muted);
@@ -1316,7 +1332,19 @@ body.focus-mode #context-column {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  max-height: 55vh;
+  overflow-y: auto;
   padding: var(--space-4);
+}
+
+/* S-194 — the pinned card scrolls inside itself; the conversation keeps 40%. */
+#conversation {
+  min-height: 40%;
+}
+
+#study-current {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .study-pinned-title {

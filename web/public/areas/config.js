@@ -1406,6 +1406,51 @@ async function sendCommand(documentRef, token, command) {
 }
 
 /**
+ * S-202 — "Encerrar o Learning_OS": posts to `/api/shutdown`, which runs
+ * "Exportar ao sair" (S-165) and then stops Pi and the server. The click asks
+ * for confirmation first; the token only travels in the request header.
+ */
+export function renderShutdownSection(container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const live = liveContext(documentRef);
+  const note = domElement(documentRef, "p", "area-note", "");
+  const button = ui.button(documentRef, {
+    label: "Encerrar o Learning_OS",
+    kind: "primary",
+    className: "shutdown-app",
+  });
+
+  const stop = async () => {
+    if (typeof handlers.shutdown === "function") {
+      await handlers.shutdown();
+    } else if (live !== null) {
+      const response = await live.view.fetch("/api/shutdown", {
+        method: "POST",
+        headers: { "X-Learning-OS-Token": live.token },
+      });
+      if (response.ok !== true) throw new Error(`o servidor respondeu ${response.status}`);
+    }
+    note.textContent = "Learning_OS encerrado; o progresso foi salvo antes de fechar.";
+    return true;
+  };
+
+  button.addEventListener("click", () => {
+    const confirm = documentRef?.defaultView?.confirm;
+    if (
+      typeof confirm === "function" &&
+      confirm("Encerrar o Learning_OS? O progresso é salvo antes de fechar.") !== true
+    ) {
+      return;
+    }
+    Promise.resolve(stop()).catch((error) => {
+      note.textContent = `não foi possível encerrar: ${String(error)}`;
+    });
+  });
+  container.append(button, note);
+  return { button, stop };
+}
+
+/**
  * The Configuração area: model picker, key rows, the V3.2 sections and the
  * optional feature toggles. Pure rendering; `boot()` supplies the fetch-backed
  * handlers. The key value only travels from the field to the handler.
@@ -1566,7 +1611,14 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(featureSection);
   const toggles = renderFeatureToggles(featureList, featureBody, documentRef, handlers.feature ?? {});
 
-  const result = { model, keys, toggles, routine, reminders, backups, sync, appearance, budget, profiles };
+  const shutdownSection = domElement(documentRef, "section", "area-group config-block");
+  shutdownSection.append(domElement(documentRef, "h3", undefined, "Sistema"));
+  const shutdownBody = domElement(documentRef, "div", "config-system");
+  shutdownSection.append(shutdownBody);
+  body.append(shutdownSection);
+  const shutdown = renderShutdownSection(shutdownBody, documentRef, { shutdown: handlers.shutdown });
+
+  const result = { model, keys, toggles, routine, reminders, backups, sync, appearance, budget, profiles, shutdown };
 
   if (live !== null) {
     // S-174 — after a key restart the server publishes the new catalog.
