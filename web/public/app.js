@@ -119,8 +119,6 @@ export const PALETTE_COMMANDS = [
   { command: "library", sub: "chapters", label: "Dividir em capítulos", area: "biblioteca", status: "web" },
   { command: "library", sub: "items", label: "Gerar perguntas", area: "biblioteca", status: "web" },
   { command: "library", sub: "reextract", label: "Reprocessar o texto", area: "biblioteca", status: "web" },
-  { command: "library", sub: "language", label: "Idioma da fonte", area: "biblioteca", status: "web" },
-  { command: "library", sub: "remove", label: "Remover fonte", area: "biblioteca", status: "planned" },
   { command: "synthesize", sub: "", label: "Gerar a síntese", area: "aprofundar", status: "web" },
   { command: "approve-synthesis", sub: "", label: "Abrir e aprovar a síntese", area: "aprofundar", status: "web" },
   { command: "reject-synthesis", sub: "", label: "Rejeitar a síntese", area: "aprofundar", status: "web" },

@@ -116,7 +116,7 @@ function commandFamily(command, subcommands) {
   return subcommands.includes(second) ? `${first} ${second}` : first;
 }
 
-const LIBRARY_SUBCOMMANDS = ["import", "figures", "classify", "review", "chapters", "items", "reextract", "language"];
+const LIBRARY_SUBCOMMANDS = ["import", "figures", "classify", "review", "chapters", "items", "reextract"];
 
 function actionButton(action, onCommand, primary = false) {
   return markCommand(
@@ -338,29 +338,6 @@ function figureGrid(source, figureUrl, onCommand) {
   return details;
 }
 
-/** S-187 — the language is editable here; the choice is an existing command. */
-function languageField(source, onCommand) {
-  const select = markCommand(
-    ui.select(document, {
-      className: "select library-language",
-      ariaLabel: "Idioma da fonte",
-      value: typeof source?.language === "string" ? source.language : "",
-      options: [
-        { value: "", label: "não identificado" },
-        { value: "pt", label: "português" },
-        { value: "en", label: "inglês" },
-        { value: "es", label: "espanhol" },
-      ],
-      onChange: () => {
-        if (select.value === "") return;
-        onCommand(`/library language ${source.sourceId} ${select.value}`);
-      },
-    }),
-    "library language",
-  );
-  return ui.field(document, { label: "Idioma", control: select, className: "library-language-field" });
-}
-
 /** S-198 — one command argument, quoted; the library tokenizer has no escapes. */
 function commandArgument(value) {
   return `"${String(value ?? "")
@@ -433,10 +410,10 @@ function reviewPanel(source, onCommand) {
 
 /**
  * S-198 — the "⋯" menu of one source. Every entry sends an existing command:
- * reextract, figures, classify, language and review. Removal has no command
- * yet, so no button is invented; `web/command-map.ts` marks it planned.
+ * reextract, figures, classify and review. Removal has no command yet, so no
+ * button is invented; `web/command-map.ts` has no entry for it.
  */
-function sourceMenu(source, onCommand, onShowFigures, onShowReview, closed) {
+function sourceMenu(source, onCommand, onShowFigures, onShowReview) {
   const wrapper = element("span", "library-menu");
   const panel = element("div", "library-menu-panel");
   panel.hidden = true;
@@ -484,7 +461,6 @@ function sourceMenu(source, onCommand, onShowFigures, onShowReview, closed) {
       "library classify",
     ),
   );
-  if (!closed) panel.append(languageField(source, onCommand));
   panel.append(
     markCommand(
       ui.button(document, {
@@ -670,7 +646,7 @@ function chapterEditor(source, heading, note, onCommand) {
   return panel;
 }
 
-function sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel) {
+function sourceCard(source, onCommand, figureUrl, statusText, onCancel) {
   const card = element("article", "library-source");
   // S-191 — the title is not source text: the learner always sees it. Only the
   // blocks (edition, figures, page text) stay closed with the source.
@@ -704,7 +680,6 @@ function sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel) 
     () => {
       review.hidden = false;
     },
-    closed,
   );
   titleRow.append(menu);
 
@@ -811,7 +786,7 @@ export function renderLibrary(view, body, onCommand, options = {}) {
     list.replaceChildren();
     for (const source of view.sources ?? []) {
       if (selected !== null && source.discipline !== selected) continue;
-      list.append(sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel));
+      list.append(sourceCard(source, onCommand, figureUrl, statusText, onCancel));
     }
     if (list.children.length === 0) list.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };

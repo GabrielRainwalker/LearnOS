@@ -266,21 +266,6 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     status: "web",
   },
   {
-    command: "library",
-    sub: "language",
-    area: "biblioteca",
-    control: "Idioma da fonte",
-    status: "web",
-  },
-  {
-    command: "library",
-    sub: "remove",
-    area: "biblioteca",
-    control: "Remover fonte",
-    status: "planned",
-    reason: "S-201",
-  },
-  {
     command: "synthesize",
     sub: "",
     area: "aprofundar",

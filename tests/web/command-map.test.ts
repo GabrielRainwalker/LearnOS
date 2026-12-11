@@ -144,8 +144,9 @@ export function usageSubcommands(name: string, definition: CommandDefinition): s
  * names a subcommand no command accepts still fails (S-201 review).
  */
 const UNDOCUMENTED_SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
-  library: ["language", "remove"],
+  // `commands/sources/sources.ts:77` accepts `list` as `candidates`.
   sources: ["list"],
+  // `commands/adaptive/budget.ts:27` accepts `reset` with no argument.
   budget: ["reset"],
 };
 
