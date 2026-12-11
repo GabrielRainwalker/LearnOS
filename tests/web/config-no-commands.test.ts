@@ -151,8 +151,8 @@ const SYNC_CONFLICT = {
 
 const BUDGET = {
   area: "config.orcamento",
-  limits: { sessionUsd: 0.5, dayUsd: 2, monthUsd: 10 },
-  defaults: { sessionUsd: 0.5, dayUsd: 0, monthUsd: 10 },
+  limits: { sessionUsd: 0.5, monthUsd: 10 },
+  defaults: { sessionUsd: 0.5, monthUsd: 10 },
   usage: { sessionUsd: 0.25, dayUsd: 1.1, monthUsd: 4.3 },
   actions: [{ label: "Atualizar o orçamento", command: "/budget" }],
 };
@@ -364,10 +364,14 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     assert.match(text, /mês US\$ 4,30/u, "the current month use is shown");
 
     byClass(body, "budget-session")[0]!.value = "0.75";
-    byClass(body, "budget-day")[0]!.value = "3";
     byClass(body, "budget-month")[0]!.value = "15";
     click(buttonByText(body, "Salvar limites"));
-    assert.deepEqual(run.sent, ["/budget set session 0.75", "/budget set day 3", "/budget set month 15"]);
+    assert.deepEqual(run.sent, ["/budget set session 0.75", "/budget set month 15"]);
+    assert.equal(
+      run.sent.some((command) => command.startsWith("/budget set day")),
+      false,
+      "no field sends the day period, which /budget does not accept",
+    );
 
     click(buttonByText(body, "Atualizar o orçamento"));
     assert.equal(run.sent.at(-1), "/budget");

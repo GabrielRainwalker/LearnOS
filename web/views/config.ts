@@ -57,7 +57,6 @@ const DAY_LABEL: Readonly<Record<Weekday, string>> = {
 };
 
 const BUDGET_SESSION_KEY = "budget.sessionUsd";
-const BUDGET_DAY_KEY = "budget.dayUsd";
 const BUDGET_MONTH_KEY = "budget.monthUsd";
 
 /** One weekday of the minutes grid. */
@@ -111,10 +110,9 @@ export interface ConfigProfilesView {
   actions: ViewAction[];
 }
 
-/** S-201 — the three limits the Orçamento fields set. */
+/** S-201 — the two limits the Orçamento fields set; the harness has no day limit. */
 export interface ConfigBudgetLimits {
   sessionUsd: number;
-  dayUsd: number;
   monthUsd: number;
 }
 
@@ -263,10 +261,9 @@ export function configBudgetView(
     area: "config.orcamento",
     limits: {
       sessionUsd: budgetSetting(learner, BUDGET_SESSION_KEY, DEFAULT_LIMITS.sessionUsd),
-      dayUsd: budgetSetting(learner, BUDGET_DAY_KEY, 0),
       monthUsd: budgetSetting(learner, BUDGET_MONTH_KEY, DEFAULT_LIMITS.monthUsd),
     },
-    defaults: { sessionUsd: DEFAULT_LIMITS.sessionUsd, dayUsd: 0, monthUsd: DEFAULT_LIMITS.monthUsd },
+    defaults: { sessionUsd: DEFAULT_LIMITS.sessionUsd, monthUsd: DEFAULT_LIMITS.monthUsd },
     usage: budgetUsage(learner, now, timeZone),
     actions: [{ label: "Atualizar o orçamento", command: "/budget" }],
   };

@@ -1295,9 +1295,12 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
 }
 
 /**
- * "Orçamento": the saved limits, the current spend, the three fields and
- * "Atualizar o orçamento". S-201 keeps `/budget reset` out of the web: it is an
- * operator command (`terminalOnly` in the map).
+ * "Orçamento": the saved limits, the current spend, the fields and
+ * "Atualizar o orçamento". Only session and month have a harness limit
+ * (`src/core/budget.ts`); the day amount is spend, never a limit, so no field
+ * sends a `/budget set day` the command would refuse. S-201 keeps
+ * `/budget reset` out of the web: it is an operator command (`terminalOnly` in
+ * the map).
  */
 export function renderBudgetSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -1305,11 +1308,11 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
   const limits =
     view !== null && typeof view === "object" && view.limits !== null && typeof view.limits === "object"
       ? view.limits
-      : { sessionUsd: 0.5, dayUsd: 0, monthUsd: 10 };
+      : { sessionUsd: 0.5, monthUsd: 10 };
   const defaults =
     view !== null && typeof view === "object" && view.defaults !== null && typeof view.defaults === "object"
       ? view.defaults
-      : { sessionUsd: 0.5, dayUsd: 0, monthUsd: 10 };
+      : { sessionUsd: 0.5, monthUsd: 10 };
   const usage =
     view !== null && typeof view === "object" && view.usage !== null && typeof view.usage === "object"
       ? view.usage
@@ -1322,13 +1325,6 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
     step: 0.05,
     min: 0,
     value: String(limits.sessionUsd ?? defaults.sessionUsd),
-  });
-  const dayInput = ui.input(documentRef, {
-    type: "number",
-    className: "input budget-day",
-    step: 1,
-    min: 0,
-    value: String(limits.dayUsd ?? defaults.dayUsd ?? 0),
   });
   const monthInput = ui.input(documentRef, {
     type: "number",
@@ -1343,12 +1339,6 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       label: "Limite por sessão (US$)",
       hint: "o tutor para quando a sessão passa deste valor",
       control: sessionInput,
-      className: "budget-field",
-    }),
-    ui.field(documentRef, {
-      label: "Limite por dia (US$)",
-      hint: "o tutor para quando o dia passa deste valor (0 = sem limite)",
-      control: dayInput,
       className: "budget-field",
     }),
     ui.field(documentRef, {
@@ -1387,8 +1377,6 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
     const commands = [];
     const session = Number(sessionInput.value);
     if (Number.isFinite(session) && session >= 0) commands.push(`/budget set session ${session}`);
-    const day = Number(dayInput.value);
-    if (Number.isFinite(day) && day >= 0) commands.push(`/budget set day ${day}`);
     const month = Number(monthInput.value);
     if (Number.isFinite(month) && month >= 0) commands.push(`/budget set month ${month}`);
     for (const command of commands) onCommand(command);
@@ -1402,11 +1390,11 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       documentRef,
       "p",
       "area-note",
-      `padrão: sessão US$ ${usd(defaults.sessionUsd)} · dia US$ ${usd(defaults.dayUsd ?? 0)} · mês US$ ${usd(defaults.monthUsd)}`,
+      `padrão: sessão US$ ${usd(defaults.sessionUsd)} · mês US$ ${usd(defaults.monthUsd)}`,
     ),
   );
 
-  return { sessionInput, dayInput, monthInput, save };
+  return { sessionInput, monthInput, save };
 }
 
 /** `0.5` → `0,50`; the learner's decimal comma, two places. */
