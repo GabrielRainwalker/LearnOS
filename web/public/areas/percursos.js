@@ -39,9 +39,9 @@ function markCommand(node, command) {
   return node;
 }
 
-function commandButton(label, command, onClick) {
+function commandButton(documentRef, label, command, onClick) {
   return markCommand(
-    ui.button(document, {
+    ui.button(documentRef, {
       label,
       className: "area-action",
       onClick,
@@ -259,23 +259,23 @@ function renderGroups(view, container, selected, onCommand, loadMap) {
  * S-200 — "Começar o próximo alvo" for the chosen course, plus the read-only
  * phase routes. `/route` stays terminal-only (S-197): no control sets a route.
  */
-function renderCourseStart(view, body, onCommand, discipline = null) {
+function renderCourseStart(view, body, onCommand, discipline = null, documentRef = globalThis.document) {
   const section = element("section", "percursos-start");
   section.append(element("h2", "area-section-title", "Começar"));
 
   const courses = (Array.isArray(view.courses) ? view.courses : []).filter(
     (course) => discipline === null || course.discipline === discipline,
   );
-  const select = ui.select(document, { className: "select percursos-course", ariaLabel: "Percurso" });
+  const select = ui.select(documentRef, { className: "select percursos-course", ariaLabel: "Percurso" });
   for (const course of courses) {
     const option = element("option", undefined, `${course.title} (${course.discipline})`);
     option.value = course.courseId;
     select.append(option);
   }
   if (courses.length > 0) select.value = courses[0].courseId;
-  section.append(ui.field(document, { label: "Percurso", control: select }));
+  section.append(ui.field(documentRef, { label: "Percurso", control: select }));
   section.append(
-    commandButton("Começar o próximo alvo", "/next", () => {
+    commandButton(documentRef, "Começar o próximo alvo", "/next", () => {
       if (typeof onCommand !== "function") return;
       const courseId = typeof select.value === "string" ? select.value : "";
       onCommand(courseId === "" ? "/next" : `/next --course ${courseId}`);
@@ -284,13 +284,13 @@ function renderCourseStart(view, body, onCommand, discipline = null) {
 
   const chosenDiscipline = selectedDiscipline(currentHash());
   section.append(
-    commandButton("Sugerir relações", "/map suggest", () => {
+    commandButton(documentRef, "Sugerir relações", "/map suggest", () => {
       if (typeof onCommand !== "function") return;
       onCommand(chosenDiscipline === null ? "/map suggest" : `/map suggest ${chosenDiscipline}`);
     }),
   );
   section.append(
-    commandButton("Relações aprovadas", "/map relations", () => {
+    commandButton(documentRef, "Relações aprovadas", "/map relations", () => {
       if (typeof onCommand === "function") onCommand("/map relations");
     }),
   );
@@ -320,12 +320,13 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
   const disciplines = [...new Set((view.disciplines ?? []).map((group) => group.name))];
   const wanted = selectedDiscipline(currentHash());
   let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+  const documentRef = body.ownerDocument ?? globalThis.document;
 
   const start = element("div", "percursos-start-host");
   const groups = element("div", "discipline-groups");
   const paint = () => {
     start.replaceChildren();
-    renderCourseStart(view, start, onCommand, selected);
+    renderCourseStart(view, start, onCommand, selected, documentRef);
     groups.replaceChildren();
     renderGroups(view, groups, selected, onCommand, loadMap);
   };

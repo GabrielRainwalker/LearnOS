@@ -138,31 +138,6 @@ function controlValue(control) {
   return control !== null && typeof control.value === "string" ? control.value.trim() : "";
 }
 
-/** One file the learner drops or picks goes through `/api/upload` (ADR-019 §3). */
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new globalThis.FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      resolve(result.includes(",") ? result.slice(result.indexOf(",") + 1) : result);
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("leitura do arquivo falhou"));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function uploadTranscript(file) {
-  const base64 = await fileToBase64(file);
-  const response = await globalThis.fetch("/api/upload", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Learning-OS-Token": SESSION_TOKEN },
-    body: JSON.stringify({ name: file.name, kind: "transcript", base64 }),
-  });
-  if (!response.ok) throw new Error(`upload ${response.status}`);
-  const payload = await response.json();
-  return typeof payload?.path === "string" ? payload.path : "";
-}
-
 function link(documentRef, label, href, className = "area-action") {
   const node = element(documentRef, "a", className, label);
   node.href = href;
@@ -195,8 +170,9 @@ function sectionTitle(documentRef, text) {
 
 /**
  * S-200 — "Listening": the segments and their items plus the form that sends
- * `/listening add`. The transcript file goes through `/api/upload`; a path the
- * learner already has can be typed instead.
+ * `/listening add`. The transcript is the path of a file the server can read;
+ * dropping files waits for S-198's `/api/upload`, which this worker does not
+ * have (S-198 is still in review).
  */
 export function renderListeningSection(view, body, onCommand, documentRef = globalThis.document) {
   const section = element(documentRef, "section", "idiomas-listening-admin");
@@ -242,34 +218,14 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
   const lang = ui.input(documentRef, { className: "input idiomas-listening-lang", value: "en", ariaLabel: "Idioma" });
   const transcript = ui.input(documentRef, {
     className: "input idiomas-listening-transcript-path",
-    ariaLabel: "Arquivo da transcrição",
+    ariaLabel: "Caminho da transcrição",
   });
   const title = ui.input(documentRef, { className: "input idiomas-listening-title-input", ariaLabel: "Título" });
-  const file = ui.input(documentRef, {
-    type: "file",
-    className: "input idiomas-listening-transcript-file",
-    ariaLabel: "Arquivo da transcrição",
-  });
-  file.setAttribute("accept", ".txt,.vtt,.srt");
-  file.setAttribute("aria-label", "Arquivo da transcrição");
-  file.addEventListener("change", () => {
-    const chosen = file.files?.[0];
-    if (chosen === undefined) return;
-    void uploadTranscript(chosen).then(
-      (path) => {
-        if (path !== "") transcript.value = path;
-      },
-      () => {
-        transcript.value = "";
-      },
-    );
-  });
 
   section.append(ui.field(documentRef, { label: "Link do trecho", control: url }));
   section.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
   section.append(ui.field(documentRef, { label: "Idioma", control: lang }));
-  section.append(ui.field(documentRef, { label: "Transcrição (arquivo)", control: file }));
-  section.append(ui.field(documentRef, { label: "Ou o caminho da transcrição", control: transcript }));
+  section.append(ui.field(documentRef, { label: "Transcrição (caminho)", control: transcript }));
   section.append(ui.field(documentRef, { label: "Título (opcional)", control: title }));
   section.append(
     commandButton(documentRef, "Adicionar trecho", "/listening add", () => {

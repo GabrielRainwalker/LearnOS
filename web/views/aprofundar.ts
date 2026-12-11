@@ -230,7 +230,14 @@ function readInvestigation(learner: DatabaseSync | null): AprofundarInvestigatio
 
 /** Every draft of every subject, newest first; approved and rejected versions are frozen. */
 function readDrafts(evidence: DatabaseSync | null): AprofundarDraft[] {
-  if (evidence === null || !hasTable(evidence, "syntheses") || !hasTable(evidence, "claims")) return [];
+  if (
+    evidence === null ||
+    !hasTable(evidence, "syntheses") ||
+    !hasTable(evidence, "synthesis_statements") ||
+    !hasTable(evidence, "claims")
+  ) {
+    return [];
+  }
   const rows = evidence
     .prepare(
       `SELECT syntheses.synthesis_id AS synthesis_id, syntheses.target_id AS target_id,

@@ -28,6 +28,13 @@ const SECTIONS = [
   { kind: "divergence", label: "Onde as fontes divergem" },
 ];
 
+/**
+ * S-200 — `EXPLORATION_LINE` in `extensions/learning-os/widget.ts`, published
+ * verbatim through `/api/widget`. Free conversation lives in Pi's memory, so
+ * the status line is the only structured-enough signal the router can read.
+ */
+const EXPLORATION_STATUS = "modo exploração — /explore stop para voltar";
+
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
   if (className) node.className = className;
@@ -141,16 +148,14 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
       ariaLabel: "Primeira solução",
     });
     cardNode.append(ui.field(documentRef, { label: "Sua primeira solução (previsão)", control: prediction }));
+    // The first solution is the learner's own production, an utterance rather
+    // than `/investigate prediction`: it carries no `data-command`. The map
+    // entry stays on "Ver a previsão do tutor" below.
     cardNode.append(
-      button(
-        documentRef,
-        "Enviar a primeira solução",
-        () => {
-          const value = fieldValue(prediction);
-          if (value !== "") onCommand(value);
-        },
-        "investigate prediction",
-      ),
+      button(documentRef, "Enviar a primeira solução", () => {
+        const value = fieldValue(prediction);
+        if (value !== "") onCommand(value);
+      }),
     );
     cardNode.append(button(documentRef, "Ver o estado", () => onCommand("/investigate status"), "investigate status"));
     cardNode.append(button(documentRef, "Encerrar", () => onCommand("/investigate close"), "investigate close"));
@@ -632,9 +637,7 @@ export function render(body, documentRef = globalThis.document) {
       try {
         const widget = await requestJson(doc, token, withToken("/api/widget", token));
         const lines = Array.isArray(widget?.widget) ? widget.widget : [];
-        payload.exploring =
-          String(widget?.status ?? "").includes("exploração") ||
-          lines.some((line) => typeof line === "string" && line.includes("exploração"));
+        payload.exploring = widget?.status === EXPLORATION_STATUS || lines.includes(EXPLORATION_STATUS);
       } catch {
         payload.exploring = false;
       }

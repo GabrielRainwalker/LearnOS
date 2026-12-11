@@ -415,7 +415,9 @@ function sessionBlocks(
  * lists and generates items without a command first. Ids and titles only.
  */
 function listeningSegmentLines(evidence: DatabaseSync | null): IdiomasListeningSegmentLine[] {
-  if (evidence === null || !tableExists(evidence, "listening_segments")) return [];
+  if (evidence === null || !tableExists(evidence, "listening_segments") || !tableExists(evidence, "listening_items")) {
+    return [];
+  }
   const rows = evidence
     .prepare(
       `SELECT segments.segment_id AS segment_id, segments.title AS title, segments.lang AS lang,
