@@ -1772,3 +1772,42 @@ export function renderConcursosView(view, body, actions, documentRef, handlers =
 
 /** S-133 — the old entry point; the ids still answer through the same renderer. */
 export const renderProvasView = renderConcursosView;
+
+/**
+ * S-194 — the card shown under Estudar and on the Concursos overview while a
+ * diagnostic training or a simulation is still running. It keeps the session
+ * alive: the only action returns to `#/concursos/sessao`, never submits it.
+ */
+export function renderContinueTraining(session, container, documentRef, handlers = {}) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  if (container === null || container === undefined || typeof container.replaceChildren !== "function") {
+    return container;
+  }
+  const mode = session !== null && typeof session === "object" ? session.mode : null;
+  if (mode !== "diagnostic" && mode !== "simulation") {
+    container.replaceChildren();
+    container.hidden = true;
+    return container;
+  }
+
+  container.replaceChildren();
+  container.hidden = false;
+  const card = domElement(doc, "section", "card continue-training");
+  const kind = mode === "diagnostic" ? "Treino diagnóstico" : "Simulado";
+  card.append(domElement(doc, "h3", "continue-training__title", "continuar treino"));
+  const index = Number.isSafeInteger(session.index) ? session.index : null;
+  const total = Number.isSafeInteger(session.total) ? session.total : null;
+  const progress = index !== null && total !== null ? ` · questão ${index}/${total}` : "";
+  card.append(domElement(doc, "p", "continue-training__text", `${kind} em andamento${progress}.`));
+  const resume = ui.button(doc, {
+    label: "continuar treino",
+    kind: "primary",
+    className: "area-action primary continue-training__resume",
+    onClick: () => {
+      if (typeof handlers.resume === "function") handlers.resume("#/concursos/sessao");
+    },
+  });
+  card.append(resume);
+  container.append(card);
+  return container;
+}
