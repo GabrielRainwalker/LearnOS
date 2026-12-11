@@ -103,6 +103,102 @@ export class HelperCancelled extends Error {
   }
 }
 
+/** The refusal every provider error starts with (S-195). */
+export const HELPER_ERROR_PREFIX = "a chamada ao modelo falhou: ";
+/** The refusal of a generation that stayed cut after the retry (S-195). */
+export const HELPER_CUT_MESSAGE =
+  "a resposta do modelo foi cortada (limite de tokens); tente --n menor ou um capítulo menor";
+/** The refusal of a model that answered no text at all (S-195). */
+export const HELPER_EMPTY_MESSAGE = "o modelo respondeu vazio";
+
+/** What a completed call actually is, read from the message instead of guessed. */
+export type MessageOutcome =
+  | { kind: "ok"; text: string }
+  | { kind: "refused"; reason: string }
+  | { kind: "length"; text: string };
+
+/**
+ * S-195 — Pi's `complete()` does not throw on a provider failure: it returns an
+ * assistant message with `stopReason: "error"` (with `errorMessage`) or
+ * `"aborted"`, and `"length"` when the output hit `maxTokens`. Reading only the
+ * text turned every one of those into "invalid JSON". This is the one place that
+ * classifies a message, so no wrapper can guess wrong on its own.
+ */
+export function messageOutcome(message: unknown): MessageOutcome {
+  const record = isRecord(message) ? message : {};
+  const text = messageText(record["content"]);
+  const stopReason = typeof record["stopReason"] === "string" ? record["stopReason"] : "stop";
+
+  if (stopReason === "error" || stopReason === "aborted") {
+    const raw =
+      typeof record["errorMessage"] === "string" && record["errorMessage"].trim() !== ""
+        ? record["errorMessage"]
+        : stopReason === "aborted"
+          ? "chamada abortada"
+          : "erro do provedor sem detalhe";
+    return { kind: "refused", reason: `${HELPER_ERROR_PREFIX}${maskSecrets(raw).slice(0, 200)}` };
+  }
+  if (stopReason === "length") return { kind: "length", text };
+  if (text.trim() === "") return { kind: "refused", reason: HELPER_EMPTY_MESSAGE };
+  return { kind: "ok", text };
+}
+
+/** Hides an `sk-…` key or a `Bearer …` token that a provider echoed back. */
+export function maskSecrets(text: string): string {
+  return text
+    .replace(/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{4,}/giu, (token) => `${token.slice(0, 3)}***`)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/giu, "Bearer ***");
+}
+
+/** The first 120 characters of an answer, one line, for the invalid-item report. */
+export function answerExcerpt(text: string, limit = 120): string {
+  const single = String(text ?? "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return single.length > limit ? `${single.slice(0, limit)}…` : single;
+}
+
+/**
+ * The `maxTokens` of the one retry after a cut: twice the request's limit,
+ * capped at the model's own maximum. With no request limit, the retry gets the
+ * model's maximum once.
+ */
+export function retryMaxTokens(
+  model: { maxTokens?: number } | undefined,
+  request: { maxTokens?: unknown },
+): number | undefined {
+  const cap =
+    model !== undefined && typeof model.maxTokens === "number" && model.maxTokens > 0 ? model.maxTokens : undefined;
+  const current =
+    typeof request.maxTokens === "number" && Number.isFinite(request.maxTokens) && request.maxTokens > 0
+      ? request.maxTokens
+      : undefined;
+  if (cap === undefined) return current === undefined ? undefined : current * 2;
+  if (current === undefined) return cap;
+  return Math.min(cap, current * 2);
+}
+
+/**
+ * The `maxTokens` of the first generation call: half of the model's own limit,
+ * so a cut has room to double on the retry and never exceeds it.
+ */
+export function generationStartTokens(model: { maxTokens?: number } | undefined): number | undefined {
+  if (model === undefined || typeof model.maxTokens !== "number" || model.maxTokens <= 0) return undefined;
+  return Math.max(1, Math.floor(model.maxTokens / 2));
+}
+
+function messageText(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block): block is { type: "text"; text?: string } => isRecord(block) && block["type"] === "text")
+    .map((block) => (typeof block.text === "string" ? block.text : ""))
+    .join("");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** A module-level cancel flag, set by the command layer when it cannot reach Pi. */
 let cancelled = false;
 /** When the current run started, so the status clock counts the whole command. */

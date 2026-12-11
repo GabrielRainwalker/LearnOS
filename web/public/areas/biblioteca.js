@@ -97,9 +97,10 @@ export function chapterLabel(chapter) {
   );
 }
 
-function chapterRow(chapter, sourceId, onCommand) {
+function chapterRow(chapter, sourceId, onCommand, statusText, onCancel) {
   const row = element("li", "library-chapter");
   const ord = Number(chapter?.ord ?? 0);
+  const generation = generationFor(statusText, sourceId, ord);
   row.append(element("span", "library-chapter-line", chapterLabel(chapter)));
 
   const buttons = element("span", "target-actions");
@@ -107,11 +108,90 @@ function chapterRow(chapter, sourceId, onCommand) {
   if (typeof chapter?.targetId === "string" && chapter.targetId.length > 0) {
     buttons.append(actionButton({ label: "Estudar", command: `/study ${chapter.targetId}` }, onCommand, true));
   }
-  buttons.append(
-    actionButton({ label: "Gerar perguntas", command: `/library items ${sourceId} --chapter ${ord}` }, onCommand),
-  );
+  if (generation !== null) {
+    const busy = ui.button(document, {
+      label: GENERATING_BUTTON,
+      className: "area-action library-generating",
+      onClick: () => {},
+    });
+    busy.disabled = true;
+    busy.setAttribute("aria-disabled", "true");
+    buttons.append(busy);
+  } else {
+    buttons.append(
+      actionButton({ label: "Gerar perguntas", command: `/library items ${sourceId} --chapter ${ord}` }, onCommand),
+    );
+  }
   row.append(buttons);
+  if (generation !== null) row.append(generationCard(statusText, onCancel));
   return row;
+}
+
+/** S-195 — the button label while that chapter is generating. */
+export const GENERATING_BUTTON = "gerando…";
+/** S-195 — before the first call ends, one call is estimated as 25 s. */
+export const CALL_ESTIMATE_MS = 25_000;
+
+/**
+ * S-195 — the S-181 status line, read as progress. The label carries the source
+ * and chapter ("gerando itens · livro capítulo 5 · chamada 2 de ~11 · 0:12"),
+ * so the library marks exactly the chapter that is running.
+ */
+export function generationStatus(statusText) {
+  if (typeof statusText !== "string" || statusText.length === 0) return null;
+  if (!statusText.includes("gerando itens")) return null;
+  const chapter = /([^\s·]+)\s+capítulo\s+(\d+)/u.exec(statusText);
+  const call = /chamada\s+(\d+)\s+de\s+~?(\d+)/u.exec(statusText);
+  const clock = /(\d+):(\d{2})\s*$/u.exec(statusText);
+  if (call === null) return null;
+  const n = Number(call[1]);
+  const of = Number(call[2]);
+  if (!Number.isInteger(n) || !Number.isInteger(of) || n < 1 || of < 1) return null;
+  return {
+    sourceId: chapter?.[1] ?? null,
+    chapterOrd: chapter === null ? null : Number(chapter[2]),
+    n,
+    of,
+    elapsedMs: clock === null ? 0 : Number(clock[1]) * 60_000 + Number(clock[2]) * 1000,
+  };
+}
+
+/** "chamada 1 de ~11 · 0:12 · ~2 min restantes" (S-195). */
+export function generationProgressText(statusText) {
+  const progress = generationStatus(statusText);
+  if (progress === null) return null;
+  const average = progress.n > 1 ? progress.elapsedMs / (progress.n - 1) : CALL_ESTIMATE_MS;
+  const remainingMs = Math.max(0, progress.of - progress.n) * average;
+  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+  const clock = `${Math.floor(progress.elapsedMs / 60_000)}:${String(
+    Math.floor((progress.elapsedMs % 60_000) / 1000),
+  ).padStart(2, "0")}`;
+  return `chamada ${progress.n} de ~${progress.of} · ${clock} · ~${minutes} min restantes`;
+}
+
+/** The running generation that belongs to this source and chapter, or null. */
+function generationFor(statusText, sourceId, chapterOrd) {
+  const progress = generationStatus(statusText);
+  if (progress === null) return null;
+  if (progress.sourceId !== null && progress.sourceId !== sourceId) return null;
+  if (progress.chapterOrd !== null && progress.chapterOrd !== chapterOrd) return null;
+  return progress;
+}
+
+/** The card under the running chapter, with the S-181 cancel as its only action. */
+function generationCard(statusText, onCancel) {
+  const card = element("div", "library-generation");
+  card.setAttribute("role", "status");
+  card.append(element("span", "library-generation-text", generationProgressText(statusText) ?? ""));
+  const cancel = ui.button(document, {
+    label: "cancelar",
+    className: "area-action library-generation-cancel",
+    onClick: () => {
+      if (typeof onCancel === "function") onCancel();
+    },
+  });
+  card.append(cancel);
+  return card;
 }
 
 /** S-187 — the figures are thumbnails; internal ids stay in "detalhes técnicos". */
@@ -240,7 +320,7 @@ function chapterEditor(source, heading, note, onCommand) {
   return panel;
 }
 
-function sourceCard(source, onCommand, figureUrl, closed) {
+function sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel) {
   const card = element("article", "library-source");
   // S-191 — the title is not source text: the learner always sees it. Only the
   // blocks (edition, figures, page text) stay closed with the source.
@@ -265,7 +345,7 @@ function sourceCard(source, onCommand, figureUrl, closed) {
 
   if (chapters.length > 0) {
     const list = element("ol", "library-chapters");
-    for (const chapter of chapters) list.append(chapterRow(chapter, source.sourceId, onCommand));
+    for (const chapter of chapters) list.append(chapterRow(chapter, source.sourceId, onCommand, statusText, onCancel));
     card.append(list);
   } else {
     card.append(element("p", "area-note", "Sem capítulos: divida o PDF para estudar por capítulo."));
@@ -339,6 +419,8 @@ function gapsNotice(gaps, onCommand) {
 
 export function renderLibrary(view, body, onCommand, options = {}) {
   const closed = view.closed === true;
+  const statusText = typeof options.status === "string" ? options.status : null;
+  const onCancel = typeof options.onCancel === "function" ? options.onCancel : null;
   const figureUrl =
     typeof options.figureUrl === "function"
       ? options.figureUrl
@@ -360,7 +442,7 @@ export function renderLibrary(view, body, onCommand, options = {}) {
     list.replaceChildren();
     for (const source of view.sources ?? []) {
       if (selected !== null && source.discipline !== selected) continue;
-      list.append(sourceCard(source, onCommand, figureUrl, closed));
+      list.append(sourceCard(source, onCommand, figureUrl, closed, statusText, onCancel));
     }
     if (list.children.length === 0) list.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };
