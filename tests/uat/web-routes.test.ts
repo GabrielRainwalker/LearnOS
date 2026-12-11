@@ -717,6 +717,7 @@ describe("S-116 — trilha W routes", () => {
             route.pattern === "/api/abort" ||
             route.pattern === "/api/scan" ||
             route.pattern === "/api/concurso/edital" ||
+            route.pattern === "/api/upload" ||
             route.pattern === "/api/ui-response",
           `${key} is one of the actions the harness accepts`,
         );
@@ -728,7 +729,7 @@ describe("S-116 — trilha W routes", () => {
         .map((route) => route.pattern)
         .sort()
         .join(","),
-      "/api/abort,/api/concurso/edital,/api/input,/api/scan,/api/ui-response",
+      "/api/abort,/api/concurso/edital,/api/input,/api/scan,/api/ui-response,/api/upload",
       "the only actions outside the config exception are the edital upload and the Pi actions",
     );
     assert.deepEqual(

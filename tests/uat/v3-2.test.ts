@@ -1228,6 +1228,7 @@ describe("S-161 — V3.2 in uat:auto", () => {
             route.pattern === "/api/abort" ||
             route.pattern === "/api/scan" ||
             route.pattern === "/api/concurso/edital" ||
+            route.pattern === "/api/upload" ||
             route.pattern === "/api/ui-response",
           `${key} is a Pi action`,
         );
