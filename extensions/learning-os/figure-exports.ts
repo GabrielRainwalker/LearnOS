@@ -31,8 +31,19 @@ export interface Opener {
 }
 
 /**
+ * S-193 — a `scheme://` target is a URL, not a Windows drive path (`C:\…`).
+ * `cmd /c start` used to treat the `&` of `…watch?v=abc&t=60s` as a second
+ * command, opening the plain video and leaving a command-injection door.
+ */
+function isUrl(target: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\//iu.test(target);
+}
+
+/**
  * The platform viewer, or the executable named by `LEARNING_OS_FIGURE_OPENER`
- * (tests point it at a script that records its argument).
+ * (tests point it at a script that records its argument). An `.mjs`/`.js`
+ * override runs through the current Node: Windows cannot execute a script by
+ * its shebang, and `spawn` of the file itself fails with `EFTYPE` (S-193).
  */
 export function openerFor(
   file: string,
@@ -40,8 +51,18 @@ export function openerFor(
   env: Record<string, string | undefined> = process.env,
 ): Opener {
   const override = env["LEARNING_OS_FIGURE_OPENER"]?.trim();
-  if (override) return { command: override, args: [file] };
-  if (platform === "win32") return { command: "cmd", args: ["/c", "start", "", file] };
+  if (override) {
+    return /\.(?:mjs|js)$/iu.test(override)
+      ? { command: process.execPath, args: [override, file] }
+      : { command: override, args: [file] };
+  }
+  if (platform === "win32") {
+    // S-193 — never go through `cmd`: `rundll32` hands a URL to its handler
+    // intact, and `explorer.exe` opens a file. No argument is shell-parsed.
+    return isUrl(file)
+      ? { command: "rundll32", args: ["url.dll,FileProtocolHandler", file] }
+      : { command: "explorer.exe", args: [file] };
+  }
   if (platform === "darwin") return { command: "open", args: [file] };
   return { command: "xdg-open", args: [file] };
 }

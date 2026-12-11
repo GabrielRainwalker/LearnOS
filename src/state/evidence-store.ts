@@ -11,8 +11,18 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
-import type { ExamProfile } from "../core/exam.ts";
+import {
+  EXAM_RULE_KEYS,
+  type ExamProfile,
+  type ExamRuleKey,
+  type RuleOrigin,
+  readExamRuleValue,
+} from "../core/exam.ts";
+import { type ConceptRelation, type ConceptRelationKind, type ConceptRelationStatus, wouldCycle } from "../core/map.ts";
 import { parseRubric, type Rubric } from "../core/rubric.ts";
+
+export type { ConceptRelation, ConceptRelationKind, ConceptRelationStatus } from "../core/map.ts";
+
 import type { Target } from "../core/types.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 
@@ -22,6 +32,14 @@ type Row = Record<string, SQLOutputValue>;
 export type ExtractionConfidence = "high" | "medium" | "low" | "failed";
 
 export type SourceRole = "primary" | "secondary" | "exercise" | "notes";
+
+/**
+ * S-187 — the languages the library and the Idiomas area know about. `null`
+ * (the column's absent value) means "not detected", never a guess.
+ */
+export type SourceLanguage = "pt" | "en" | "es";
+
+export const SOURCE_LANGUAGES: readonly SourceLanguage[] = ["pt", "en", "es"];
 
 /**
  * `presumed_independent` keeps the tension recorded in
@@ -73,6 +91,8 @@ export interface SourceInput {
   pages?: number;
   /** Original file name when the source came from a file. */
   origin?: string;
+  /** S-187 — detected at import; `undefined` leaves the stored value untouched. */
+  language?: SourceLanguage;
 }
 
 export interface EvidenceBlock {
@@ -81,6 +101,146 @@ export interface EvidenceBlock {
   locator: string;
   verbatim: string;
   extractionConfidence: ExtractionConfidence;
+}
+
+/** S-137 — where a chapter list came from. */
+export type ChapterOrigin = "ai" | "manual" | "outline";
+
+/**
+ * S-137 — one chapter as the evidence store keeps it: a page range of a source.
+ * The pure rules live in `src/ingestion/chapters.ts`; the store repeats the
+ * shape because `src/state` may not import `src/ingestion`.
+ */
+export interface SourceChapter {
+  ord: number;
+  title: string;
+  startPage: number;
+  endPage: number;
+  origin: ChapterOrigin;
+}
+
+/**
+ * S-138 — the four item kinds `reading.generic` verifies without a model. The
+ * pack lives in `src/packs` and may only import `src/core`, so the store keeps
+ * its own structural copy of the shapes, as it does for `SourceChapter`.
+ */
+export type ReadingItemKind = "multiple_choice" | "true_false" | "short" | "numeric";
+
+export type ReadingItemCategory = "reconhecer" | "aplicar" | "relacionar";
+
+/** The answer the deterministic verifier checks; never a catalog value. */
+export interface ReadingItemKey {
+  kind: ReadingItemKind;
+  answer: string | number | boolean;
+  /** Other accepted forms of a short or multiple-choice answer. */
+  accepted?: string[];
+  /** Numeric answers only. */
+  tolerance?: number;
+}
+
+/** One source citation an item rests on (ADR-016 §2). */
+export interface ReadingCitation {
+  blockId: string;
+  quote: string;
+}
+
+export type ReadingItemStatus = "active" | "retired";
+
+/** One item as `addReadingItems` takes it; a new item is always `active`. */
+export interface ReadingItemInput {
+  itemId: string;
+  sourceId: string;
+  chapterOrd: number;
+  kind: ReadingItemKind;
+  category: ReadingItemCategory;
+  prompt: string;
+  options?: string[];
+  key: ReadingItemKey;
+  citations: ReadingCitation[];
+  /** Who produced it (`ai`, `manual`, …); free text, never a mastery claim. */
+  origin: string;
+  /** S-196 — the chapter figure this item's prompt is about, when there is one. */
+  promptFigure?: string;
+}
+
+export interface ReadingItem extends ReadingItemInput {
+  status: ReadingItemStatus;
+  createdAt: string;
+}
+
+/** Narrows `readingItems`; absent fields mean "any". */
+export interface ReadingItemFilter {
+  sourceId?: string;
+  chapterOrd?: number;
+  status?: ReadingItemStatus;
+}
+
+/** Narrows `listeningSegments`; absent fields mean "any". */
+export interface ListeningSegmentFilter {
+  lang?: string;
+}
+
+/** The answer the listening verifier compares, plus the quote that supports it. */
+export interface ListeningKey {
+  answer: string;
+  accepted?: string[];
+}
+
+/**
+ * S-158 — one real segment of a talk: the official link, the interval and the
+ * transcript source whose blocks carry time locators. Nothing is downloaded.
+ */
+export interface ListeningSegmentInput {
+  segmentId: string;
+  lang: string;
+  url: string;
+  /** Whole seconds from the beginning of the talk. */
+  startSec: number;
+  /** Whole seconds; must be greater than `startSec`. */
+  endSec: number;
+  title: string;
+  /** Free-text level label (`B1`, `B1–B2`), display only. */
+  level?: string;
+  /** The source whose blocks carry the transcript; it is hidden like a book. */
+  transcriptSourceId: string;
+}
+
+export interface ListeningSegment extends ListeningSegmentInput {
+  createdAt: string;
+}
+
+/** One listening item as it is stored: what the learner sees, never the key. */
+export interface ListeningItem {
+  itemId: string;
+  segmentId: string;
+  prompt: string;
+  options?: string[];
+}
+
+/** One item and its key, as `addListeningItems` takes it. */
+export interface ListeningItemInput extends ListeningItem {
+  key: ListeningKey;
+  /** A verbatim substring of one transcript block; absent quotes are discarded. */
+  quote: string;
+}
+
+/** What the verifier may read: the key and the quote that supports it. */
+export interface ListeningKeyRecord {
+  key: ListeningKey;
+  quote: string;
+}
+
+/**
+ * The read-only window the `language.en` pack uses for listening items. The
+ * extension injects the store-backed implementation, so a key never reaches the
+ * catalog, a target or the tutor's context (ADR-016 §3).
+ */
+export interface ListeningKeyResolver {
+  key(itemId: string): ListeningKey | null;
+  /** What the learner sees; never the key. */
+  prompt(itemId: string): { text: string; options?: string[] } | null;
+  /** Item ids of one segment in stable order (for `varyItem`). */
+  pool(segmentId: string): readonly string[];
 }
 
 export interface EvidenceBlockInput {
@@ -276,6 +436,46 @@ export interface QuestionMeta {
   skills?: string[];
 }
 
+/** S-152 — a proposed rule's origin: the edital item, the past exams or the learner. */
+export type ExamRuleOrigin = RuleOrigin;
+
+export type ExamRuleStatus = "draft" | "confirmed";
+
+export const EXAM_RULE_STATUSES: readonly ExamRuleStatus[] = ["draft", "confirmed"];
+
+/** The reason a proposal was not stored: its quote is not in the imported edital. */
+export const EXAM_RULE_REJECTED_BY_SOURCE = "não confirmada pela fonte";
+
+/** One rule as the helper proposes it; every proposal starts as a draft. */
+export interface ExamRuleInput {
+  profileId: string;
+  key: ExamRuleKey;
+  value: unknown;
+  origin: ExamRuleOrigin;
+}
+
+/** One stored rule; only `confirmed` rows reach scoring. */
+export interface ExamRuleRecord {
+  profileId: string;
+  key: ExamRuleKey;
+  value: unknown;
+  origin: ExamRuleOrigin;
+  status: ExamRuleStatus;
+  proposedAt: string;
+  confirmedAt: string | null;
+}
+
+/** A proposal the store refused, with the reason the command shows. */
+export interface ExamRuleRejection {
+  key: string;
+  reason: string;
+}
+
+export interface ExamRuleProposalResult {
+  stored: ExamRuleRecord[];
+  dropped: ExamRuleRejection[];
+}
+
 /** The extraction helper's confidence in a proposal, never a mastery judgement. */
 export type ProposalUncertainty = "low" | "medium" | "high";
 
@@ -373,6 +573,69 @@ export interface SynthesisStatementStatus {
   flagged: boolean;
 }
 
+/** S-155 — how a source candidate was found. */
+export type SourceCandidateMode = "suggest" | "search";
+
+export const SOURCE_CANDIDATE_MODES: readonly SourceCandidateMode[] = ["suggest", "search"];
+
+/** A candidate waits for the learner; only approval imports or lists it. */
+export type SourceCandidateStatus = "proposed" | "approved" | "rejected";
+
+export const SOURCE_CANDIDATE_STATUSES: readonly SourceCandidateStatus[] = ["proposed", "approved", "rejected"];
+
+/** One candidate to store; the fields are the finder's text, kept as data. */
+export interface SourceCandidateInput {
+  subject: string;
+  profileId?: string;
+  mode: SourceCandidateMode;
+  title: string;
+  author?: string;
+  locator?: string;
+  url?: string;
+}
+
+export interface SourceCandidate extends SourceCandidateInput {
+  candidateId: string;
+  status: SourceCandidateStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** Narrows `listSourceCandidates`; absent fields mean "any". */
+export interface SourceCandidateFilter {
+  subject?: string;
+  profileId?: string;
+  status?: SourceCandidateStatus;
+}
+
+/** S-169 — one relation as the suggestion stores it; a new row is always `proposed`. */
+export interface ConceptRelationInput {
+  /** Optional id, for a deterministic import; otherwise the store generates one. */
+  relationId?: string;
+  from: string;
+  to: string;
+  kind: ConceptRelationKind;
+  justification: string;
+  /** Verbatim source text; absent when the library had no supporting quote. */
+  quote?: string;
+  /** Locator of the block the quote came from; stored as JSON. */
+  locator?: unknown;
+  sourceId?: string;
+}
+
+/** Narrows `listConceptRelations`; absent fields mean "any". */
+export interface ConceptRelationFilter {
+  status?: ConceptRelationStatus;
+  from?: string;
+  to?: string;
+}
+
+/** What `decideConceptRelation` may use to refuse a cycle. */
+export interface ConceptRelationDecision {
+  /** The catalog's `deps` before this relation; defaults to the approved rows. */
+  deps?: ReadonlyMap<string, readonly string[]>;
+}
+
 export class EvidenceError extends Error {
   constructor(
     readonly code: string,
@@ -386,6 +649,7 @@ export class EvidenceError extends Error {
 const EXTRACTION_CONFIDENCES: readonly ExtractionConfidence[] = ["high", "medium", "low", "failed"];
 const SOURCE_ROLES: readonly SourceRole[] = ["primary", "secondary", "exercise", "notes"];
 const SOURCE_LINEAGES: readonly SourceLineage[] = ["independent", "derivative", "unknown", "presumed_independent"];
+const CHAPTER_ORIGINS: readonly ChapterOrigin[] = ["ai", "manual", "outline"];
 const CLAIM_RELATIONS: readonly ClaimRelation[] = [
   "supports",
   "contradicts",
@@ -396,6 +660,35 @@ const CLAIM_RELATIONS: readonly ClaimRelation[] = [
 ];
 const CLAIM_AUTHORS: readonly ClaimAuthor[] = ["rule", "human", "model"];
 const SUPPORT_STRENGTHS: readonly SupportStrength[] = ["weak", "moderate", "strong"];
+const READING_ITEM_KINDS: readonly ReadingItemKind[] = ["multiple_choice", "true_false", "short", "numeric"];
+const READING_ITEM_CATEGORIES: readonly ReadingItemCategory[] = ["reconhecer", "aplicar", "relacionar"];
+const READING_ITEM_STATUSES: readonly ReadingItemStatus[] = ["active", "retired"];
+
+const READING_ITEM_SELECT = `SELECT item_id, source_id, chapter_ord, kind, category, prompt, options_json,
+         key_json, citations_json, origin, status, created_at
+  FROM reading_items`;
+
+/**
+ * S-196 — `promptFigure` rides inside the free-text `origin` column, so an
+ * existing evidence database needs no migration: `ai\u001ffigura-id`. The store
+ * decodes it again, so callers only ever see the plain origin and the field.
+ */
+const READING_ORIGIN_FIGURE_SEPARATOR = "\u001f";
+
+function encodeReadingOrigin(origin: string, promptFigure?: string): string {
+  const clean = origin.trim();
+  if (promptFigure === undefined || promptFigure.trim() === "") return clean;
+  return `${clean}${READING_ORIGIN_FIGURE_SEPARATOR}${promptFigure.trim()}`;
+}
+
+/** S-196 — splits the stored origin back into its plain text and promptFigure. */
+export function decodeReadingOrigin(value: string): { origin: string; promptFigure?: string } {
+  const index = value.indexOf(READING_ORIGIN_FIGURE_SEPARATOR);
+  if (index === -1) return { origin: value };
+  const origin = value.slice(0, index);
+  const promptFigure = value.slice(index + 1);
+  return promptFigure === "" ? { origin } : { origin, promptFigure };
+}
 
 const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
          uncertainty, rationale, status, created_at, decided_at, helper_model
@@ -411,6 +704,13 @@ const SYNTHESIS_DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "
 const VIDEO_SEGMENT_SELECT = `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json, created_at
   FROM video_segments`;
 
+const LISTENING_SEGMENT_SELECT = `SELECT segment_id, lang, url, start_s, end_s, title, level,
+         transcript_source_id, created_at
+  FROM listening_segments`;
+
+const LISTENING_ITEM_SELECT = `SELECT item_id, segment_id, prompt, options_json
+  FROM listening_items`;
+
 const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.notice_json, b.profile_id,
          COUNT(q.question_id) AS question_count
   FROM question_banks b LEFT JOIN questions q ON q.bank_id = b.bank_id`;
@@ -418,6 +718,21 @@ const QUESTION_BANK_SELECT = `SELECT b.bank_id, b.origin, b.board, b.year, b.not
 const QUESTION_SELECT = `SELECT q.question_id, q.bank_id, b.origin, q.kind, q.statement,
          q.options_json, q.rubric_id, q.skills_json
   FROM questions q JOIN question_banks b ON b.bank_id = q.bank_id`;
+
+const EXAM_RULE_SELECT = `SELECT profile_id, rule_key, value_json, origin_kind, origin_ref,
+         status, proposed_at, confirmed_at
+  FROM exam_rules`;
+
+const SOURCE_CANDIDATE_SELECT = `SELECT candidate_id, subject, profile_id, mode, title, author,
+         locator, url, status, created_at, decided_at
+  FROM source_candidates`;
+
+const CONCEPT_RELATION_SELECT = `SELECT relation_id, from_target, to_target, kind, justification,
+         quote, locator_json, source_id, status, created_at, decided_at
+  FROM concept_relations`;
+
+const CONCEPT_RELATION_KINDS: readonly ConceptRelationKind[] = ["prerequisite", "deepening", "application"];
+const CONCEPT_RELATION_STATUSES: readonly ConceptRelationStatus[] = ["proposed", "approved", "rejected"];
 
 export class SqliteEvidenceStore {
   private readonly db: DatabaseSync;
@@ -450,11 +765,14 @@ export class SqliteEvidenceStore {
     if (source.pages !== undefined && (!Number.isInteger(source.pages) || source.pages < 0)) {
       throw new EvidenceError("invalid_source", "pages must be a non-negative integer when present");
     }
+    if (source.language !== undefined) {
+      assertOneOf(source.language, SOURCE_LANGUAGES, "language");
+    }
 
     this.db
       .prepare(
-        `INSERT INTO sources (source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO sources (source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin, language)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(source_id) DO UPDATE SET
            hash = excluded.hash,
            role = excluded.role,
@@ -464,7 +782,8 @@ export class SqliteEvidenceStore {
            title = excluded.title,
            edition = excluded.edition,
            pages = excluded.pages,
-           origin = excluded.origin`,
+           origin = excluded.origin,
+           language = COALESCE(excluded.language, sources.language)`,
       )
       .run(
         source.sourceId,
@@ -477,7 +796,18 @@ export class SqliteEvidenceStore {
         source.edition?.trim() || null,
         source.pages ?? null,
         source.origin?.trim() || null,
+        source.language ?? null,
       );
+  }
+
+  /**
+   * S-187 — the learner corrects the language detected at import. `null`
+   * clears it; an unknown source is refused like every other write.
+   */
+  setSourceLanguage(sourceId: string, language: SourceLanguage | null): void {
+    this.requireSource(sourceId);
+    if (language !== null) assertOneOf(language, SOURCE_LANGUAGES, "language");
+    this.db.prepare("UPDATE sources SET language = ? WHERE source_id = ?").run(language, sourceId);
   }
 
   addBlocks(sourceId: string, blocks: readonly EvidenceBlockInput[]): void {
@@ -520,6 +850,190 @@ export class SqliteEvidenceStore {
         )
         .all(sourceId) as Row[]
     ).map(hydrateBlock);
+  }
+
+  /**
+   * S-137 — replaces the chapter list of one source in a single transaction.
+   * The list is validated before the delete, so a bad proposal leaves the stored
+   * one untouched. An empty list clears the chapters. Nothing here copies the
+   * PDF: chapters are page ranges only.
+   */
+  setChapters(sourceId: string, chapters: readonly SourceChapter[]): void {
+    const source = this.getSource(sourceId);
+    if (!source) {
+      throw new EvidenceError("unknown_source", `source '${sourceId}' does not exist`);
+    }
+    validateChapterList(chapters, source.pages);
+
+    const createdAt = new Date().toISOString();
+    withTransaction(this.db, () => {
+      this.db.prepare("DELETE FROM source_chapters WHERE source_id = ?").run(sourceId);
+      const insert = this.db.prepare(
+        `INSERT INTO source_chapters (source_id, ord, title, start_page, end_page, origin, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const chapter of chapters) {
+        insert.run(
+          sourceId,
+          chapter.ord,
+          chapter.title.trim(),
+          chapter.startPage,
+          chapter.endPage,
+          chapter.origin,
+          createdAt,
+        );
+      }
+    });
+  }
+
+  /** S-137 — the chapters of one source, ordered by `ord`; unknown means empty. */
+  chapters(sourceId: string): SourceChapter[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT ord, title, start_page, end_page, origin
+           FROM source_chapters WHERE source_id = ? ORDER BY ord`,
+        )
+        .all(sourceId) as Row[]
+    ).map((row) => ({
+      ord: Number(row.ord),
+      title: String(row.title),
+      startPage: Number(row.start_page),
+      endPage: Number(row.end_page),
+      origin: String(row.origin) as ChapterOrigin,
+    }));
+  }
+
+  /**
+   * S-138 — stores reading items, one transaction per batch. Every item is
+   * validated before anything is written, so a bad batch changes nothing. A
+   * re-run updates the item in place; a retired item stays retired, because
+   * only a contest may retire it and nothing here may bring it back.
+   */
+  addReadingItems(items: readonly ReadingItemInput[]): void {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new EvidenceError("invalid_reading_item", "at least one reading item is required");
+    }
+    for (const item of items) this.validateReadingItem(item);
+
+    const createdAt = new Date().toISOString();
+    withTransaction(this.db, () => {
+      const upsert = this.db.prepare(
+        `INSERT INTO reading_items
+           (item_id, source_id, chapter_ord, kind, category, prompt, options_json,
+            key_json, citations_json, origin, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           source_id = excluded.source_id,
+           chapter_ord = excluded.chapter_ord,
+           kind = excluded.kind,
+           category = excluded.category,
+           prompt = excluded.prompt,
+           options_json = excluded.options_json,
+           key_json = excluded.key_json,
+           citations_json = excluded.citations_json,
+           origin = excluded.origin`,
+      );
+      for (const item of items) {
+        upsert.run(
+          item.itemId.trim(),
+          item.sourceId.trim(),
+          item.chapterOrd,
+          item.kind,
+          item.category,
+          item.prompt.trim(),
+          item.options === undefined ? null : JSON.stringify(item.options.map((option: string) => option.trim())),
+          JSON.stringify(item.key),
+          JSON.stringify(item.citations),
+          encodeReadingOrigin(item.origin, item.promptFigure),
+          createdAt,
+        );
+      }
+    });
+  }
+
+  /** S-138 — one item, key included; null when unknown. Callers never show it to the tutor. */
+  readingItem(itemId: string): ReadingItem | null {
+    const row = this.db.prepare(`${READING_ITEM_SELECT} WHERE item_id = ?`).get(itemId);
+    return row ? hydrateReadingItem(row) : null;
+  }
+
+  /**
+   * S-138 — items filtered by source, chapter and/or status, in stable draw
+   * order (`created_at`, then `item_id`). The resolver builds its pool from the
+   * `active` rows of one `(sourceId, chapterOrd, category)`.
+   */
+  readingItems(filter: ReadingItemFilter = {}): ReadingItem[] {
+    const conditions: string[] = [];
+    const values: (string | number)[] = [];
+    if (filter.sourceId !== undefined) {
+      conditions.push("source_id = ?");
+      values.push(filter.sourceId);
+    }
+    if (filter.chapterOrd !== undefined) {
+      conditions.push("chapter_ord = ?");
+      values.push(filter.chapterOrd);
+    }
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, READING_ITEM_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const where = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+    const rows = this.db.prepare(`${READING_ITEM_SELECT}${where} ORDER BY created_at, item_id`).all(...values) as Row[];
+    return rows.map(hydrateReadingItem);
+  }
+
+  /**
+   * S-138 / ADR-016 §5 — retires one item after an upheld contest. The row, its
+   * key and its citations stay for the audit trail; the draw pool skips it and
+   * the verifier answers `item indisponível` from then on. Retiring twice is
+   * harmless.
+   */
+  retireReadingItem(itemId: string): void {
+    if (this.readingItem(itemId) === null) {
+      throw new EvidenceError("unknown_reading_item", `reading item '${itemId}' does not exist`);
+    }
+    this.db.prepare("UPDATE reading_items SET status = 'retired' WHERE item_id = ?").run(itemId);
+  }
+
+  private validateReadingItem(item: ReadingItemInput): void {
+    requireReadingString(item.itemId, "itemId");
+    requireReadingString(item.sourceId, "sourceId");
+    requireReadingString(item.prompt, "prompt");
+    requireReadingString(item.origin, "origin");
+    if (item.promptFigure !== undefined) requireReadingString(item.promptFigure, "promptFigure");
+    if (!Number.isInteger(item.chapterOrd) || item.chapterOrd < 1) {
+      throw invalidReading(`chapterOrd must be a positive integer, got ${item.chapterOrd}`);
+    }
+    if (!READING_ITEM_KINDS.includes(item.kind)) {
+      throw invalidReading(`kind must be one of: ${READING_ITEM_KINDS.join(", ")}`);
+    }
+    if (!READING_ITEM_CATEGORIES.includes(item.category)) {
+      throw invalidReading(`category must be one of: ${READING_ITEM_CATEGORIES.join(", ")}`);
+    }
+    if (!this.getSource(item.sourceId)) {
+      throw new EvidenceError("unknown_source", `source '${item.sourceId}' does not exist`);
+    }
+    if (item.options !== undefined) {
+      if (
+        !Array.isArray(item.options) ||
+        item.options.some((option) => typeof option !== "string" || option.trim() === "")
+      ) {
+        throw invalidReading("options must be a non-empty string array when present");
+      }
+    }
+    if (item.kind === "multiple_choice" && (item.options === undefined || item.options.length < 2)) {
+      throw invalidReading("a multiple_choice item needs at least two options");
+    }
+    if (!Array.isArray(item.citations) || item.citations.length === 0) {
+      throw invalidReading("a reading item must cite at least one source block");
+    }
+    for (const citation of item.citations) {
+      requireReadingString(citation.blockId, "citations[].blockId");
+      requireReadingString(citation.quote, "citations[].quote");
+    }
+    validateReadingKey(item.key, item.kind);
   }
 
   addClaim(claim: ClaimInput): ClaimRecord {
@@ -832,6 +1346,149 @@ export class SqliteEvidenceStore {
     const rows = this.db.prepare(`${VIDEO_SEGMENT_SELECT} ORDER BY created_at, rowid`).all() as Row[];
     const segments = rows.map(hydrateVideoSegment);
     return targetId === undefined ? segments : segments.filter((segment) => segment.targetIds.includes(targetId));
+  }
+
+  /**
+   * S-158 — stores one listening segment. The URL must be `https:`, the
+   * interval `0 ≤ start < end` in whole seconds, and the transcript must be a
+   * source already imported, because the transcript is read through the same
+   * visibility rule as a book (ADR-017 §4). Nothing is fetched.
+   */
+  addListeningSegment(input: ListeningSegmentInput): ListeningSegment {
+    requireNonEmpty(input.segmentId, "segmentId");
+    requireNonEmpty(input.lang, "lang");
+    requireNonEmpty(input.title, "title");
+    requireHttpsUrl(input.url);
+    requireInterval(input.startSec, input.endSec);
+    this.requireSource(input.transcriptSourceId);
+    if (input.level !== undefined && input.level.trim() === "") {
+      throw new EvidenceError("invalid_listening_segment", "level must be a non-empty string when present");
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO listening_segments
+           (segment_id, lang, url, start_s, end_s, title, level, transcript_source_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(segment_id) DO UPDATE SET
+           lang = excluded.lang,
+           url = excluded.url,
+           start_s = excluded.start_s,
+           end_s = excluded.end_s,
+           title = excluded.title,
+           level = excluded.level,
+           transcript_source_id = excluded.transcript_source_id`,
+      )
+      .run(
+        input.segmentId,
+        input.lang.trim(),
+        input.url,
+        input.startSec,
+        input.endSec,
+        input.title.trim(),
+        input.level?.trim() ?? null,
+        input.transcriptSourceId,
+        new Date().toISOString(),
+      );
+
+    const stored = this.getListeningSegment(input.segmentId);
+    if (!stored) {
+      throw new EvidenceError("invalid_listening_segment", `segment '${input.segmentId}' was not stored`);
+    }
+    return stored;
+  }
+
+  getListeningSegment(segmentId: string): ListeningSegment | null {
+    const row = this.db.prepare(`${LISTENING_SEGMENT_SELECT} WHERE segment_id = ?`).get(segmentId);
+    return row ? hydrateListeningSegment(row) : null;
+  }
+
+  /** Every segment, or only those of one language, by creation order. */
+  listListeningSegments(filter: ListeningSegmentFilter = {}): ListeningSegment[] {
+    const rows = this.db.prepare(`${LISTENING_SEGMENT_SELECT} ORDER BY created_at, rowid`).all() as Row[];
+    const segments = rows.map(hydrateListeningSegment);
+    return filter.lang === undefined ? segments : segments.filter((segment) => segment.lang === filter.lang);
+  }
+
+  /**
+   * S-158 — stores listening items and their keys. An item whose quote is not a
+   * verbatim substring of the transcript is discarded, not stored (ADR-016 §2),
+   * and a malformed key is refused. The batch is a single transaction.
+   */
+  addListeningItems(items: readonly ListeningItemInput[]): ListeningItem[] {
+    if (!Array.isArray(items)) {
+      throw new EvidenceError("invalid_listening_item", "listening items must be an array");
+    }
+
+    const kept: ListeningItemInput[] = [];
+    for (const item of items) {
+      requireNonEmpty(item.itemId, "itemId");
+      requireNonEmpty(item.prompt, "prompt");
+      if (item.options !== undefined && !isNonEmptyStringArray(item.options)) {
+        throw new EvidenceError("invalid_listening_item", "options must be non-empty strings when present");
+      }
+      validateListeningKey(item.key);
+      const segment = this.getListeningSegment(item.segmentId);
+      if (segment === null) {
+        throw new EvidenceError("unknown_listening_segment", `segment '${item.segmentId}' does not exist`);
+      }
+      if (!quoteInTranscript(this.listBlocks(segment.transcriptSourceId), item.quote)) continue;
+      kept.push(item);
+    }
+    if (kept.length === 0) return [];
+
+    withTransaction(this.db, () => {
+      const upsertItem = this.db.prepare(
+        `INSERT INTO listening_items (item_id, segment_id, prompt, options_json)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           segment_id = excluded.segment_id,
+           prompt = excluded.prompt,
+           options_json = excluded.options_json`,
+      );
+      const upsertKey = this.db.prepare(
+        `INSERT INTO listening_keys (item_id, key_json, quote)
+         VALUES (?, ?, ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           key_json = excluded.key_json,
+           quote = excluded.quote`,
+      );
+      for (const item of kept) {
+        upsertItem.run(
+          item.itemId,
+          item.segmentId,
+          item.prompt.trim(),
+          item.options === undefined ? null : JSON.stringify(item.options),
+        );
+        upsertKey.run(item.itemId, JSON.stringify(item.key), item.quote.trim());
+      }
+    });
+
+    return kept.map((item) => this.listeningItem(item.itemId)).filter((item): item is ListeningItem => item !== null);
+  }
+
+  /** What the learner sees; the key and the quote never leave the store here. */
+  listeningItem(itemId: string): ListeningItem | null {
+    const row = this.db.prepare(`${LISTENING_ITEM_SELECT} WHERE item_id = ?`).get(itemId);
+    return row ? hydrateListeningItem(row) : null;
+  }
+
+  /** Every item of one segment, in insertion order. */
+  listeningItems(segmentId: string): ListeningItem[] {
+    const rows = this.db
+      .prepare(`${LISTENING_ITEM_SELECT} WHERE segment_id = ? ORDER BY rowid`)
+      .all(segmentId) as Row[];
+    return rows.map(hydrateListeningItem);
+  }
+
+  /** The answer and the supporting quote, for the injected resolver only. */
+  listeningKey(itemId: string): ListeningKeyRecord | null {
+    const row = this.db.prepare("SELECT key_json, quote FROM listening_keys WHERE item_id = ?").get(itemId);
+    if (!row) return null;
+    return {
+      key: JSON.parse(String(row["key_json"])) as ListeningKey,
+      quote: String(row["quote"]),
+    };
   }
 
   /**
@@ -1201,6 +1858,513 @@ export class SqliteEvidenceStore {
     return (this.db.prepare("SELECT payload_json FROM exam_profiles ORDER BY profile_id").all() as Row[]).map(
       (row) => JSON.parse(String(row["payload_json"])) as ExamProfile,
     );
+  }
+
+  /**
+   * S-155 — stores the finder's results as `proposed` candidates. Every field is
+   * data: the store validates that a title exists and that the mode and status
+   * are known, and writes the text as received. A row that would repeat the same
+   * URL or the same (title, author) for one subject is skipped, whatever its
+   * status; that is also how a rejected candidate never comes back.
+   */
+  addSourceCandidates(inputs: readonly SourceCandidateInput[]): SourceCandidate[] {
+    if (inputs.length === 0) return [];
+    for (const input of inputs) this.validateSourceCandidate(input);
+
+    const now = new Date().toISOString();
+    const inserted: string[] = [];
+    withTransaction(this.db, () => {
+      const insert = this.db.prepare(
+        `INSERT INTO source_candidates
+           (candidate_id, subject, profile_id, mode, title, author, locator, url, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, NULL)`,
+      );
+      for (const input of inputs) {
+        if (this.sourceCandidateExists(input)) continue;
+        const candidateId = `cand-${randomUUID()}`;
+        insert.run(
+          candidateId,
+          input.subject.trim(),
+          input.profileId?.trim() || null,
+          input.mode,
+          input.title.trim(),
+          input.author?.trim() || null,
+          input.locator?.trim() || null,
+          input.url?.trim() || null,
+          now,
+        );
+        inserted.push(candidateId);
+      }
+    });
+
+    return inserted.flatMap((candidateId) => {
+      const candidate = this.getSourceCandidate(candidateId);
+      return candidate === null ? [] : [candidate];
+    });
+  }
+
+  /** S-155 — the candidates of one subject (or of one profile), oldest first. */
+  listSourceCandidates(filter: SourceCandidateFilter = {}): SourceCandidate[] {
+    const conditions: string[] = [];
+    const values: string[] = [];
+    if (filter.subject !== undefined) {
+      conditions.push("subject = ?");
+      values.push(filter.subject);
+    }
+    if (filter.profileId !== undefined) {
+      conditions.push("profile_id = ?");
+      values.push(filter.profileId);
+    }
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, SOURCE_CANDIDATE_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const where = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
+    const rows = this.db
+      .prepare(`${SOURCE_CANDIDATE_SELECT}${where} ORDER BY created_at, candidate_id`)
+      .all(...values) as Row[];
+    return rows.map(hydrateSourceCandidate);
+  }
+
+  /** S-155 — one candidate, or null. */
+  getSourceCandidate(candidateId: string): SourceCandidate | null {
+    const row = this.db.prepare(`${SOURCE_CANDIDATE_SELECT} WHERE candidate_id = ?`).get(candidateId);
+    return row ? hydrateSourceCandidate(row) : null;
+  }
+
+  /**
+   * S-155 — records the learner's decision. Only a `proposed` candidate may be
+   * decided; deciding it again with the same status is a no-op, and trying to
+   * turn an approved or rejected row into the other status is refused.
+   */
+  decideSourceCandidate(candidateId: string, decision: "approved" | "rejected"): SourceCandidate {
+    const candidate = this.getSourceCandidate(candidateId);
+    if (candidate === null) {
+      throw new EvidenceError("unknown_candidate", `candidate '${candidateId}' does not exist`);
+    }
+    if (candidate.status === decision) return candidate;
+    if (candidate.status !== "proposed") {
+      throw new EvidenceError(
+        "candidate_decided",
+        `candidate '${candidateId}' is already ${candidate.status}; a decision cannot be changed`,
+      );
+    }
+
+    const decidedAt = new Date().toISOString();
+    this.db
+      .prepare("UPDATE source_candidates SET status = ?, decided_at = ? WHERE candidate_id = ? AND status = 'proposed'")
+      .run(decision, decidedAt, candidateId);
+    const updated = this.getSourceCandidate(candidateId);
+    if (updated === null) throw new EvidenceError("unknown_candidate", `candidate '${candidateId}' disappeared`);
+    return updated;
+  }
+
+  private validateSourceCandidate(input: SourceCandidateInput): void {
+    requireNonEmpty(input.subject, "subject");
+    requireNonEmpty(input.title, "title");
+    assertOneOf(input.mode, SOURCE_CANDIDATE_MODES, "mode");
+    if (input.profileId !== undefined) {
+      requireNonEmpty(input.profileId, "profileId");
+      if (this.getProfile(input.profileId) === null) {
+        throw new EvidenceError("unknown_profile", `profile '${input.profileId}' does not exist`);
+      }
+    }
+    for (const field of [input.author, input.locator, input.url]) {
+      if (field !== undefined && field.trim() === "") {
+        throw new EvidenceError("invalid_candidate", "optional candidate fields must be non-empty when present");
+      }
+    }
+  }
+
+  private sourceCandidateExists(input: SourceCandidateInput): boolean {
+    const subject = input.subject.trim();
+    const url = input.url?.trim();
+    if (url !== undefined) {
+      const byUrl = this.db.prepare("SELECT 1 FROM source_candidates WHERE subject = ? AND url = ?").get(subject, url);
+      if (byUrl) return true;
+    }
+    const author = input.author?.trim() || null;
+    const byTitle = this.db
+      .prepare("SELECT 1 FROM source_candidates WHERE subject = ? AND title = ? AND author IS ?")
+      .get(subject, input.title.trim(), author);
+    return byTitle !== undefined && byTitle !== null;
+  }
+
+  /**
+   * S-169 — stores the helper's suggestions as `proposed`. A relation naming an
+   * unknown target, or pointing at itself, is dropped. A pair that already has
+   * a row (whatever its status) is skipped: that is how a rejected relation is
+   * never proposed again. Nothing here changes a `deps` or a schedule.
+   */
+  addConceptRelations(inputs: readonly ConceptRelationInput[], knownTargetIds?: Iterable<string>): ConceptRelation[] {
+    if (inputs.length === 0) return [];
+    const known = knownTargetIds === undefined ? null : new Set(knownTargetIds);
+    const now = new Date().toISOString();
+    const inserted: string[] = [];
+    const seenPairs = new Set<string>();
+
+    withTransaction(this.db, () => {
+      const insert = this.db.prepare(
+        `INSERT INTO concept_relations
+           (relation_id, from_target, to_target, kind, justification, quote, locator_json,
+            source_id, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, NULL)`,
+      );
+      for (const input of inputs) {
+        this.validateConceptRelation(input);
+        if (known !== null && (!known.has(input.from) || !known.has(input.to))) continue;
+        if (input.from === input.to) continue;
+
+        const pair = `${input.from}\u0000${input.to}`;
+        if (seenPairs.has(pair) || this.conceptRelationExists(input.from, input.to)) continue;
+        seenPairs.add(pair);
+
+        const relationId = input.relationId?.trim() || `rel-${randomUUID()}`;
+        if (this.getConceptRelation(relationId) !== null) continue;
+        const stored = this.quotedRelation(input);
+        insert.run(
+          relationId,
+          input.from,
+          input.to,
+          input.kind,
+          stored.justification,
+          stored.quote ?? null,
+          stored.locator === undefined ? null : JSON.stringify(stored.locator),
+          stored.sourceId ?? null,
+          now,
+        );
+        inserted.push(relationId);
+      }
+    });
+
+    return inserted.flatMap((relationId) => {
+      const relation = this.getConceptRelation(relationId);
+      return relation === null ? [] : [relation];
+    });
+  }
+
+  /** S-169 — alias kept for callers that name the table rather than the concept. */
+  addRelations(inputs: readonly ConceptRelationInput[], knownTargetIds?: Iterable<string>): ConceptRelation[] {
+    return this.addConceptRelations(inputs, knownTargetIds);
+  }
+
+  /** S-169 — relations filtered by status, from target or to target, oldest first. */
+  listConceptRelations(filter: ConceptRelationFilter | ConceptRelationStatus = {}): ConceptRelation[] {
+    const normalized: ConceptRelationFilter = typeof filter === "string" ? { status: filter } : filter;
+    const conditions: string[] = [];
+    const values: string[] = [];
+    if (normalized.status !== undefined) {
+      assertOneOf(normalized.status, CONCEPT_RELATION_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(normalized.status);
+    }
+    if (normalized.from !== undefined) {
+      conditions.push("from_target = ?");
+      values.push(normalized.from);
+    }
+    if (normalized.to !== undefined) {
+      conditions.push("to_target = ?");
+      values.push(normalized.to);
+    }
+    const where = conditions.length === 0 ? "" : ` WHERE ${conditions.join(" AND ")}`;
+    const rows = this.db
+      .prepare(`${CONCEPT_RELATION_SELECT}${where} ORDER BY created_at, relation_id`)
+      .all(...values) as Row[];
+    return rows.map(hydrateConceptRelation);
+  }
+
+  /** S-169 — alias for `listConceptRelations`. */
+  listRelations(filter: ConceptRelationFilter | ConceptRelationStatus = {}): ConceptRelation[] {
+    return this.listConceptRelations(filter);
+  }
+
+  /** S-169 — one relation, or null. */
+  getConceptRelation(relationId: string): ConceptRelation | null {
+    const row = this.db.prepare(`${CONCEPT_RELATION_SELECT} WHERE relation_id = ?`).get(relationId);
+    return row ? hydrateConceptRelation(row) : null;
+  }
+
+  /** S-169 — alias for `getConceptRelation`. */
+  getRelation(relationId: string): ConceptRelation | null {
+    return this.getConceptRelation(relationId);
+  }
+
+  /**
+   * S-169 — records the learner's decision. Only a `proposed` relation may be
+   * decided and the decision cannot be changed later. Approving a prerequisite
+   * that would create a cycle is refused with `relation_cycle`: the catalog's
+   * `deps` may be supplied, otherwise the already approved relations are used.
+   */
+  decideConceptRelation(
+    relationId: string,
+    decision: "approved" | "rejected",
+    options: ConceptRelationDecision = {},
+  ): ConceptRelation {
+    const relation = this.getConceptRelation(relationId);
+    if (relation === null) {
+      throw new EvidenceError("unknown_relation", `relation '${relationId}' does not exist`);
+    }
+    if (relation.status === decision) return relation;
+    if (relation.status !== "proposed") {
+      throw new EvidenceError(
+        "relation_decided",
+        `relation '${relationId}' is already ${relation.status}; a decision cannot be changed`,
+      );
+    }
+
+    if (decision === "approved" && relation.kind === "prerequisite") {
+      const deps = options.deps ?? this.approvedPrerequisiteDeps();
+      if (wouldCycle(deps, relation.from, relation.to)) {
+        throw new EvidenceError(
+          "relation_cycle",
+          `approving '${relation.from}' before '${relation.to}' would create a dependency cycle`,
+        );
+      }
+    }
+
+    this.db
+      .prepare("UPDATE concept_relations SET status = ?, decided_at = ? WHERE relation_id = ? AND status = 'proposed'")
+      .run(decision, new Date().toISOString(), relationId);
+    const updated = this.getConceptRelation(relationId);
+    if (updated === null) throw new EvidenceError("unknown_relation", `relation '${relationId}' disappeared`);
+    return updated;
+  }
+
+  /** S-169 — the two decisions as named methods, for the command. */
+  approveConceptRelation(relationId: string, options: ConceptRelationDecision = {}): ConceptRelation {
+    return this.decideConceptRelation(relationId, "approved", options);
+  }
+
+  rejectConceptRelation(relationId: string): ConceptRelation {
+    return this.decideConceptRelation(relationId, "rejected");
+  }
+
+  /** S-169 — alias for `decideConceptRelation`. */
+  decideRelation(
+    relationId: string,
+    decision: "approved" | "rejected",
+    options: ConceptRelationDecision = {},
+  ): ConceptRelation {
+    return this.decideConceptRelation(relationId, decision, options);
+  }
+
+  /**
+   * S-169 — a quote survives only when it is verbatim text of an imported
+   * source. The block supplies the locator and the source id, never the model
+   * reply. A quote that does not check out is dropped and the justification
+   * keeps the "sem citação" marker.
+   */
+  private quotedRelation(input: ConceptRelationInput): {
+    justification: string;
+    quote?: string;
+    locator?: unknown;
+    sourceId?: string;
+  } {
+    const justification = input.justification.trim();
+    const quote = input.quote?.trim();
+    if (quote === undefined || quote === "") return { justification };
+
+    const sourceId = input.sourceId?.trim();
+    const sourceIds = sourceId ? [sourceId] : this.listSources().map((source) => source.sourceId);
+    for (const candidate of sourceIds) {
+      for (const block of this.listBlocks(candidate)) {
+        if (!block.verbatim.includes(quote)) continue;
+        return { justification, quote, locator: block.locator, sourceId: block.sourceId };
+      }
+    }
+    return {
+      justification: justification.includes("sem citação") ? justification : `${justification} (sem citação)`,
+    };
+  }
+
+  private validateConceptRelation(input: ConceptRelationInput): void {
+    requireNonEmpty(input.from, "from");
+    requireNonEmpty(input.to, "to");
+    requireNonEmpty(input.justification, "justification");
+    assertOneOf(input.kind, CONCEPT_RELATION_KINDS, "kind");
+    for (const field of [input.quote, input.sourceId]) {
+      if (field !== undefined && field.trim() === "") {
+        throw new EvidenceError("invalid_relation", "optional relation fields must be non-empty when present");
+      }
+    }
+  }
+
+  private conceptRelationExists(from: string, to: string): boolean {
+    return (
+      this.db.prepare("SELECT 1 FROM concept_relations WHERE from_target = ? AND to_target = ?").get(from, to) !==
+      undefined
+    );
+  }
+
+  /** The already approved prerequisite rows as a `deps` map, for the cycle guard. */
+  private approvedPrerequisiteDeps(): Map<string, string[]> {
+    const deps = new Map<string, string[]>();
+    for (const relation of this.listConceptRelations("approved")) {
+      if (relation.kind !== "prerequisite") continue;
+      const list = deps.get(relation.to) ?? [];
+      list.push(relation.from);
+      deps.set(relation.to, list);
+    }
+    return deps;
+  }
+
+  /**
+   * S-152 — stores proposed rules as drafts. Every rule must name a profile that
+   * exists, a known key, a valid value for that key and an origin with a
+   * non-empty reference. An `edital` rule is stored only when its quoted line
+   * appears verbatim in a block of the profile's imported edital; otherwise it
+   * is dropped and reported as `não confirmada pela fonte`. Re-proposing a key
+   * replaces the value and drops any earlier confirmation, because a changed
+   * rule must be confirmed again.
+   */
+  proposeExamRules(inputs: readonly ExamRuleInput[]): ExamRuleProposalResult {
+    const storedKeys: { profileId: string; key: ExamRuleKey }[] = [];
+    const dropped: ExamRuleRejection[] = [];
+    if (inputs.length === 0) return { stored: [], dropped };
+
+    for (const input of inputs) this.validateExamRuleInput(input);
+
+    const noticeSources = new Map<string, string[]>();
+    const sourcesOf = (profileId: string): string[] => {
+      const cached = noticeSources.get(profileId);
+      if (cached !== undefined) return cached;
+      const sources = this.editalSourceIds(profileId);
+      noticeSources.set(profileId, sources);
+      return sources;
+    };
+
+    const now = new Date().toISOString();
+    const upsert = this.db.prepare(
+      `INSERT INTO exam_rules
+         (profile_id, rule_key, value_json, origin_kind, origin_ref, status, proposed_at, confirmed_at)
+       VALUES (?, ?, ?, ?, ?, 'draft', ?, NULL)
+       ON CONFLICT(profile_id, rule_key) DO UPDATE SET
+         value_json = excluded.value_json,
+         origin_kind = excluded.origin_kind,
+         origin_ref = excluded.origin_ref,
+         status = 'draft',
+         proposed_at = excluded.proposed_at,
+         confirmed_at = NULL`,
+    );
+
+    withTransaction(this.db, () => {
+      for (const input of inputs) {
+        if (input.origin.kind === "edital" && !this.editalQuoteExists(input.origin.ref, sourcesOf(input.profileId))) {
+          dropped.push({ key: input.key, reason: EXAM_RULE_REJECTED_BY_SOURCE });
+          continue;
+        }
+        upsert.run(
+          input.profileId,
+          input.key,
+          JSON.stringify(input.value),
+          input.origin.kind,
+          input.origin.ref.trim(),
+          now,
+        );
+        storedKeys.push({ profileId: input.profileId, key: input.key });
+      }
+    });
+
+    const stored = storedKeys.flatMap(({ profileId, key }) => {
+      const record = this.examRule(profileId, key);
+      return record === null ? [] : [record];
+    });
+    return { stored, dropped };
+  }
+
+  /**
+   * S-152 — promotes drafts to `confirmed`. With no keys, every draft of the
+   * profile is confirmed. An unknown key refuses the whole call, so a typo
+   * never silently confirms nothing.
+   */
+  confirmExamRules(profileId: string, keys: readonly string[] = []): ExamRuleRecord[] {
+    if (this.getProfile(profileId) === null) {
+      throw new EvidenceError("unknown_profile", `profile '${profileId}' does not exist`);
+    }
+    const current = this.listExamRules(profileId);
+    const present = new Set(current.map((rule) => rule.key));
+    const targets =
+      keys.length === 0
+        ? current.filter((rule) => rule.status === "draft").map((rule) => rule.key)
+        : [...new Set(keys)];
+
+    for (const key of targets) {
+      if (!EXAM_RULE_KEYS.includes(key as ExamRuleKey)) {
+        throw new EvidenceError("unknown_exam_rule", `'${key}' is not an exam rule key`);
+      }
+      if (!present.has(key as ExamRuleKey)) {
+        throw new EvidenceError(
+          "unknown_exam_rule",
+          `profile '${profileId}' has no proposed rule '${key}'; use /concurso rules propose first`,
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+    const update = this.db.prepare(
+      `UPDATE exam_rules SET status = 'confirmed', confirmed_at = ?
+       WHERE profile_id = ? AND rule_key = ? AND status = 'draft'`,
+    );
+    withTransaction(this.db, () => {
+      for (const key of targets) update.run(now, profileId, key);
+    });
+
+    const confirmed = this.listExamRules(profileId, { status: "confirmed" });
+    return confirmed.filter((rule) => targets.includes(rule.key));
+  }
+
+  /** S-152 — the rules of one profile, drafts and confirmed alike unless filtered. */
+  listExamRules(profileId: string, filter: { status?: ExamRuleStatus } = {}): ExamRuleRecord[] {
+    const conditions = ["profile_id = ?"];
+    const values: string[] = [profileId];
+    if (filter.status !== undefined) {
+      assertOneOf(filter.status, EXAM_RULE_STATUSES, "status");
+      conditions.push("status = ?");
+      values.push(filter.status);
+    }
+    const rows = this.db
+      .prepare(`${EXAM_RULE_SELECT} WHERE ${conditions.join(" AND ")} ORDER BY rule_key`)
+      .all(...values) as Row[];
+    return rows.map(hydrateExamRule);
+  }
+
+  /** One stored rule, or null. */
+  examRule(profileId: string, key: ExamRuleKey): ExamRuleRecord | null {
+    const row = this.db.prepare(`${EXAM_RULE_SELECT} WHERE profile_id = ? AND rule_key = ?`).get(profileId, key);
+    return row ? hydrateExamRule(row) : null;
+  }
+
+  private validateExamRuleInput(input: ExamRuleInput): void {
+    requireNonEmpty(input.profileId, "profileId");
+    requireNonEmpty(input.origin.ref, "origin.ref");
+    if (this.getProfile(input.profileId) === null) {
+      throw new EvidenceError("unknown_profile", `profile '${input.profileId}' does not exist`);
+    }
+    if (!EXAM_RULE_KEYS.includes(input.key)) {
+      throw new EvidenceError("invalid_exam_rule", `unknown rule key '${input.key}'`);
+    }
+    if (input.value === undefined || readExamRuleValue(input.key, input.value) === null) {
+      throw new EvidenceError("invalid_exam_rule", `rule '${input.key}' has an invalid value`);
+    }
+  }
+
+  /** The sources of the edital this profile's linked banks cite. */
+  private editalSourceIds(profileId: string): string[] {
+    const sources = new Set<string>();
+    for (const bank of this.listBanks()) {
+      if (bank.profileId !== profileId) continue;
+      const sourceId = bank.notice?.sourceId;
+      if (sourceId !== undefined && sourceId.trim() !== "") sources.add(sourceId);
+    }
+    return [...sources];
+  }
+
+  /** The ADR-016 verbatim check, applied to the quoted line of an edital rule. */
+  private editalQuoteExists(quote: string, sourceIds: readonly string[]): boolean {
+    const needle = quote.trim();
+    if (needle === "") return false;
+    return sourceIds.some((sourceId) => this.listBlocks(sourceId).some((block) => block.verbatim.includes(needle)));
   }
 
   /** S-125 — links one bank to one profile; both must exist. */
@@ -1667,7 +2831,7 @@ export class SqliteEvidenceStore {
   getSource(sourceId: string): SourceInput | null {
     const row = this.db
       .prepare(
-        `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin
+        `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin, language
          FROM sources WHERE source_id = ?`,
       )
       .get(sourceId);
@@ -1679,7 +2843,7 @@ export class SqliteEvidenceStore {
     return (
       this.db
         .prepare(
-          `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin
+          `SELECT source_id, hash, role, authority, lineage, lineage_reason, title, edition, pages, origin, language
            FROM sources ORDER BY source_id`,
         )
         .all() as Row[]
@@ -1693,6 +2857,107 @@ export class SqliteEvidenceStore {
   }
 }
 
+/** S-137 — the store's own checks; `src/state` cannot import the pure rules. */
+function validateChapterList(chapters: readonly SourceChapter[], pageCount: number | undefined): void {
+  let previousEnd = 0;
+  chapters.forEach((chapter, index) => {
+    if (!Number.isInteger(chapter.ord) || chapter.ord !== index + 1) {
+      throw new EvidenceError("invalid_chapters", `chapter ${index + 1}: ord ${chapter.ord} is out of sequence`);
+    }
+    if (typeof chapter.title !== "string" || chapter.title.trim() === "") {
+      throw new EvidenceError("invalid_chapters", `chapter ${index + 1}: title is empty`);
+    }
+    assertOneOf(chapter.origin, CHAPTER_ORIGINS, "origin");
+    if (!Number.isInteger(chapter.startPage) || !Number.isInteger(chapter.endPage)) {
+      throw new EvidenceError("invalid_chapters", `chapter ${index + 1}: pages must be integers`);
+    }
+    if (chapter.startPage < 1 || chapter.startPage > chapter.endPage) {
+      throw new EvidenceError(
+        "invalid_chapters",
+        `chapter ${index + 1}: pages ${chapter.startPage}-${chapter.endPage} are not a valid range`,
+      );
+    }
+    if (pageCount !== undefined && chapter.endPage > pageCount) {
+      throw new EvidenceError(
+        "invalid_chapters",
+        `chapter ${index + 1}: end page ${chapter.endPage} is beyond the ${pageCount}-page document`,
+      );
+    }
+    if (chapter.startPage <= previousEnd) {
+      throw new EvidenceError(
+        "invalid_chapters",
+        `chapter ${index + 1}: starts on page ${chapter.startPage}, which overlaps the previous chapter (ends on page ${previousEnd})`,
+      );
+    }
+    previousEnd = chapter.endPage;
+  });
+}
+
+function hydrateReadingItem(row: Row): ReadingItem {
+  const options = row["options_json"];
+  const decoded = decodeReadingOrigin(String(row["origin"]));
+  return {
+    itemId: String(row["item_id"]),
+    sourceId: String(row["source_id"]),
+    chapterOrd: Number(row["chapter_ord"]),
+    kind: String(row["kind"]) as ReadingItemKind,
+    category: String(row["category"]) as ReadingItemCategory,
+    prompt: String(row["prompt"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+    key: JSON.parse(String(row["key_json"])) as ReadingItemKey,
+    citations: JSON.parse(String(row["citations_json"])) as ReadingCitation[],
+    origin: decoded.origin,
+    ...(decoded.promptFigure === undefined ? {} : { promptFigure: decoded.promptFigure }),
+    status: String(row["status"]) as ReadingItemStatus,
+    createdAt: String(row["created_at"]),
+  };
+}
+
+/** S-138 — the key must answer the same kind the item declares, in a type it can compare. */
+function validateReadingKey(key: ReadingItemKey, kind: ReadingItemKind): void {
+  if (typeof key !== "object" || key === null || Array.isArray(key)) {
+    throw invalidReading("key must be an object");
+  }
+  if (key.kind !== kind) {
+    throw invalidReading(`key.kind '${String(key.kind)}' does not match the item kind '${kind}'`);
+  }
+  if (key.accepted !== undefined) {
+    if (!Array.isArray(key.accepted) || key.accepted.some((form) => typeof form !== "string" || form.trim() === "")) {
+      throw invalidReading("key.accepted must be a non-empty string array when present");
+    }
+  }
+  switch (kind) {
+    case "multiple_choice":
+    case "short":
+      requireReadingString(key.answer as string, "key.answer");
+      break;
+    case "true_false":
+      if (typeof key.answer !== "boolean") throw invalidReading("a true_false key needs a boolean answer");
+      break;
+    case "numeric":
+      if (typeof key.answer !== "number" || !Number.isFinite(key.answer)) {
+        throw invalidReading("a numeric key needs a finite number answer");
+      }
+      if (
+        key.tolerance !== undefined &&
+        (typeof key.tolerance !== "number" || !Number.isFinite(key.tolerance) || key.tolerance < 0)
+      ) {
+        throw invalidReading("key.tolerance must be a non-negative finite number when present");
+      }
+      break;
+  }
+}
+
+function requireReadingString(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw invalidReading(`${field} must be a non-empty string`);
+  }
+}
+
+function invalidReading(message: string): EvidenceError {
+  return new EvidenceError("invalid_reading_item", message);
+}
+
 function hydrateBlock(row: Row): EvidenceBlock {
   return {
     sourceId: String(row["source_id"]),
@@ -1703,12 +2968,52 @@ function hydrateBlock(row: Row): EvidenceBlock {
   };
 }
 
+/** S-169 — the locator is JSON in the column and comes back as the value it was. */
+function hydrateConceptRelation(row: Row): ConceptRelation {
+  const quote = row["quote"];
+  const locator = row["locator_json"];
+  const sourceId = row["source_id"];
+  return {
+    relationId: String(row["relation_id"]),
+    from: String(row["from_target"]),
+    to: String(row["to_target"]),
+    kind: String(row["kind"]) as ConceptRelationKind,
+    justification: String(row["justification"]),
+    ...(quote === null || quote === undefined ? {} : { quote: String(quote) }),
+    ...(locator === null || locator === undefined ? {} : { locator: JSON.parse(String(locator)) as unknown }),
+    ...(sourceId === null || sourceId === undefined ? {} : { sourceId: String(sourceId) }),
+    status: String(row["status"]) as ConceptRelationStatus,
+  };
+}
+
+function hydrateSourceCandidate(row: Row): SourceCandidate {
+  const profileId = row["profile_id"];
+  const author = row["author"];
+  const locator = row["locator"];
+  const url = row["url"];
+  const decidedAt = row["decided_at"];
+  return {
+    candidateId: String(row["candidate_id"]),
+    subject: String(row["subject"]),
+    ...(profileId === null || profileId === undefined ? {} : { profileId: String(profileId) }),
+    mode: String(row["mode"]) as SourceCandidateMode,
+    title: String(row["title"]),
+    ...(author === null || author === undefined ? {} : { author: String(author) }),
+    ...(locator === null || locator === undefined ? {} : { locator: String(locator) }),
+    ...(url === null || url === undefined ? {} : { url: String(url) }),
+    status: String(row["status"]) as SourceCandidateStatus,
+    createdAt: String(row["created_at"]),
+    decidedAt: decidedAt === null || decidedAt === undefined ? null : String(decidedAt),
+  };
+}
+
 function hydrateSource(row: Row): SourceInput {
   const lineageReason = row["lineage_reason"];
   const title = row["title"];
   const edition = row["edition"];
   const pages = row["pages"];
   const origin = row["origin"];
+  const language = row["language"];
   return {
     sourceId: String(row["source_id"]),
     hash: String(row["hash"]),
@@ -1720,6 +3025,7 @@ function hydrateSource(row: Row): SourceInput {
     ...(edition === null || edition === undefined ? {} : { edition: String(edition) }),
     ...(pages === null || pages === undefined ? {} : { pages: Number(pages) }),
     ...(origin === null || origin === undefined ? {} : { origin: String(origin) }),
+    ...(language === null || language === undefined ? {} : { language: String(language) as SourceLanguage }),
   };
 }
 
@@ -1756,6 +3062,98 @@ function hydrateVideoSegment(row: Row): VideoSegment {
     provenance: String(row["provenance"]),
     targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
     createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateListeningSegment(row: Row): ListeningSegment {
+  const level = row["level"];
+  return {
+    segmentId: String(row["segment_id"]),
+    lang: String(row["lang"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_s"]),
+    endSec: Number(row["end_s"]),
+    title: String(row["title"]),
+    ...(level === null || level === undefined ? {} : { level: String(level) }),
+    transcriptSourceId: String(row["transcript_source_id"]),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+function hydrateListeningItem(row: Row): ListeningItem {
+  const options = row["options_json"];
+  return {
+    itemId: String(row["item_id"]),
+    segmentId: String(row["segment_id"]),
+    prompt: String(row["prompt"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+  };
+}
+
+function isNonEmptyStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.trim() !== "");
+}
+
+function validateListeningKey(key: ListeningKey): void {
+  if (typeof key !== "object" || key === null || Array.isArray(key)) {
+    throw new EvidenceError("invalid_listening_key", "key must be an object");
+  }
+  requireNonEmpty(key.answer, "key.answer");
+  if (key.accepted !== undefined && !isNonEmptyStringArray(key.accepted)) {
+    throw new EvidenceError("invalid_listening_key", "key.accepted must be a non-empty string array when present");
+  }
+}
+
+/** Whitespace-normalized, so a transcript's line breaks do not lie about a quote. */
+function normalizeQuote(text: string): string {
+  return text.normalize("NFKC").replace(/\s+/gu, " ").trim();
+}
+
+/** True when the quote is a verbatim substring of one transcript block. */
+function quoteInTranscript(blocks: readonly EvidenceBlock[], quote: string): boolean {
+  const wanted = normalizeQuote(quote);
+  if (wanted === "") return false;
+  return blocks.some((block) => normalizeQuote(block.verbatim).includes(wanted));
+}
+
+/**
+ * S-158 — the store-backed resolver inside `src/state`, so the extension can
+ * install it without copying SQL. `src/state` may import `src/core` only; the
+ * pack's structural copy of this interface is checked by the pack's tests.
+ */
+export function listeningKeyResolver(store: {
+  listeningKey(itemId: string): ListeningKeyRecord | null;
+  listeningItem(itemId: string): ListeningItem | null;
+  listeningItems(segmentId: string): ListeningItem[];
+}): ListeningKeyResolver {
+  return {
+    key(itemId: string): ListeningKey | null {
+      return store.listeningKey(itemId)?.key ?? null;
+    },
+    prompt(itemId: string): { text: string; options?: string[] } | null {
+      const item = store.listeningItem(itemId);
+      if (item === null) return null;
+      return item.options === undefined ? { text: item.prompt } : { text: item.prompt, options: item.options };
+    },
+    pool(segmentId: string): readonly string[] {
+      return store.listeningItems(segmentId).map((item) => item.itemId);
+    },
+  };
+}
+
+function hydrateExamRule(row: Row): ExamRuleRecord {
+  const confirmedAt = row["confirmed_at"];
+  return {
+    profileId: String(row["profile_id"]),
+    key: String(row["rule_key"]) as ExamRuleKey,
+    value: JSON.parse(String(row["value_json"])) as unknown,
+    origin: {
+      kind: String(row["origin_kind"]),
+      ref: String(row["origin_ref"]),
+    } as RuleOrigin,
+    status: String(row["status"]) as ExamRuleStatus,
+    proposedAt: String(row["proposed_at"]),
+    confirmedAt: confirmedAt === null || confirmedAt === undefined ? null : String(confirmedAt),
   };
 }
 

@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,6 +23,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { buildMap, type MapMark, type MapNode } from "../../src/core/map.ts";
 import type { Target } from "../../src/core/types.ts";
@@ -157,23 +159,8 @@ function handle(line) {
 }
 `;
 
-const FAKE_NAPS2_SCRIPT = `#!/usr/bin/env node
-// Fake NAPS2.Console.exe: records argv and writes the PNG where -o points.
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-const argv = process.argv.slice(2);
-if (process.env.SCAN_LOG) appendFileSync(process.env.SCAN_LOG, JSON.stringify({ argv }) + "\\n");
-const at = argv.indexOf("-o");
-const output = at === -1 ? undefined : argv[at + 1];
-if (output !== undefined) {
-  mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, Buffer.from("${PNG.toString("base64")}", "base64"));
-}
-`;
-
-const HANGING_NAPS2_SCRIPT = `#!/usr/bin/env node
-setInterval(() => {}, 1000);
-`;
+/** S-193 — the fake scanner is a `.mjs` run through `process.execPath`. */
+const SCANNER_FIXTURE = fileURLToPath(new URL("../fixtures/fake-scanner.mjs", import.meta.url));
 
 interface Fixture {
   root: string;
@@ -198,7 +185,6 @@ interface AppModule {
 
 let tempDir = "";
 let fakeNaps2 = "";
-let hangingNaps2 = "";
 let viewer: Fixture;
 let viewerServer: RunningWebServer;
 
@@ -207,11 +193,7 @@ before(async () => {
   const scannerDir = join(tempDir, "naps 2");
   mkdirSync(scannerDir, { recursive: true });
   fakeNaps2 = join(scannerDir, "NAPS2 Console.mjs");
-  writeFileSync(fakeNaps2, FAKE_NAPS2_SCRIPT, "utf8");
-  chmodSync(fakeNaps2, 0o755);
-  hangingNaps2 = join(scannerDir, "hanging NAPS2 Console.mjs");
-  writeFileSync(hangingNaps2, HANGING_NAPS2_SCRIPT, "utf8");
-  chmodSync(hangingNaps2, 0o755);
+  copyFileSync(SCANNER_FIXTURE, fakeNaps2);
 
   viewer = makeFixture("viewer");
   viewerServer = await startServer(viewer, {
@@ -624,7 +606,9 @@ describe("S-116 — web day runtime", () => {
       assert.equal(hidden.closed, true);
       const closedSource = hidden.sources.find((entry) => entry.sourceId === SOURCE_ID);
       assert.ok(closedSource, "the closed view still lists the source id");
-      assert.equal(closedSource.title, undefined);
+      assert.equal(closedSource.title, "Cristalografia", "S-191 — the title stays visible");
+      assert.equal(closedSource.edition, undefined);
+      assert.equal(closedSource.pages, undefined);
       assert.equal(closedSource.figureList, undefined);
       assert.equal(closedSource.figureCount, 1, "counts stay available");
       assert.equal(closedSource.blocks, 1);
@@ -879,7 +863,7 @@ describe("S-116 — web day runtime", () => {
 
       assert.equal(SCAN_TIMEOUT_MS, 120_000);
       const timedOut = await scanPage(join(dir, "timeout"), {
-        env: { ...env, LEARNING_OS_NAPS2: hangingNaps2 },
+        env: { ...env, LEARNING_OS_NAPS2: fakeNaps2, LEARNING_OS_FAKE_SCANNER_HANG: "1" },
         timeoutMs: 200,
       });
       assert.equal(timedOut.ok, false);

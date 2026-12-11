@@ -12,16 +12,22 @@ import { hiddenKinds, shouldDrop } from "../../src/core/context.ts";
 import { type Harness, HarnessError } from "../../src/core/controller.ts";
 import type { InvestigationPhase } from "../../src/core/investigation.ts";
 import { allowedActions, variationCanCredit } from "../../src/core/policy.ts";
+import { sessionReminderLine } from "../../src/core/reminders.ts";
+import { slotsOn } from "../../src/core/routine.ts";
 import { stimulusFigureRefusal } from "../../src/core/tutor-turn.ts";
 import type { ExerciseState } from "../../src/core/types.ts";
+import { dayKey, learnerTimeZone } from "../../src/core/usage.ts";
 import { getPack } from "../../src/packs/registry.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { restoreExam } from "./commands/adaptive/exam.ts";
 import { EXPLORE_COMMAND, endExploration, isExploring } from "./commands/adaptive/explore.ts";
+import { rewriteAutoCalendar } from "./commands/data/remind.ts";
 import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sources/figure.ts";
+import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
+import { checkSyncAtStart, exportSyncAtShutdown } from "./sync-notice.ts";
 import { refreshUi } from "./widget.ts";
 
 const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
@@ -31,6 +37,29 @@ const lastFiguresDir = new WeakMap<LearningOsRuntime, string>();
 
 /** Runtimes whose next extension input was already captured by `/scan confirm`. */
 const scanSubmissions = new WeakSet<LearningOsRuntime>();
+
+/**
+ * S-185 — the structured copy of the notice lines appended to a learner message.
+ * The model still receives the same text; the page reads this copy and shows
+ * learner-facing pt-BR notices instead of the internal English lines.
+ */
+export interface LearningOsAttemptNotice {
+  hintLevel: string;
+  verifierOk: boolean;
+  failedFields: string[];
+  slot: string | null;
+}
+
+export interface LearningOsNotices {
+  /** The exact text appended to the learner's message, so the page can strip it. */
+  appended: string;
+  attempt?: LearningOsAttemptNotice;
+  schedule?: { dueAt: string };
+  unrecorded?: boolean;
+}
+
+/** The notices waiting for the next user `message_end`. */
+const pendingNotices = new WeakMap<LearningOsRuntime, LearningOsNotices>();
 
 /**
  * S-92: `/scan confirm` records the attempt itself and then hands the tutor the
@@ -62,10 +91,23 @@ export function captureAttempt(rt: LearningOsRuntime, ctx: ExtensionContext, tex
     const v = outcome.verification;
     const summary = `[attempt recorded under hint ${outcome.attempt.hintLevel}; verifier: ${v.ok ? "ok" : `failed ${v.failedFields.join(", ")}`}; slot filled: ${outcome.slotFilled ?? "none"}]`;
     const scheduleNote = scheduled ? `\n\n[retrieval scheduled for ${scheduled.dueAt}]` : "";
-    return `${text}\n\n${summary}${scheduleNote}`;
+    const appended = `${summary}${scheduleNote}`;
+    pendingNotices.set(rt, {
+      appended,
+      attempt: {
+        hintLevel: outcome.attempt.hintLevel,
+        verifierOk: v.ok,
+        failedFields: [...v.failedFields],
+        slot: outcome.slotFilled ?? null,
+      },
+      ...(scheduled ? { schedule: { dueAt: scheduled.dueAt } } : {}),
+    });
+    return `${text}\n\n${appended}`;
   } catch (err) {
     if (err instanceof HarnessError && err.code === "format_error") {
-      return `${text}\n\n[not recorded as an attempt: ${err.message}]`;
+      const appended = `[not recorded as an attempt: ${err.message}]`;
+      pendingNotices.set(rt, { appended, unrecorded: true });
+      return `${text}\n\n${appended}`;
     }
     if (ctx.hasUI) ctx.ui.notify(`Learning_OS: ${(err as Error).message}`, "error");
     return null;
@@ -225,6 +267,35 @@ function stimulusFigureLines(rt: LearningOsRuntime): string[] {
   ];
 }
 
+/**
+ * S-167 — the one opening line: due reviews, today's routine and the concurso
+ * countdown. Display only; it reads the stores and writes nothing.
+ */
+function openingReminderLine(rt: LearningOsRuntime, now: Date): string {
+  const routine = rt.store.getRoutine();
+  const timeZone = routine?.timeZone ?? learnerTimeZone();
+  const date = dayKey(now.toISOString(), timeZone);
+  const slots = slotsOn(routine ?? { week: {}, timeZone }, rt.store.routineExceptions(), date);
+  const profile = rt.evidence.listProfiles()[0] ?? null;
+  const concurso =
+    profile === null
+      ? null
+      : {
+          title: profile.title,
+          ...(profile.examDate === undefined ? {} : { examDate: profile.examDate }),
+        };
+  return sessionReminderLine({ date, dueCount: rt.store.due(now).length, slots, concurso });
+}
+
+/** S-167: a malformed routine must not stop the session from opening. */
+function showOpeningReminder(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  try {
+    ctx.ui.notify(openingReminderLine(rt, new Date()), "info");
+  } catch {
+    // `/routine` reports the malformed week when the learner asks for it.
+  }
+}
+
 export function register(rt: LearningOsRuntime): void {
   // S-82: exploration is memory-only; a fresh runtime starts outside it.
   if (rt.exploring === undefined) rt.exploring = null;
@@ -366,15 +437,53 @@ export function register(rt: LearningOsRuntime): void {
     return attemptText === null ? undefined : { action: "transform", text: attemptText };
   });
 
+  /**
+   * S-185 — the notice lines above stay in the message the model reads; the
+   * page gets a structured copy on the finalized user message. The lookup is
+   * one-shot: the next message that ends consumes the pending notices.
+   */
+  rt.pi.on("message_end", async (event) => {
+    const notices = pendingNotices.get(rt);
+    if (notices === undefined) return undefined;
+    pendingNotices.delete(rt);
+    const message = event.message as { role?: unknown; details?: unknown };
+    if (message.role !== "user") return undefined;
+    const details =
+      message.details !== null && typeof message.details === "object"
+        ? (message.details as Record<string, unknown>)
+        : {};
+    return {
+      message: { ...event.message, details: { ...details, learningOsNotices: notices } } as typeof event.message,
+    };
+  });
+
   rt.pi.on("session_start", async (_event, ctx) => {
     // A restart must not leave yesterday's temporary copies behind.
     cleanupExports(rt.paths.figuresDir);
+    // S-165: a newer bundle from the other computer raises the notice; a
+    // failure left by the previous shutdown is shown once, before anything else.
+    checkSyncAtStart(rt, ctx);
     // S-121: an interrupted simulation comes back before the generic notice.
     if (restoreExam(rt, ctx) !== "none") return;
     refreshUi(rt, ctx);
+    // S-167: one opening line, and the optional .ics rewrite, before any
+    // exercise reminder. A simulation above returns first and stays quiet.
+    showOpeningReminder(rt, ctx);
+    try {
+      rewriteAutoCalendar(rt);
+    } catch {
+      // A calendar that cannot be written never blocks the session.
+    }
     if (rt.session) return;
     const latest = rt.store.listExercises(1)[0];
     if (!latest || latest.phase === "Advance") return;
     ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /study-resume.`, "info");
+  });
+
+  // S-141: the one-second simulation clock belongs to this session.
+  // S-165: with autoExport on, the bundle is written before the session closes.
+  rt.pi.on("session_shutdown", async () => {
+    stopExamClock();
+    exportSyncAtShutdown(rt);
   });
 }

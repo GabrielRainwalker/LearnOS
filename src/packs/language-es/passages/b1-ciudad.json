@@ -1,0 +1,29 @@
+{
+  "source": {
+    "sourceId": "b1-ciudad",
+    "title": "La ciudad que camina",
+    "origin": "written for Learning_OS (S-171)"
+  },
+  "blocks": [
+    {
+      "blockId": "b1",
+      "locator": "p. 1, §1",
+      "verbatim": "Las ciudades que apuestan por el peatón reducen el ruido y la contaminación. Cuando el centro se cierra al coche, las calles se llenan de gente y el comercio local gana clientes."
+    },
+    {
+      "blockId": "b2",
+      "locator": "p. 1, §2",
+      "verbatim": "Los árboles también importan: dan sombra, bajan la temperatura y retienen parte del agua de la lluvia. Un barrio con árboles necesita menos aire acondicionado en verano."
+    },
+    {
+      "blockId": "b3",
+      "locator": "p. 1, §3",
+      "verbatim": "Sin embargo, ningún cambio funciona sin transporte público. El vecino vuelve a usar su coche si el autobús no llega a tiempo, y la medida pierde apoyo."
+    },
+    {
+      "blockId": "b4",
+      "locator": "p. 1, §4",
+      "verbatim": "Por eso los planes más sólidos combinan carriles para bicicletas, autobuses frecuentes y espacios verdes. La ciudad cambia poco a poco, pero cambia."
+    }
+  ]
+}

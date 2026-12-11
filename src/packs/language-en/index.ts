@@ -21,9 +21,9 @@ import type { DomainPack, ParsedSubmission } from "../pack.ts";
 export const LANGUAGE_EN_ID = "language.en";
 export const LANGUAGE_EN_VERSION = "1.0.0";
 
-export type LanguageKind = "vocabulary" | "reading";
+export type LanguageKind = "vocabulary" | "reading" | "listening";
 
-export const LANGUAGE_KINDS: readonly LanguageKind[] = ["vocabulary", "reading"];
+export const LANGUAGE_KINDS: readonly LanguageKind[] = ["vocabulary", "reading", "listening"];
 
 export type LanguagePromptLanguage = "pt" | "en";
 
@@ -197,13 +197,46 @@ export interface ReadingQuestionParameters {
   readonly options?: readonly string[];
 }
 
+/**
+ * S-158 — the listening key the harness holds: the expected answer plus the
+ * verbatim quote of the transcript that supports it. The quote is never part of
+ * a target and only appears after the answer.
+ */
+export interface ListeningKey {
+  answer: string;
+  accepted?: string[];
+}
+
+/**
+ * S-158 — the read-only window the pack consults for listening items. The
+ * extension installs the EvidenceStore-backed implementation; without one no
+ * listening answer verifies (a missing resolver is never a pass).
+ */
+export interface ListeningKeyResolver {
+  key(itemId: string): ListeningKey | null;
+  prompt(itemId: string): { text: string; options?: string[] } | null;
+  pool(segmentId: string): readonly string[];
+}
+
+/**
+ * The installed resolver. The name is the contract from S-158: the pack verifies
+ * against `listeningKeyResolver`, never against model text.
+ */
+export let listeningKeyResolver: ListeningKeyResolver | null = null;
+
+/** Installs (or clears, with null) the resolver used for listening items. */
+export function setListeningKeyResolver(resolver: ListeningKeyResolver | null): void {
+  listeningKeyResolver = resolver;
+}
+
 export type LanguageParameters =
   | { readonly kind: "vocabulary"; readonly prompt: string; readonly lang: LanguagePromptLanguage }
   | {
       readonly kind: "reading";
       readonly passageSourceId: string;
       readonly questions: readonly ReadingQuestionParameters[];
-    };
+    }
+  | { readonly kind: "listening"; readonly segmentId: string; readonly itemId: string };
 
 /** Lowercase, NFKC and trimmed: the one normalization answers are compared with. */
 export function normalizeAnswer(raw: string): string {
@@ -257,6 +290,13 @@ export function readParameters(publicParameters: Readonly<Record<string, unknown
       seen.add(question.id);
     }
     return { kind: "reading", passageSourceId, questions };
+  }
+  if (kind === "listening") {
+    return {
+      kind: "listening",
+      segmentId: requiredString(publicParameters, "segmentId"),
+      itemId: requiredString(publicParameters, "itemId"),
+    };
   }
   throw new Error(`language.en: publicParameters need kind one of ${LANGUAGE_KINDS.join(", ")}`);
 }
@@ -374,10 +414,43 @@ function verifyReading(
   return { ok: failedFields.length === 0, fields, failedFields };
 }
 
-/** Exactly one field per question (`q1…qn`) or the single vocabulary `answer`. */
+function verifyListening(
+  parameters: LanguageParameters & { kind: "listening" },
+  values: Readonly<Record<string, unknown>>,
+): VerifyResult {
+  const key = listeningKeyResolver?.key(parameters.itemId) ?? null;
+  if (key === null) {
+    return {
+      ok: false,
+      fields: [{ field: "item indisponível", expected: 0, observed: undefined, tolerance: 0, ok: false }],
+      failedFields: ["answer"],
+    };
+  }
+
+  const written = typeof values["answer"] === "string" ? values["answer"] : "";
+  const options = listeningKeyResolver?.prompt(parameters.itemId)?.options;
+  let candidate = written;
+  if (options !== undefined && options.length > 0) {
+    const letter = OPTION_LETTER.exec(written)?.[1]?.toLowerCase();
+    const text = letter === undefined ? undefined : options[LETTERS.indexOf(letter)];
+    candidate = text ?? written;
+  }
+  const ok = acceptedMatches([key.answer, ...(key.accepted ?? [])], candidate) && candidate.trim() !== "";
+  const fields = [field("answer", ok)];
+  return { ok, fields, failedFields: ok ? [] : ["answer"] };
+}
+
+/** Exactly one field per question (`q1…qn`), the single vocabulary `answer`, or the listening `answer`. */
 export function verify(target: Target, values: Readonly<Record<string, unknown>>): VerifyResult {
   const parameters = readParameters(target.publicParameters);
-  return parameters.kind === "vocabulary" ? verifyVocabulary(parameters, values) : verifyReading(parameters, values);
+  switch (parameters.kind) {
+    case "vocabulary":
+      return verifyVocabulary(parameters, values);
+    case "reading":
+      return verifyReading(parameters, values);
+    case "listening":
+      return verifyListening(parameters, values);
+  }
 }
 
 export function defaultSlots(retention: Target["retention"]): readonly SlotKind[] {
@@ -450,6 +523,26 @@ export function varyItem(
     return {
       publicParameters: vocabularyParameters(next),
       summary: "Novo item: dê em inglês o termo da nova definição.",
+    };
+  }
+
+  if (parameters.kind === "listening") {
+    const pool = listeningKeyResolver?.pool(parameters.segmentId) ?? [];
+    const others = pool.filter((itemId) => itemId !== parameters.itemId);
+    if (others.length === 0) {
+      return {
+        publicParameters: { ...base },
+        summary:
+          pool.length === 0
+            ? "Sem itens ativos neste trecho: repete o item atual."
+            : "Itens do trecho esgotados: repete o item mais antigo.",
+      };
+    }
+    const next = others[Math.abs(Math.floor(Number.isFinite(seed) ? seed : 0)) % others.length];
+    if (next === undefined) throw new Error("language.en: no listening item to vary to");
+    return {
+      publicParameters: { ...base, itemId: next },
+      summary: "Novo item de escuta do mesmo trecho, com a legenda fechada.",
     };
   }
 

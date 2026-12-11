@@ -26,7 +26,7 @@ import { DatabaseSync } from "node:sqlite";
 
 export type BackupKind = "learner" | "evidence";
 
-export type BackupReason = "manual" | "pre-migration" | "pre-restore" | "pre-profile-move";
+export type BackupReason = "manual" | "pre-migration" | "pre-repair" | "pre-restore" | "pre-profile-move" | "pre-sync";
 
 export interface BackupRecord {
   /** `"<kind>-<UTC yyyymmddThhmmssZ>[-<reason>]"`; a clash gets `-2`, `-3`, … */
@@ -41,7 +41,14 @@ export interface BackupRecord {
   reason: BackupReason;
 }
 
-const REASONS: readonly BackupReason[] = ["manual", "pre-migration", "pre-restore", "pre-profile-move"];
+const REASONS: readonly BackupReason[] = [
+  "manual",
+  "pre-migration",
+  "pre-repair",
+  "pre-restore",
+  "pre-profile-move",
+  "pre-sync",
+];
 
 /**
  * Consistent copy with `VACUUM INTO` (works while `db` is open), then writes
@@ -198,8 +205,8 @@ export function restoreBackup(record: BackupRecord, targetPath: string, backupsD
 
 /**
  * Keeps the newest `keep` manual backups per kind (default 10); pre-migration,
- * pre-restore and pre-profile-move backups are never deleted. Returns the
- * paths of the deleted `.sqlite` copies.
+ * pre-restore, pre-profile-move and pre-sync backups are never deleted. Returns
+ * the paths of the deleted `.sqlite` copies.
  */
 export function rotateBackups(backupsDir: string, keep: number = 10): string[] {
   const limit = Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : 10;

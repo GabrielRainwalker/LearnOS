@@ -10,8 +10,11 @@ export const SOURCES_COMMANDS: readonly string[] = [
   "approve-synthesis",
   "reject-synthesis",
   "coverage",
+  "deepen",
   "synthesis",
   "video",
   "bank",
   "concurso",
+  "sources",
+  "listening",
 ];

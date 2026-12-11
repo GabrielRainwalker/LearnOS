@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<body>
+<doc>
+<page width="595.276" height="841.890">
+<block xMin="56.693" yMin="90.000" xMax="538.583" yMax="108.000">
+<line xMin="56.693" yMin="90.000" xMax="140.000" yMax="108.000">
+<word xMin="56.693" yMin="90.000" xMax="120.000" yMax="108.000">QUESTÃO</word>
+<word xMin="124.000" yMin="90.000" xMax="140.000" yMax="108.000">01</word>
+</line>
+</block>
+<block xMin="56.693" yMin="115.000" xMax="538.583" yMax="190.000">
+<line xMin="56.693" yMin="115.000" xMax="538.583" yMax="130.000">
+<word xMin="56.693" yMin="115.000" xMax="65.000" yMax="130.000">A</word>
+<word xMin="69.000" yMin="115.000" xMax="180.000" yMax="130.000">primeira</word>
+<word xMin="184.000" yMin="115.000" xMax="260.000" yMax="130.000">questão</word>
+<word xMin="264.000" yMin="115.000" xMax="310.000" yMax="130.000">pede</word>
+<word xMin="314.000" yMin="115.000" xMax="380.000" yMax="130.000">uma</word>
+<word xMin="384.000" yMin="115.000" xMax="450.000" yMax="130.000">resposta</word>
+<word xMin="454.000" yMin="115.000" xMax="500.000" yMax="130.000">curta</word>
+</line>
+<line xMin="56.693" yMin="135.000" xMax="538.583" yMax="150.000">
+<word xMin="56.693" yMin="135.000" xMax="66.000" yMax="150.000">a)</word>
+<word xMin="70.000" yMin="135.000" xMax="150.000" yMax="150.000">opção</word>
+<word xMin="154.000" yMin="135.000" xMax="240.000" yMax="150.000">correta</word>
+</line>
+</block>
+<block xMin="56.693" yMin="300.000" xMax="538.583" yMax="318.000">
+<line xMin="56.693" yMin="300.000" xMax="140.000" yMax="318.000">
+<word xMin="56.693" yMin="300.000" xMax="120.000" yMax="318.000">QUESTÃO</word>
+<word xMin="124.000" yMin="300.000" xMax="140.000" yMax="318.000">02</word>
+</line>
+</block>
+<block xMin="56.693" yMin="330.000" xMax="538.583" yMax="760.000">
+<line xMin="56.693" yMin="330.000" xMax="538.583" yMax="345.000">
+<word xMin="56.693" yMin="330.000" xMax="62.000" yMax="345.000">b</word>
+<word xMin="66.000" yMin="330.000" xMax="72.000" yMax="345.000">a</word>
+<word xMin="76.000" yMin="330.000" xMax="82.000" yMax="345.000">p</word>
+<word xMin="86.000" yMin="330.000" xMax="92.000" yMax="345.000">b</word>
+<word xMin="96.000" yMin="330.000" xMax="102.000" yMax="345.000">o</word>
+<word xMin="106.000" yMin="330.000" xMax="112.000" yMax="345.000">a</word>
+<word xMin="116.000" yMin="330.000" xMax="122.000" yMax="345.000">a</word>
+<word xMin="126.000" yMin="330.000" xMax="132.000" yMax="345.000">w</word>
+<word xMin="136.000" yMin="330.000" xMax="142.000" yMax="345.000">m</word>
+<word xMin="146.000" yMin="330.000" xMax="152.000" yMax="345.000">u</word>
+<word xMin="156.000" yMin="330.000" xMax="162.000" yMax="345.000">n</word>
+<word xMin="166.000" yMin="330.000" xMax="172.000" yMax="345.000">d</word>
+<word xMin="176.000" yMin="330.000" xMax="182.000" yMax="345.000">o</word>
+</line>
+<line xMin="56.693" yMin="740.000" xMax="538.583" yMax="760.000">
+<word xMin="56.693" yMin="740.000" xMax="220.000" yMax="760.000">[...]</word>
+</line>
+</block>
+<block xMin="56.693" yMin="800.000" xMax="538.583" yMax="812.000">
+<line xMin="56.693" yMin="800.000" xMax="538.583" yMax="812.000">
+<word xMin="56.693" yMin="800.000" xMax="120.000" yMax="812.000">ENADE</word>
+<word xMin="124.000" yMin="800.000" xMax="160.000" yMax="812.000">2019</word>
+</line>
+</block>
+</page>
+<page width="595.276" height="841.890">
+<block xMin="56.693" yMin="60.000" xMax="538.583" yMax="150.000">
+<line xMin="56.693" yMin="60.000" xMax="538.583" yMax="75.000">
+<word xMin="56.693" yMin="60.000" xMax="66.000" yMax="75.000">a)</word>
+<word xMin="70.000" yMin="60.000" xMax="180.000" yMax="75.000">alternativa</word>
+<word xMin="184.000" yMin="60.000" xMax="250.000" yMax="75.000">que</word>
+<word xMin="254.000" yMin="60.000" xMax="330.000" yMax="75.000">continua</word>
+</line>
+<line xMin="56.693" yMin="135.000" xMax="538.583" yMax="150.000">
+<word xMin="56.693" yMin="135.000" xMax="66.000" yMax="150.000">b)</word>
+<word xMin="70.000" yMin="135.000" xMax="180.000" yMax="150.000">outra</word>
+<word xMin="184.000" yMin="135.000" xMax="250.000" yMax="150.000">alternativa</word>
+</line>
+</block>
+<block xMin="56.693" yMin="200.000" xMax="538.583" yMax="218.000">
+<line xMin="56.693" yMin="200.000" xMax="140.000" yMax="218.000">
+<word xMin="56.693" yMin="200.000" xMax="120.000" yMax="218.000">QUESTÃO</word>
+<word xMin="124.000" yMin="200.000" xMax="140.000" yMax="218.000">03</word>
+</line>
+</block>
+<block xMin="56.693" yMin="220.000" xMax="538.583" yMax="300.000">
+<line xMin="56.693" yMin="220.000" xMax="538.583" yMax="240.000">
+<word xMin="56.693" yMin="220.000" xMax="120.000" yMax="240.000">Terceira</word>
+<word xMin="124.000" yMin="220.000" xMax="260.000" yMax="240.000">questão</word>
+<word xMin="264.000" yMin="220.000" xMax="380.000" yMax="240.000">comum</word>
+</line>
+</block>
+<block xMin="56.693" yMin="800.000" xMax="538.583" yMax="812.000">
+<line xMin="56.693" yMin="800.000" xMax="538.583" yMax="812.000">
+<word xMin="56.693" yMin="800.000" xMax="120.000" yMax="812.000">ENADE</word>
+<word xMin="124.000" yMin="800.000" xMax="160.000" yMax="812.000">2019</word>
+</line>
+</block>
+</page>
+</doc>
+</body>
+</html>

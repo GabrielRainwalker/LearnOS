@@ -1,0 +1,360 @@
+/**
+ * S-151 — the Progresso sub-tabs that need per-chapter and per-concurso data.
+ *
+ * `progresso.estudo` groups each book's chapters by the three reading
+ * categories (S-138); `progresso.concursos` groups the stored simulations and
+ * the concurso targets (S-156) under their edital object. Both are read-only,
+ * exactly like every view: the caller owns the read-only databases and this
+ * module opens no handle. The model is never called.
+ */
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+
+import type { ExamProfile, ExamResultSummary } from "../../src/core/exam.ts";
+import { blockingGaps, type Gap } from "../../src/core/gaps.ts";
+import type { ConceptRelationKind, MapMark } from "../../src/core/map.ts";
+import { objectiveMet } from "../../src/core/policy.ts";
+import type { SlotKind, Target } from "../../src/core/types.ts";
+
+type Row = Record<string, SQLOutputValue>;
+
+export const READING_CATEGORIES = ["reconhecer", "aplicar", "relacionar"] as const;
+
+export type ReadingCategory = (typeof READING_CATEGORIES)[number];
+
+/** One category of a chapter: objectives met / objectives generated. */
+export interface CategoryProgress {
+  met: number;
+  total: number;
+}
+
+export interface ProgressoChapter {
+  ord: number;
+  title: string;
+  byCategory: Record<ReadingCategory, CategoryProgress>;
+}
+
+export interface ProgressoBook {
+  sourceId: string;
+  title: string;
+  chapters: ProgressoChapter[];
+}
+
+export interface ProgressoConcursoObject {
+  label: string;
+  met: number;
+  total: number;
+}
+
+export interface ProgressoConcurso {
+  profileId: string;
+  name: string;
+  simulations: ExamResultSummary[];
+  objects: ProgressoConcursoObject[];
+}
+
+/** One concept as the Mapa panel shows it (S-151, "state and gaps"). */
+export interface ProgressoConcept {
+  targetId: string;
+  statement: string;
+  mark: MapMark;
+  gaps: { skill: string; diagnosis: Gap["diagnosis"] }[];
+  /** The prerequisite to study first: a blocked dependency, else the first one. */
+  prerequisite: string | null;
+}
+
+/**
+ * S-169 — one relation line for the Mapa tab. Proposed rows are drawn dashed
+ * with Aceitar/Recusar; approved prerequisites are drawn solid. Rejected rows
+ * are not shown at all: the learner already said no.
+ */
+export interface ProgressoRelation {
+  relationId: string;
+  from: string;
+  to: string;
+  kind: ConceptRelationKind;
+  justification: string;
+  quote?: string;
+  locator?: unknown;
+  sourceId?: string;
+  status: "proposed" | "approved";
+}
+
+/** The S-120 summary, unchanged, for the Provas tab. */
+export interface ProgressoProvas {
+  skills: { skill: string; correct: number; answered: number; accuracy: number; lastThree: number[] }[];
+  banks: {
+    bankId: string;
+    exams: number;
+    last: { correct: number; total: number; at: string };
+    best: { correct: number; total: number };
+  }[];
+  examCount: number;
+  text: string;
+}
+
+/**
+ * Each source with its chapters and, per chapter, how many targets of each
+ * reading category are already met. A chapter without targets of a category
+ * reports `0 / 0`, never a made-up denominator.
+ */
+export function progressoEstudo(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  targets: readonly Target[],
+): ProgressoBook[] {
+  if (evidence === null) return [];
+
+  const sourceRows = evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all() as Row[];
+  const chapterRows = evidence
+    .prepare("SELECT source_id, ord, title FROM source_chapters ORDER BY source_id, ord")
+    .all() as Row[];
+
+  const chaptersBySource = new Map<string, { ord: number; title: string }[]>();
+  for (const row of chapterRows) {
+    const sourceId = String(row["source_id"]);
+    const chapters = chaptersBySource.get(sourceId) ?? [];
+    chapters.push({ ord: Number(row["ord"]), title: String(row["title"]) });
+    chaptersBySource.set(sourceId, chapters);
+  }
+
+  const filled = filledSlotsByTarget(learner);
+  const progress = categoryProgress(targets, filled);
+
+  return sourceRows.map((row): ProgressoBook => {
+    const sourceId = String(row["source_id"]);
+    const title = typeof row["title"] === "string" ? row["title"] : sourceId;
+    const chapters = (chaptersBySource.get(sourceId) ?? []).map((chapter): ProgressoChapter => {
+      const byCategory = {} as Record<ReadingCategory, CategoryProgress>;
+      for (const category of READING_CATEGORIES) {
+        byCategory[category] = progress.get(`${sourceId}\u0000${chapter.ord}\u0000${category}`) ?? {
+          met: 0,
+          total: 0,
+        };
+      }
+      return { ord: chapter.ord, title: chapter.title, byCategory };
+    });
+    return { sourceId, title, chapters };
+  });
+}
+
+/**
+ * Each edital with its stored simulations and its progress per knowledge
+ * object. A concurso target is any target whose
+ * `publicParameters.profileId` names the edital (S-156).
+ */
+export function progressoConcursos(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  targets: readonly Target[],
+): ProgressoConcurso[] {
+  if (evidence === null) return [];
+
+  const filled = filledSlotsByTarget(learner);
+  return readProfiles(evidence).map((profile): ProgressoConcurso => {
+    const concursoTargets = targets.filter((target) => target.publicParameters["profileId"] === profile.profileId);
+    return {
+      profileId: profile.profileId,
+      name: profile.title,
+      simulations: readExamSummaries(learner, profile.profileId),
+      objects: profile.knowledge.map((knowledge): ProgressoConcursoObject => {
+        const matching = concursoTargets.filter((target) => namesSkill(target, knowledge.skill));
+        return {
+          label: knowledge.label,
+          met: matching.filter((target) =>
+            objectiveMet(
+              target,
+              (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+            ),
+          ).length,
+          total: matching.length,
+        };
+      }),
+    };
+  });
+}
+
+/**
+ * S-169 — the Mapa relations from the evidence database. A profile opened
+ * before the S-169 migration has no table yet, so a missing table means "no
+ * relations", never a failed view. Proposed and approved rows are returned;
+ * a rejected row stays stored but is never shown again.
+ */
+export function progressoRelations(evidence: DatabaseSync | null): ProgressoRelation[] {
+  if (evidence === null || !hasTable(evidence, "concept_relations")) return [];
+
+  const rows = evidence
+    .prepare(
+      `SELECT relation_id, from_target, to_target, kind, justification, quote, locator_json, source_id, status
+         FROM concept_relations
+        WHERE status IN ('proposed', 'approved')
+        ORDER BY created_at, relation_id`,
+    )
+    .all() as Row[];
+
+  return rows.map((row): ProgressoRelation => {
+    const quote = row["quote"];
+    const locator = row["locator_json"];
+    const sourceId = row["source_id"];
+    return {
+      relationId: String(row["relation_id"]),
+      from: String(row["from_target"]),
+      to: String(row["to_target"]),
+      kind: String(row["kind"]) as ConceptRelationKind,
+      justification: String(row["justification"]),
+      ...(quote === null || quote === undefined ? {} : { quote: String(quote) }),
+      ...(locator === null || locator === undefined ? {} : { locator: JSON.parse(String(locator)) as unknown }),
+      ...(sourceId === null || sourceId === undefined ? {} : { sourceId: String(sourceId) }),
+      status: String(row["status"]) as "proposed" | "approved",
+    };
+  });
+}
+
+function hasTable(db: DatabaseSync, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+}
+
+/**
+ * One line per catalog target for the Mapa panel: its mark, the open gaps that
+ * touch it (own skill or a blocked prerequisite) and the prerequisite that
+ * should be studied first.
+ */
+export function progressoConcepts(
+  targets: readonly Target[],
+  filled: ReadonlyMap<string, readonly SlotKind[]>,
+  gaps: readonly Gap[],
+): ProgressoConcept[] {
+  const marks = new Map<string, MapMark>();
+  const ownGaps = new Map<string, Gap[]>();
+
+  for (const target of targets) {
+    const own = gaps.filter((gap) => target.skills?.includes(gap.skill) ?? false);
+    const blocking = blockingGaps(target, { targets }, gaps);
+    const unique = new Map<string, Gap>();
+    for (const gap of [...own, ...blocking]) unique.set(`${gap.skill}\u0000${gap.diagnosis}`, gap);
+    ownGaps.set(target.targetId, [...unique.values()]);
+
+    if (unique.size > 0) {
+      marks.set(target.targetId, "gap");
+      continue;
+    }
+    const met = objectiveMet(
+      target,
+      (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+    );
+    marks.set(target.targetId, met ? "met" : "open");
+  }
+
+  return targets.map((target): ProgressoConcept => {
+    const deps = target.deps ?? [];
+    const prerequisite = deps.find((dep) => marks.get(dep) === "gap") ?? deps[0] ?? null;
+    return {
+      targetId: target.targetId,
+      statement: target.statement,
+      mark: marks.get(target.targetId) ?? "open",
+      gaps: (ownGaps.get(target.targetId) ?? []).map((gap) => ({ skill: gap.skill, diagnosis: gap.diagnosis })),
+      prerequisite,
+    };
+  });
+}
+
+function categoryProgress(
+  targets: readonly Target[],
+  filled: ReadonlyMap<string, readonly SlotKind[]>,
+): Map<string, CategoryProgress> {
+  const progress = new Map<string, CategoryProgress>();
+  for (const target of targets) {
+    const sourceId = target.publicParameters["sourceId"];
+    const ord = target.publicParameters["chapterOrd"];
+    const category = target.publicParameters["category"];
+    if (typeof sourceId !== "string" || !isPositiveInteger(ord) || !isReadingCategory(category)) continue;
+
+    const key = `${sourceId}\u0000${ord}\u0000${category}`;
+    const counts = progress.get(key) ?? { met: 0, total: 0 };
+    counts.total += 1;
+    if (
+      objectiveMet(
+        target,
+        (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+      )
+    ) {
+      counts.met += 1;
+    }
+    progress.set(key, counts);
+  }
+  return progress;
+}
+
+/** A concurso target names its skill in public parameters (S-156), with a catalog fallback. */
+function namesSkill(target: Target, skill: string): boolean {
+  const named = target.publicParameters["skill"];
+  if (typeof named === "string") return named === skill;
+  return target.skills?.includes(skill) ?? false;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+function isReadingCategory(value: unknown): value is ReadingCategory {
+  return typeof value === "string" && (READING_CATEGORIES as readonly string[]).includes(value);
+}
+
+function filledSlotsByTarget(learner: DatabaseSync | null): Map<string, SlotKind[]> {
+  const byTarget = new Map<string, SlotKind[]>();
+  if (learner === null) return byTarget;
+
+  const rows = learner
+    .prepare(
+      `SELECT exercises.target_json AS target_json, slots.slot AS slot
+         FROM exercises
+         JOIN slots ON slots.session_id = exercises.session_id
+        ORDER BY exercises.rowid, slots.rowid`,
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    const target = JSON.parse(String(row["target_json"])) as Target;
+    const slots = byTarget.get(target.targetId) ?? [];
+    const slot = String(row["slot"]) as SlotKind;
+    if (!slots.includes(slot)) slots.push(slot);
+    byTarget.set(target.targetId, slots);
+  }
+  return byTarget;
+}
+
+function readProfiles(evidence: DatabaseSync): ExamProfile[] {
+  const rows = evidence.prepare("SELECT payload_json FROM exam_profiles ORDER BY profile_id").all() as Row[];
+  return rows.map((row) => JSON.parse(String(row["payload_json"])) as ExamProfile);
+}
+
+/** Mirrors `listExamResults` restricted to one edital; diagnostic trainings stay out. */
+function readExamSummaries(learner: DatabaseSync | null, profileId: string): ExamResultSummary[] {
+  if (learner === null) return [];
+  const rows = learner
+    .prepare(
+      `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending, mode
+         FROM exam_results
+        WHERE profile_id = ?
+        ORDER BY submitted_at DESC, rowid DESC`,
+    )
+    .all(profileId) as Row[];
+
+  return rows
+    .filter((row) => String(row["mode"] ?? "simulation") !== "diagnostic")
+    .map((row) => {
+      const mode = row["mode"] === "diagnostic" ? "diagnostic" : "simulation";
+      return {
+        examId: String(row["exam_id"]),
+        bankId: String(row["bank_id"]),
+        profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
+        startedAt: String(row["started_at"]),
+        submittedAt: String(row["submitted_at"]),
+        minutes: Number(row["minutes"]),
+        n: Number(row["n"]),
+        correct: Number(row["correct"]),
+        total: Number(row["total"]),
+        pending: Number(row["pending"]),
+        mode,
+      };
+    });
+}

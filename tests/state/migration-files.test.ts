@@ -161,7 +161,7 @@ describe("S-55 — migrations as files", () => {
 
     assert.deepEqual(
       learner.map((migration) => migration.version),
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
     );
     assert.deepEqual(
       learner.map((migration) => migration.name),
@@ -181,14 +181,18 @@ describe("S-55 — migrations as files", () => {
         "session-mode",
         "investigations",
         "exam-results",
+        "exam-mode",
+        "video-suggestions",
+        "change-clock",
       ],
     );
-    assert.equal(learner.length, V200_SQL.length + 11);
+    assert.equal(learner.length, V200_SQL.length + 14);
 
     // S-62 appended migration 5, S-72 migration 6, S-73 migration 7, S-78
     // migration 8, S-80 migration 9, S-91 migration 10, S-90 migration 11,
-    // S-94 migration 12, S-102 migration 13, S-106 migration 14 and S-119
-    // migration 15; the four v2.0.0 files must stay verbatim.
+    // S-94 migration 12, S-102 migration 13, S-106 migration 14, S-119
+    // migration 15, S-154 migration 16, S-157 migration 17 and S-163 migration 18; the four v2.0.0
+    // files must stay verbatim.
     learner.slice(0, V200_SQL.length).forEach((migration, index) => {
       assert.deepEqual(
         statementLines(migration.sql),
@@ -260,7 +264,10 @@ describe("S-55 — migrations as files", () => {
         assert.equal(String(source["lineage"]), "independent");
         assert.equal(source["lineage_reason"], null);
 
-        assert.deepEqual(versions(check, "evidence_migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert.deepEqual(
+          versions(check, "evidence_migrations"),
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+        );
         assert.deepEqual(
           versions(check, "migrations"),
           [1, 2, 3, 4],
@@ -287,23 +294,35 @@ describe("S-55 — migrations as files", () => {
         assert.deepEqual(tableNames(db), [
           "assets",
           "bank_builds",
+          "change_clock",
           "claim_evidence",
           "claims",
+          "concept_relations",
           "evidence",
           "evidence_migrations",
           "exam_profiles",
+          "exam_rules",
+          "listening_items",
+          "listening_keys",
+          "listening_segments",
           "proposals",
           "question_banks",
           "question_figures",
           "question_keys",
           "questions",
+          "reading_items",
+          "source_candidates",
+          "source_chapters",
           "sources",
           "stimulus_approvals",
           "syntheses",
           "synthesis_statements",
           "video_segments",
         ]);
-        assert.deepEqual(versions(db, "evidence_migrations"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert.deepEqual(
+          versions(db, "evidence_migrations"),
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+        );
       } finally {
         db.close();
       }
@@ -355,7 +374,7 @@ describe("S-55 — migrations as files", () => {
     try {
       assert.deepEqual(
         pendingMigrations(db, "learner").map((migration) => migration.version),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
       );
 
       db.exec("CREATE TABLE migrations (version INTEGER PRIMARY KEY)");
@@ -364,13 +383,13 @@ describe("S-55 — migrations as files", () => {
       }
       assert.deepEqual(
         pendingMigrations(db, "learner").map((migration) => migration.version),
-        [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+        [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
       );
 
       // The learner bookkeeping is not evidence bookkeeping.
       assert.deepEqual(
         pendingMigrations(db, "evidence").map((migration) => migration.version),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
       );
     } finally {
       db.close();

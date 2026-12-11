@@ -3,11 +3,12 @@
  *
  * `/budget set session <usd>` and `/budget set month <usd>` validate the value
  * (a number ≥ 0; `0` disables the period) and append `limits_changed` to the
- * audit log. The gate itself lives in `budget-gate.ts`.
+ * audit log. `/budget reset` restores `DEFAULT_LIMITS` for both periods and
+ * records the change (S-148). The gate itself lives in `budget-gate.ts`.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { formatLimit, formatUsd } from "../../../../src/core/budget.ts";
+import { DEFAULT_LIMITS, formatLimit, formatUsd } from "../../../../src/core/budget.ts";
 import { budgetStatus } from "../../budget-gate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
@@ -15,11 +16,16 @@ export const BUDGET_COMMAND = "budget";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("budget", {
-    description: "Ver ou ajustar o orçamento: /budget, /budget set session <usd>, /budget set month <usd>",
+    description:
+      "Ver ou ajustar o orçamento: /budget, /budget set session <usd>, /budget set month <usd>, /budget reset",
     handler: async (args, ctx) => {
       const tokens = (args ?? "").trim().split(/\s+/).filter(Boolean);
       if (tokens.length === 0) {
         show(rt, ctx);
+        return;
+      }
+      if (tokens[0] === "reset" && tokens.length === 1) {
+        restoreDefaults(rt, ctx);
         return;
       }
       if (tokens[0] !== "set" || tokens.length !== 3) {
@@ -83,7 +89,37 @@ function limitLabel(value: number): string {
 }
 
 function usage(ctx: ExtensionContext): void {
-  ctx.ui.notify("Learning_OS: use /budget set session <usd> ou /budget set month <usd> (0 = sem limite).", "error");
+  ctx.ui.notify(
+    "Learning_OS: use /budget set session <usd>, /budget set month <usd> (0 = sem limite) ou /budget reset.",
+    "error",
+  );
+}
+
+/**
+ * S-148 — restores the shipped limits for both periods. The old and the new
+ * values are printed and one `limits_changed` event keeps the audit trail;
+ * the settings themselves are the same pair `/budget set` writes, so the
+ * restored values survive a restart too.
+ */
+function restoreDefaults(rt: LearningOsRuntime, ctx: ExtensionContext): void {
+  const previous = rt.store.getBudgetLimits();
+  rt.store.setBudgetLimits({ ...DEFAULT_LIMITS });
+  rt.store.appendBudgetEvent({
+    at: new Date().toISOString(),
+    kind: "limits_changed",
+    period: "session",
+    spentUsd: null,
+    limitUsd: DEFAULT_LIMITS.sessionUsd,
+    detail: `reset: session ${previous.sessionUsd} -> ${DEFAULT_LIMITS.sessionUsd}; month ${previous.monthUsd} -> ${DEFAULT_LIMITS.monthUsd}`,
+  });
+  rt.refreshUi(ctx);
+
+  ctx.ui.notify(
+    `Learning_OS: orçamento restaurado — sessão: US$ ${formatLimit(previous.sessionUsd)} -> ` +
+      `US$ ${formatLimit(DEFAULT_LIMITS.sessionUsd)}; mês: US$ ${formatLimit(previous.monthUsd)} -> ` +
+      `US$ ${formatLimit(DEFAULT_LIMITS.monthUsd)}.`,
+    "info",
+  );
 }
 
 /** Accepts `0,75` and `0.75`; anything but a non-negative decimal is refused. */

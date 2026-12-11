@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Learning_OS — Concurso — visão geral</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F3EC}
+a{color:#2F5D8A;text-decoration:none}a:hover{color:#1E4166}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; color: #22262B; background: #F6F3EC">
+  <nav aria-label="Menu principal" style="flex: 0 0 232px; box-sizing: border-box; padding: 24px 16px; border-right: 1px solid #E2DCCF; display: flex; flex-direction: column; gap: 4px; background: #F1EDE3">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px 20px">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2F5D8A" stroke-width="1.6" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5C4.7 20 4 19.3 4 18.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>
+      <span style="font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Learning_OS</span>
+    </div>
+    <a href="Inicio.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Início</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Estudar</a>
+    <a href="Biblioteca-Lista.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Biblioteca</a>
+    <a href="Aprofundar.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Aprofundar</a>
+    <a href="Concurso-Visao.dc.html" aria-current="page" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; background: #E4ECF4; color: #1E4166; font-weight: 600">Concursos</a>
+    <a href="Idiomas.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Idiomas</a>
+    <a href="Percursos.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Percursos</a>
+    <a href="Revisoes.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Revisões <span style="font-size: 12px; background: #F3E2C4; color: #6B4510; padding: 2px 8px; border-radius: 10px">2</span></a>
+    <a href="Progresso.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Progresso</a>
+    <a href="Caderno.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Caderno</a>
+    <div style="flex: 1 1 auto"></div>
+    <a href="Config.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3F45">Configurações</a>
+    <div style="margin-top: 8px; padding: 12px; border: 1px solid #E2DCCF; border-radius: 10px; background: #FBF9F4; font-size: 13px; color: #5A5F66">Perfil <strong style="color: #22262B">LearnOS-enade</strong><br>Tutor: Kimi K3 · moonshot</div>
+  </nav>
+  <main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column">
+    <header style="padding: 22px 40px 0; border-bottom: 1px solid #E2DCCF">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+        <div>
+          <div style="font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #6A6F76">Concurso</div>
+          <h1 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 26px; font-weight: 600">ENADE 2026 — Engenharia de Computação</h1>
+        </div>
+        <label for="conc" style="position: absolute; left: -9999px">Trocar de concurso</label>
+        <select id="conc" style="min-height: 40px; padding: 0 10px; border: 1px solid #D9D2C2; border-radius: 8px; font: 14px Inter, sans-serif; background: #FFFFFF"><option>ENADE 2026</option><option>+ novo concurso a partir do edital</option></select>
+        <span style="flex: 1 1 auto"></span>
+        <span style="padding: 6px 14px; border-radius: 20px; background: #F7EAD2; color: #6B4510; font-size: 14px">prova em [data do edital]</span>
+      </div>
+      <nav aria-label="Seções do concurso" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px"><a href="Concurso-Visao.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-bottom: 3px solid #2F5D8A; color: #1E4166; font-weight: 600">Visão geral</a><a href="Concurso-Estudar.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-bottom: 3px solid transparent; color: #5A5F66; font-weight: 500">Estudar</a><a href="Provas.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-bottom: 3px solid transparent; color: #5A5F66; font-weight: 500">Provas</a><a href="Concurso-Progresso.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-bottom: 3px solid transparent; color: #5A5F66; font-weight: 500">Progresso</a></nav>
+    </header>
+    <div style="display: flex; flex-wrap: wrap; gap: 28px; padding: 28px 40px">
+      <section aria-label="Formato da prova" style="flex: 1 1 520px; min-width: 0; padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px"><h2 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Formato, pelo edital</h2><span style="font-size: 13px; color: #5A5F66">4 horas · 46 questões · nota: 80% objetivas + 20% discursiva</span></div>
+        <ul style="list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px"><li style="padding: 14px; border: 1px solid #E2DCCF; border-radius: 10px; background: #FBF9F4"><div style="font-size: 13px; color: #5A5F66">Formação Geral</div><div style="margin-top: 4px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">15 objetivas</div><div style="margin-top: 4px; font-size: 13px; color: #5A5F66">temas contemporâneos, leitura de gráfico e texto</div></li><li style="padding: 14px; border: 1px solid #E2DCCF; border-radius: 10px; background: #FBF9F4"><div style="font-size: 13px; color: #5A5F66">Componente Específico</div><div style="margin-top: 4px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">30 objetivas</div><div style="margin-top: 4px; font-size: 13px; color: #5A5F66">20 objetos de conhecimento do edital</div></li><li style="padding: 14px; border: 1px solid #E2DCCF; border-radius: 10px; background: #FBF9F4"><div style="font-size: 13px; color: #5A5F66">Componente Específico</div><div style="margin-top: 4px; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">1 discursiva</div><div style="margin-top: 4px; font-size: 13px; color: #5A5F66">código, algoritmo, circuito ou projeto</div></li></ul>
+        <h3 style="margin: 22px 0 0; font-size: 15px; font-weight: 600">Regras da prova · confirmadas por você</h3>
+        <ul style="list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px">
+          <li style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid #ECE6DA"><span>Múltipla escolha, 5 alternativas</span><span style="font-size: 12px; color: #5A5F66">provas de 2014–2023</span></li>
+          <li style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid #ECE6DA"><span>Errada não desconta · em branco vale zero</span><span style="font-size: 12px; color: #5A5F66">Nota Técnica 15/2026</span></li>
+          <li style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid #ECE6DA"><span>Nota = 80% objetivas + 20% discursiva</span><span style="font-size: 12px; color: #5A5F66">Nota Técnica 15/2026</span></li>
+          <li style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid #ECE6DA"><span>Discursiva: até 15 linhas</span><span style="font-size: 12px; color: #5A5F66">você disse</span></li>
+        </ul>
+        <a href="#" style="display: inline-block; margin-top: 8px; font-size: 14px">revisar regras (a IA propôs pelo edital e pelas provas)</a>
+        <h3 style="margin: 22px 0 0; font-size: 15px; font-weight: 600">Objetos de conhecimento</h3>
+        <div style="overflow-x: auto"><table style="margin-top: 8px; width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px">
+          <thead><tr style="text-align: left; color: #6A6F76; font-size: 12px; text-transform: uppercase; letter-spacing: .05em"><th scope="col" style="padding: 8px; font-weight: 500">Objeto</th><th scope="col" style="padding: 8px; font-weight: 500">Peso nas provas</th><th scope="col" style="padding: 8px; font-weight: 500">Fontes</th><th scope="col" style="padding: 8px; font-weight: 500">Você</th></tr></thead>
+          <tbody>
+          <tr style="border-top: 1px solid #ECE6DA"><td style="padding: 11px 8px">Algoritmos, programação e estruturas de dados</td><td style="padding: 11px 8px; color: #5A5F66">alta</td><td style="padding: 11px 8px">2</td><td style="padding: 11px 8px; color: #B4532A; font-weight: 600">fraco</td></tr>
+          <tr style="border-top: 1px solid #ECE6DA"><td style="padding: 11px 8px">Redes de computadores</td><td style="padding: 11px 8px; color: #5A5F66">alta</td><td style="padding: 11px 8px">1</td><td style="padding: 11px 8px; color: #2F5D8A; font-weight: 600">médio</td></tr>
+          <tr style="border-top: 1px solid #ECE6DA"><td style="padding: 11px 8px">Sistemas operacionais</td><td style="padding: 11px 8px; color: #5A5F66">alta</td><td style="padding: 11px 8px">1</td><td style="padding: 11px 8px; color: #2F5D8A; font-weight: 600">médio</td></tr>
+          <tr style="border-top: 1px solid #ECE6DA"><td style="padding: 11px 8px">Circuitos elétricos e eletrônicos</td><td style="padding: 11px 8px; color: #5A5F66">média</td><td style="padding: 11px 8px">1</td><td style="padding: 11px 8px; color: #2D6A4F; font-weight: 600">bom</td></tr>
+          <tr style="border-top: 1px solid #ECE6DA"><td style="padding: 11px 8px">Ciência de dados</td><td style="padding: 11px 8px; color: #5A5F66">nova no edital</td><td style="padding: 11px 8px"><a href="Concurso-Estudar.dc.html">buscar fonte</a></td><td style="padding: 11px 8px; color: #6A6F76; font-weight: 600">sem dados</td></tr>
+          <tr style="border-top: 1px solid #ECE6DA"><td style="padding: 11px 8px">Pesquisa operacional</td><td style="padding: 11px 8px; color: #5A5F66">nova no edital</td><td style="padding: 11px 8px"><a href="Concurso-Estudar.dc.html">buscar fonte</a></td><td style="padding: 11px 8px; color: #6A6F76; font-weight: 600">sem dados</td></tr>
+          </tbody></table></div>
+        <a href="#" style="display: inline-block; margin-top: 12px; font-size: 14px">ver os 20 objetos</a>
+      </section>
+      <section aria-label="Plano até a prova" style="flex: 0 1 380px; padding: 22px; background: #FFFFFF; border: 1px solid #E5E0D5; border-radius: 14px">
+        <h2 style="margin: 0; font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; font-weight: 600">Plano até a prova</h2>
+        <p style="margin: 8px 0 0; font-size: 14px; color: #5A5F66; line-height: 1.5">Montado pelo edital e pelo seu desempenho: primeiro o que mais cai e onde você está mais fraco.</p>
+        <ol style="margin: 14px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 1.45">
+          <li><strong>Hoje:</strong> algoritmos, recursão e quicksort (estudar) + bloco de 10 questões</li>
+          <li><strong>Amanhã:</strong> redes e sistemas operacionais</li>
+          <li><strong>Depois:</strong> ciência de dados (nova no edital, buscar fonte)</li>
+          <li><strong>Véspera:</strong> simulado completo no formato do edital</li>
+        </ol>
+        <a href="Concurso-Estudar.dc.html" style="display: inline-flex; align-items: center; margin-top: 16px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #2F5D8A; color: #FFFFFF; font-weight: 600">Estudar o próximo tópico</a>
+        <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid #ECE6DA; font-size: 13px; color: #5A5F66">Edital: Portaria Inep nº 161/2026 · <a href="#">abrir PDF</a> · <a href="#">editar perfil</a></div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

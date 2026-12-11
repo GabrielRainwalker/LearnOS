@@ -1,0 +1,533 @@
+/**
+ * S-146 — the `biblioteca.lista` view.
+ *
+ * The list is still read-only: it opens no handle (the caller owns the
+ * read-only databases) and writes nothing. Each source carries its chapter
+ * list, how many reading items each chapter has and how many chapter targets
+ * are already met. The gaps notice compares the catalog and the editais with
+ * the imported corpus through the pure `libraryGaps` helper.
+ *
+ * Visible and hidden behave as in S-112: while the harness hides source
+ * material, the view lists ids, titles and counts only — no edition, page
+ * count, figure, synthesis text or video link (S-191: the title is not source
+ * text). Chapter titles and item counts are
+ * outline metadata (S-137), like the source outline, and stay available.
+ */
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import type { ExamProfile } from "../../src/core/exam.ts";
+import { objectiveMet } from "../../src/core/policy.ts";
+import type { SlotKind, Target } from "../../src/core/types.ts";
+import { coverage } from "../../src/ingestion/coverage.ts";
+import { type LibraryGap, libraryGaps, type SourceSummary } from "../../src/ingestion/library-gaps.ts";
+import type { CatalogSet } from "../../src/packs/catalog.ts";
+import type { FigureClass, SourceLanguage, SynthesisStatus } from "../../src/state/evidence-store.ts";
+
+import type { HarnessState, ViewAction } from "./index.ts";
+
+type Row = Record<string, SQLOutputValue>;
+
+export interface FigureLine {
+  assetId: string;
+  figureClass: FigureClass;
+  file: string;
+  locator: string | null;
+}
+
+export interface VideoLine {
+  segmentId: string;
+  url: string;
+  startSec: number;
+  endSec: number;
+  title: string;
+  provenance: string;
+  targetIds: string[];
+}
+
+export interface SynthesisLine {
+  synthesisId: string;
+  targetId: string;
+  /** S-191 — the learner reads the target's statement, never the id. */
+  targetStatement?: string;
+  version: number;
+  status: SynthesisStatus;
+  sourceIds: string[];
+  statementCount: number;
+  /** Visible only: the statements this version carries. */
+  statementList?: { claimId: string; text: string }[];
+}
+
+/** S-191 — a gap keeps its id for commands but carries the statement the learner sees. */
+export interface LibraryGapLine extends LibraryGap {
+  statement?: string;
+  /** A catalog fixture (`ponder`/`adicao`/`bragg`): hidden unless it is studied. */
+  demo?: boolean;
+}
+
+/** One chapter row: page range, active items and chapter-target progress. */
+export interface LibraryChapterLine {
+  ord: number;
+  /**
+   * S-187 — the single number the learner sees: the book's own chapter number
+   * when the title starts with one, the order otherwise.
+   */
+  number: number;
+  title: string;
+  startPage: number;
+  endPage: number;
+  itemCount: number;
+  /** Targets generated for this chapter (S-139). */
+  targetCount: number;
+  /** The first chapter target, so the row can offer `/study <targetId>`. */
+  targetId: string | null;
+  met: number;
+}
+
+export interface LibrarySourceLine {
+  sourceId: string;
+  /** Visible only: bibliographic metadata is source material too. */
+  title?: string;
+  edition?: string;
+  pages?: number;
+  /** S-187 — the detected or learner-chosen language, when known. */
+  language?: SourceLanguage;
+  blocks: number;
+  figureCount: number;
+  /** Visible only: the figure assets of this source. */
+  figureList?: FigureLine[];
+  /** The catalog discipline the source supports, when a target names it. */
+  discipline: string | null;
+  chapterCount: number;
+  chapters: LibraryChapterLine[];
+  itemCount: number;
+  /** Chapter targets met / generated. */
+  progress: { met: number; total: number };
+  actions: ViewAction[];
+}
+
+export interface LibraryView {
+  area: "library";
+  /** True while the harness hides source material. */
+  closed: boolean;
+  /** Disciplines the filter offers, in catalog order. */
+  disciplines: string[];
+  sources: LibrarySourceLine[];
+  /** Catalog and edital gaps, from the pure S-146 helper. */
+  gaps: LibraryGapLine[];
+  videoCount: number;
+  /** Visible only. */
+  videos?: VideoLine[];
+  syntheses: SynthesisLine[];
+  actions: ViewAction[];
+}
+
+/**
+ * Builds `biblioteca.lista` (also served as the historical `library` area).
+ * `profiles` are the editais S-125 stores; the caller reads them with the same
+ * read-only handle.
+ */
+export function bibliotecaLista(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  harness: HarnessState,
+  catalog: CatalogSet,
+  profiles: readonly ExamProfile[],
+): LibraryView {
+  const closed = harness.sourceVisibility !== "visible";
+
+  if (evidence === null) {
+    return {
+      area: "library",
+      closed,
+      disciplines: [],
+      sources: [],
+      gaps: [],
+      videoCount: 0,
+      syntheses: [],
+      actions: libraryActions(),
+    };
+  }
+
+  const sourceRows = (
+    closed
+      ? // S-191 — the title is not source text; it identifies the source even
+        // while the blocks are closed.
+        evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all()
+      : evidence.prepare("SELECT source_id, title, edition, pages, language FROM sources ORDER BY source_id").all()
+  ) as Row[];
+
+  const blockCounts = countBy(evidence, "SELECT source_id AS key, COUNT(*) AS n FROM evidence GROUP BY source_id");
+  const figureCounts = countBy(evidence, "SELECT source_id AS key, COUNT(*) AS n FROM assets GROUP BY source_id");
+  const figureRows = closed
+    ? []
+    : (evidence
+        .prepare("SELECT asset_id, source_id, figure_class, file, locator FROM assets ORDER BY asset_id")
+        .all() as Row[]);
+  const figuresBySource = new Map<string, FigureLine[]>();
+  for (const row of figureRows) {
+    const sourceId = row["source_id"] === null ? null : String(row["source_id"]);
+    if (sourceId === null) continue;
+    const list = figuresBySource.get(sourceId) ?? [];
+    list.push({
+      assetId: String(row["asset_id"]),
+      figureClass: String(row["figure_class"]) as FigureClass,
+      file: String(row["file"]),
+      locator: row["locator"] === null ? null : String(row["locator"]),
+    });
+    figuresBySource.set(sourceId, list);
+  }
+
+  const itemCounts = readingItemCounts(evidence);
+  const targetsByChapter = chapterTargets(catalog.targets);
+  const filled = filledSlots(learner);
+  const chaptersBySource = readChapters(evidence, itemCounts, targetsByChapter, filled);
+
+  const sources = sourceRows.map((row): LibrarySourceLine => {
+    const sourceId = String(row["source_id"]);
+    const chapters = chaptersBySource.get(sourceId) ?? [];
+    return {
+      sourceId,
+      // S-191 — the title identifies the source and stays visible while the
+      // blocks are closed; edition, pages and language are source material.
+      ...(row["title"] === null ? {} : { title: String(row["title"]) }),
+      ...(closed
+        ? {}
+        : {
+            ...(row["edition"] === null ? {} : { edition: String(row["edition"]) }),
+            ...(row["pages"] === null ? {} : { pages: Number(row["pages"]) }),
+            ...(row["language"] === null ? {} : { language: String(row["language"]) as SourceLanguage }),
+          }),
+      blocks: blockCounts.get(sourceId) ?? 0,
+      figureCount: figureCounts.get(sourceId) ?? 0,
+      ...(closed ? {} : { figureList: figuresBySource.get(sourceId) ?? [] }),
+      discipline: sourceDiscipline(sourceId, catalog.targets),
+      chapterCount: chapters.length,
+      chapters,
+      itemCount: chapters.reduce((total, chapter) => total + chapter.itemCount, 0),
+      progress: {
+        met: chapters.reduce((total, chapter) => total + chapter.met, 0),
+        total: chapters.reduce((total, chapter) => total + chapter.targetCount, 0),
+      },
+      actions: [{ label: "revisar", command: `/library review ${sourceId}` }],
+    };
+  });
+
+  const videoCountRow = evidence.prepare("SELECT COUNT(*) AS n FROM video_segments").get() as Row | undefined;
+  const videoCount = Number(videoCountRow?.["n"] ?? 0);
+  const videos = closed ? undefined : readVideos(evidence);
+
+  return {
+    area: "library",
+    closed,
+    disciplines: [...new Set(sources.map((source) => source.discipline).filter(isString))],
+    sources,
+    gaps: gapsFor(evidence, catalog, profiles, sources, harness.targetId),
+    videoCount,
+    ...(videos === undefined ? {} : { videos }),
+    syntheses: readSyntheses(evidence, closed, catalog.targets),
+    actions: libraryActions(),
+  };
+}
+
+function libraryActions(): ViewAction[] {
+  return [
+    { label: "biblioteca", command: "/library" },
+    { label: "cobertura", command: "/coverage" },
+  ];
+}
+
+function readChapters(
+  evidence: DatabaseSync,
+  itemCounts: Map<string, number>,
+  targetsByChapter: Map<string, Target[]>,
+  filled: ReadonlyMap<string, readonly SlotKind[]>,
+): Map<string, LibraryChapterLine[]> {
+  const rows = evidence
+    .prepare(
+      `SELECT source_id, ord, title, start_page, end_page
+         FROM source_chapters
+        ORDER BY source_id, ord`,
+    )
+    .all() as Row[];
+
+  const bySource = new Map<string, LibraryChapterLine[]>();
+  for (const row of rows) {
+    const sourceId = String(row["source_id"]);
+    const ord = Number(row["ord"]);
+    const key = `${sourceId}:${ord}`;
+    const targets = targetsByChapter.get(key) ?? [];
+    const title = String(row["title"]);
+    const chapter: LibraryChapterLine = {
+      ord,
+      number: chapterNumber(ord, title),
+      title,
+      startPage: Number(row["start_page"]),
+      endPage: Number(row["end_page"]),
+      itemCount: itemCounts.get(key) ?? 0,
+      targetCount: targets.length,
+      targetId: targets[0]?.targetId ?? null,
+      met: targets.filter((target) =>
+        objectiveMet(
+          target,
+          (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+        ),
+      ).length,
+    };
+    const list = bySource.get(sourceId) ?? [];
+    list.push(chapter);
+    bySource.set(sourceId, list);
+  }
+  return bySource;
+}
+
+/**
+ * S-187 — one number per chapter. When the imported title already starts with a
+ * number ("4. Imperfeições nos Sólidos"), that is the chapter's number and the
+ * order never appears beside it. Otherwise the order is the number.
+ */
+export function chapterNumber(ord: number, title: string): number {
+  const match = /^\s*(\d+)\s*[.)\-–]\s+\S/u.exec(title);
+  const own = match === null ? Number.NaN : Number(match[1]);
+  return Number.isSafeInteger(own) && own > 0 ? own : ord;
+}
+
+/** Active reading items per `sourceId:chapterOrd`. */
+function readingItemCounts(evidence: DatabaseSync): Map<string, number> {
+  const rows = evidence
+    .prepare(
+      `SELECT source_id, chapter_ord, COUNT(*) AS n
+         FROM reading_items
+        WHERE status = 'active'
+        GROUP BY source_id, chapter_ord`,
+    )
+    .all() as Row[];
+
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    counts.set(`${String(row["source_id"])}:${Number(row["chapter_ord"])}`, Number(row["n"]));
+  }
+  return counts;
+}
+
+/** S-139 targets grouped by the source and chapter their public parameters name. */
+function chapterTargets(targets: readonly Target[]): Map<string, Target[]> {
+  const byChapter = new Map<string, Target[]>();
+  for (const target of targets) {
+    const sourceId = target.publicParameters["sourceId"];
+    const ord = target.publicParameters["chapterOrd"];
+    if (typeof sourceId !== "string" || typeof ord !== "number" || !Number.isInteger(ord) || ord < 1) continue;
+    const key = `${sourceId}:${ord}`;
+    const list = byChapter.get(key) ?? [];
+    list.push(target);
+    byChapter.set(key, list);
+  }
+  return byChapter;
+}
+
+/**
+ * The discipline a source supports: the first catalog target that references
+ * the source and is not itself a chapter target (whose discipline is the book
+ * title). Null when no target names one.
+ */
+function sourceDiscipline(sourceId: string, targets: readonly Target[]): string | null {
+  for (const target of targets) {
+    if (typeof target.publicParameters["sourceId"] === "string") continue;
+    if (target.discipline !== undefined && (target.sourceIds ?? []).includes(sourceId)) return target.discipline;
+  }
+  return null;
+}
+
+/**
+ * The pure gaps helper needs to know which target and skill each source
+ * covers, and on which pages it has blocks. Both are read here and passed as
+ * data; the helper itself never touches SQLite.
+ */
+function gapsFor(
+  evidence: DatabaseSync,
+  catalog: CatalogSet,
+  profiles: readonly ExamProfile[],
+  sources: readonly LibrarySourceLine[],
+  studiedTargetId: string | null,
+): LibraryGapLine[] {
+  const blockPages = blockPagesBySource(evidence);
+  const summaries = sources.map((source): SourceSummary => {
+    const covering = catalog.targets.filter((target) => (target.sourceIds ?? []).includes(source.sourceId));
+    return {
+      sourceId: source.sourceId,
+      ...(source.title === undefined ? {} : { title: source.title }),
+      ...(source.pages === undefined ? {} : { pages: source.pages }),
+      blocks: source.blocks,
+      covers: covering.map((target) => ({
+        targetId: target.targetId,
+        discipline: target.discipline ?? null,
+      })),
+      skills: [...new Set(covering.flatMap((target) => target.skills ?? []))],
+      blockPages: blockPages.get(source.sourceId) ?? [],
+    };
+  });
+
+  const report = coverage(
+    { targets: catalog.targets },
+    summaries.map((source) => ({ sourceId: source.sourceId, blocks: source.blocks })),
+  );
+  return learnerGapLines(
+    libraryGaps({ coverage: report, profiles, sources: summaries }),
+    catalog.targets,
+    studiedTargetId,
+  );
+}
+
+/** The demo fixtures the design boards used; they are not the learner's content. */
+const DEMO_TARGET = /^(?:ponder|aluminium|nickel)-bragg-|^bragg-derivation$|^adicao-tres-grupos(?:-\d+)?$/u;
+
+/**
+ * S-191 — the learner's gap list speaks in statements. A target that belongs to
+ * the `ponder`/`adicao`/`bragg` fixtures is marked `demo` and hidden, unless it
+ * is the target the learner is studying right now.
+ */
+export function learnerGapLines(
+  gaps: readonly LibraryGap[],
+  targets: readonly Pick<Target, "targetId" | "statement">[],
+  studiedTargetId: string | null,
+): LibraryGapLine[] {
+  const byId = new Map(targets.map((target) => [target.targetId, target]));
+  const lines: LibraryGapLine[] = [];
+  for (const gap of gaps) {
+    const target = byId.get(gap.label);
+    const demo = target !== undefined && DEMO_TARGET.test(target.targetId);
+    if (demo && gap.label !== studiedTargetId) continue;
+    lines.push({
+      ...gap,
+      ...(target === undefined ? {} : { statement: target.statement }),
+      ...(demo ? { demo: true } : {}),
+    });
+  }
+  return lines;
+}
+
+/** Every page where a source has at least one block, parsed from its locators. */
+function blockPagesBySource(evidence: DatabaseSync): Map<string, number[]> {
+  const rows = evidence.prepare("SELECT source_id, locator FROM evidence ORDER BY source_id, rowid").all() as Row[];
+  const bySource = new Map<string, Set<number>>();
+  for (const row of rows) {
+    const sourceId = String(row["source_id"]);
+    const pages = bySource.get(sourceId) ?? new Set<number>();
+    for (const page of locatorPages(String(row["locator"]))) pages.add(page);
+    bySource.set(sourceId, pages);
+  }
+  return new Map([...bySource].map(([sourceId, pages]) => [sourceId, [...pages].sort((a, b) => a - b)]));
+}
+
+/** `p. 12`, `p. 12-14`, `pp. 12–14, §3` → the pages the block spans. */
+function locatorPages(locator: string): number[] {
+  const match = /\bp{1,2}\.\s*(\d+)(?:\s*[-–]\s*(\d+))?/i.exec(locator);
+  if (match === null) return [];
+  const start = Number(match[1]);
+  const end = match[2] === undefined ? start : Number(match[2]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return [];
+  const pages: number[] = [];
+  for (let page = start; page <= end && pages.length < 1000; page += 1) pages.push(page);
+  return pages;
+}
+
+function filledSlots(learner: DatabaseSync | null): Map<string, SlotKind[]> {
+  const byTarget = new Map<string, SlotKind[]>();
+  if (learner === null) return byTarget;
+
+  const rows = learner
+    .prepare(
+      `SELECT exercises.target_json AS target_json, slots.slot AS slot
+         FROM exercises
+         JOIN slots ON slots.session_id = exercises.session_id
+        ORDER BY exercises.rowid, slots.rowid`,
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    const target = JSON.parse(String(row["target_json"])) as Target;
+    const slots = byTarget.get(target.targetId) ?? [];
+    const slot = String(row["slot"]) as SlotKind;
+    if (!slots.includes(slot)) slots.push(slot);
+    byTarget.set(target.targetId, slots);
+  }
+  return byTarget;
+}
+
+function countBy(evidence: DatabaseSync, sql: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const row of evidence.prepare(sql).all() as Row[]) {
+    if (row["key"] === null) continue;
+    counts.set(String(row["key"]), Number(row["n"]));
+  }
+  return counts;
+}
+
+function readSyntheses(evidence: DatabaseSync, closed: boolean, targets: readonly Target[]): SynthesisLine[] {
+  const rows = evidence
+    .prepare(
+      `SELECT synthesis_id, target_id, version, status, source_ids_json
+         FROM syntheses
+        ORDER BY created_at, synthesis_id`,
+    )
+    .all() as Row[];
+
+  const statementCounts = new Map<string, number>();
+  for (const row of evidence
+    .prepare("SELECT synthesis_id, COUNT(*) AS n FROM synthesis_statements GROUP BY synthesis_id")
+    .all() as Row[]) {
+    statementCounts.set(String(row["synthesis_id"]), Number(row["n"]));
+  }
+
+  const statements = new Map<string, { claimId: string; text: string }[]>();
+  if (!closed) {
+    for (const row of evidence
+      .prepare("SELECT synthesis_id, claim_id, text FROM synthesis_statements ORDER BY synthesis_id, position")
+      .all() as Row[]) {
+      const synthesisId = String(row["synthesis_id"]);
+      const list = statements.get(synthesisId) ?? [];
+      list.push({ claimId: String(row["claim_id"]), text: String(row["text"]) });
+      statements.set(synthesisId, list);
+    }
+  }
+
+  return rows.map((row): SynthesisLine => {
+    const synthesisId = String(row["synthesis_id"]);
+    const targetId = String(row["target_id"]);
+    const target = targets.find((candidate) => candidate.targetId === targetId);
+    const statementList = statements.get(synthesisId);
+    return {
+      synthesisId,
+      targetId,
+      ...(target === undefined ? {} : { targetStatement: target.statement }),
+      version: Number(row["version"]),
+      status: String(row["status"]) as SynthesisStatus,
+      sourceIds: JSON.parse(String(row["source_ids_json"])) as string[],
+      statementCount: statementCounts.get(synthesisId) ?? 0,
+      ...(statementList === undefined ? {} : { statementList }),
+    };
+  });
+}
+
+function readVideos(evidence: DatabaseSync): VideoLine[] {
+  const rows = evidence
+    .prepare(
+      `SELECT segment_id, url, start_sec, end_sec, title, provenance, target_ids_json
+         FROM video_segments
+        ORDER BY created_at, rowid`,
+    )
+    .all() as Row[];
+  return rows.map(
+    (row): VideoLine => ({
+      segmentId: String(row["segment_id"]),
+      url: String(row["url"]),
+      startSec: Number(row["start_sec"]),
+      endSec: Number(row["end_sec"]),
+      title: String(row["title"]),
+      provenance: String(row["provenance"]),
+      targetIds: JSON.parse(String(row["target_ids_json"])) as string[],
+    }),
+  );
+}
+
+function isString(value: string | null): value is string {
+  return typeof value === "string" && value.length > 0;
+}

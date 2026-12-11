@@ -1,48 +1,62 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Learning_OS — web</title>
   </head>
   <body>
-    <header>
-      <h1>Learning_OS</h1>
-      <span id="connection" aria-live="polite">conectando…</span>
-    </header>
+    <nav id="menu" aria-label="Menu principal"></nav>
 
-    <main>
+    <main id="main-column">
+      <header>
+        <h1>Learning_OS</h1>
+        <span id="connection" aria-live="polite">conectando…</span>
+      </header>
+
       <section id="conversation" aria-label="conversa" aria-live="polite"></section>
-      <aside>
-        <section class="widget" aria-label="estado do Learning_OS">
-          <h2>Learning_OS</h2>
-          <div id="widget"></div>
-        </section>
-        <div id="toasts" aria-live="assertive"></div>
-      </aside>
+
+      <section id="area-view" class="area-view" hidden>
+        <h2 id="area-title">Área</h2>
+        <div id="area-body" class="area-body"></div>
+        <div id="area-actions" class="area-actions"></div>
+      </section>
+
+      <footer>
+        <form id="input-form">
+          <textarea
+            id="text"
+            class="textarea"
+            rows="3"
+            autocomplete="off"
+            placeholder="Mensagem ou comando (/study …)"
+          ></textarea>
+          <button type="submit" class="btn btn--primary">Enviar</button>
+        </form>
+        <p class="hint">Enter envia · Shift+Enter quebra a linha · comandos começam com /</p>
+      </footer>
     </main>
 
-    <footer>
-      <form id="input-form">
-        <textarea
-          id="text"
-          rows="3"
-          autocomplete="off"
-          placeholder="Mensagem ou comando (/study …)"
-        ></textarea>
-        <button type="submit">Enviar</button>
-      </form>
-      <p class="hint">Enter envia · Shift+Enter quebra a linha · comandos começam com /</p>
-    </footer>
+    <aside id="context-column" aria-label="Estado do estudo">
+      <section class="widget" aria-label="estado do Learning_OS">
+        <h2>Learning_OS</h2>
+        <div id="widget"></div>
+      </section>
+      <div id="toasts" aria-live="assertive"></div>
+    </aside>
 
     <script type="module">
       // Static assets need the same session token as the page (S-110).
       const token = new URL(window.location.href).searchParams.get("t") ?? "";
       const suffix = token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
-      const stylesheet = document.createElement("link");
-      stylesheet.rel = "stylesheet";
-      stylesheet.href = `./app.css${suffix}`;
-      document.head.append(stylesheet);
+      // S-143: KaTeX ships the stylesheet for its vendored fonts; both live
+      // behind the same token as every other static file.
+      for (const href of ["./fonts.css", "./app.css", "./components.css", "./vendor/katex/katex.min.css"]) {
+        const stylesheet = document.createElement("link");
+        stylesheet.rel = "stylesheet";
+        stylesheet.href = `${href}${suffix}`;
+        document.head.append(stylesheet);
+      }
       await import(`./app.js${suffix}`).catch((error) => {
         document.getElementById("connection").textContent = `falha ao carregar a página: ${String(error)}`;
       });

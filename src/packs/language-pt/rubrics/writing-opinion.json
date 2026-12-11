@@ -1,0 +1,51 @@
+{
+  "rubricId": "writing-opinion",
+  "official": false,
+  "criteria": [
+    {
+      "id": "tese",
+      "title": "Tese",
+      "levels": [
+        { "score": 0, "descriptor": "Não há tese reconhecível; o texto só resume o tema." },
+        { "score": 1, "descriptor": "A tese aparece, mas misturada ao resumo e sem posição clara." },
+        { "score": 2, "descriptor": "A tese é explícita, sustentável e responde à proposta." }
+      ]
+    },
+    {
+      "id": "argumentos",
+      "title": "Argumentos",
+      "levels": [
+        { "score": 0, "descriptor": "Afirmações sem apoio; nenhum exemplo ou dado." },
+        { "score": 1, "descriptor": "Um argumento desenvolvido; os demais ficam no anúncio." },
+        { "score": 2, "descriptor": "Cada argumento é desenvolvido com exemplo, dado ou comparação." }
+      ]
+    },
+    {
+      "id": "organizacao",
+      "title": "Organização",
+      "levels": [
+        { "score": 0, "descriptor": "Sem ordem reconhecível entre as partes." },
+        { "score": 1, "descriptor": "Ordem parcial; as ligações entre os parágrafos são pouco claras." },
+        { "score": 2, "descriptor": "Abertura, desenvolvimento e fecho com ligações explícitas." }
+      ]
+    },
+    {
+      "id": "lingua",
+      "title": "Língua",
+      "levels": [
+        { "score": 0, "descriptor": "Os erros impedem a compreensão." },
+        { "score": 1, "descriptor": "Erros frequentes, mas o texto continua compreensível." },
+        { "score": 2, "descriptor": "Poucos erros; concordância, regência e pontuação adequadas." }
+      ]
+    },
+    {
+      "id": "conclusao",
+      "title": "Conclusão",
+      "levels": [
+        { "score": 0, "descriptor": "O texto termina sem fecho ou repete a abertura." },
+        { "score": 1, "descriptor": "Há fecho, mas ele não retoma a tese." },
+        { "score": 2, "descriptor": "O fecho retoma a tese e aponta o que decorre dela." }
+      ]
+    }
+  ]
+}

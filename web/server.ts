@@ -9,14 +9,22 @@
  *
  * Routes:
  * - POST /api/input  {text} -> RPC prompt, 202/503;
+ * - POST /api/abort        -> Pi's RPC `abort`, cancels the running command (S-181);
+ * - POST /api/shutdown      -> runs "Exportar ao sair" (S-165) and stops Pi and
+ *                              the server; the launcher's tray uses it (S-202);
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
  *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
+ * - GET  /api/commands      -> the commands Pi reports for the palette (S-175);
+ * - GET  /api/ui-pending    -> dialogs Pi is still waiting on, oldest first (S-180);
+ * - POST /api/ui-response   -> answers one pending dialog and unblocks Pi (S-180);
  * - GET  /api/source/<sourceId>/page/<n>.png -> rendered page, only while visible (S-113);
  * - GET  /api/figure/<assetId>               -> original figure, only while visible (S-113);
  * - GET  /api/scan   -> 200 while NAPS2 is configured, 404 otherwise (S-115);
  * - POST /api/scan   -> runs NAPS2 and sends `/scan <file>` to Pi, only in a
  *                       closed attempt awaiting production (S-115);
+ * - GET  /api/notebook/export -> the Caderno daily Markdown files as a zip,
+ *                              refused with 423 while the notebook is closed (S-150);
  * - GET  /api/view/<area>   -> read-only JSON for one menu area (S-112);
  * - GET  /api/view/map?course=<id> -> the S-71 tree plus its SVG layout (S-114);
  * - GET  /api/view/provas.<tab> -> "Provas e concursos" (S-133); `provas.banco`
@@ -24,9 +32,16 @@
  * - GET  /api/view/exam.current -> the question card while a simulation runs
  *                              (S-134); 409 when the named session is not an
  *                              active simulation;
+ * - GET  /api/view/study.current -> the study flow's chapter, phase, item and
+ *                              slots (S-140); 409 without an active session;
  * - /api/config/*            -> S-131 configuration routes: Pi's model catalog,
  *                              the live/default model, API keys in Pi's auth.json
  *                              and the known optional feature toggles;
+ * - GET  /vendor/katex/*     -> S-143 read-only KaTeX assets from the installed
+ *                              package (`node_modules/katex/dist`), fonts included;
+ * - GET  /fonts.css          -> S-191 the self-hosted font stylesheet, with each
+ *                              `url()` carrying the session token;
+ * - GET  /fonts/*.woff2      -> S-191 read-only font files from `web/public/fonts/`;
  * - GET  static files under web/public with `Cache-Control: no-store`.
  *
  * `POST /api/input` and `POST /api/scan` reach Pi; the `config` routes only edit
@@ -36,21 +51,35 @@
  *
  * No runtime dependency: node builtins only.
  */
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { buildMap, type MapMark, type MapNode } from "../src/core/map.ts";
-import { figureVisible, isProductionPhase } from "../src/core/policy.ts";
+import { figureVisible, isProductionPhase, type PromptFigureVisibility } from "../src/core/policy.ts";
 import type { Phase } from "../src/core/types.ts";
 import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
+import { decodeReadingOrigin } from "../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../src/state/learner-store.ts";
-import { activeProfile, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import { readNotes } from "../src/state/notebook.ts";
+import { activeProfile, PROFILE_NAME, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
+import { exportBundle } from "../src/state/sync.ts";
 import {
   authFilePath,
   type CatalogView,
@@ -62,34 +91,257 @@ import {
   mergeCatalog,
   mergeDefaultModel,
   modelsFilePath,
+  readSyncSettings,
   settingsFilePath,
   writeJsonAtomic,
 } from "./config.ts";
 import { layoutMap, type MapLayout } from "./map-layout.ts";
-import { PiProcessExitedError, type PiRecord, PiRpc } from "./pi-rpc.ts";
+import { PiProcessExitedError, type PiRecord, PiRpc, type UiResponsePayload } from "./pi-rpc.ts";
 import { PageRenderCache } from "./render.ts";
 import { naps2Binary, scanOutputDir, scanPage } from "./scanner.ts";
+import { VIDEO_EMBED_ORIGIN } from "./views/estudar.ts";
 import {
+  CadernoClosedError,
   type DisciplinesView,
   ExamNotActiveError,
   isProvasView,
   isViewArea,
   loadView,
   readSimulation,
+  StudyNotActiveError,
   type ViewAction,
 } from "./views.ts";
 
 const LOOPBACK = "127.0.0.1";
 const MAX_BODY_BYTES = 1_000_000;
+/** S-166 — an edital PDF is larger than an ordinary JSON body, and it is a file upload. */
+const MAX_EDITAL_BYTES = 25_000_000;
 const DEFAULT_WORKSPACE = "examples/learner-workspace";
+
+/**
+ * S-157 — the only origins an iframe may load. It is the embed origin the
+ * video card builds, so the policy and the player cannot disagree; no wildcard
+ * and no foreign host.
+ */
+export const VIDEO_FRAME_HOSTS: readonly string[] = [VIDEO_EMBED_ORIGIN];
+
+export const CONTENT_SECURITY_POLICY = `frame-src ${VIDEO_FRAME_HOSTS.join(" ")}; object-src 'none'`;
 
 /** S-113: the harness publishes its state here, inside the active profile. */
 export const WEB_STATE_FILE = ".web-state.json";
 /** A state file older than this is hidden, even if it says otherwise. */
 export const WEB_STATE_STALE_MS = 10 * 60 * 1000;
 
+/** S-181: the cross-process cancel flag the helper wrapper consumes once. */
+export const HELPER_CANCEL_FILE = ".helper-cancel";
+/** It is short-lived, so a stale click never cancels a later command. */
+const HELPER_CANCEL_TTL_MS = 30_000;
+
+/**
+ * S-202 — `<data>/web-instance.json`. The launcher reads it to find the live
+ * server (port + token) and to open the tokenised URL. It is the only place the
+ * token is stored on disk, and it is removed on a clean exit.
+ */
+export const WEB_INSTANCE_FILE = "web-instance.json";
+
+export interface WebInstance {
+  port: number;
+  token: string;
+  pid: number;
+  startedAt: string;
+}
+
+/** The instance file inside a data directory. */
+export function webInstancePath(dataDir: string): string {
+  return join(resolve(dataDir), WEB_INSTANCE_FILE);
+}
+
+/**
+ * Whether the pid recorded in an instance file still exists. A pid we may not
+ * signal (EPERM) counts as alive: the process is there, it just belongs to
+ * another user (a launcher for another account must not steal its instance).
+ */
+export function instanceAlive(instance: Pick<WebInstance, "pid">): boolean {
+  if (!Number.isInteger(instance.pid) || instance.pid <= 0) return false;
+  try {
+    process.kill(instance.pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Parses `web-instance.json`; anything unexpected counts as stale. */
+export function parseWebInstance(text: string): WebInstance | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(raw)) return null;
+  const port = raw["port"];
+  const token = raw["token"];
+  const pid = raw["pid"];
+  const startedAt = raw["startedAt"];
+  if (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  if (typeof token !== "string" || token.length === 0) return null;
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
+  if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return null;
+  return { port, token, pid, startedAt };
+}
+
+export function readWebInstance(dataDir: string): WebInstance | null {
+  try {
+    return parseWebInstance(readFileSync(webInstancePath(dataDir), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** `icacls` is the Windows way to say 0600: inheritance off, this user full. */
+function restrictWindowsAcl(path: string): void {
+  const user = process.env["USERNAME"]?.trim();
+  if (user === undefined || user.length === 0) return;
+  try {
+    spawnSync("icacls", [path, "/inheritance:r", "/grant:r", `${user}:F`], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+  } catch {
+    // The launcher still works if the ACL tool is unavailable.
+  }
+}
+
+/**
+ * Writes the instance atomically with mode 0600 (POSIX) and a single-user ACL
+ * (Windows). A previous file is replaced, so a stale instance never blocks a
+ * new one.
+ */
+export function writeWebInstance(dataDir: string, instance: WebInstance): string {
+  const path = webInstancePath(dataDir);
+  writeJsonAtomic(path, instance);
+  if (process.platform === "win32") {
+    restrictWindowsAcl(path);
+  } else {
+    try {
+      chmodSync(path, 0o600);
+    } catch {
+      // The write already used 0600; a filesystem without modes is harmless.
+    }
+  }
+  return path;
+}
+
+/** Removes the instance file, but only when it belongs to this server's token. */
+export function removeWebInstance(dataDir: string, token?: string): void {
+  const current = readWebInstance(dataDir);
+  if (current !== null && token !== undefined && current.token !== token) return;
+  try {
+    rmSync(webInstancePath(dataDir), { force: true });
+  } catch {
+    // A file that cannot be removed is replaced by the next start anyway.
+  }
+}
+
+/**
+ * S-202 — the browser opener. Windows goes through `rundll32`, never `cmd`:
+ * S-193 showed that `cmd /c start` treats `&` as a command separator, and the
+ * tokenised URL must reach the browser intact. macOS uses `open`, Linux
+ * `xdg-open`; no argument is ever shell-parsed.
+ */
+export interface BrowserOpenCommand {
+  command: string;
+  args: string[];
+}
+
+export function browserOpenCommand(url: string, platform: NodeJS.Platform = process.platform): BrowserOpenCommand {
+  if (platform === "win32") return { command: "rundll32", args: ["url.dll,FileProtocolHandler", url] };
+  if (platform === "darwin") return { command: "open", args: [url] };
+  return { command: "xdg-open", args: [url] };
+}
+
+/** Opens the default browser without blocking the server; a missing opener is silent. */
+export function openBrowser(url: string, platform: NodeJS.Platform = process.platform): BrowserOpenCommand {
+  const opener = browserOpenCommand(url, platform);
+  try {
+    const child = spawn(opener.command, opener.args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => undefined);
+    child.unref();
+  } catch {
+    // The URL is already printed; a missing browser must not stop the server.
+  }
+  return opener;
+}
+
+/**
+ * S-202 — when the launcher starts the server, `<data>/logs/web.log` keeps its
+ * stdout and stderr so the tray can show the last lines after a crash. The
+ * console (or the test runner) still receives every write.
+ */
+export function mirrorOutputToLog(path: string): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const log = createWriteStream(path, { flags: "a", mode: 0o600 });
+    log.on("error", () => undefined);
+    for (const stream of [process.stdout, process.stderr]) {
+      const original = stream.write.bind(stream) as (
+        chunk: string | Uint8Array,
+        encoding?: unknown,
+        callback?: unknown,
+      ) => boolean;
+      stream.write = ((
+        chunk: string | Uint8Array,
+        encoding?: BufferEncoding | ((error?: Error | null) => void),
+        callback?: (error?: Error | null) => void,
+      ): boolean => {
+        try {
+          log.write(chunk);
+        } catch {
+          // The console remains the source of truth.
+        }
+        if (typeof encoding === "function") return original(chunk, undefined, encoding);
+        return original(chunk, encoding, callback);
+      }) as typeof stream.write;
+    }
+  } catch {
+    // A log that cannot be opened must not stop the server.
+  }
+}
+
 const PAGE_ROUTE = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
 const FIGURE_ROUTE = /^\/api\/figure\/([^/]+)$/;
+/** S-170 — `/note edit` and `/note delete` change the day's file. */
+const NOTE_MUTATION = /^\/note[ \t]+(?:edit|delete)(?:[ \t]|$)/;
+
+/**
+ * S-143 — KaTeX is a web-only dependency. The browser never reaches a CDN: the
+ * server exports the package's `dist` folder under this prefix, after the same
+ * session-token and Host checks as every other route. Only the asset kinds a
+ * font-aware stylesheet needs are served.
+ */
+const KATEX_PREFIX = "/vendor/katex/";
+const KATEX_DIST = fileURLToPath(new URL("../node_modules/katex/dist/", import.meta.url));
+const KATEX_TYPES: Readonly<Record<string, string>> = {
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".ttf": "font/ttf",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+/**
+ * S-191 — the approved design's fonts are self-hosted, so the stylesheet and the
+ * font files need the same treatment as KaTeX: a font request is a subresource
+ * and never carries the page token, so the stylesheet is served with `?t=` on
+ * every `url()` and the files are read only from `web/public/fonts/`.
+ */
+const FONTS_STYLESHEET = "/fonts.css";
+const FONTS_PREFIX = "/fonts/";
+const FONT_TYPES: Readonly<Record<string, string>> = {
+  ".woff2": "font/woff2",
+};
 
 /**
  * S-116 — the route table the UAT audit enumerates.
@@ -125,6 +377,9 @@ export interface WebRoute {
 export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/events", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/widget", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/commands", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/ui-pending", access: "read", closure: "none" },
+  { method: "POST", pattern: "/api/ui-response", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/scan", access: "read", closure: "none" },
   { method: "POST", pattern: "/api/scan", access: "pi", closure: "none" },
   { method: "GET", pattern: "/api/source/:sourceId/page/:page.png", access: "read", closure: "gated" },
@@ -136,7 +391,11 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/config/features", access: "config", closure: "none" },
   { method: "POST", pattern: "/api/input", access: "pi", closure: "none" },
+  { method: "POST", pattern: "/api/abort", access: "pi", closure: "none" },
+  { method: "POST", pattern: "/api/concurso/edital", access: "pi", closure: "none" },
+  { method: "GET", pattern: "/api/notebook/export", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/exam.current", access: "read", closure: "view" },
+  { method: "GET", pattern: "/api/view/study.current", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.perfis", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.bancos", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/provas.banco", access: "read", closure: "view" },
@@ -145,6 +404,12 @@ export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/view/provas.desempenho", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/map", access: "read", closure: "view" },
   { method: "GET", pattern: "/api/view/:area", access: "read", closure: "view" },
+  // S-143: the canonical asset of the KaTeX prefix route (see `KATEX_PREFIX`);
+  // the handler serves the whole `dist` tree, fonts included.
+  { method: "GET", pattern: "/vendor/katex/katex.min.css", access: "read", closure: "none" },
+  // S-191: the font stylesheet is rewritten per request so its `url()`s carry
+  // the token; the font files themselves are covered by the static fallback.
+  { method: "GET", pattern: "/fonts.css", access: "read", closure: "none" },
   { method: "GET", pattern: "/*", access: "read", closure: "none" },
 ];
 
@@ -251,21 +516,88 @@ function writeSse(res: ServerResponse, event: string, payload: unknown): void {
   res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readJsonBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new Error("request body is too large");
+    if (size > limitBytes) throw new Error("request body is too large");
     chunks.push(buffer);
   }
   const text = Buffer.concat(chunks).toString("utf8");
   return JSON.parse(text);
 }
 
+/**
+ * S-193 — Windows resets a socket when the server answers while the client is
+ * still sending the body, so a 405/403/401 becomes a network error instead of
+ * the refusal. Every early reply discards whatever body is left first.
+ *
+ * The drain is capped at `limitBytes`: a normal client gets to finish, but a
+ * caller refused for a missing token cannot upload without bound. Returns true
+ * when the cap was hit, so the caller destroys the request after replying.
+ */
+async function drainRequestBody(req: IncomingMessage, limitBytes = MAX_BODY_BYTES): Promise<boolean> {
+  if (req.destroyed || req.readableEnded) return false;
+  let size = 0;
+  try {
+    for await (const chunk of req) {
+      // The refusal below never reads the body; this only lets the client finish.
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+      size += buffer.length;
+      if (size > limitBytes) return true;
+    }
+  } catch {
+    // A client that aborted mid-body already stopped; the answer still ends.
+  }
+  return false;
+}
+
+/** S-193 — the reply goes first, then an over-limit request is cut. */
+function cutAfterReply(req: IncomingMessage, res: ServerResponse): void {
+  if (res.writableFinished) req.destroy();
+  else res.once("finish", () => req.destroy());
+}
+
+/** S-193 — a refusal that arrives before any handler reads the request body. */
+async function refuse(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): Promise<void> {
+  const cut = await drainRequestBody(req);
+  sendJson(res, status, body);
+  if (cut) cutAfterReply(req, res);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * S-180 — the three response shapes Pi documents. Anything else is refused
+ * before the bridge sees it; `cancelled` wins when more than one field is sent.
+ */
+function uiResponsePayload(body: Record<string, unknown>): UiResponsePayload | null {
+  if (body["cancelled"] === true) return { cancelled: true };
+  if (typeof body["confirmed"] === "boolean") return { confirmed: body["confirmed"] };
+  if (typeof body["value"] === "string") return { value: body["value"] };
+  return null;
+}
+
+/**
+ * S-170 — the Caderno payload carries the stable id so the page can send
+ * `/note edit <id>` or `/note delete <id>` through `/api/input`. The view shape
+ * (S-150) is unchanged: the ids are merged here, in the same order `readNotes`
+ * produced the notes the view already lists.
+ */
+function attachNoteIds(view: unknown, notesDir: string, options: { query?: string; targetId?: string }): void {
+  if (!isRecord(view) || !Array.isArray(view["notes"])) return;
+  const stored = readNotes(notesDir, {
+    ...(options.query === undefined ? {} : { query: options.query }),
+    ...(options.targetId === undefined ? {} : { targetId: options.targetId }),
+    limit: view["notes"].length,
+  });
+  view["notes"].forEach((note, index) => {
+    if (isRecord(note)) note["id"] = stored[index]?.id ?? null;
+  });
 }
 
 /** Reads a JSON file that may legitimately be missing; malformed counts as missing. */
@@ -310,6 +642,142 @@ async function serveStatic(res: ServerResponse, publicDir: string, pathname: str
     "Cache-Control": "no-store",
     "Content-Length": content.length,
     "Content-Type": file.contentType,
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(content);
+}
+
+/**
+ * S-143 — one asset of the vendored KaTeX `dist`, read-only. The path is
+ * resolved under the package folder and the extension is on the whitelist, so
+ * the route can serve the stylesheet's fonts without becoming a file browser.
+ *
+ * The stylesheet is the one response this route rewrites: KaTeX points at its
+ * fonts with relative `url(fonts/…)`, and a subresource request does not carry
+ * the page token, so the token is appended here. The file on disk is untouched.
+ */
+async function serveKatex(res: ServerResponse, pathname: string, token: string): Promise<void> {
+  const root = resolve(KATEX_DIST);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.slice(KATEX_PREFIX.length));
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  if (decoded.length === 0 || decoded.includes("\0") || decoded.includes("\\")) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const file = resolve(root, decoded);
+  if (file !== root && !file.startsWith(root + sep)) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const contentType = KATEX_TYPES[extname(file).toLowerCase()];
+  if (contentType === undefined) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+
+  if (contentType.startsWith("text/css")) {
+    let css: string;
+    try {
+      css = await readFile(file, "utf8");
+    } catch {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    const withToken = css.replace(
+      /url\(fonts\/([^)]+)\)/g,
+      (_match: string, font: string) => `url(fonts/${font}?t=${encodeURIComponent(token)})`,
+    );
+    sendContent(res, withToken, contentType);
+    return;
+  }
+
+  // S-170 — `contrib/mhchem.mjs` imports `../katex.mjs` relatively. A module
+  // subresource carries no page token, so append it to every relative script
+  // import here, exactly as the stylesheet's font URLs are rewritten above.
+  if (contentType.startsWith("text/javascript")) {
+    let script: string;
+    try {
+      script = await readFile(file, "utf8");
+    } catch {
+      sendJson(res, 404, { error: "not found" });
+      return;
+    }
+    const encoded = encodeURIComponent(token);
+    const withToken = script.replace(
+      /((?:from|import)\s*\(?\s*["'])(\.{1,2}\/[^"'?]+\.m?js)(["'])/g,
+      (_match: string, before: string, specifier: string, quote: string) =>
+        `${before}${specifier}?t=${encoded}${quote}`,
+    );
+    sendContent(res, withToken, contentType);
+    return;
+  }
+
+  await sendFile(res, file, contentType);
+}
+
+/**
+ * S-191 — the font stylesheet with every relative `url()` carrying the session
+ * token, since the browser fetches the fonts itself and a subresource request
+ * has no token of its own. The file on disk is untouched.
+ */
+async function serveFontsStylesheet(res: ServerResponse, publicDir: string, token: string): Promise<void> {
+  let css: string;
+  try {
+    css = await readFile(join(publicDir, FONTS_STYLESHEET.slice(1)), "utf8");
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const encoded = encodeURIComponent(token);
+  const withToken = css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (whole: string, quote: string, url: string) => {
+    if (/^(?:data:|https?:|\/\/)/i.test(url)) return whole;
+    const separator = url.includes("?") ? "&" : "?";
+    return `url(${quote}${url}${separator}t=${encoded}${quote})`;
+  });
+  sendContent(res, withToken, "text/css; charset=utf-8");
+}
+
+/**
+ * S-191 — only the woff2 files inside `web/public/fonts/`, read-only. The
+ * whitelist and the folder check keep the route from becoming a file browser.
+ */
+async function serveFont(res: ServerResponse, publicDir: string, pathname: string): Promise<void> {
+  const root = resolve(publicDir, "fonts");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.slice(FONTS_PREFIX.length));
+  } catch {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  if (decoded.length === 0 || decoded.includes("\0") || decoded.includes("\\") || decoded.includes("/")) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const file = resolve(root, decoded);
+  if (file !== root && !file.startsWith(root + sep)) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  const contentType = FONT_TYPES[extname(file).toLowerCase()];
+  if (contentType === undefined) {
+    sendJson(res, 404, { error: "not found" });
+    return;
+  }
+  await sendFile(res, file, contentType);
+}
+
+function sendContent(res: ServerResponse, content: string, contentType: string): void {
+  if (res.writableEnded || res.destroyed) return;
+  res.writeHead(200, {
+    "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(content),
+    "Content-Type": contentType,
     "X-Content-Type-Options": "nosniff",
   });
   res.end(content);
@@ -420,6 +888,16 @@ export function awaitingProduction(state: WebState | null, now: number = Date.no
   return true;
 }
 
+/** S-166 — a plain file/draft id from the uploaded edital's name. */
+function editalSlug(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9._-]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "");
+}
+
 /** One URL path segment after decoding; null for anything that could escape a folder. */
 function safeSegment(value: string): string | null {
   let decoded: string;
@@ -435,8 +913,13 @@ function safeSegment(value: string): string | null {
 
 /** One asset row: the file under `figuresDir` and its source (`bank:<id>` for a bank). */
 interface FigureAssetFile {
+  assetId: string;
   file: string;
   sourceId: string | null;
+  /** S-196 — the ADR-009 class; only an original source figure may be a prompt. */
+  figureClass: string | null;
+  /** S-196 — the page the locator names, when it names one. */
+  page: number | null;
 }
 
 /** The file and source of one asset from the profile's evidence database. */
@@ -444,19 +927,117 @@ function figureAsset(evidenceDb: string, figuresDir: string, assetId: string): F
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(evidenceDb, { readOnly: true });
-    const row = db.prepare("SELECT file, source_id FROM assets WHERE asset_id = ?").get(assetId) as
-      | Record<string, unknown>
-      | undefined;
+    const row = db
+      .prepare("SELECT file, source_id, figure_class, locator FROM assets WHERE asset_id = ?")
+      .get(assetId) as Record<string, unknown> | undefined;
     const relative = row?.["file"];
     if (typeof relative !== "string" || relative.length === 0) return null;
     const candidate = resolve(figuresDir, relative);
     if (candidate !== figuresDir && !candidate.startsWith(figuresDir + sep)) return null;
     const sourceId = row?.["source_id"];
-    return { file: candidate, sourceId: typeof sourceId === "string" ? sourceId : null };
+    const figureClass = row?.["figure_class"];
+    const locator = row?.["locator"];
+    return {
+      assetId,
+      file: candidate,
+      sourceId: typeof sourceId === "string" ? sourceId : null,
+      figureClass: typeof figureClass === "string" ? figureClass : null,
+      page: typeof locator === "string" ? figurePage(locator) : null,
+    };
   } catch {
     return null;
   } finally {
     db?.close();
+  }
+}
+
+/** S-196 — the page a figure locator names (`"p. 12, fig. 2"` → 12). */
+function figurePage(locator: string): number | null {
+  const match = /^p\.?\s*(\d+)/iu.exec(locator.trim());
+  return match?.[1] === undefined ? null : Number(match[1]);
+}
+
+/**
+ * S-196 — the figure named by the item in front of the learner, read from the
+ * stores rather than the request. Null unless the active study session's bound
+ * item is an active reading item that names this asset of the same source and
+ * chapter. Every other book figure stays behind the source gate.
+ */
+function readingPromptFigure(
+  learnerDb: string,
+  evidenceDb: string,
+  sessionId: string | null,
+  asset: FigureAssetFile,
+): { promptFigure: PromptFigureVisibility; assetSourceId: string; assetPage: number } | null {
+  if (sessionId === null) return null;
+  if (asset.figureClass !== "original_source_figure") return null;
+  if (asset.sourceId === null || asset.page === null) return null;
+
+  let learner: DatabaseSync | undefined;
+  let evidence: DatabaseSync | undefined;
+  try {
+    learner = new DatabaseSync(learnerDb, { readOnly: true });
+    evidence = new DatabaseSync(evidenceDb, { readOnly: true });
+
+    const row = learner
+      .prepare("SELECT mode, target_json, current_item_json FROM exercises WHERE session_id = ?")
+      .get(sessionId) as Record<string, unknown> | undefined;
+    if (row === undefined) return null;
+    if (String(row["mode"] ?? "study") !== "study") return null;
+
+    const itemId = currentReadingItemId(row);
+    if (itemId === null) return null;
+
+    const item = evidence
+      .prepare("SELECT source_id, chapter_ord, origin FROM reading_items WHERE item_id = ? AND status = 'active'")
+      .get(itemId) as Record<string, unknown> | undefined;
+    if (item === undefined) return null;
+    const promptFigure = decodeReadingOrigin(String(item["origin"])).promptFigure;
+    const sourceId = item["source_id"];
+    if (promptFigure === undefined || promptFigure !== asset.assetId) return null;
+    if (typeof sourceId !== "string" || sourceId !== asset.sourceId) return null;
+
+    const chapter = evidence
+      .prepare("SELECT start_page, end_page FROM source_chapters WHERE source_id = ? AND ord = ?")
+      .get(sourceId, Number(item["chapter_ord"])) as Record<string, unknown> | undefined;
+    if (chapter === undefined) return null;
+
+    return {
+      promptFigure: {
+        assetId: asset.assetId,
+        sourceId,
+        startPage: Number(chapter["start_page"]),
+        endPage: Number(chapter["end_page"]),
+      },
+      assetSourceId: asset.sourceId,
+      assetPage: asset.page,
+    };
+  } catch {
+    return null;
+  } finally {
+    learner?.close();
+    evidence?.close();
+  }
+}
+
+/** The bound item id, exactly as `study.current` resolves it. */
+function currentReadingItemId(row: Record<string, unknown>): string | null {
+  const current = row["current_item_json"];
+  if (current !== null && current !== undefined) {
+    try {
+      const item = JSON.parse(String(current)) as { publicParameters?: Record<string, unknown> };
+      const itemId = item.publicParameters?.["itemId"];
+      if (typeof itemId === "string" && itemId.length > 0) return itemId;
+    } catch {
+      // A malformed item falls through to the target's original id.
+    }
+  }
+  try {
+    const target = JSON.parse(String(row["target_json"])) as { publicParameters?: Record<string, unknown> };
+    const itemId = target.publicParameters?.["itemId"];
+    return typeof itemId === "string" && itemId.length > 0 ? itemId : null;
+  } catch {
+    return null;
   }
 }
 
@@ -477,6 +1058,93 @@ async function sendFile(res: ServerResponse, path: string, contentType: string):
   res.end(content);
 }
 
+/** S-150 — the export is a zip of the daily Markdown files, written by hand. */
+interface ZipEntry {
+  name: string;
+  data: Buffer;
+  mtime: Date;
+}
+
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) === 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/** The MS-DOS date/time pair a zip local header stores. */
+function dosTimestamp(at: Date): { time: number; date: number } {
+  const year = Math.max(1980, at.getFullYear());
+  return {
+    time: (at.getHours() << 11) | (at.getMinutes() << 5) | Math.floor(at.getSeconds() / 2),
+    date: ((year - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate(),
+  };
+}
+
+/** A stored (uncompressed) zip; the notes are already small Markdown files. */
+function zipStore(entries: readonly ZipEntry[]): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, "utf8");
+    const checksum = crc32(entry.data);
+    const stamp = dosTimestamp(entry.mtime);
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // UTF-8 file names
+    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt16LE(stamp.time, 10);
+    local.writeUInt16LE(stamp.date, 12);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(entry.data.length, 18);
+    local.writeUInt32LE(entry.data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, name, entry.data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(stamp.time, 12);
+    central.writeUInt16LE(stamp.date, 14);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(entry.data.length, 20);
+    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, name);
+
+    offset += local.length + name.length + entry.data.length;
+  }
+
+  const central = Buffer.concat(centralParts);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(0, 4);
+  end.writeUInt16LE(0, 6);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  end.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, central, end]);
+}
+
 export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
   const workspace = resolve(options.workspace ?? DEFAULT_WORKSPACE);
   const publicDir = resolve(options.publicDir ?? defaultPublicDir());
@@ -495,11 +1163,14 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const pi = new PiRpc({
     workspace,
     bin: options.piBin,
-    env,
+    // S-181 — the helper wrapper consumes the cancel flag from the same data
+    // directory the server writes it to, even when the caller passed one.
+    env: { ...env, LEARNING_OS_DATA_DIR: dataDir },
   });
 
   let boundPort = requestedPort;
   let closing = false;
+  let closePromise: Promise<void> | null = null;
   let lastVisibility: SourceVisibility = "hidden";
 
   const readState = async (): Promise<WebState | null> => {
@@ -535,6 +1206,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   // reconnects, so it does not have to replay the event stream.
   let widgetLines: string[] = [];
   let statusText: string | null = null;
+  // S-175 — the palette is display-only and changes nothing; the list is asked
+  // from Pi once and kept until that child restarts.
+  let commandsCache: unknown[] | null = null;
 
   const trackExtensionUi = (record: PiRecord): void => {
     if (record["type"] !== "extension_ui_request") return;
@@ -555,6 +1229,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     for (const client of sseClients) writeSse(client, "pi", record);
   });
   const removeExit = pi.onExit(() => {
+    commandsCache = null;
     for (const client of sseClients) {
       writeSse(client, "pi_exit", {});
       client.end();
@@ -586,9 +1261,112 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     res.on("close", remove);
   };
 
-  const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  /**
+   * S-175 — the browser asks for the palette list. The payload is exactly the
+   * `commands` array from Pi's `get_commands` (extension commands, prompt
+   * templates and skills), cached until the child restarts.
+   */
+  const handleCommands = async (res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      commandsCache = null;
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    try {
+      commandsCache = commandsCache ?? (await pi.getCommands());
+      sendJson(res, 200, { commands: commandsCache });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        commandsCache = null;
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "get_commands failed";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
+  /**
+   * S-180 — a page answers one dialog. The bridge accepts only an id Pi is
+   * still blocked on; the server never invents an answer of its own.
+   */
+  const handleUiResponse = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      await refuse(req, res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = await readJsonBody(req);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "invalid JSON body";
+      sendJson(res, 400, { error: message });
+      return;
+    }
+    if (!isRecord(body) || typeof body["id"] !== "string") {
+      sendJson(res, 400, { error: "expected a JSON object with an id" });
+      return;
+    }
+    const payload = uiResponsePayload(body);
+    if (payload === null) {
+      sendJson(res, 400, { error: "expected confirmed, value or cancelled" });
+      return;
+    }
+    const id = body["id"];
+    try {
+      pi.respondUi(id, payload);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown dialog";
+      sendJson(res, 404, { error: message });
+      return;
+    }
+    sendJson(res, 200, { ok: true, id });
+  };
+
+  /**
+   * S-181 — cancels the running command through Pi's RPC `abort`. The browser
+   * asks only while a command runs; Pi decides whether the extension command
+   * observes the abort (the wrapper also checks its own cancel flag).
+   */
+  const handleAbort = async (res: ServerResponse): Promise<void> => {
     if (pi.exited) {
       sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    // The RPC abort does not always reach an extension command that is between
+    // two helper calls, so the button also leaves a short-lived flag the
+    // wrapper consumes before its next call.
+    try {
+      const flag = join(dataDir, HELPER_CANCEL_FILE);
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(flag, new Date().toISOString(), "utf8");
+      const timer = setTimeout(() => {
+        try {
+          rmSync(flag, { force: true });
+        } catch {
+          // A best-effort cleanup; the wrapper also consumes it once.
+        }
+      }, HELPER_CANCEL_TTL_MS);
+      timer.unref();
+    } catch {
+      // The RPC abort below is still the primary path.
+    }
+    try {
+      await pi.abort();
+      sendJson(res, 202, { ok: true });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the abort";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
+  const handleInput = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      await refuse(req, res, 503, { error: "pi process has exited" });
       return;
     }
     let body: unknown;
@@ -606,6 +1384,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     const text = (body as Record<string, unknown>)["text"];
     if (typeof text !== "string" || text.trim().length === 0) {
       sendJson(res, 400, { error: "text must be a non-empty string" });
+      return;
+    }
+    // S-170 — changing a note obeys the same closure as the Caderno view; a
+    // new `/note <texto>` keeps working in every phase (S-58).
+    if (NOTE_MUTATION.test(text.trim()) && (await notebookClosed())) {
+      sendJson(res, 423, { error: "o caderno fecha junto com a fonte" });
       return;
     }
     try {
@@ -667,10 +1451,123 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     }
   };
 
+  /**
+   * S-166 — the browser uploads an edital as base64; the server writes it under
+   * `<dataDir>/editais/` and sends `/concurso from-edital <file> --id <slug>` to
+   * Pi. The route is `access: "pi"`: it changes nothing itself, the harness
+   * reads the PDF and leaves only a draft for review.
+   */
+  const handleEditalUpload = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (pi.exited) {
+      await refuse(req, res, 503, { error: "pi process has exited" });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = await readJsonBody(req, MAX_EDITAL_BYTES);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "invalid JSON body";
+      sendJson(res, 400, { error: message });
+      return;
+    }
+    if (!isRecord(body)) {
+      sendJson(res, 400, { error: "expected a JSON object with filename and data" });
+      return;
+    }
+    const filename = typeof body["filename"] === "string" ? body["filename"].trim() : "";
+    const data = typeof body["data"] === "string" ? body["data"] : "";
+    const extension = extname(filename).toLowerCase();
+    if (filename.length === 0 || (extension !== ".pdf" && extension !== ".txt")) {
+      sendJson(res, 400, { error: "filename must end in .pdf or .txt" });
+      return;
+    }
+    if (data.trim().length === 0) {
+      sendJson(res, 400, { error: "data must be a non-empty base64 string" });
+      return;
+    }
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.length === 0) {
+      sendJson(res, 400, { error: "data must be a non-empty base64 string" });
+      return;
+    }
+
+    const base = basename(filename, extname(filename));
+    const draftId = editalSlug(base);
+    if (draftId.length === 0) {
+      sendJson(res, 400, { error: "filename must name a concurso" });
+      return;
+    }
+    const folder = join(dataDir, "editais");
+    const file = join(folder, `${draftId}${extension}`);
+    try {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(file, bytes);
+      const result = await pi.prompt(`/concurso from-edital "${file}" --id ${draftId}`);
+      sendJson(res, 202, { ok: true, file, draftId, disposition: result.disposition ?? null });
+    } catch (error) {
+      if (error instanceof PiProcessExitedError || pi.exited) {
+        sendJson(res, 503, { error: "pi process has exited" });
+        return;
+      }
+      const message = error instanceof Error ? error.message : "pi rejected the prompt";
+      sendJson(res, 502, { error: message });
+    }
+  };
+
   const configAuthPath = authFilePath(env);
   const configSettingsPath = settingsFilePath(env);
   const configModelsPath = modelsFilePath(env);
   const learnerDbPath = join(profileDir, "learner.sqlite");
+  /** S-174 — a default model that could not be applied until the key restart. */
+  let pendingModel: ModelRef | null = null;
+
+  /**
+   * S-150 — the notebook counts as a source (ADR-017 §7). The export applies
+   * the same closure as the source view: a fresh visible state with a session,
+   * and no active simulation. It answers 423, never a partial file list.
+   */
+  const notebookClosed = async (): Promise<boolean> => {
+    const state = await readState();
+    const simulation = readSimulation(
+      { learnerDb: learnerDbPath, evidenceDb },
+      { sessionId: state?.sessionId ?? null },
+    );
+    return visibilityOf(state) !== "visible" || simulation.active;
+  };
+
+  const handleNotebookExport = async (res: ServerResponse): Promise<void> => {
+    if (await notebookClosed()) {
+      sendJson(res, 423, { error: "o caderno fecha junto com a fonte" });
+      return;
+    }
+
+    const notesDir = join(profileDir, "notes");
+    const entries: ZipEntry[] = [];
+    try {
+      for (const name of readdirSync(notesDir).sort()) {
+        if (!name.endsWith(".md")) continue;
+        const file = join(notesDir, name);
+        const stat = statSync(file);
+        if (!stat.isFile()) continue;
+        entries.push({ name, data: readFileSync(file), mtime: stat.mtime });
+      }
+    } catch {
+      // No notes folder yet: the export is an empty zip, not an error.
+    }
+
+    const zip = zipStore(entries);
+    res.writeHead(200, {
+      "Cache-Control": "no-store",
+      "Content-Disposition": 'attachment; filename="caderno.zip"',
+      "Content-Length": zip.length,
+      "Content-Type": "application/zip",
+      "X-Content-Type-Options": "nosniff",
+      // The page shows the folder path as text; encode it so a Unicode path is
+      // never an invalid header.
+      "X-Notebook-Folder": encodeURIComponent(notesDir),
+    });
+    res.end(zip);
+  };
 
   /**
    * S-131: the catalog is the authenticated RPC list plus every provider and
@@ -735,6 +1632,31 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     return view;
   };
 
+  /**
+   * S-174 — a saved or removed key changes what Pi can authenticate, and Pi
+   * reads auth.json only at startup. Restart the child with the same arguments,
+   * apply a model that was waiting for that credential, then publish the new
+   * catalog over SSE so the open page refreshes without a reload.
+   */
+  const restartPi = async (): Promise<void> => {
+    await pi.restart();
+    // S-175 — a restarted child may load different extensions, prompts or skills.
+    commandsCache = null;
+    const pending = pendingModel;
+    if (pending !== null) {
+      try {
+        await pi.setModel(pending.provider, pending.id);
+        const settings = await readOptionalJson(configSettingsPath);
+        writeJsonAtomic(configSettingsPath, mergeDefaultModel(settings, pending.provider, pending.id));
+        pendingModel = null;
+      } catch {
+        // Still unavailable: keep it pending for the next restart.
+      }
+    }
+    const catalog = await loadCatalogView();
+    for (const client of sseClients) writeSse(client, "models_changed", catalog);
+  };
+
   const readConfigBody = async (req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | null> => {
     let body: unknown;
     try {
@@ -755,7 +1677,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
     if (pathname === "/api/config/models") {
       if (req.method !== "GET") {
-        sendJson(res, 405, { error: "method not allowed" });
+        await refuse(req, res, 405, { error: "method not allowed" });
         return;
       }
       try {
@@ -769,7 +1691,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
     if (pathname === "/api/config/model") {
       if (req.method !== "POST") {
-        sendJson(res, 405, { error: "method not allowed" });
+        await refuse(req, res, 405, { error: "method not allowed" });
         return;
       }
       const body = await readConfigBody(req, res);
@@ -797,6 +1719,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           sendJson(res, 503, { error: "pi process has exited" });
           return;
         }
+        if (makeDefault === true) pendingModel = { provider, id: modelId };
         const message = error instanceof Error ? error.message : "pi rejected the model";
         sendJson(res, 502, { error: message });
       }
@@ -821,10 +1744,17 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         try {
           const existing = await readOptionalJson(configAuthPath);
           writeJsonAtomic(configAuthPath, mergeAuth(existing, provider, provided));
-          sendJson(res, 200, { ok: true, keyHint: keyHint(provided) });
         } catch {
           sendJson(res, 500, { error: "could not write auth.json" });
+          return;
         }
+        try {
+          await restartPi();
+        } catch {
+          sendJson(res, 500, { error: "auth.json was saved but Pi did not restart" });
+          return;
+        }
+        sendJson(res, 200, { ok: true, keyHint: keyHint(provided) });
         return;
       }
       if (req.method === "DELETE") {
@@ -844,13 +1774,20 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         try {
           writeJsonAtomic(configAuthPath, mergeAuth(existing, provider, null));
-          sendJson(res, 200, { ok: true });
         } catch {
           sendJson(res, 500, { error: "could not write auth.json" });
+          return;
         }
+        try {
+          await restartPi();
+        } catch {
+          sendJson(res, 500, { error: "auth.json was saved but Pi did not restart" });
+          return;
+        }
+        sendJson(res, 200, { ok: true });
         return;
       }
-      sendJson(res, 405, { error: "method not allowed" });
+      await refuse(req, res, 405, { error: "method not allowed" });
       return;
     }
 
@@ -885,11 +1822,11 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         return;
       }
-      sendJson(res, 405, { error: "method not allowed" });
+      await refuse(req, res, 405, { error: "method not allowed" });
       return;
     }
 
-    sendJson(res, 404, { error: "not found" });
+    await refuse(req, res, 404, { error: "not found" });
   };
 
   /**
@@ -958,7 +1895,23 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         return;
       }
     } else if (asset.sourceId === null || !asset.sourceId.startsWith("bank:")) {
-      if (!(await requireVisible(res))) return;
+      // S-196: while the source is closed, the figure the current reading item's
+      // own prompt names is part of the question. Nothing else of the book is.
+      const reading = readingPromptFigure(learnerDbPath, evidenceDb, state?.sessionId ?? null, asset);
+      const promptVisible =
+        reading !== null &&
+        figureVisible({
+          phase: "ClosedAttempt",
+          mode: "study",
+          assetId,
+          currentQuestionId: null,
+          questionFigureIds: [],
+          approvedStimulus: false,
+          promptFigure: reading.promptFigure,
+          assetSourceId: reading.assetSourceId,
+          assetPage: reading.assetPage,
+        });
+      if (!promptVisible && !(await requireVisible(res))) return;
     }
 
     const contentType = FIGURE_TYPES[extname(asset.file).toLowerCase()];
@@ -972,15 +1925,67 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   // Seed the SSE side with the state at startup; requests still re-read it.
   lastVisibility = visibilityOf(await readState());
 
+  /**
+   * S-202 — "Exportar ao sair" (S-165) before the server goes away. The web
+   * layer may not import `extensions/`, so the same two steps are performed
+   * here through the same store settings row (`sync.folder`,
+   * `sync.autoExport`): read, then export the bundle. A failure never blocks
+   * closing, exactly like the terminal path.
+   */
+  const exportOnExit = (): boolean => {
+    let db: DatabaseSync | undefined;
+    try {
+      if (!existsSync(learnerDbPath)) return false;
+      db = new DatabaseSync(learnerDbPath, { readOnly: true });
+      const settings = readSyncSettings(db);
+      if (settings.folder === "" || !settings.autoExport) return false;
+      const configured = basename(profileDir);
+      const profile = PROFILE_NAME.test(configured) ? configured : activeProfile(dataDir);
+      exportBundle({
+        dataDir,
+        profile,
+        learnerDb: learnerDbPath,
+        evidenceDb,
+        backupsDir: join(profileDir, "backups"),
+        folder: settings.folder,
+      });
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "export failed";
+      process.stderr.write(`Learning_OS: exportação ao sair falhou: ${message}\n`);
+      return false;
+    } finally {
+      db?.close();
+    }
+  };
+
+  /**
+   * S-202 — stops Pi and the server from the page or from the tray. The reply
+   * leaves first: the listener closes only after the socket flushed it.
+   */
+  const handleShutdown = (res: ServerResponse): void => {
+    const exported = exportOnExit();
+    sendJson(res, 200, { ok: true, exported });
+    // Let the reply reach the browser before the listener and its sockets go.
+    const stop = (): void => {
+      setTimeout(() => {
+        void close();
+      }, 50);
+    };
+    if (res.writableFinished) stop();
+    else res.once("finish", stop);
+  };
+
   const server = createServer((req, res) => {
+    res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
     void (async () => {
       const url = new URL(req.url ?? "/", `http://${LOOPBACK}:${boundPort}`);
       if (!hostAllowed(req.headers.host, boundPort)) {
-        sendJson(res, 403, { error: "forbidden host" });
+        await refuse(req, res, 403, { error: "forbidden host" });
         return;
       }
       if (!tokenMatches(token, requestToken(req, url))) {
-        sendJson(res, 401, { error: "missing or invalid token" });
+        await refuse(req, res, 401, { error: "missing or invalid token" });
         return;
       }
 
@@ -992,6 +1997,18 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         sendJson(res, 200, { widget: widgetLines, status: statusText });
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/commands") {
+        await handleCommands(res);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/ui-pending") {
+        sendJson(res, 200, { dialogs: pi.pendingUi() });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/ui-response") {
+        await handleUiResponse(req, res);
+        return;
+      }
       if (url.pathname.startsWith("/api/config/")) {
         await handleConfig(req, res, url);
         return;
@@ -1000,7 +2017,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         // The capability probe lets the page hide the button; the POST below is
         // the only thing that touches the scanner.
         if (naps2Binary(env) === null) {
-          sendJson(res, 404, { error: "not found" });
+          await refuse(req, res, 404, { error: "not found" });
           return;
         }
         if (req.method === "GET") {
@@ -1008,10 +2025,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
           return;
         }
         if (req.method === "POST") {
+          // S-193 — the scan body is never used, so drain it before the reply.
+          const cut = await drainRequestBody(req);
           await handleScan(res);
+          if (cut) cutAfterReply(req, res);
           return;
         }
-        sendJson(res, 405, { error: "method not allowed" });
+        await refuse(req, res, 405, { error: "method not allowed" });
         return;
       }
       const pageMatch = PAGE_ROUTE.exec(url.pathname);
@@ -1035,8 +2055,23 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         await serveFigure(res, assetId);
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/notebook/export") {
+        await handleNotebookExport(res);
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/input") {
         await handleInput(req, res);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/abort") {
+        // S-193 — the abort carries no body; drain one before the 503/202.
+        const cut = await drainRequestBody(req);
+        await handleAbort(res);
+        if (cut) cutAfterReply(req, res);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/concurso/edital") {
+        await handleEditalUpload(req, res);
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/view/map") {
@@ -1073,6 +2108,20 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/view/study.current") {
+        try {
+          const profile = profilePaths(dataDir, activeProfile(dataDir));
+          sendJson(res, 200, loadView(profile, "study.current"));
+        } catch (error) {
+          if (error instanceof StudyNotActiveError) {
+            sendJson(res, error.status, { error: error.message });
+            return;
+          }
+          const message = error instanceof Error ? error.message : "view failed";
+          sendJson(res, 500, { error: message });
+        }
+        return;
+      }
       if (req.method === "GET" && url.pathname.startsWith("/api/view/provas.")) {
         const area = url.pathname.slice("/api/view/".length);
         if (!isProvasView(area)) {
@@ -1097,18 +2146,53 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         }
         try {
           const profile = profilePaths(dataDir, activeProfile(dataDir));
-          sendJson(res, 200, loadView(profile, area));
+          const query = url.searchParams.get("q");
+          const targetId = url.searchParams.get("target");
+          const options = {
+            ...(query === null || query.length === 0 ? {} : { query }),
+            ...(targetId === null || targetId.length === 0 ? {} : { targetId }),
+          };
+          const view = loadView(profile, area, options);
+          if (area === "caderno") attachNoteIds(view, profile.notesDir, options);
+          sendJson(res, 200, view);
         } catch (error) {
+          if (error instanceof CadernoClosedError) {
+            sendJson(res, error.status, { error: error.message });
+            return;
+          }
           const message = error instanceof Error ? error.message : "view failed";
           sendJson(res, 500, { error: message });
         }
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith(KATEX_PREFIX)) {
+        await serveKatex(res, url.pathname, token);
+        return;
+      }
+      // S-191 — the stylesheet is rewritten per request; the files themselves
+      // answer only from `web/public/fonts/`, so a tokenised URL is enough.
+      if (req.method === "GET" && url.pathname === FONTS_STYLESHEET) {
+        await serveFontsStylesheet(res, publicDir, token);
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith(FONTS_PREFIX)) {
+        await serveFont(res, publicDir, url.pathname);
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/api/shutdown") {
+        // S-202 — no body is used, so drain one before the 200 and the close.
+        const cut = await drainRequestBody(req);
+        handleShutdown(res);
+        if (cut) cutAfterReply(req, res);
         return;
       }
       if (req.method === "GET") {
         await serveStatic(res, publicDir, url.pathname);
         return;
       }
-      sendJson(res, 405, { error: "method not allowed" });
+      // S-193 — a method the table does not list is refused only after the body
+      // the client already started sending is gone.
+      await refuse(req, res, 405, { error: "method not allowed" });
     })().catch((error: unknown) => {
       const message = error instanceof Error ? error.message : "internal error";
       if (!res.headersSent) sendJson(res, 500, { error: message });
@@ -1141,7 +2225,17 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
 
   const url = `http://${LOOPBACK}:${boundPort}/?t=${token}`;
 
-  const close = async (): Promise<void> => {
+  /**
+   * S-202 — one close, shared by SIGINT/SIGTERM, `/api/shutdown` and the tests.
+   * A second caller awaits the same promise instead of returning early while
+   * the listener is still shutting down.
+   */
+  const close = (): Promise<void> => {
+    if (closePromise === null) closePromise = doClose();
+    return closePromise;
+  };
+
+  const doClose = async (): Promise<void> => {
     if (closing) return;
     closing = true;
     clearInterval(poll);
@@ -1156,13 +2250,28 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     server.closeAllConnections();
     await closed;
     await pi.dispose();
+    removeWebInstance(dataDir, token);
   };
+
+  try {
+    writeWebInstance(dataDir, {
+      port: boundPort,
+      token,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
 
   return { server, pi, port: boundPort, token, url, close };
 }
 
 export interface CliOptions extends WebServerOptions {
   port: number;
+  /** S-202 — open the default browser at the tokenised URL once listening. */
+  open?: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): CliOptions {
@@ -1170,6 +2279,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === undefined) continue;
+    if (argument === "--open") {
+      options.open = true;
+      continue;
+    }
     if (argument === "--port" || argument.startsWith("--port=")) {
       const value = argument === "--port" ? argv[index + 1] : argument.slice("--port=".length);
       if (argument === "--port") index += 1;
@@ -1198,13 +2311,22 @@ async function main(): Promise<void> {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid arguments";
-    process.stderr.write(`${message}\nusage: npm run web -- [--port <number>] [--workspace <dir>]\n`);
+    process.stderr.write(`${message}\nusage: npm run web -- [--open] [--port <number>] [--workspace <dir>]\n`);
     process.exitCode = 1;
     return;
   }
 
+  // S-202 — launched by the tray, stdout/stderr go to `<data>/logs/web.log`.
+  const logPath = process.env["LEARNING_OS_WEB_LOG"]?.trim();
+  const launchedByTray = logPath !== undefined && logPath.length > 0;
+  if (launchedByTray) mirrorOutputToLog(logPath);
+
   const running = await startWebServer(options);
-  process.stdout.write(`${running.url}\n`);
+  // The URL carries the token. When the tray launched the server, the token
+  // already lives in the instance file and the opened URL; never copy it into
+  // the log as well.
+  if (!launchedByTray) process.stdout.write(`${running.url}\n`);
+  if (options.open === true) openBrowser(running.url);
 
   const shutdown = (): void => {
     void running.close().finally(() => process.exit(0));

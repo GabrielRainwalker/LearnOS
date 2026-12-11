@@ -1,0 +1,1213 @@
+/**
+ * S-142 — the Estudar area: the chat side of the page.
+ *
+ * The pure view-model reducer for Pi records, the minimal markdown renderer and
+ * the message bubbles. Everything here is DOM-free except the render helpers,
+ * which take the document explicitly; `app.js` owns the SSE wiring.
+ */
+
+const MAX_TOASTS = 5;
+
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+
+/**
+ * @typedef {{ message: string, hint: string | null }} ProviderError
+ * @typedef {{ role: string, text: string, streaming: boolean, error: ProviderError | null, source?: boolean }} ViewMessage
+ * @typedef {{ id: number, message: string, type: string }} Toast
+ * @typedef {{ kind: "page", sourceId: string, page: number, src: string }
+ *   | { kind: "figure", assetId: string, src: string }} SourceElement
+ * @typedef {{
+ *   messages: ViewMessage[],
+ *   widget: string[],
+ *   status: string | null,
+ *   toasts: Toast[],
+ *   nextToastId: number,
+ *   piExited: boolean,
+ *   sourceVisibility: "visible" | "hidden",
+ *   sourceElements: SourceElement[],
+ * }} ViewState
+ * @typedef {{ type: "paragraph", text: string }
+ *   | { type: "code", text: string }
+ *   | { type: "list", ordered: boolean, items: string[] }} MarkdownBlock
+ */
+
+/** A fresh, empty view model. Source material starts hidden until the server says otherwise. */
+export function initialState() {
+  return {
+    messages: [],
+    widget: [],
+    status: null,
+    toasts: [],
+    nextToastId: 1,
+    piExited: false,
+    sourceVisibility: "hidden",
+    sourceElements: [],
+  };
+}
+
+/** Maps one Pi record to the next view state. Pure: `state` is never mutated. */
+export function reduce(state, event) {
+  if (event === null || typeof event !== "object") return state;
+  switch (event.type) {
+    case "message_start":
+      return startMessage(state, event.message);
+    case "message_update":
+      return updateMessage(state, event);
+    case "message_end":
+      return endMessage(state, event.message);
+    case "extension_ui_request":
+      return applyExtensionUi(state, event);
+    case "visibility":
+      return applyVisibility(state, event.sourceVisibility);
+    case "source":
+      return addSourceElements(state, event.elements);
+    case "pi_exit":
+      // Pi exiting also revokes what it was showing.
+      return { ...state, piExited: true, sourceVisibility: "hidden", sourceElements: [] };
+    default:
+      return state;
+  }
+}
+
+/** The status line first, then the widget panel lines. */
+export function visibleWidgetLines(state) {
+  if (typeof state.status === "string" && state.status.length > 0) return [state.status, ...state.widget];
+  return state.widget.slice();
+}
+
+/** Removes one toast; the page's close button calls it. */
+export function dismissToast(state, id) {
+  return { ...state, toasts: state.toasts.filter((toast) => toast.id !== id) };
+}
+
+function messageText(message) {
+  if (typeof message === "string") return message;
+  if (message === null || typeof message !== "object") return "";
+  const content = message.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const parts = [];
+  for (const block of content) {
+    if (typeof block === "string") {
+      parts.push(block);
+      continue;
+    }
+    if (block !== null && typeof block === "object" && block.type === "text" && typeof block.text === "string") {
+      parts.push(block.text);
+    }
+  }
+  return parts.join("\n");
+}
+
+function roleOf(message) {
+  const role = message !== null && typeof message === "object" ? message.role : undefined;
+  if (role === "user") return "learner";
+  if (role === "assistant") return "tutor";
+  return typeof role === "string" ? role : "system";
+}
+
+/**
+ * S-184 — a message that carries source text (a `source_read` result or a
+ * context block) must be maskable while the source is hidden. The tool records
+ * the marker in `details`; older readers only have the `[fonte …]` header.
+ */
+function carriesSourceMessage(message) {
+  if (message === null || typeof message !== "object") return false;
+  const details = message.details;
+  if (details !== null && typeof details === "object") {
+    if (details.learningOsSource === true) return true;
+    const hidden = details.learningOsHidden;
+    if (hidden !== null && typeof hidden === "object" && hidden.kind === "source") return true;
+  }
+  const text = messageText(message);
+  return /\[fonte\s/u.test(text) || text.includes("<learning_os_source");
+}
+
+/**
+ * The provider failure carried by an assistant message, if any.
+ *
+ * Pi 1.5.2 `docs/message-types.md`: `AssistantMessage.stopReason` is
+ * `"pending" | "stop" | "length" | "toolUse" | "error" | "aborted" | "deferred"`
+ * and the message may carry `errorMessage?: string`. An error with no text is
+ * still an error: the bubble says so instead of staying empty.
+ */
+export function assistantError(message) {
+  if (message === null || typeof message !== "object" || message.role !== "assistant") return null;
+  const text = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
+  if (message.stopReason !== "error" && text.length === 0) return null;
+  const providerMessage = text.length > 0 ? text : "o provedor retornou um erro sem mensagem.";
+  return { message: providerMessage, hint: errorHint(providerMessage) };
+}
+
+/** The actionable hint for a provider error; only the cases we can name. */
+export function errorHint(text) {
+  const value = typeof text === "string" ? text : "";
+  if (/\b401\b|\bunauthori[sz]ed\b|\binvalid[ _-]?api[ _-]?key\b|\bauthentication\b/i.test(value)) {
+    return "verifique a chave em Configuração";
+  }
+  return null;
+}
+
+function startMessage(state, message) {
+  const role = roleOf(message);
+  const text = messageText(message);
+  const error = assistantError(message);
+  return {
+    ...state,
+    messages: [
+      ...state.messages,
+      { role, text, streaming: role === "tutor" && error === null, error, source: carriesSourceMessage(message) },
+    ],
+  };
+}
+
+function updateMessage(state, event) {
+  const update = event.assistantMessageEvent;
+  if (update === null || typeof update !== "object") return state;
+  if (update.type !== "text_delta" && update.type !== "text_end") return state;
+
+  const messages = [...state.messages];
+  const last = messages[messages.length - 1];
+  const streaming = last !== undefined && last.role === "tutor" && last.streaming;
+  const previous = streaming ? last.text : "";
+  const next =
+    update.type === "text_delta"
+      ? previous + (typeof update.delta === "string" ? update.delta : "")
+      : typeof update.content === "string" && update.content.length > 0
+        ? update.content
+        : previous;
+
+  if (streaming && last !== undefined) {
+    messages[messages.length - 1] = { ...last, text: next };
+  } else {
+    messages.push({ role: "tutor", text: next, streaming: true, error: null });
+  }
+  return { ...state, messages };
+}
+
+function endMessage(state, message) {
+  const role = roleOf(message);
+  const text = messageText(message);
+  const error = assistantError(message);
+  const messages = [...state.messages];
+  const last = messages[messages.length - 1];
+
+  if (last !== undefined && last.role === role) {
+    messages[messages.length - 1] = {
+      ...last,
+      text: text.length > 0 ? text : last.text,
+      streaming: false,
+      error,
+      source: last.source === true || carriesSourceMessage(message),
+    };
+    return { ...state, messages };
+  }
+  if (text.length === 0 && error === null) return state;
+  messages.push({ role, text, streaming: false, error, source: carriesSourceMessage(message) });
+  return { ...state, messages };
+}
+
+function applyExtensionUi(state, event) {
+  if (event.method === "setWidget") {
+    const lines = Array.isArray(event.widgetLines) ? event.widgetLines.filter((line) => typeof line === "string") : [];
+    return { ...state, widget: lines };
+  }
+  if (event.method === "setStatus") {
+    const text = typeof event.statusText === "string" && event.statusText.length > 0 ? event.statusText : null;
+    return { ...state, status: text };
+  }
+  if (event.method === "notify") {
+    if (typeof event.message !== "string" || event.message.length === 0) return state;
+    const type = event.notifyType === "error" || event.notifyType === "warning" ? event.notifyType : "info";
+    // S-187 — the timestamp lets the page close the toast after eight seconds.
+    const toast = { id: state.nextToastId, message: event.message, type, createdAt: Date.now() };
+    return {
+      ...state,
+      toasts: [...state.toasts, toast].slice(-MAX_TOASTS),
+      nextToastId: state.nextToastId + 1,
+    };
+  }
+  return state;
+}
+
+/**
+ * S-113: the server is the only authority on visibility. A hidden event clears
+ * every source element in the same reduction, so no image or page survives in
+ * the view model (and therefore none survives in the DOM).
+ */
+function applyVisibility(state, visibility) {
+  if (visibility !== "visible") {
+    return { ...state, sourceVisibility: "hidden", sourceElements: [] };
+  }
+  return { ...state, sourceVisibility: "visible" };
+}
+
+function isSourceElement(element) {
+  return (
+    element !== null &&
+    typeof element === "object" &&
+    typeof element.src === "string" &&
+    (element.kind === "page" || element.kind === "figure")
+  );
+}
+
+function addSourceElements(state, elements) {
+  if (!Array.isArray(elements)) return state;
+  const accepted = elements.filter(isSourceElement);
+  return accepted.length === 0 ? state : { ...state, sourceElements: [...state.sourceElements, ...accepted] };
+}
+
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
+const ORDERED_ITEM = /^\s*\d+[.)]\s+/;
+
+/**
+ * Minimal markdown: paragraphs, fenced code and lists. The result is plain
+ * data; inline markup and raw HTML stay ordinary characters.
+ *
+ * @returns {MarkdownBlock[]}
+ */
+export function markdownBlocks(text) {
+  const source = typeof text === "string" ? text : "";
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const blocks = [];
+  let paragraph = [];
+  let index = 0;
+
+  const flushParagraph = () => {
+    if (paragraph.length === 0) return;
+    blocks.push({ type: "paragraph", text: paragraph.join("\n") });
+    paragraph = [];
+  };
+
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+
+    if (line.startsWith("```")) {
+      flushParagraph();
+      const code = [];
+      index += 1;
+      while (index < lines.length && !(lines[index] ?? "").startsWith("```")) {
+        code.push(lines[index] ?? "");
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      blocks.push({ type: "code", text: code.join("\n") });
+      continue;
+    }
+
+    const item = LIST_ITEM.exec(line);
+    if (item !== null) {
+      flushParagraph();
+      const ordered = ORDERED_ITEM.test(line);
+      const items = [];
+      while (index < lines.length) {
+        const candidate = lines[index] ?? "";
+        const match = LIST_ITEM.exec(candidate);
+        if (match === null || ORDERED_ITEM.test(candidate) !== ordered) break;
+        items.push(match[1] ?? "");
+        index += 1;
+      }
+      blocks.push({ type: "list", ordered, items });
+      continue;
+    }
+
+    if (line.trim().length === 0) {
+      flushParagraph();
+      index += 1;
+      continue;
+    }
+
+    paragraph.push(line);
+    index += 1;
+  }
+
+  flushParagraph();
+  return blocks;
+}
+
+/**
+ * Appends the blocks to `container`, creating elements and assigning
+ * `textContent`. There is deliberately no HTML string anywhere in this path.
+ */
+export function renderMarkdown(container, text, document) {
+  const documentRef = document ?? container.ownerDocument ?? globalThis.document;
+
+  for (const block of markdownBlocks(text)) {
+    if (block.type === "code") {
+      const pre = documentRef.createElement("pre");
+      const code = documentRef.createElement("code");
+      code.textContent = block.text;
+      pre.appendChild(code);
+      container.appendChild(pre);
+      continue;
+    }
+    if (block.type === "list") {
+      const list = documentRef.createElement(block.ordered ? "ol" : "ul");
+      for (const item of block.items) {
+        const entry = documentRef.createElement("li");
+        entry.textContent = item;
+        list.appendChild(entry);
+      }
+      container.appendChild(list);
+      continue;
+    }
+    const paragraph = documentRef.createElement("p");
+    paragraph.textContent = block.text;
+    container.appendChild(paragraph);
+  }
+}
+
+/** The same, against an injected document, so the DOM-level tests need no browser. */
+function domElement(documentRef, tag, className, text) {
+  const node = documentRef.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** Fills a message body: markdown for prose, a red block for a provider error. */
+export function renderMessageBody(body, message, documentRef) {
+  body.replaceChildren();
+  if (message !== null && typeof message === "object" && message.error !== null && message.error !== undefined) {
+    const box = domElement(documentRef, "div", "message-error");
+    box.append(domElement(documentRef, "p", "error-text", message.error.message));
+    if (typeof message.error.hint === "string" && message.error.hint.length > 0) {
+      box.append(domElement(documentRef, "p", "error-hint", message.error.hint));
+    }
+    body.append(box);
+    return;
+  }
+  renderMarkdown(body, message !== null && typeof message === "object" ? message.text : "", documentRef);
+}
+
+/** One view message as an article; the error variant carries the red bubble. */
+export function renderMessage(message, documentRef) {
+  const role = message !== null && typeof message === "object" ? message.role : "system";
+  const error = message !== null && typeof message === "object" ? message.error : null;
+  const article = domElement(documentRef, "article", `message ${role}${error ? " error" : ""}`);
+  const who = domElement(documentRef, "div", "who", roleLabel(role));
+  const body = domElement(documentRef, "div", "body");
+  article.append(who, body);
+  renderMessageBody(body, message, documentRef);
+  return { element: article, body };
+}
+
+function roleLabel(role) {
+  if (role === "learner") return "você";
+
+  if (role === "tutor") return "tutor";
+
+  return role;
+}
+
+/* — S-144: the Estudar screen — */
+
+/** The three sub-tabs, in the canvas order; Investigar is conditional. */
+export const STUDY_TABS = [
+  { id: "capitulos", label: "Capítulos" },
+  { id: "revisar", label: "Revisar" },
+  { id: "investigar", label: "Investigar" },
+];
+
+export const INVESTIGATION_STAGE_LABELS = {
+  formulate: "formular a pergunta",
+  first_solution: "primeira solução",
+  critique: "crítica",
+  revision: "revisão",
+  evaluation: "avaliação",
+  closed: "encerrada",
+};
+
+export const INVESTIGATION_OUTCOME_LABELS = {
+  sustentada: "sustentada",
+  promissora: "promissora, mas incompleta",
+  refutada: "refutada por erro demonstrável",
+  inconclusiva: "inconclusiva",
+};
+
+/** The existing source route; app.js adds the session token when it renders. */
+export function sourcePageUrl(sourceId, page) {
+  return `/api/source/${encodeURIComponent(sourceId)}/page/${page}.png`;
+}
+
+/**
+ * The pages the source column may draw: the chapter's range while the harness
+ * says the source is visible, and nothing at all while it is hidden. Pure, so
+ * the screen and the test agree on what "emptied" means.
+ */
+export function sourcePages(view) {
+  if (view === null || typeof view !== "object" || view.sourceVisible !== true) return [];
+  const source = view.source;
+  const chapter = view.chapter;
+  if (source === null || source === undefined || chapter === null || chapter === undefined) return [];
+  const start = Number(chapter.startPage);
+  const end = Number(chapter.endPage);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return [];
+
+  const pages = [];
+  for (let page = start; page <= end; page += 1) pages.push(page);
+  return pages;
+}
+
+/** Paints the Capítulos / Revisar / Investigar bar; Investigar starts hidden. */
+export function renderStudyTabs(container, activeTab, investigarUnlocked, documentRef, onSelect) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  for (const tab of STUDY_TABS) {
+    if (tab.id === "investigar" && investigarUnlocked !== true) continue;
+    const node = ui.button(doc, {
+      label: tab.label,
+      kind: "quiet",
+      className: `tab study-tab${tab.id === activeTab ? " active" : ""}`,
+      onClick: () => {
+        if (typeof onSelect === "function") onSelect(tab.id);
+      },
+    });
+    if (tab.id === activeTab) node.setAttribute("aria-current", "page");
+    container.append(node);
+  }
+}
+
+/** The books in progress and their chapters; one button per chapter. */
+export function renderCapitulos(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const sources = view !== null && typeof view === "object" && Array.isArray(view.sources) ? view.sources : [];
+  if (sources.length === 0) {
+    container.append(domElement(doc, "p", "area-note", "nenhum capítulo cadastrado."));
+    return;
+  }
+
+  for (const source of sources) {
+    const section = domElement(doc, "section", "estudar-book");
+    section.append(domElement(doc, "h3", "estudar-book-title", source.title ?? source.sourceId));
+    const list = domElement(doc, "ul", "estudar-chapters");
+    const chapters = Array.isArray(source.chapters) ? source.chapters : [];
+    for (const chapter of chapters) {
+      const item = domElement(doc, "li", "estudar-chapter");
+      const line = `Capítulo ${chapter.ord} · ${chapter.title} · pp. ${chapter.startPage}–${chapter.endPage} · ${chapter.met}/${chapter.targets} alvos`;
+      item.append(domElement(doc, "span", "estudar-chapter-line", line));
+      const node = ui.button(doc, {
+        label: "Estudar",
+        className: "area-action",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(`/study ${source.sourceId} --chapter ${chapter.ord}`);
+        },
+      });
+      item.append(node);
+      list.append(item);
+    }
+    section.append(list);
+    container.append(section);
+  }
+}
+
+/** The Revisar tab: due retrievals from the reviews payload. */
+export function renderRevisar(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const due = view !== null && typeof view === "object" && Array.isArray(view.due) ? view.due : [];
+  if (due.length === 0) {
+    container.append(domElement(doc, "p", "area-note", "nenhuma recuperação devida."));
+    return;
+  }
+
+  const list = domElement(doc, "ul", "target-list");
+  for (const entry of due) {
+    const item = domElement(doc, "li", "target");
+    item.append(domElement(doc, "span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
+    const actions = Array.isArray(entry.actions) ? [...entry.actions] : [];
+    if (!actions.some((action) => action !== null && typeof action === "object" && action.command === "/retrieve")) {
+      actions.push({ label: "recuperar", command: "/retrieve" });
+    }
+    const buttons = domElement(doc, "span", "target-actions");
+    appendActionButtons(buttons, actions, doc, onCommand);
+    item.append(buttons);
+    list.append(item);
+  }
+  container.append(list);
+}
+
+/**
+ * The Investigar tab. It shows the question, the stage and the four possible
+ * assessment states, marking the active one. It never receives an expected
+ * solution: that note lives in the Pi transcript, not in the learner store.
+ */
+export function renderInvestigar(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const section = domElement(doc, "section", "estudar-investigation");
+
+  if (view === null || typeof view !== "object") {
+    section.append(domElement(doc, "p", "area-note", "investigação indisponível."));
+    container.append(section);
+    return;
+  }
+
+  if (view.unlocked !== true) {
+    section.append(domElement(doc, "p", "area-note", "a investigação abre quando a tentativa em andamento terminar."));
+  }
+
+  const active = view.active ?? null;
+  if (active === null) {
+    section.append(domElement(doc, "p", "area-note", "nenhuma investigação aberta."));
+  } else {
+    section.append(domElement(doc, "h3", "estudar-investigation-question", active.question));
+    const stage = INVESTIGATION_STAGE_LABELS[active.stage] ?? active.stage;
+    section.append(domElement(doc, "p", "estudar-investigation-stage", `fase: ${stage}`));
+    const assessment =
+      typeof active.assessment === "string"
+        ? (INVESTIGATION_OUTCOME_LABELS[active.assessment] ?? active.assessment)
+        : "ainda não avaliada";
+    section.append(domElement(doc, "p", "estudar-investigation-assessment", `avaliação: ${assessment}`));
+  }
+
+  const stages = Array.isArray(view.stages) ? view.stages : [];
+  if (stages.length > 0) {
+    section.append(domElement(doc, "h4", undefined, "Fluxo"));
+    const flow = domElement(doc, "ol", "estudar-investigation-stages");
+    for (const entry of stages) {
+      const label = INVESTIGATION_STAGE_LABELS[entry.phase] ?? entry.phase;
+      const state = entry.current === true ? " · em andamento" : entry.done === true ? " · feita" : "";
+      flow.append(domElement(doc, "li", undefined, `${label}${state}`));
+    }
+    section.append(flow);
+  }
+
+  const outcomes = Array.isArray(view.outcomes) ? view.outcomes : [];
+  if (outcomes.length > 0) {
+    section.append(domElement(doc, "h4", undefined, "Avaliação possível"));
+    const list = domElement(doc, "ul", "estudar-investigation-outcomes");
+    const chosen = active === null ? null : active.assessment;
+    for (const outcome of outcomes) {
+      const label = INVESTIGATION_OUTCOME_LABELS[outcome] ?? outcome;
+      list.append(domElement(doc, "li", outcome === chosen ? "current" : undefined, label));
+    }
+    section.append(list);
+  }
+
+  const actions = domElement(doc, "div", "area-actions");
+  appendActionButtons(actions, Array.isArray(view.actions) ? view.actions : [], doc, onCommand);
+  if (actions.children.length > 0) section.append(actions);
+
+  container.append(section);
+}
+
+/**
+ * The current item pinned above the chat while the attempt is closed. Only the
+ * prompt and the options reach the DOM; a key is never part of this view.
+ *
+ * S-184: the pin exists only in `ClosedAttempt` and `Vary`, and each option is a
+ * button A–E that sends its letter (the pack verifies multiple choice by letter
+ * or text, and the learner answers with one keystroke).
+ */
+export function renderPinnedItem(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const phase = view !== null && typeof view === "object" ? view.phase : null;
+  const item = view !== null && typeof view === "object" ? view.item : null;
+  if ((phase !== "ClosedAttempt" && phase !== "Vary") || item === null || item === undefined) {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  const panel = domElement(doc, "section", "study-pinned");
+  panel.append(domElement(doc, "h3", "study-pinned-title", "Pergunta em aberto"));
+  panel.append(domElement(doc, "p", "study-pinned-prompt", item.prompt));
+
+  const options = Array.isArray(item.options) ? item.options : [];
+  if (options.length > 0) {
+    const list = domElement(doc, "ol", "study-pinned-options");
+    options.forEach((option, index) => {
+      const letter = String.fromCharCode(65 + index);
+      const entry = domElement(doc, "li");
+      const node = ui.button(doc, {
+        label: `${letter}) ${option}`,
+        className: "study-option",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(letter);
+        },
+      });
+      entry.append(node);
+      list.append(entry);
+    });
+    panel.append(list);
+  }
+  container.append(panel);
+}
+
+/* — S-186: the diagnostic training pinned above the chat — */
+
+/** The four diagnoses in the learner's own words (S-186). */
+export const DIAGNOSIS_LABELS = {
+  sem_modelo: "não sabia o conceito",
+  sem_acesso: "não lembrei na hora",
+  sem_execucao: "sabia, errei a execução",
+  sem_selecao: "não reconheci o que a questão pedia",
+};
+
+const DIAGNOSIS_ORDER = ["sem_modelo", "sem_acesso", "sem_execucao", "sem_selecao"];
+
+/**
+ * One button per diagnosis. The proposed one confirms (`/exam confirm`); the
+ * other three contest it with their enum value, while the learner reads only the
+ * plain words.
+ */
+export function diagnosisButtons(proposed) {
+  return DIAGNOSIS_ORDER.map((diagnosis) => ({
+    diagnosis,
+    label: DIAGNOSIS_LABELS[diagnosis],
+    command: diagnosis === proposed ? "/exam confirm" : `/exam contest ${diagnosis}`,
+  }));
+}
+
+/**
+ * S-194 — the learner-facing skill label. The server sends the edital's own
+ * label (S-192); a bare id is only prettified so an underscore never reaches
+ * the screen.
+ */
+export function skillIdLabel(skill, label) {
+  if (typeof label === "string" && label.trim().length > 0) return label.trim();
+  const words = String(skill ?? "")
+    .replaceAll("_", " ")
+    .replaceAll("-", " ")
+    .trim();
+  if (words.length === 0) return "";
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * S-194 — a legacy ENADE question may carry a concrete poem extracted as a run
+ * of single letters. Runs of at least twelve one-letter tokens are display
+ * noise; the marker that names the original page is kept.
+ */
+export function diagnosticStatement(text) {
+  if (typeof text !== "string") return "";
+  const tokens = text.split(/\s+/).filter((token) => token.length > 0);
+  const dropped = new Set();
+  for (let index = 0; index < tokens.length; index++) {
+    if ([...tokens[index]].length !== 1) continue;
+    let end = index;
+    while (end < tokens.length && [...tokens[end]].length === 1) end++;
+    if (end - index >= 12) {
+      for (let position = index; position < end; position++) dropped.add(position);
+    }
+    index = end - 1;
+  }
+  if (dropped.size === 0) return text;
+  return tokens
+    .filter((_, index) => !dropped.has(index))
+    .join(" ")
+    .trim();
+}
+
+/** The page of the legacy extraction marker, or null when there is none. */
+export function diagnosticPage(statement) {
+  const match = /ver prova original,\s*p\.\s*(\d+)/i.exec(typeof statement === "string" ? statement : "");
+  return match === null ? null : Number(match[1]);
+}
+
+/**
+ * The diagnostic training pinned like an S-184 item: the current question and
+ * its options, the four diagnosis buttons, the remediation and the retest. The
+ * view carries no key and no correctness signal, only what `exam.current` says.
+ */
+export function renderDiagnosticPinned(view, container, documentRef, onCommand, handlers = {}) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const mode = view !== null && typeof view === "object" ? view.mode : null;
+  const step = view !== null && typeof view === "object" ? view.step : null;
+  if (mode !== "diagnostic" || step === null || typeof view?.examId !== "string") {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  const panel = domElement(doc, "section", "study-pinned diagnostic-pinned");
+  panel.append(domElement(doc, "h3", "study-pinned-title", "Treino diagnóstico"));
+  const index = Number.isSafeInteger(view.index) ? view.index : 1;
+  const total = Number.isSafeInteger(view.total) ? view.total : index;
+  panel.append(domElement(doc, "p", "study-pinned-progress", `questão ${index}/${total} · sem cronômetro`));
+
+  if (step === "ask" || step === "retest") {
+    const statement = diagnosticStatement(typeof view.statement === "string" ? view.statement.trim() : "");
+    const options = Array.isArray(view.options) ? view.options : [];
+    if (step === "retest" && statement.length === 0) {
+      // S-190 — the bank has no other question of the gap's skill: say so and
+      // offer the way on instead of a card with nothing to do.
+      panel.append(domElement(doc, "p", "diagnostic-step", "Sem outra questão desta habilidade."));
+      panel.append(
+        ui.button(doc, {
+          label: "Próxima questão",
+          kind: "primary",
+          className: "area-action primary diagnostic-next",
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand("/exam next");
+          },
+        }),
+      );
+    } else {
+      if (step === "retest") panel.append(domElement(doc, "p", "diagnostic-step", "Reteste"));
+      // S-196 — a visual question is the crop of its region in the source PDF.
+      // The extracted text stays searchable in a collapsed block; the options
+      // remain ordinary buttons and the answer path does not change.
+      const figureIds = (Array.isArray(view.figureIds) ? view.figureIds : []).filter(
+        (assetId) => typeof assetId === "string" && assetId.length > 0,
+      );
+      const explicitCrops = (Array.isArray(view.cropAssetIds) ? view.cropAssetIds : []).filter(
+        (assetId) => typeof assetId === "string" && assetId.length > 0,
+      );
+      const cropAssetIds =
+        explicitCrops.length > 0 ? explicitCrops : figureIds.filter((assetId) => /-crop\d+$/.test(assetId));
+      const otherFigureIds = figureIds.filter((assetId) => !cropAssetIds.includes(assetId));
+      const visual = cropAssetIds.length > 0 && view.visual !== false;
+      if (visual) {
+        const crops = domElement(doc, "div", "study-pinned-figures study-pinned-crop");
+        for (const assetId of cropAssetIds) {
+          const image = doc.createElement("img");
+          image.className = "study-pinned-crop-image";
+          image.alt = "enunciado da questão";
+          image.src =
+            typeof handlers.figureUrl === "function"
+              ? handlers.figureUrl(assetId)
+              : `/api/figure/${encodeURIComponent(assetId)}`;
+          crops.append(image);
+        }
+        panel.append(crops);
+        const extracted =
+          typeof view.extractedText === "string" && view.extractedText.length > 0 ? view.extractedText : statement;
+        const details = domElement(doc, "details", "study-pinned-extracted");
+        details.append(domElement(doc, "summary", undefined, "texto extraído"));
+        details.append(domElement(doc, "p", undefined, extracted));
+        panel.append(details);
+      } else {
+        panel.append(domElement(doc, "p", "study-pinned-prompt", statement));
+        if (cropAssetIds.length > 0) {
+          // S-196 — the text stays the statement; the crop of the source page is
+          // one click away.
+          const original = domElement(doc, "details", "study-pinned-original");
+          original.append(domElement(doc, "summary", undefined, "ver como na prova"));
+          const crops = domElement(doc, "div", "study-pinned-crop");
+          for (const assetId of cropAssetIds) {
+            const image = doc.createElement("img");
+            image.className = "study-pinned-crop-image";
+            image.alt = "enunciado como na prova";
+            image.src =
+              typeof handlers.figureUrl === "function"
+                ? handlers.figureUrl(assetId)
+                : `/api/figure/${encodeURIComponent(assetId)}`;
+            crops.append(image);
+          }
+          original.append(crops);
+          panel.append(original);
+        }
+        // S-194 — a figure the bank holds is part of the item; without one, the
+        // legacy marker may still name the page of the source PDF.
+        if (otherFigureIds.length > 0) {
+          const figures = domElement(doc, "div", "study-pinned-figures");
+          for (const assetId of otherFigureIds) {
+            if (typeof assetId !== "string" || assetId.length === 0) continue;
+            const image = doc.createElement("img");
+            image.className = "study-pinned-figure";
+            image.alt = "figura da questão";
+            image.src =
+              typeof handlers.figureUrl === "function"
+                ? handlers.figureUrl(assetId)
+                : `/api/figure/${encodeURIComponent(assetId)}`;
+            figures.append(image);
+          }
+          if (figures.children.length > 0) panel.append(figures);
+        } else {
+          // "the bank's source PDF is known": the server names the source, so the
+          // existing page-render route can render the marker's page.
+          const sourceId = typeof view.sourceId === "string" && view.sourceId.length > 0 ? view.sourceId : null;
+          const page =
+            Number.isSafeInteger(view.page) && view.page > 0
+              ? view.page
+              : sourceId === null
+                ? null
+                : diagnosticPage(statement);
+          if (sourceId !== null && page !== null && Number.isSafeInteger(page) && page > 0) {
+            panel.append(
+              ui.button(doc, {
+                label: `ver a página ${page} da prova`,
+                className: "area-action study-pinned-page",
+                onClick: () => {
+                  const url = typeof handlers.pageUrl === "function" ? handlers.pageUrl(sourceId, page) : null;
+                  if (typeof url === "string" && url.length > 0) window.open(url, "_blank", "noopener");
+                },
+              }),
+            );
+          }
+        }
+      }
+      if (options.length > 0) {
+        const list = domElement(doc, "ol", "study-pinned-options");
+        options.forEach((option, position) => {
+          const letter = String.fromCharCode(65 + position);
+          const entry = domElement(doc, "li");
+          entry.append(
+            ui.button(doc, {
+              label: `${letter}) ${option}`,
+              className: "study-option",
+              onClick: () => {
+                if (typeof onCommand === "function") onCommand(letter);
+              },
+            }),
+          );
+          list.append(entry);
+        });
+        panel.append(list);
+      }
+    }
+  } else if (step === "diagnose") {
+    const proposed = typeof view.diagnosis === "string" ? view.diagnosis : "sem_execucao";
+    panel.append(
+      domElement(doc, "p", "diagnostic-proposal", `diagnóstico proposto: ${DIAGNOSIS_LABELS[proposed] ?? proposed}`),
+    );
+    const list = domElement(doc, "div", "diagnosis-choices");
+    for (const choice of diagnosisButtons(proposed)) {
+      list.append(
+        ui.button(doc, {
+          label: choice.label,
+          kind: choice.diagnosis === proposed ? "primary" : "secondary",
+          className: `area-action diagnosis-choice${choice.diagnosis === proposed ? " primary" : ""}`,
+          onClick: () => {
+            if (typeof onCommand === "function") onCommand(choice.command);
+          },
+        }),
+      );
+    }
+    panel.append(list);
+  } else if (step === "remediate") {
+    panel.append(domElement(doc, "p", "diagnostic-step", "Remediação"));
+    const skill = typeof view.skill === "string" && view.skill.length > 0 ? view.skill : null;
+    // S-194 — the skill id becomes the edital's own label, never an engine token.
+    const skillText = skillIdLabel(skill, view.skillLabel);
+    if (skillText.length > 0) {
+      panel.append(domElement(doc, "p", "diagnostic-skill", `habilidade: ${skillText}`));
+    }
+    // S-190 — the remediation and the retest are both on the card, so the step
+    // never dead-ends on a single action.
+    const actions = domElement(doc, "div", "diagnostic-actions");
+    actions.append(
+      ui.button(doc, {
+        label: "Abrir remediação",
+        kind: "primary",
+        className: "area-action primary diagnostic-remediate",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand(skill === null ? "/remediate" : `/remediate ${skill}`);
+        },
+      }),
+    );
+    actions.append(
+      ui.button(doc, {
+        label: "Ir para o reteste",
+        className: "area-action diagnostic-retest",
+        onClick: () => {
+          if (typeof onCommand === "function") onCommand("/exam next");
+        },
+      }),
+    );
+    panel.append(actions);
+  }
+
+  container.append(panel);
+}
+
+/* — S-145: end of activity — */
+
+/** Learner-facing names for the core slot kinds. */
+export const SLOT_LABELS = {
+  closed_production: "produção fechada",
+  new_item_execution: "item novo",
+  later_retrieval: "recuperação",
+};
+
+/**
+ * `qua 02/12, 19:00`, the review line of the design. An invalid ISO date is
+ * shown as it came, because the screen must not invent a date.
+ */
+export function formatReview(iso) {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return iso;
+  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(at).replace(/\.$/u, "");
+  const date = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(at);
+  const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(at);
+  return `${weekday} ${date}, ${time}`;
+}
+
+/** The score in words, with the singular spelled out. */
+export function scoreLine(view) {
+  const correct = Number(view?.correctClosed ?? 0);
+  const total = Number(view?.attemptsClosed ?? 0);
+  const noun = total === 1 ? "certa" : "certas";
+  return `${correct} de ${total} ${noun} com a fonte fechada`;
+}
+
+/**
+ * The end-of-activity screen. It draws only the summary it receives: no item
+ * key, no source text and no invented exercise. The four actions send their
+ * existing commands through `onCommand`; the screen closes the session instead
+ * of offering extra practice.
+ */
+export function renderFim(view, container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  if (view === null || typeof view !== "object" || view.visible !== true) {
+    container.append(domElement(doc, "p", "area-note", "a atividade ainda não terminou."));
+    return;
+  }
+
+  const section = domElement(doc, "section", "estudar-fim");
+  section.setAttribute("aria-label", "Atividade concluída");
+
+  const heading = domElement(doc, "div", "estudar-fim-heading");
+  const chapter = view.chapter ?? null;
+  const where =
+    chapter === null
+      ? ""
+      : `Capítulo ${chapter.ord}${typeof chapter.title === "string" ? ` · ${chapter.title}` : ""} · `;
+  const category = typeof view.category === "string" ? view.category : "concluído";
+  heading.append(domElement(doc, "span", "estudar-fim-chapter", `${where}${category} · concluído`));
+  section.append(heading);
+  section.append(domElement(doc, "h1", "estudar-fim-score", scoreLine(view)));
+
+  const list = domElement(doc, "ul", "estudar-fim-lines");
+  const slots = Array.isArray(view.slotsFilledNow) ? view.slotsFilledNow : [];
+  const gained = slots.length === 0 ? "nenhuma nova" : slots.map((slot) => SLOT_LABELS[slot] ?? slot).join(" · ");
+  list.append(domElement(doc, "li", "estudar-fim-line", `Evidência ganha · ${gained}`));
+  const review = typeof view.nextReview === "string" ? formatReview(view.nextReview) : "não marcada";
+  list.append(domElement(doc, "li", "estudar-fim-line", `Revisão marcada · ${review}`));
+
+  const errors = Array.isArray(view.errors) ? view.errors : [];
+  if (errors.length > 0) {
+    const question = Number.isSafeInteger(view.reviewQuestion) ? view.reviewQuestion : 1;
+    const pages = errors
+      .map((error) => (error !== null && Number.isSafeInteger(error?.page) ? `p. ${error.page}` : "sem página"))
+      .join("; ");
+    const label = errors.length === 1 ? "Erro para rever" : "Erros para rever";
+    list.append(domElement(doc, "li", "estudar-fim-line", `${label} · pergunta ${question} · ${pages}`));
+  }
+  section.append(list);
+
+  const actions = domElement(doc, "div", "estudar-fim-actions");
+  const entries = Array.isArray(view.actions) ? view.actions : [];
+  for (const action of entries) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const primary = typeof action.label === "string" && action.label.startsWith("Próxima");
+    const node = ui.button(doc, {
+      label: action.label,
+      kind: primary ? "primary" : "secondary",
+      className: `area-action${primary ? " primary" : ""}`,
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(action.command);
+      },
+    });
+    actions.append(node);
+  }
+  section.append(actions);
+  section.append(
+    domElement(
+      doc,
+      "p",
+      "estudar-fim-note",
+      "O objetivo da sessão foi cumprido: nada de exercício extra só para encher o tempo.",
+    ),
+  );
+
+  container.append(section);
+}
+
+/* — S-157: optional video card — */
+
+/** `6 min`, `45 s`; an invalid duration renders no duration at all. */
+export function formatVideoDuration(seconds) {
+  const total = Number(seconds);
+  if (!Number.isFinite(total) || total <= 0) return "";
+  if (total < 60) return `${Math.round(total)} s`;
+  return `${Math.round(total / 60)} min`;
+}
+
+/**
+ * The suggestion card drawn in `Main.dc.html`: thumbnail, title, duration,
+ * "Assistir" and "Agora não". It is optional and only drawn when the view says
+ * it is visible. "Assistir" swaps the card for the official embed, already
+ * limited to the segment; "Agora não" empties the card on the spot and asks the
+ * page to record the dismissal. Neither path reaches the network by itself.
+ */
+export function renderVideoCard(view, container, documentRef, handlers) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+
+  const suggestion = view !== null && typeof view === "object" && view.visible === true ? view.suggestion : null;
+  if (suggestion === null || suggestion === undefined || typeof suggestion.embedUrl !== "string") {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  const card = domElement(doc, "aside", "video-card");
+  card.setAttribute("aria-label", "Sugestão de vídeo");
+
+  const thumb = domElement(doc, "div", "video-card-thumb", "▶");
+  thumb.setAttribute("aria-hidden", "true");
+
+  const text = domElement(doc, "div", "video-card-text");
+  text.append(domElement(doc, "strong", "video-card-title", suggestion.title));
+  const duration = formatVideoDuration(suggestion.durationSec);
+  const note = `${duration === "" ? "vídeo" : `vídeo de ${duration}`} · opcional · só aparece depois da tentativa · conta como exposição, não como domínio`;
+  text.append(domElement(doc, "span", "video-card-note", note));
+
+  const watch = ui.button(doc, {
+    label: "Assistir",
+    kind: "primary",
+    className: "area-action primary",
+    onClick: () => {
+      openVideoEmbed(container, suggestion, doc);
+      if (handlers !== null && handlers !== undefined && typeof handlers.onWatch === "function") {
+        handlers.onWatch(suggestion.suggestionId, suggestion.embedUrl);
+      }
+    },
+  });
+
+  const dismiss = ui.button(doc, {
+    label: "Agora não",
+    className: "video-card-dismiss",
+    onClick: () => {
+      container.hidden = true;
+      container.replaceChildren();
+      if (handlers !== null && handlers !== undefined && typeof handlers.onDismiss === "function") {
+        handlers.onDismiss(suggestion.suggestionId);
+      }
+    },
+  });
+
+  card.append(thumb, text, watch, dismiss);
+  container.append(card);
+}
+
+/** The official embed, limited to the segment; no download and no extra request. */
+function openVideoEmbed(container, suggestion, documentRef) {
+  const frame = documentRef.createElement("iframe");
+  frame.className = "video-card-player";
+  frame.src = suggestion.embedUrl;
+  frame.title = suggestion.title;
+  frame.setAttribute("allow", "accelerometer; encrypted-media; picture-in-picture");
+  frame.setAttribute("allowfullscreen", "");
+  frame.setAttribute("loading", "lazy");
+  container.hidden = false;
+  container.replaceChildren(frame);
+}
+
+/**
+ * The source column: the chapter's page images while `study.current` says the
+ * source is visible, "fonte fechada" and no image otherwise. Visibility is
+ * already enforced by the source route; this only honors the view.
+ */
+export function renderSourceColumn(view, container, documentRef, options) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  const pageUrl =
+    options !== null && options !== undefined && typeof options.pageUrl === "function"
+      ? options.pageUrl
+      : sourcePageUrl;
+  container.replaceChildren();
+
+  const host = domElement(doc, "div", "study-source-pages");
+  const pages = sourcePages(view);
+  if (pages.length === 0) {
+    host.hidden = true;
+    container.append(host);
+    container.append(domElement(doc, "p", "study-source-note", "fonte fechada"));
+    return;
+  }
+
+  host.hidden = false;
+  const sourceId = view.source.sourceId;
+  for (const page of pages) {
+    const image = doc.createElement("img");
+    image.className = "source-element";
+    image.src = pageUrl(sourceId, page);
+    image.alt = `página ${page} de ${sourceId}`;
+    image.loading = "eager";
+    host.append(image);
+  }
+  container.append(host);
+  const title = view.source.title ?? sourceId;
+  container.append(
+    domElement(doc, "p", "study-source-note", `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`),
+  );
+}
+
+/* — S-187: the composer's "+" menu — */
+
+/**
+ * S-187 — "Digitalizar" leaves the composer for a "+" menu beside the input.
+ * The scan entry exists only while the server offers the scanner; the menu is
+ * closed by default and the caller receives `setScanEnabled` to follow the
+ * `/api/scan` answer.
+ */
+export function renderComposerExtras(documentRef, handlers = {}) {
+  const doc = documentRef ?? globalThis.document;
+  const wrap = domElement(doc, "div", "composer-extras");
+  const plus = ui.button(doc, {
+    label: "+",
+    kind: "quiet",
+    className: "composer-plus",
+    onClick: () => {
+      menu.hidden = !menu.hidden;
+      plus.setAttribute("aria-expanded", String(menu.hidden === false));
+    },
+  });
+  plus.setAttribute("aria-label", "mais opções");
+  plus.setAttribute("aria-haspopup", "menu");
+  plus.setAttribute("aria-expanded", "false");
+
+  const menu = domElement(doc, "div", "composer-plus-menu");
+  menu.hidden = true;
+  menu.setAttribute("role", "menu");
+  const scan = ui.button(doc, {
+    label: "Anexar foto ou scan",
+    kind: "quiet",
+    className: "composer-scan",
+    onClick: () => {
+      menu.hidden = true;
+      plus.setAttribute("aria-expanded", "false");
+      if (typeof handlers.onScan === "function") handlers.onScan();
+    },
+  });
+  scan.setAttribute("role", "menuitem");
+  scan.hidden = true;
+  menu.append(scan);
+  wrap.append(plus, menu);
+
+  wrap.element = wrap;
+  wrap.plus = plus;
+  wrap.menu = menu;
+  wrap.scan = scan;
+  wrap.setScanEnabled = (enabled) => {
+    scan.hidden = enabled !== true;
+    if (enabled !== true) menu.hidden = true;
+  };
+  return wrap;
+}
+
+function appendActionButtons(container, actions, documentRef, onCommand) {
+  for (const action of actions) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const node = ui.button(documentRef, {
+      label: action.label,
+      className: "area-action",
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(action.command);
+      },
+    });
+    container.append(node);
+  }
+}

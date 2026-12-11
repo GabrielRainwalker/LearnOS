@@ -12,9 +12,13 @@
  * typed provider/model pair when the learner knows one that is not listed.
  */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+
+import { DEFAULT_REMINDER_SETTINGS, normalizeReminderSettings, type ReminderSettings } from "../src/core/reminders.ts";
+import { readSyncState, type SyncState, syncStatePath } from "../src/state/sync.ts";
 
 export interface CatalogProvider {
   id: string;
@@ -24,6 +28,8 @@ export interface CatalogProvider {
   keyHint: string | null;
   /** The environment variable Pi accepts for this provider, when known. */
   env: string | null;
+  /** S-179 — every catalog label that resolves to this `auth.json` id. */
+  labels?: string[];
 }
 
 export interface CatalogModel {
@@ -139,6 +145,21 @@ const PROVIDER_LABEL: Readonly<Record<string, string>> = {
   "qwen-token-plan-individual-cn": "Qwen Token Plan Individual (China)",
 };
 
+/**
+ * S-179 — catalog ids that Pi authenticates with the same `auth.json` entry.
+ * `moonshotai` is the id Pi bundles; `moonshot` is the one the learner's
+ * `models.json` declares. Both use `MOONSHOT_API_KEY`, and saving a key twice
+ * for the same credential is what produced two identical rows.
+ */
+const AUTH_PROVIDER_ALIASES: Readonly<Record<string, string>> = {
+  moonshotai: "moonshot",
+};
+
+/** The `auth.json` id for a catalog provider. */
+export function authProviderId(provider: string): string {
+  return AUTH_PROVIDER_ALIASES[provider] ?? provider;
+}
+
 /** The environment variable Pi accepts for a provider, when the id is known. */
 export function providerEnv(provider: string): string | null {
   return PROVIDER_ENV[provider] ?? null;
@@ -155,7 +176,9 @@ export function providerLabel(provider: string): string {
  * install still shows a provider row where the first key can be saved.
  */
 export function knownProviderIds(): string[] {
-  return Object.keys(PROVIDER_LABEL).sort();
+  return Object.keys(PROVIDER_LABEL)
+    .filter((provider) => authProviderId(provider) === provider)
+    .sort();
 }
 
 /** A provider row with no credential yet. */
@@ -234,13 +257,22 @@ export function mergeCatalog(rpcModels: unknown[], catalog: unknown[], userModel
   const models = new Map<string, CatalogModel>();
 
   const addProvider = (id: string, label?: string | null): void => {
-    if (providers.has(id)) return;
-    providers.set(id, {
-      id,
-      label: nonEmpty(label) ?? providerLabel(id),
+    const authId = authProviderId(id);
+    const resolvedLabel = nonEmpty(label) ?? providerLabel(id);
+    const existing = providers.get(authId);
+    if (existing !== undefined) {
+      const labels = existing.labels ?? [existing.label];
+      if (!labels.includes(resolvedLabel)) labels.push(resolvedLabel);
+      existing.labels = labels;
+      return;
+    }
+    providers.set(authId, {
+      id: authId,
+      label: resolvedLabel,
+      labels: [resolvedLabel],
       keyConfigured: false,
       keyHint: null,
-      env: providerEnv(id),
+      env: providerEnv(id) ?? providerEnv(authId),
     });
   };
 
@@ -305,6 +337,131 @@ export function settingsFilePath(env: NodeJS.ProcessEnv): string {
 
 export function modelsFilePath(env: NodeJS.ProcessEnv): string {
   return join(agentDirectory(env), "models.json");
+}
+
+/** The file the reminder settings live in, next to the learner data. */
+export const REMINDER_SETTINGS_FILE = "reminders.json";
+
+/** S-167 — "Lembretes" defaults; both options start off. */
+export const DEFAULT_REMINDERS: ReminderSettings = { ...DEFAULT_REMINDER_SETTINGS };
+
+/** Reads a stored `reminders` object; malformed values fall back per field. */
+export function reminderSettingsFrom(value: unknown): ReminderSettings {
+  return normalizeReminderSettings(value);
+}
+
+/** Applies one toggle, keeping the other reminder option as it was. */
+export function mergeReminderSettings(existing: unknown, patch: Partial<ReminderSettings>): ReminderSettings {
+  return normalizeReminderSettings({ ...normalizeReminderSettings(existing), ...patch });
+}
+
+/**
+ * S-148 — an optional feature the web layer knows by default, before (or
+ * without) a store row. `defaultEnabled` is the value the page shows when the
+ * feature was never toggled; `feature.videoOnDemand` is off, as S-157 expects.
+ */
+export interface DefaultFeatureFlag {
+  key: string;
+  label: string;
+  defaultEnabled: boolean;
+}
+
+/** The shape `GET/POST /api/config/features` exchanges. */
+export interface FeatureToggleLine {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+/** S-148: "Vídeo sob demanda", off by default and read by S-157. */
+export const VIDEO_ON_DEMAND_FEATURE: DefaultFeatureFlag = {
+  key: "feature.videoOnDemand",
+  label: "Vídeo sob demanda",
+  defaultEnabled: false,
+};
+
+/** The flags the web page adds to the store's own list, in display order. */
+export const WEB_DEFAULT_FEATURES: readonly DefaultFeatureFlag[] = [VIDEO_ON_DEMAND_FEATURE];
+
+/**
+ * Adds the web-layer defaults to the features the route returned. A key the
+ * store already knows wins, so toggling a default feature works as soon as the
+ * store registers it; a missing key is listed with its default (off).
+ */
+export function withFeatureDefaults(
+  features: readonly FeatureToggleLine[],
+  defaults: readonly DefaultFeatureFlag[] = WEB_DEFAULT_FEATURES,
+): FeatureToggleLine[] {
+  const known = new Set(features.map((feature) => feature.key));
+  return [
+    ...features.map((feature) => ({ key: feature.key, label: feature.label, enabled: feature.enabled })),
+    ...defaults
+      .filter((feature) => !known.has(feature.key))
+      .map((feature) => ({ key: feature.key, label: feature.label, enabled: feature.defaultEnabled })),
+  ];
+}
+
+/**
+ * S-165 — the synced-folder choice. Both values live in the S-62 `settings`
+ * table, next to every other learner preference; no schema change is needed.
+ * `autoExport` is off until the learner turns it on, so a fresh profile never
+ * writes a bundle behind their back.
+ */
+export interface SyncSettings {
+  folder: string;
+  autoExport: boolean;
+}
+
+export const SYNC_FOLDER_SETTING = "sync.folder";
+export const SYNC_AUTO_EXPORT_SETTING = "sync.autoExport";
+
+const DEFAULT_SYNC_SETTINGS: SyncSettings = { folder: "", autoExport: false };
+
+/** Reads `{ folder, autoExport }`; a missing or unreadable table means the defaults. */
+export function readSyncSettings(db: Pick<DatabaseSync, "prepare"> | null): SyncSettings {
+  if (db === null) return { ...DEFAULT_SYNC_SETTINGS };
+  try {
+    const rows = db
+      .prepare("SELECT key, value FROM settings WHERE key IN (?, ?)")
+      .all(SYNC_FOLDER_SETTING, SYNC_AUTO_EXPORT_SETTING) as Array<Record<string, unknown>>;
+    const settings = { ...DEFAULT_SYNC_SETTINGS };
+    for (const row of rows) {
+      const key = String(row["key"]);
+      const value = String(row["value"]);
+      if (key === SYNC_FOLDER_SETTING) settings.folder = value.trim();
+      if (key === SYNC_AUTO_EXPORT_SETTING) settings.autoExport = value === "true" || value === "1";
+    }
+    return settings;
+  } catch {
+    return { ...DEFAULT_SYNC_SETTINGS };
+  }
+}
+
+/**
+ * Writes only the fields the learner changed. The settings table is the sole
+ * source of truth, so the start check, the shutdown export and the web page all
+ * read the same values.
+ */
+export function saveSyncSettings(
+  db: Pick<DatabaseSync, "prepare">,
+  settings: { folder?: string; autoExport?: boolean },
+): SyncSettings {
+  const write = db.prepare(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  );
+  if (settings.folder !== undefined) write.run(SYNC_FOLDER_SETTING, settings.folder.trim());
+  if (settings.autoExport !== undefined) write.run(SYNC_AUTO_EXPORT_SETTING, settings.autoExport ? "true" : "false");
+  return readSyncSettings(db);
+}
+
+/**
+ * S-165 — reads `sync.json` only when it already exists. The read-only views
+ * must not create a device identity just because a page was opened; the first
+ * export or import creates it.
+ */
+export function readSyncStateIfPresent(dataDir: string): SyncState | null {
+  return existsSync(syncStatePath(dataDir)) ? readSyncState(dataDir) : null;
 }
 
 /**

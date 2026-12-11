@@ -23,13 +23,15 @@
     ]
   },
   "scripts": {
-    "check": "tsc --noEmit -p tsconfig.json && node --input-type=module -e \"try{import.meta.resolve('@earendil-works/pi-coding-agent')}catch{process.exit(0)}import{spawnSync}from'node:child_process';const p=spawnSync('node_modules/.bin/tsc',['--noEmit','-p','tsconfig.ext.json'],{stdio:'inherit'});process.exit(p.status??1)\"",
+    "check": "tsc --noEmit -p tsconfig.json && node --input-type=module -e \"import{existsSync}from'node:fs';import{spawnSync}from'node:child_process';const pi=existsSync('node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts');const shim=existsSync('types/pi-shim.d.ts');if(!pi&&!shim){console.log('ext: skipped (no Pi types, no shim)');process.exit(0)}console.log(pi?'ext: real Pi types':'ext: shim');const p=spawnSync(process.execPath,['node_modules/typescript/bin/tsc','--noEmit','-p','tsconfig.ext.json'],{stdio:'inherit'});if(p.error){console.error(p.error.message);process.exit(1)}process.exit(p.status??1)\"",
     "test": "node --import tsx --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "test:core": "node --import tsx --test --test-reporter=spec \"tests/core/**/*.test.ts\"",
     "test:runtime": "LEARNING_OS_RUNTIME_TESTS=1 node --import tsx --test --test-reporter=spec \"tests/runtime/**/*.test.ts\"",
     "test:watch": "node --import tsx --test --watch \"tests/**/*.test.ts\"",
     "study": "node --import tsx web/study.ts",
     "web": "node --import tsx web/server.ts",
+    "launcher:install": "node --import tsx scripts/launcher-install.ts",
+    "launcher:uninstall": "node --import tsx scripts/launcher-install.ts --uninstall",
     "format": "biome format --write .",
     "lint": "biome ci .",
     "queue": "node --import tsx scripts/scheduler.ts",
@@ -60,5 +62,8 @@
     "fast-check": "^4.10.2",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "katex": "^0.19.1"
   }
 }

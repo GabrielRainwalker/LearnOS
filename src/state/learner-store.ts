@@ -10,7 +10,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { type BudgetEvent, type BudgetLimits, DEFAULT_LIMITS } from "../core/budget.ts";
 import type { LearnerStore } from "../core/controller.ts";
-import type { ExamItemResult, ExamResult, ExamResultSummary } from "../core/exam.ts";
+import type { ExamGap, ExamItemResult, ExamResult, ExamResultSummary } from "../core/exam.ts";
 import type { GapEvent } from "../core/gaps.ts";
 import {
   type InvestigationAction,
@@ -128,8 +128,38 @@ export type InvestigationResult =
   | { ok: true; investigation: InvestigationRecord }
   | { ok: false; errors: readonly string[] };
 
+/** S-157 — the learner's choice on a video suggestion. It is never a mastery slot. */
+export type VideoSuggestionStatus = "suggested" | "watched" | "dismissed";
+
+/** What a suggestion stores: the segment, the target and the closed attempt it followed. */
+export interface VideoSuggestionInput {
+  suggestionId: string;
+  targetId: string;
+  attemptId: string;
+  url: string;
+  startSec: number;
+  endSec: number;
+  title: string;
+}
+
+/** A stored suggestion, with the decision it reached (if any). */
+export interface VideoSuggestion extends VideoSuggestionInput {
+  status: VideoSuggestionStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** Narrows `listVideoSuggestions`; both fields are optional filters. */
+export interface VideoSuggestionQuery {
+  targetId?: string;
+  attemptId?: string;
+}
+
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
+
+const VIDEO_SUGGESTION_COLUMNS =
+  "id, target_id, attempt_id, url, start_s, end_s, title, status, created_at, decided_at";
 
 /** Settings key of the course chosen by the learner (S-62). */
 const CHOSEN_COURSE_KEY = "chosen_course";
@@ -164,6 +194,13 @@ const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {
   private readonly db: DatabaseSync;
+
+  /**
+   * S-184 — a usage row that could not be written (the database was locked)
+   * waits here. It is retried on the next write instead of being dropped: the
+   * ledger is what the budget screen reads, so losing a row hides real spend.
+   */
+  private pendingUsage: UsageRecord[] = [];
 
   /** `":memory:"` is allowed for tests. */
   constructor(path: string) {
@@ -298,6 +335,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   }
 
   save(state: ExerciseState): void {
+    // S-184 — any write is an opportunity to drain a usage row that met a lock.
+    this.flushPendingUsage();
     withTransaction(this.db, () => {
       const now = new Date().toISOString();
       this.db
@@ -487,8 +526,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       .prepare(
         `INSERT INTO exam_results
            (exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
-            correct, total, pending, items_json, report_text, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            correct, total, pending, items_json, report_text, mode, gaps_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(exam_id) DO NOTHING`,
       )
       .run(
@@ -505,6 +544,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
         result.pending,
         JSON.stringify(result.items),
         result.reportText,
+        result.mode ?? "simulation",
+        serializeGaps(result),
         now,
         now,
       );
@@ -517,7 +558,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
         `UPDATE exam_results
             SET bank_id = ?, profile_id = ?, started_at = ?, submitted_at = ?, minutes = ?, n = ?,
                 skills_filter_json = ?, correct = ?, total = ?, pending = ?, items_json = ?,
-                report_text = ?, updated_at = ?
+                report_text = ?, mode = ?, gaps_json = ?, updated_at = ?
           WHERE exam_id = ?`,
       )
       .run(
@@ -533,6 +574,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
         result.pending,
         JSON.stringify(result.items),
         result.reportText,
+        result.mode ?? "simulation",
+        serializeGaps(result),
         new Date().toISOString(),
         result.examId,
       );
@@ -550,7 +593,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     const limit = opts.limit === undefined ? -1 : Math.max(0, Math.floor(opts.limit));
     const rows = this.db
       .prepare(
-        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending
+        `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending,
+                mode, gaps_json
            FROM exam_results${where}
           ORDER BY submitted_at DESC, rowid DESC
           LIMIT ?`,
@@ -567,6 +611,8 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       correct: Number(row["correct"]),
       total: Number(row["total"]),
       pending: Number(row["pending"]),
+      mode: readExamMode(row["mode"]),
+      gaps: hydrateGaps(row["gaps_json"]),
     }));
   }
 
@@ -575,7 +621,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     const row = this.db
       .prepare(
         `SELECT exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json,
-                correct, total, pending, items_json, report_text
+                correct, total, pending, items_json, report_text, mode, gaps_json
            FROM exam_results
           WHERE exam_id = ?`,
       )
@@ -584,6 +630,12 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   }
 
   close(): void {
+    this.flushPendingUsage();
+    if (this.pendingUsage.length > 0) {
+      console.warn(
+        `Learning_OS: ${this.pendingUsage.length} registro(s) de uso do modelo não puderam ser gravados antes de fechar.`,
+      );
+    }
     this.db.close();
   }
 
@@ -889,6 +941,30 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
 
   /** Appends one assistant message. There is deliberately no update or delete counterpart. */
   recordModelUsage(record: UsageRecord): void {
+    this.pendingUsage.push(record);
+    this.flushPendingUsage();
+  }
+
+  /** Retries every queued usage row in order; keeps the rest on a later failure. */
+  private flushPendingUsage(): void {
+    while (this.pendingUsage.length > 0) {
+      const next = this.pendingUsage[0];
+      if (next === undefined) return;
+      try {
+        this.insertUsage(next);
+        this.pendingUsage.shift();
+      } catch (error) {
+        // The row stays in memory for the next write; the warning keeps the
+        // loss visible instead of silently under-reporting the budget.
+        console.warn(
+          `Learning_OS: não foi possível registrar o uso do modelo (${messageOf(error)}); nova tentativa no próximo registro.`,
+        );
+        return;
+      }
+    }
+  }
+
+  private insertUsage(record: UsageRecord): void {
     this.db
       .prepare(
         `INSERT INTO model_usage
@@ -1136,6 +1212,100 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       }
     }
     return [...ids];
+  }
+
+  // ---- video suggestions (S-157) -------------------------------------------
+
+  /**
+   * Stores at most one suggestion per attempt. A second call for the same
+   * attempt returns the row already stored: the card is offered once, and a
+   * repeated render never duplicates it.
+   */
+  addVideoSuggestion(input: VideoSuggestionInput): VideoSuggestion {
+    requireNonEmpty(input.suggestionId, "suggestionId");
+    requireNonEmpty(input.targetId, "targetId");
+    requireNonEmpty(input.attemptId, "attemptId");
+    requireNonEmpty(input.title, "title");
+    requireHttpsUrl(input.url);
+    if (!Number.isInteger(input.startSec) || !Number.isInteger(input.endSec) || input.startSec < 0) {
+      throw new Error("a video suggestion needs whole seconds with 0 ≤ start < end.");
+    }
+    if (input.endSec <= input.startSec) {
+      throw new Error("a video suggestion needs 0 ≤ start < end.");
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO video_suggestions
+           (id, target_id, attempt_id, url, start_s, end_s, title, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'suggested', ?, NULL)
+         ON CONFLICT(attempt_id) DO NOTHING`,
+      )
+      .run(
+        input.suggestionId,
+        input.targetId,
+        input.attemptId,
+        input.url,
+        input.startSec,
+        input.endSec,
+        input.title,
+        new Date().toISOString(),
+      );
+
+    const row = this.db
+      .prepare(`SELECT ${VIDEO_SUGGESTION_COLUMNS} FROM video_suggestions WHERE attempt_id = ?`)
+      .get(input.attemptId);
+    if (!row) throw new Error(`video suggestion for attempt '${input.attemptId}' was not stored`);
+    return hydrateVideoSuggestion(row);
+  }
+
+  /**
+   * Records the learner's choice once. `watched` is an exposure and `dismissed`
+   * closes the card; neither touches a slot or a schedule. A decided suggestion
+   * is evidence and never flips to another status.
+   */
+  decideVideoSuggestion(suggestionId: string, status: "watched" | "dismissed"): VideoSuggestion {
+    const current = this.requireVideoSuggestion(suggestionId);
+    if (current.status === status) return current;
+    if (current.status !== "suggested") {
+      throw new Error(`video suggestion '${suggestionId}' was already ${current.status}.`);
+    }
+    this.db
+      .prepare(
+        `UPDATE video_suggestions
+            SET status = ?, decided_at = ?
+          WHERE id = ? AND status = 'suggested'`,
+      )
+      .run(status, new Date().toISOString(), suggestionId);
+    return this.requireVideoSuggestion(suggestionId);
+  }
+
+  /** Every stored suggestion, oldest first, optionally narrowed by target or attempt. */
+  listVideoSuggestions(query: VideoSuggestionQuery = {}): VideoSuggestion[] {
+    const clauses: string[] = [];
+    const params: string[] = [];
+    if (query.targetId !== undefined) {
+      clauses.push("target_id = ?");
+      params.push(query.targetId);
+    }
+    if (query.attemptId !== undefined) {
+      clauses.push("attempt_id = ?");
+      params.push(query.attemptId);
+    }
+    const where = clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`;
+    return (
+      this.db
+        .prepare(`SELECT ${VIDEO_SUGGESTION_COLUMNS} FROM video_suggestions${where} ORDER BY created_at, rowid`)
+        .all(...params) as Row[]
+    ).map(hydrateVideoSuggestion);
+  }
+
+  private requireVideoSuggestion(suggestionId: string): VideoSuggestion {
+    const row = this.db
+      .prepare(`SELECT ${VIDEO_SUGGESTION_COLUMNS} FROM video_suggestions WHERE id = ?`)
+      .get(suggestionId);
+    if (!row) throw new Error(`unknown video suggestion '${suggestionId}'`);
+    return hydrateVideoSuggestion(row);
   }
 
   // ---- contest history (S-08) ---------------------------------------------
@@ -1475,6 +1645,37 @@ function hydrateInvestigationEntry(row: Row): InvestigationEntryRecord {
   };
 }
 
+function hydrateVideoSuggestion(row: Row): VideoSuggestion {
+  return {
+    suggestionId: String(row["id"]),
+    targetId: String(row["target_id"]),
+    attemptId: String(row["attempt_id"]),
+    url: String(row["url"]),
+    startSec: Number(row["start_s"]),
+    endSec: Number(row["end_s"]),
+    title: String(row["title"]),
+    status: String(row["status"]) as VideoSuggestionStatus,
+    createdAt: String(row["created_at"]),
+    decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function requireNonEmpty(value: string, field: string): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`${field} must be a non-empty string.`);
+  }
+}
+
+function requireHttpsUrl(value: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("url must be a valid https URL.");
+  }
+  if (parsed.protocol !== "https:") throw new Error("url must be a valid https URL.");
+}
+
 function hydrateRemediation(row: Row): RemediationRecord {
   return {
     remediationId: String(row["remediation_id"]),
@@ -1537,7 +1738,24 @@ function hydrateExamResult(row: Row): ExamResult {
     pending: Number(row["pending"]),
     items: JSON.parse(String(row["items_json"])) as ExamItemResult[],
     reportText: String(row["report_text"]),
+    mode: readExamMode(row["mode"]),
+    gaps: hydrateGaps(row["gaps_json"]),
   };
+}
+
+/** S-154: a row written before the mode columns is a simulation. */
+function readExamMode(value: unknown): NonNullable<ExamResult["mode"]> {
+  return value === "diagnostic" ? "diagnostic" : "simulation";
+}
+
+/** S-154: a row written before the mode columns has no gaps. */
+function hydrateGaps(value: unknown): ExamGap[] {
+  return value === null || value === undefined ? [] : (JSON.parse(String(value)) as ExamGap[]);
+}
+
+/** Null when there is no gap, so an old row and a simulation row stay equal. */
+function serializeGaps(result: ExamResult): string | null {
+  return result.gaps === undefined || result.gaps.length === 0 ? null : JSON.stringify(result.gaps);
 }
 
 function hydrateScan(row: Row): ScanRecord {
@@ -1607,4 +1825,8 @@ function hydrateVerification(json: string): VerifyResult {
     })),
     failedFields: parsed.failedFields,
   };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

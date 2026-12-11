@@ -130,6 +130,74 @@
 | S-134 | Simulation in the web: question card, options, figures, clock, submit, report | done | S-133, S-122 | true |
 | S-136 | A book figure approved as stimulus may accompany a tutor question while the source is closed | done | S-124, S-127 | false |
 | S-135 | UAT V3.1 in `uat:auto` and human item H12 | done | S-121, S-122, S-129, S-134, S-136 | false |
+| S-137 | Chapters of a source: proposed from the table of contents, or set by hand | done | — | true |
+| S-138 | Reading pack `reading.generic`: deterministic verifier over harness-held keys (ADR-016) | done | S-137 | true |
+| S-139 | `/library items <fonte> --chapter n`: generate validated reading items and chapter targets | done | S-138 | true |
+| S-140 | Study by chapter: `/study <fonte> --chapter n` and the `study.current` view | done | S-139 | true |
+| S-141 | The terminal simulation clock ticks every second and warns at 15 and 5 minutes | done | — | true |
+| S-142 | Web shell V3.2: the new side menu, three-column layout, design tokens and dark mode | done | S-140 | true |
+| S-143 | Formulas rendered with KaTeX in the chat, the source viewer and the exam | done | S-142 | true |
+| S-144 | Estudar area: three-column study screen and the Capítulos, Revisar and Investigar sub-tabs | done | S-143 | true |
+| S-145 | End-of-activity screen: what was gained, what is scheduled, what to redo | done | S-144 | true |
+| S-146 | Biblioteca: books with chapters, chapter split screen, discipline filter and library gaps | done | S-142 | true |
+| S-147 | Início: today's plan, "Hoje é diferente" and `/hoje` | done | S-142 | true |
+| S-148 | Configurações V3.2: Rotina, Dados e backups, Aparência, budget with restore default, Perfis | done | S-147 | true |
+| S-149 | Primeiro uso guiado: model and key, routine, first source, first chapter | done | S-148 | true |
+| S-150 | Caderno: the learner's notebook in the web, closed together with the source | done | S-144 | true |
+| S-151 | Progresso sub-tabs (Tudo, Estudo, Concursos, Provas, Mapa), and the discipline filter in Percursos and Revisões | done | S-146 | true |
+| S-152 | Exam rules with origin: question types, option counts, penalties, weights and eliminatory minimums | done | S-138 | true |
+| S-153 | Concursos area: Visão geral with confirmed rules, Provas, Progresso, focus-mode simulation | done | S-154, S-151 | true |
+| S-154 | Diagnostic training: `/exam --diagnostic` stops at the gap, diagnoses, remediates and retests | done | S-152 | true |
+| S-155 | Source candidates: the AI finds or suggests sources, the learner approves each one | done | S-152 | true |
+| S-156 | Concursos → Estudar: study by edital, with source search per knowledge object | done | S-155, S-153 | true |
+| S-157 | Video on demand: an optional short video after an attempt, recorded as exposure | done | S-155, S-154, S-148, S-145 | true |
+| S-158 | Idiomas area: languages, today's session, vocabulary, and Escuta with a hidden transcript | done | S-155, S-142 | true |
+| S-159 | Português: interpretation of real texts, critical reading and weekly writing by rubric | done | S-158 | true |
+| S-160 | Aprofundar: comparative synthesis for mastered subjects, with books and papers | done | S-155, S-151 | true |
+| S-161 | UAT V3.2 in `uat:auto` and human item H13 | done | S-141, S-145, S-149, S-150, S-156, S-157, S-159, S-160 | false |
+| S-162 | Web search through the Moonshot Formula API, with every link checked before it becomes a candidate | done | — | true |
+| S-163 | Change clock on both databases: every write advances a counter | done | — | true |
+| S-164 | `/sync export`, `/sync import` and `/sync status`: move the progress between two computers without merging | done | S-163 | true |
+| S-165 | Synced folder: a "newer progress" notice on Início and a Dois computadores section in Configurações | done | S-164, S-149 | true |
+| S-166 | Edital → concurso: a draft profile with quoted objects, rules proposed in the same pass, reviewed before it exists | done | — | true |
+| S-167 | Reminders: an .ics calendar file, opening notices in the terminal, and browser notifications while the site is open | done | — | true |
+| S-168 | Pace in the simulation: live pace warning, and a report of where the time went | done | — | true |
+| S-169 | Concept map with relations: the AI suggests, the learner validates, and only validated prerequisites count | done | S-163 | true |
+| S-170 | Editable notebook in the web, and chemistry (mhchem) in KaTeX | done | — | true |
+| S-171 | Spanish: pack `language.es` in the same format as English | done | — | true |
+| S-172 | UAT V3.3 in `uat:auto` and human item H14 | done | S-162, S-165, S-166, S-167, S-168, S-169, S-170, S-171 | false |
+| S-173 | Hotfix: the site does not open because static module imports carry no session token | done | — | true |
+| S-174 | A saved API key works right away, and legacy databases without `settings` stay covered by a test | done | — | true |
+| S-175 | Command list in the web: typing `/` shows the available commands | done | S-173 | true |
+| S-176 | Visual fidelity: the web looks like the approved design (components, forms, every area) | done | S-175, S-174 | false |
+| S-177 | Schema repair on open: old databases get every missing table, column, index and trigger | done | S-174 | true |
+| S-178 | Web tests use real DOM semantics, so read-only properties and the module graph fail in CI as in the browser | done | S-177 | true |
+| S-179 | Pre-run fixes: command results visible in the chat, config.sync view, Poppler check, one row per provider, Início as designed | done | S-178 | false |
+| S-180 | Dialogs in the web: confirm, select, input and editor from commands get an answer | done | — | true |
+| S-181 | Helper model calls: progress, a time limit and cancel; the learner's own commands shown in the chat | done | S-180 | true |
+| S-182 | Reading items that survive real books: format-aware solver check, tolerant quotes, known model cost | done | S-181 | true |
+| S-183 | Pre-run round 3: time limit per kind of call, and a chapter that reports why it has no target yet | done | S-182 | true |
+| S-184 | First full study cycle in the web: show the item, keep the source closed in the transcript, hide internals, never lose a cost record | done | S-183 | false |
+| S-185 | Study cycle polish: whole tutor text, no duplicate echo, learner-facing notices, quotes that survive the PDF | done | S-184 | true |
+| S-186 | Diagnostic training and exam rules in the web: visible question, diagnosis buttons, remediation that finds the gap, rules on screen, text without eaten underscores | done | S-185 | false |
+| S-187 | Design pass 2: each control only where it is needed, a model picker instead of a long list, no words run together, honest context column | done | S-186 | false |
+| S-188 | Clean text from real PDFs: margin notes out of the body, hyphenation joined, control characters removed | done | — | true |
+| S-189 | The local gate catches what only CI caught: APIs above ES2022 and the extension type check without Pi | done | — | true |
+| S-190 | Diagnostic training never dead-ends: remediation for skills without a catalog target, a way to the retest always on screen | done | S-187 | true |
+| S-191 | Fidelity to the approved design: real fonts, light by default, the design's sizes, plain-language side panel, no internal ids | done | S-190 | false |
+| S-192 | Small fidelity leftovers, and an official way to send review notes back to the coder | done | S-191 | false |
+| S-193 | The suite passes on Windows: portable test helpers, and two real Windows bugs (URLs with & and early 405 replies) | done | — | true |
+| S-194 | Dialogs float over the page (chapter picker with checkboxes); training and exams run under Concursos; no duplicate question; figure-dependent questions | done | S-193 | false |
+| S-195 | A failed model call says why; the web shows generation progress and refuses double runs (stopReason error/length/empty), long chapters in page windows, unpriced cost shown as unknown | done | S-193 | false |
+| S-196 | The question as it looks in the source: page crops for bank questions, visual questions shown as the crop, reading items cite figures | done | S-194 | false |
+| S-197 | Command map: every command has a place in the web (or terminalOnly with a reason); the palette shows name and area | pending | S-196 | false |
+| S-198 | Biblioteca without commands: generic upload to the data inbox, drop a PDF or images to import, a menu per source | pending | S-197 | false |
+| S-199 | Provas without commands: import an exam by dropping it, build the bank with a cost confirm, profiles by name | pending | S-198 | false |
+| S-200 | Aprofundar, Progresso, Percursos and Idiomas without commands | pending | S-197 | false |
+| S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | pending | S-200 | false |
+| S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | done | S-193 | false |
+| S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
+| S-204 | promptFigure gets its own column in reading_items (replaces the S-196 encoding inside origin) | pending | S-203 | true |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -154,3 +222,11 @@ V2.3.1 (2026-11-22, `docs/plans/learning-os-v2.3.1.md`): S-87…S-93 in two lane
 V2.4, V2.5 and trilha W (2026-11-22, `docs/plans/learning-os-v2.4-v2.5-w.md`): S-94…S-116, plus S-117, which goes first and splits the pinned registration list per lane so command specs stop colliding on one test file. Reserved migrations: learner 0012 = S-94, 0013 = S-102, 0014 = S-106; evidence 0006 = S-100, 0007 = S-103. The `scenarios.ts` chain is S-93 → S-101 → S-109 → S-116. Trilha W starts after V2.5 (S-110 depends on S-109). Human merge: S-96, S-101, S-109, S-110, S-116.
 
 V3.1 (2026-11-29, `docs/plans/learning-os-v3.1.md`): S-119…S-136, from the ENADE week. Lanes: simulations (S-119→S-122), banks (S-123→S-125), builder (S-126→S-129), models/keys (S-130→S-132), screens (S-133→S-134), then S-136 and the UAT S-135. Reserved migrations: learner 0015 = S-119; evidence 0008 = S-124, 0009 = S-125, 0010 = S-127, 0011 = S-136. ADR-014 (stimulus figures) and ADR-015 (keys in Pi's auth.json). Human merge: S-130, S-131, S-136, S-135. Wave 0 (S-119, S-123, S-130) shares no file.
+
+V3.2 wave A (2026-11-30, `docs/plans/learning-os-v3.2.md`): S-137→S-138→S-139→S-140, the backend for studying a real book by chapter (ADR-016). Reserved migrations: evidence 0012 = S-137, 0013 = S-138. Wave B (redesigned web screens) is written after Gabriel approves the design canvas.
+
+V3.2 wave B (2026-11-30, Gabriel approved the canvas; design copied to `docs/design/v3.2/`, ADR-017): S-142…S-161. S-142 goes first and splits `web/public/app.js` into `web/public/areas/*.js` and `web/views.ts` into `web/views/*.ts`, so screen specs stop colliding (as S-117 did for registrations). Lanes: study (S-143→S-144→S-145, S-150), library and progress (S-146→S-151), home and config (S-147→S-148→S-149), exams (S-152→S-154→S-153→S-156), outside material (S-155 → S-157, S-158→S-159, S-160), then the UAT S-161. Reserved migrations: evidence 0014 = S-152, 0015 = S-155, 0016 = S-158; learner 0016 = S-154, 0017 = S-157. Human merge: S-143 (adds `katex` to package.json) and S-161.
+
+V3.3 (2026-12-02, scope chosen by Gabriel; plan `docs/plans/learning-os-v3.3.md`, ADR-018): S-162…S-172. Wave 0: S-162, S-163, S-166, S-167, S-168, S-170, S-171. Reserved migrations: learner 0018 and evidence 0017 = S-163 (change clock; every later table needs its triggers), evidence 0018 = S-169. Human merge: S-172.
+
+V3.4 (2026-12-10, Gabriel: "sem comandos" and no terminal; plan `docs/plans/learning-os-v3.4.md`, ADR-019): S-197…S-203. S-197 (command map) first; S-198→S-199 share `web/server.ts`, S-200→S-201 share `app.js`; S-202 (launcher) runs in parallel after S-193. All stop in review: area specs are checked in the browser; S-197 touches AGENTS.md, S-202 adds `launcher/` and `scripts/`. No migrations reserved.

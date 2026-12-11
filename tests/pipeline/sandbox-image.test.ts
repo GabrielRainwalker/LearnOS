@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+/**
+ * S-193 — `* text=auto` checks these files out with CRLF on Windows; every
+ * regex below is written against LF, so the text is normalized first.
+ */
+const read = (path: string): string =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 /** `volume:/home/agent/...` pairs mounted into every agent container by the scheduler. */
 function schedulerVolumes(): Array<[string, string]> {

@@ -33,6 +33,13 @@ import { resolvePiCommand } from "./pi-command.ts";
 const RPC_ARGS = ["--mode", "rpc", "--no-session", "--approve"] as const;
 const NEWLINE = 0x0a;
 const REPO_ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
+/** S-174 — never wait forever for a running agent to settle before a restart. */
+const SETTLE_TIMEOUT_MS = 30_000;
+/**
+ * S-175 — an older Pi (or a test double) that does not know `get_commands`
+ * never answers. The palette can open with an empty list instead of hanging.
+ */
+const GET_COMMANDS_TIMEOUT_MS = 3_000;
 
 function readJsonFile(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -66,6 +73,56 @@ export interface PromptResult {
   [key: string]: unknown;
 }
 
+/**
+ * S-180 — the four extension-UI methods that block Pi until the client answers
+ * (docs/rpc-extension-ui.md). `notify`, `setStatus`, `setWidget` and friends are
+ * fire-and-forget and never enter the pending map.
+ */
+export type UiDialogMethod = "confirm" | "select" | "input" | "editor";
+
+/** A dialog Pi is waiting on, as delivered by `extension_ui_request`. */
+export interface PendingUiDialog {
+  id: string;
+  method: UiDialogMethod;
+  title?: string;
+  message?: string;
+  options?: string[];
+  placeholder?: string;
+  prefill?: string;
+  timeout?: number;
+}
+
+/** The body of an `extension_ui_response`; exactly one shape per answer. */
+export type UiResponsePayload = { confirmed: boolean } | { value: string } | { cancelled: true };
+
+interface TrackedUiDialog {
+  dialog: PendingUiDialog;
+  timer: NodeJS.Timeout | null;
+}
+
+function isUiDialogMethod(value: unknown): value is UiDialogMethod {
+  return value === "confirm" || value === "select" || value === "input" || value === "editor";
+}
+
+/** Keeps only the documented dialog fields; a fire-and-forget request yields null. */
+function uiDialogFromRecord(record: PiRecord): PendingUiDialog | null {
+  const id = record["id"];
+  const method = record["method"];
+  if (typeof id !== "string" || !isUiDialogMethod(method)) return null;
+
+  const dialog: PendingUiDialog = { id, method };
+  if (typeof record["title"] === "string") dialog.title = record["title"];
+  if (typeof record["message"] === "string") dialog.message = record["message"];
+  if (typeof record["placeholder"] === "string") dialog.placeholder = record["placeholder"];
+  if (typeof record["prefill"] === "string") dialog.prefill = record["prefill"];
+  if (typeof record["timeout"] === "number" && Number.isFinite(record["timeout"])) dialog.timeout = record["timeout"];
+  const options = record["options"];
+  if (Array.isArray(options)) {
+    dialog.options = options.filter((option): option is string => typeof option === "string");
+  }
+  return dialog;
+}
+
 export interface PiRpcOptions {
   /** Working folder Pi uses. The extension loads exactly as it does in the TUI. */
   workspace: string;
@@ -88,13 +145,25 @@ export class PiProcessExitedError extends Error {
 }
 
 export class PiRpc {
-  readonly #child: ChildProcessWithoutNullStreams;
+  #child: ChildProcessWithoutNullStreams;
+  readonly #spawnCommand: { file: string; args: string[] };
+  readonly #workspace: string;
+  readonly #env: NodeJS.ProcessEnv;
   readonly #eventListeners = new Set<(record: PiRecord) => void>();
   readonly #exitListeners = new Set<() => void>();
   readonly #pending = new Map<string, PendingCommand>();
+  /**
+   * S-180 — dialogs that Pi is blocked on. The map survives a page reload, so a
+   * page opened later can still answer; it is cleared by the answer, by Pi's own
+   * timeout or by the child exiting.
+   */
+  readonly #pendingUi = new Map<string, TrackedUiDialog>();
   #buffer: Buffer = Buffer.alloc(0);
   #nextId = 0;
   #exited = false;
+  #agentRunning = false;
+  #suppressExit = false;
+  #restarting: Promise<void> | null = null;
 
   constructor(options: PiRpcOptions) {
     const env = launchEnv(
@@ -105,24 +174,101 @@ export class PiRpc {
     );
     const args = [...RPC_ARGS, ...extensionArgs(REPO_ROOT, readPiSettings(options.workspace))];
     const resolutionEnv = options.bin === undefined ? env : { ...env, LEARNING_OS_PI_BIN: options.bin };
-    const command = resolvePiCommand(args, resolutionEnv, process.platform, existsSync, readJsonFile);
-    this.#child = spawn(command.file, command.args, {
-      cwd: options.workspace,
-      env,
+    this.#spawnCommand = resolvePiCommand(args, resolutionEnv, process.platform, existsSync, readJsonFile);
+    this.#workspace = options.workspace;
+    this.#env = env;
+    this.#child = this.#spawnChild();
+  }
+
+  /**
+   * S-174 — same executable, arguments, working folder and environment as the
+   * constructor. A restart requested while one is running shares that restart.
+   */
+  restart(): Promise<void> {
+    if (this.#restarting !== null) return this.#restarting;
+    const tracked = this.#doRestart().finally(() => {
+      if (this.#restarting === tracked) this.#restarting = null;
+    });
+    this.#restarting = tracked;
+    return tracked;
+  }
+
+  async #doRestart(): Promise<void> {
+    if (!this.#exited) {
+      await this.#waitForSettle();
+      // Pi reads auth.json and the model catalog at startup; an intentional stop
+      // must not look like a crash to the SSE clients.
+      this.#suppressExit = true;
+      try {
+        await this.#stop(this.#child);
+      } finally {
+        this.#suppressExit = false;
+      }
+    }
+    this.#child = this.#spawnChild();
+  }
+
+  /** Waits for `agent_settled` only when a prompt started an agent run. */
+  async #waitForSettle(): Promise<void> {
+    if (!this.#agentRunning || this.#exited) return;
+    await new Promise<void>((resolveSettle) => {
+      let timer: NodeJS.Timeout | undefined;
+      let off = (): void => undefined;
+      const finish = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        off();
+        resolveSettle();
+      };
+      off = this.onEvent((record) => {
+        if (record.type === "agent_settled") finish();
+      });
+      timer = setTimeout(finish, SETTLE_TIMEOUT_MS);
+      timer.unref();
+    });
+  }
+
+  #spawnChild(): ChildProcessWithoutNullStreams {
+    const child = spawn(this.#spawnCommand.file, this.#spawnCommand.args, {
+      cwd: this.#workspace,
+      env: this.#env,
       stdio: ["pipe", "pipe", "pipe"],
       shell: false,
     });
+    this.#exited = false;
+    this.#buffer = Buffer.alloc(0);
 
-    this.#child.stdout.on("data", (chunk: Buffer) => this.#consume(chunk));
-    this.#child.stderr.on("data", (chunk: Buffer) => {
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (child === this.#child) this.#consume(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8").trimEnd();
       if (text.length > 0) process.stderr.write(`pi: ${text}\n`);
     });
-    this.#child.on("error", (error: Error) => {
+    child.on("error", (error: Error) => {
       process.stderr.write(`pi: failed to start: ${error.message}\n`);
-      this.#handleExit();
+      this.#handleExit(child);
     });
-    this.#child.on("exit", () => this.#handleExit());
+    child.on("exit", () => this.#handleExit(child));
+    return child;
+  }
+
+  /** Closes stdin, then kills the child if it does not exit in time. */
+  async #stop(child: ChildProcessWithoutNullStreams): Promise<void> {
+    if (child.exitCode !== null) return;
+    await new Promise<void>((resolveStop) => {
+      let timer: NodeJS.Timeout | undefined;
+      const finish = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        child.off("exit", finish);
+        resolveStop();
+      };
+      child.once("exit", finish);
+      timer = setTimeout(() => {
+        child.kill("SIGKILL");
+      }, 2000);
+      timer.unref();
+      if (child.stdin.writable) child.stdin.end();
+    });
   }
 
   get exited(): boolean {
@@ -151,7 +297,27 @@ export class PiRpc {
 
   /** Sends the RPC `prompt` command and waits for its matching response. */
   async prompt(text: string): Promise<PromptResult> {
-    return (await this.#command({ type: "prompt", message: text })) as PromptResult;
+    this.#agentRunning = true;
+    try {
+      const result = (await this.#command({ type: "prompt", message: text })) as PromptResult;
+      if (result.disposition !== "started") this.#agentRunning = false;
+      return result;
+    } catch (error) {
+      this.#agentRunning = false;
+      throw error;
+    }
+  }
+
+  /**
+   * S-181 — sends the documented RPC `abort` (docs/rpc-commands.md) so a long
+   * extension command can be cancelled from the web. It is fire-and-forget: the
+   * call resolves when the line reaches Pi's stdin, because an older Pi may not
+   * answer this command and the browser must not hang on it. A cancelled run
+   * still reports its outcome through the ordinary event stream.
+   */
+  abort(): Promise<void> {
+    if (this.#exited) return Promise.reject(new PiProcessExitedError());
+    return this.#write(`${JSON.stringify({ type: "abort" })}\n`);
   }
 
   /**
@@ -172,9 +338,70 @@ export class PiRpc {
     return Array.isArray(models) ? models : [];
   }
 
+  /**
+   * S-175: `get_commands` lists extension commands, prompt templates and skills
+   * (docs/rpc-commands.md). A Pi that does not answer this command yields an
+   * empty list after a short wait, never a stuck request.
+   */
+  async getCommands(): Promise<unknown[]> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), GET_COMMANDS_TIMEOUT_MS);
+      timer.unref();
+    });
+    try {
+      const data = await Promise.race([this.#command({ type: "get_commands" }), timeout]);
+      const commands = data?.["commands"];
+      return Array.isArray(commands) ? commands : [];
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
   /** S-131: the model the session is actually using, when Pi reports one. */
   async getState(): Promise<Record<string, unknown> | undefined> {
     return this.#command({ type: "get_state" });
+  }
+
+  /**
+   * S-180 — the dialogs Pi is still waiting on, oldest first. A page opened
+   * after the request sees them through `GET /api/ui-pending`.
+   */
+  pendingUi(): readonly PendingUiDialog[] {
+    return [...this.#pendingUi.values()].map((entry) => ({ ...entry.dialog }));
+  }
+
+  /**
+   * S-180 — answers one dialog by writing `extension_ui_response` to Pi's stdin.
+   * Only an id that is pending is accepted; anything else throws, so a stale or
+   * forged answer never reaches Pi.
+   */
+  respondUi(id: string, payload: UiResponsePayload): void {
+    const entry = this.#pendingUi.get(id);
+    if (entry === undefined) throw new Error(`unknown dialog request: ${id}`);
+    this.#forgetUi(id);
+    this.#write(`${JSON.stringify({ id, type: "extension_ui_response", ...payload })}\n`).catch(() => undefined);
+  }
+
+  #forgetUi(id: string): void {
+    const entry = this.#pendingUi.get(id);
+    if (entry === undefined) return;
+    this.#pendingUi.delete(id);
+    if (entry.timer !== null) clearTimeout(entry.timer);
+  }
+
+  #trackUi(record: PiRecord): void {
+    const dialog = uiDialogFromRecord(record);
+    if (dialog === null) return;
+    const entry: TrackedUiDialog = { dialog, timer: null };
+    // Pi auto-resolves a timed dialog; the entry only lives as long as Pi waits.
+    if (dialog.timeout !== undefined && dialog.timeout > 0) {
+      entry.timer = setTimeout(() => {
+        this.#forgetUi(dialog.id);
+      }, dialog.timeout);
+      entry.timer.unref();
+    }
+    this.#pendingUi.set(dialog.id, entry);
   }
 
   #command(payload: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
@@ -194,20 +421,15 @@ export class PiRpc {
 
   /** Closes stdin for an orderly shutdown, and kills Pi only if it does not exit. */
   async dispose(): Promise<void> {
+    if (this.#restarting !== null) {
+      try {
+        await this.#restarting;
+      } catch {
+        // The restart failed; dispose still stops whatever child is current.
+      }
+    }
     if (this.#exited) return;
-    let timer: NodeJS.Timeout | undefined;
-    const exited = new Promise<void>((resolve) => {
-      const off = this.onExit(() => {
-        if (timer !== undefined) clearTimeout(timer);
-        off();
-        resolve();
-      });
-      timer = setTimeout(() => {
-        this.#child.kill("SIGKILL");
-      }, 2000);
-    });
-    if (this.#child.stdin.writable) this.#child.stdin.end();
-    await exited;
+    await this.#stop(this.#child);
   }
 
   #write(data: string): Promise<void> {
@@ -246,7 +468,11 @@ export class PiRpc {
     if (typeof typed.type !== "string") return;
 
     if (typed.type === "response") this.#handleResponse(typed);
-    else this.#emitEvent(typed);
+    else {
+      if (typed.type === "agent_settled") this.#agentRunning = false;
+      if (typed.type === "extension_ui_request") this.#trackUi(typed);
+      this.#emitEvent(typed);
+    }
   }
 
   #handleResponse(record: PiRecord): void {
@@ -268,11 +494,20 @@ export class PiRpc {
     for (const listener of this.#eventListeners) listener(record);
   }
 
-  #handleExit(): void {
+  #handleExit(child: ChildProcessWithoutNullStreams): void {
+    if (child !== this.#child) return;
     if (this.#exited) return;
     this.#exited = true;
+    this.#agentRunning = false;
     for (const pending of this.#pending.values()) pending.reject(new PiProcessExitedError());
     this.#pending.clear();
+    // S-180 — Pi can no longer accept answers for dialogs it was waiting on.
+    for (const entry of this.#pendingUi.values()) {
+      if (entry.timer !== null) clearTimeout(entry.timer);
+    }
+    this.#pendingUi.clear();
+    // S-174: an intentional stop for a restart is not an exit for the clients.
+    if (this.#suppressExit) return;
     for (const listener of this.#exitListeners) listener();
     this.#exitListeners.clear();
   }

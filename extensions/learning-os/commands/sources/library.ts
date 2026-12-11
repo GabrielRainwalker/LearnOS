@@ -14,14 +14,36 @@
  *
  * S-85 adds `/library review <sourceId>`: the learner approves, edits or
  * rejects each pending proposal, one at a time.
+ *
+ * S-137 adds `/library chapters <fonte> [--auto | --set "1|título|1-18" …]`:
+ * the chapter list is page-range metadata of the source, proposed from the PDF
+ * outline or the table of contents, or set by hand, and never a copy of the PDF.
+ *
+ * S-139 adds `/library items <fonte> --chapter <n>`: the chapter's blocks go to
+ * a helper as quoted data, every proposed item is checked (citation, give-away,
+ * independent solve) and only the kept ones reach the EvidenceStore and the
+ * reading overlay. The chapter text never enters the tutor's context.
+ *
+ * S-188 adds `/library reextract <fonte>`: the blocks are rebuilt from the PDF
+ * with the bbox extractor (margin notes separated, hyphenation joined, controls
+ * removed). An item whose quotes still match keeps its id; an item whose quote
+ * no longer matches is listed for review and is never deleted.
  */
-import { resolve } from "node:path";
+import { existsSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
+import { type Chapter, parseChapterSpec, validateChapters } from "../../../../src/ingestion/chapters.ts";
 import { type ImportReport, importPdf } from "../../../../src/ingestion/pdf-import.ts";
+import { reconcileReadingItems } from "../../../../src/ingestion/pdf-layout.ts";
+import { blocksFromExtraction, type ExtractedBlocks } from "../../../../src/ingestion/pdf-text.ts";
+import { pdfPageCount, pdfToBboxLayout, pdfToText } from "../../../../src/ingestion/poppler.ts";
+import { loadSourceCorpus } from "../../../../src/ingestion/source-pages.ts";
 import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
+import { proposeChapters } from "../../chapters-helper.ts";
 import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
+import { READING_ITEMS_USAGE, runReadingItems } from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatFigureLines } from "./figure.ts";
 import { handleReview, REVIEW_USAGE } from "./review.ts";
@@ -64,15 +86,26 @@ export function formatFigureList(assets: readonly FigureAsset[]): string {
   return assets.length > 0 ? formatFigureLines(assets).join("\n") : "Nenhuma figura nesta fonte.";
 }
 
+/** `/library chapters` prints `ord · título · página inicial-final · origem`. */
+export function formatChapterLines(chapters: readonly Chapter[]): string[] {
+  return chapters.map(
+    (chapter) => `${chapter.ord} · ${chapter.title} · p. ${chapter.startPage}-${chapter.endPage} · ${chapter.origin}`,
+  );
+}
+
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("library", {
     description:
       "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
-      "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes ou " +
-      "revê essas propostas uma a uma: " +
+      "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes, " +
+      "revê essas propostas uma a uma, define os capítulos de uma fonte, gera os itens " +
+      "de um capítulo ou reextrai o texto de uma fonte já importada: " +
       '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
       "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
-      "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>]",
+      "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
+      '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
+      "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
+      "/library reextract <fonte>",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -88,6 +121,18 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (subcommand === "review") {
         handleReview(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "chapters") {
+        await handleChapters(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "items") {
+        await runReadingItems(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "reextract") {
+        handleReextract(rt, ctx, rest);
         return;
       }
       if (subcommand === "figures") {
@@ -137,9 +182,12 @@ export function register(rt: LearningOsRuntime): void {
 
 const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
-  "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] — " +
+  "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
+  '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
+  "/library reextract <fonte> — " +
   "ou /library para listar as fontes.\n" +
-  REVIEW_USAGE;
+  REVIEW_USAGE +
+  `\n${READING_ITEMS_USAGE}`;
 
 /**
  * `/library classify`: without `--model` it uses the stored setting; without a
@@ -197,6 +245,254 @@ async function handleClassify(
 
   const result = await classifySource(rt, ctx, sourceId);
   ctx.ui.notify(result.message, result.kind === "ok" ? "info" : "error");
+}
+
+/**
+ * `/library chapters <fonte>` shows the list; `--auto` proposes it from the PDF
+ * outline or the table of contents and asks before saving; `--set` replaces it
+ * by hand in one transaction. The list is outline metadata: it is readable
+ * whether the source is open or closed and carries no source text.
+ */
+async function handleChapters(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  tokens: readonly string[],
+): Promise<void> {
+  let sourceId: string | undefined;
+  let auto = false;
+  let manual = false;
+  const specs: string[] = [];
+
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === undefined) continue;
+    if (token === "--auto") {
+      auto = true;
+      continue;
+    }
+    if (token === "--set") {
+      manual = true;
+      specs.push(...tokens.slice(index + 1));
+      break;
+    }
+    if (token.startsWith("--")) {
+      ctx.ui.notify(`Opção inválida: ${token}\n${USAGE}`, "error");
+      return;
+    }
+    if (sourceId !== undefined) {
+      ctx.ui.notify(USAGE, "error");
+      return;
+    }
+    sourceId = token;
+  }
+
+  if (sourceId === undefined || (auto && manual)) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+
+  const source = rt.evidence.getSource(sourceId);
+  if (!source) {
+    ctx.ui.notify(`fonte '${sourceId}' não encontrada no acervo.`, "error");
+    return;
+  }
+
+  if (manual) {
+    applyManualChapters(rt, ctx, sourceId, source.pages, specs);
+    return;
+  }
+
+  if (auto) {
+    await applyProposedChapters(rt, ctx, sourceId);
+    return;
+  }
+
+  const chapters = rt.evidence.chapters(sourceId);
+  ctx.ui.notify(
+    chapters.length > 0 ? formatChapterLines(chapters).join("\n") : "Nenhum capítulo registrado nesta fonte.",
+    "info",
+  );
+}
+
+/** `--set`: parse, sort by `ord`, validate against the page count, replace once. */
+function applyManualChapters(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  sourceId: string,
+  pages: number | undefined,
+  specs: readonly string[],
+): void {
+  if (specs.length === 0) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+
+  const parsed: Omit<Chapter, "origin">[] = [];
+  for (const spec of specs) {
+    const chapter = parseChapterSpec(spec);
+    if (chapter === null) {
+      ctx.ui.notify(`Especificação inválida: '${spec}'. Use "n|título|página inicial-página final".`, "error");
+      return;
+    }
+    parsed.push(chapter);
+  }
+
+  const chapters: Chapter[] = parsed
+    .sort((left, right) => left.ord - right.ord)
+    .map((chapter) => ({ ...chapter, origin: "manual" }));
+  const pageCount = sourcePageCount(rt, sourceId, pages, chapters);
+  const problems = validateChapters(chapters, pageCount);
+  if (problems.length > 0) {
+    ctx.ui.notify(`Lista de capítulos inválida:\n- ${problems.join("\n- ")}`, "error");
+    return;
+  }
+
+  saveChapters(rt, ctx, sourceId, chapters, `Capítulos de '${sourceId}' definidos: ${chapters.length}.`);
+}
+
+/** `--auto`: show the proposal, ask with `ctx.ui.confirm`, then store it. */
+async function applyProposedChapters(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  sourceId: string,
+): Promise<void> {
+  const result = await proposeChapters(rt, ctx, sourceId);
+  if (result.kind !== "outline" && result.kind !== "proposal") {
+    ctx.ui.notify(result.message, "error");
+    return;
+  }
+
+  const list = formatChapterLines(result.chapters).join("\n");
+  const confirmed = await ctx.ui.confirm("Salvar os capítulos desta fonte?", `${result.message}\n\n${list}`);
+  if (!confirmed) {
+    ctx.ui.notify("Capítulos não salvos.", "info");
+    return;
+  }
+
+  saveChapters(rt, ctx, sourceId, result.chapters, `${result.message}\n${list}`);
+}
+
+function saveChapters(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  sourceId: string,
+  chapters: readonly Chapter[],
+  message: string,
+): void {
+  try {
+    rt.evidence.setChapters(sourceId, chapters);
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: ${error instanceof Error ? error.message : String(error)}`, "error");
+    return;
+  }
+  ctx.ui.notify(message, "info");
+}
+
+/**
+ * The page count a manual list is checked against: the imported metadata, else
+ * `pdfinfo`, else the last page the learner named (so the range itself is still
+ * checked when the PDF is absent).
+ */
+function sourcePageCount(
+  rt: LearningOsRuntime,
+  sourceId: string,
+  pages: number | undefined,
+  chapters: readonly Chapter[],
+): number {
+  if (pages !== undefined) return pages;
+  const pdfPath = join(rt.paths.sourcesDir, sourceId, "original.pdf");
+  if (existsSync(pdfPath)) {
+    try {
+      return pdfPageCount(pdfPath);
+    } catch {
+      // A missing Poppler must not block a manual list.
+    }
+  }
+  return chapters.reduce((highest, chapter) => Math.max(highest, chapter.endPage), 1);
+}
+
+/**
+ * S-188 — `/library reextract <fonte>` rebuilds the blocks with the bbox
+ * extractor (`-bbox-layout`, `-layout` as fallback) and writes them to the
+ * corpus file and the store. Reading items are reconciled afterwards: an item
+ * whose quotes all still exist keeps its id (only the citation block is
+ * repointed); an item whose quote no longer matches is listed for review and is
+ * never deleted or retired here.
+ */
+function handleReextract(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: readonly string[]): void {
+  const sourceId = tokens[0];
+  if (sourceId === undefined || tokens.length > 1) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+
+  const source = rt.evidence.getSource(sourceId);
+  if (!source) {
+    ctx.ui.notify(`fonte '${sourceId}' não encontrada no acervo.`, "error");
+    return;
+  }
+
+  const pdfPath = join(rt.paths.sourcesDir, sourceId, "original.pdf");
+  if (!existsSync(pdfPath)) {
+    ctx.ui.notify(`A fonte '${sourceId}' não tem PDF guardado para reextrair.`, "error");
+    return;
+  }
+
+  let extracted: ExtractedBlocks;
+  try {
+    let layout: string | null = null;
+    try {
+      layout = pdfToBboxLayout(pdfPath);
+    } catch {
+      // A host without the bbox mode still gets the `-layout` extraction.
+      layout = null;
+    }
+    extracted = blocksFromExtraction(layout, () => pdfToText(pdfPath));
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    return;
+  }
+
+  if (extracted.blocks.length === 0) {
+    ctx.ui.notify(`Nenhum texto extraível em '${sourceId}'; nada foi reescrito.`, "error");
+    return;
+  }
+
+  const items = rt.evidence.readingItems({ sourceId });
+  const report = reconcileReadingItems(items, extracted.blocks);
+
+  try {
+    const corpus = loadSourceCorpus(sourceId, rt.paths.sourcesDir);
+    writeFileSync(
+      join(rt.paths.sourcesDir, sourceId, "blocks.json"),
+      `${JSON.stringify({ source: corpus.source, blocks: extracted.blocks }, null, 2)}\n`,
+      "utf8",
+    );
+    rt.evidence.addBlocks(sourceId, extracted.blocks);
+
+    const citations = new Map(report.kept.map((item) => [item.itemId, item.citations]));
+    const keptItems = items
+      .filter((item) => citations.has(item.itemId))
+      .map((item) => ({ ...item, citations: citations.get(item.itemId) ?? item.citations }));
+    if (keptItems.length > 0) rt.evidence.addReadingItems(keptItems);
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    return;
+  }
+
+  const lines = [`Fonte '${sourceId}' reextraída: ${extracted.pages} páginas, ${extracted.blocks.length} blocos.`];
+  if (extracted.pagesWithoutText.length > 0) {
+    lines.push(`Páginas sem texto: ${extracted.pagesWithoutText.join(", ")}.`);
+  }
+  if (report.kept.length > 0) lines.push(`Itens mantidos: ${report.kept.length}.`);
+  if (report.review.length > 0) {
+    lines.push(`Itens para revisão (citação não encontrada): ${report.review.map((item) => item.itemId).join(", ")}.`);
+  }
+  ctx.ui.notify(lines.join("\n"), "info");
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 interface ImportArgs {

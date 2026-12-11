@@ -1,0 +1,563 @@
+/**
+ * S-147 — the `inicio` view: today's plan, the active concurso, where the
+ * learner stopped and the week strip.
+ *
+ * Read-only, like every view: the caller owns the read-only databases and this
+ * builder opens no handle. The plan itself is the pure `planToday`; the minutes
+ * available are the sum of today's S-94 routine slots. The greeting and the
+ * week are display text — no pedagogical state changes here.
+ */
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+
+import type { ExamProfile } from "../../src/core/exam.ts";
+import { objectiveMet } from "../../src/core/policy.ts";
+import { type Routine, type RoutineException, type Slot, slotsOn, type Weekday } from "../../src/core/routine.ts";
+import {
+  continueTarget,
+  DUE_RETRIEVAL_MINUTES,
+  knowledgeProgress,
+  planToday,
+  slotsMinutes,
+  type TodayBlock,
+  type WeekDay,
+  weekStrip,
+} from "../../src/core/today.ts";
+import type { SlotKind, Target } from "../../src/core/types.ts";
+import { dayKey } from "../../src/core/usage.ts";
+import { popplerStatus } from "../../src/ingestion/poppler.ts";
+import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { readClock } from "../../src/state/change-clock.ts";
+import { resolveDataDir } from "../../src/state/data-dir.ts";
+import { activeProfile } from "../../src/state/profiles.ts";
+import { decideImport, newestBundle, type SyncManifest } from "../../src/state/sync.ts";
+
+import { authFilePath, providerEnv, readSyncSettings, readSyncStateIfPresent, settingsFilePath } from "../config.ts";
+import type { ViewAction } from "./index.ts";
+
+type Row = Record<string, SQLOutputValue>;
+
+export interface InicioRoutineLine {
+  timeZone: string;
+  minutes: number;
+  slots: Slot[];
+  exception: boolean;
+  label: string;
+}
+
+export interface InicioWeakestLine {
+  label: string;
+  targetId: string | null;
+  percent: number;
+}
+
+export interface InicioConcursoLine {
+  profileId: string;
+  title: string;
+  studied: number;
+  total: number;
+  percent: number;
+  weakest: InicioWeakestLine;
+  actions: ViewAction[];
+}
+
+export interface InicioResumeLine {
+  targetId: string;
+  label: string;
+  missing: string[];
+  command: string;
+}
+
+export interface InicioWeekLine extends WeekDay {
+  label: string;
+  note: string | null;
+}
+
+/** S-149 — the four steps of the guided first use, in design order. */
+export type InicioOnboardingStepId = "model" | "routine" | "source" | "chapter";
+
+export interface InicioOnboardingStep {
+  id: InicioOnboardingStepId;
+  /** Derived from the existing config and stores; never stored here. */
+  done: boolean;
+}
+
+export interface InicioOnboarding {
+  steps: InicioOnboardingStep[];
+  /**
+   * Display preference only: the page reads it from `localStorage`. The view
+   * builder always answers `false` because no server state backs it.
+   */
+  dismissed: boolean;
+}
+
+/**
+ * S-165 — "Há progresso mais novo do <aparelho>". The start check never
+ * imports; the page only sends the learner's explicit choice.
+ */
+export interface InicioSyncNotice {
+  kind: "import" | "conflict";
+  deviceName: string;
+  exportedAt: string;
+  message: string;
+  actions: ViewAction[];
+}
+
+/** S-179 — the PDF reader is a host prerequisite; Início explains how to install it. */
+export interface InicioPopplerNotice {
+  missing: string[];
+  message: string;
+}
+
+export interface InicioView {
+  area: "inicio";
+  date: string;
+  dateLabel: string;
+  greeting: string;
+  routine: InicioRoutineLine | null;
+  plan: TodayBlock[];
+  plannedMinutes: number;
+  minutesAvailable: number;
+  concurso: InicioConcursoLine | null;
+  resume: InicioResumeLine | null;
+  week: InicioWeekLine[];
+  /**
+   * S-149 — the guide payload, present while the profile is still in first use
+   * (before any saved exercise). Once the learner has studied, Início keeps the
+   * plan and this stays absent; optional so pre-S-149 fixtures still type-check.
+   */
+  onboarding?: InicioOnboarding;
+  /** S-165 — present only when the other computer has a newer bundle. */
+  sync?: InicioSyncNotice;
+  /** S-179 — present only when pdftotext or pdftoppm is missing. */
+  poppler?: InicioPopplerNotice;
+  actions: ViewAction[];
+}
+
+const WEEK_SHORT: Readonly<Record<Weekday, string>> = {
+  0: "dom",
+  1: "seg",
+  2: "ter",
+  3: "qua",
+  4: "qui",
+  5: "sex",
+  6: "sáb",
+};
+
+const SLOT_LABEL: Readonly<Record<SlotKind, string>> = {
+  closed_production: "produção fechada",
+  distinction: "distinção",
+  new_item_execution: "execução em item novo",
+  unlabelled_selection: "seleção sem rótulo",
+  later_retrieval: "recuperação em outra sessão",
+};
+
+/** Builds `inicio` from the profile's read-only databases and the catalog. */
+export function inicioView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+  now: Date,
+  timeZone: string,
+  env: NodeJS.ProcessEnv = process.env,
+): InicioView {
+  const routine = readRoutine(learner);
+  const exceptions = readExceptions(learner);
+  const zone = routine?.timeZone ?? timeZone;
+  const date = dayKey(now.toISOString(), zone);
+  const emptyRoutine: Routine = { week: {}, timeZone: zone };
+  const todaySlots = slotsOn(routine ?? emptyRoutine, exceptions, date);
+  const minutesAvailable = slotsMinutes(todaySlots);
+
+  const filled = filledSlots(learner);
+  const knowledgeTargets = catalog.targets.map((target) => ({
+    targetId: target.targetId,
+    skills: target.skills ?? [],
+    met: objectiveMet(
+      target,
+      (filled.get(target.targetId) ?? []).map((slot) => ({ slot })),
+    ),
+  }));
+
+  const profile = evidence === null ? null : (readProfiles(evidence)[0] ?? null);
+  const progress = profile === null ? null : knowledgeProgress(profile.knowledge, knowledgeTargets);
+  const resumeTarget = continueTarget(catalog.targets, filled, recentTargetIds(learner));
+
+  const concurso: InicioConcursoLine | null =
+    profile === null
+      ? null
+      : {
+          profileId: profile.profileId,
+          title: profile.title,
+          studied: progress?.studied ?? 0,
+          total: progress?.total ?? profile.knowledge.length,
+          percent: progress?.percent ?? 0,
+          weakest: {
+            label: progress?.weakest?.label ?? profile.title,
+            targetId: progress?.weakest?.targetId ?? null,
+            percent: progress?.weakest?.accuracy ?? 0,
+          },
+          actions: [
+            ...(progress?.weakest?.targetId === null || progress?.weakest?.targetId === undefined
+              ? []
+              : [{ label: "estudar o mais fraco", command: `/study ${progress.weakest.targetId}` }]),
+            { label: "edital", command: `/concurso show ${profile.profileId}` },
+          ],
+        };
+
+  const resume: InicioResumeLine | null =
+    resumeTarget === null
+      ? null
+      : {
+          targetId: resumeTarget.targetId,
+          label: resumeTarget.statement,
+          missing: resumeTarget.requiredSlots
+            .filter((slot) => !(filled.get(resumeTarget.targetId) ?? []).includes(slot))
+            .map((slot) => SLOT_LABEL[slot]),
+          command: `/study ${resumeTarget.targetId}`,
+        };
+
+  const plan = planToday({
+    date,
+    minutesAvailable,
+    due: dueRetrievals(learner, now),
+    concurso:
+      profile === null
+        ? null
+        : {
+            profileId: profile.profileId,
+            weakest: {
+              label: progress?.weakest?.label ?? profile.title,
+              targetId: progress?.weakest?.targetId ?? null,
+            },
+          },
+    resume: resumeTarget === null ? null : { targetId: resumeTarget.targetId, label: resumeTarget.statement },
+  });
+
+  const week = weekStrip(routine ?? emptyRoutine, exceptions, date, 7).map(
+    (day): InicioWeekLine => ({
+      ...day,
+      label: WEEK_SHORT[day.weekday],
+      note: day.exception ? (day.minutes === 0 ? "sem estudo" : "exceção") : null,
+    }),
+  );
+
+  const sources = sourceState(evidence);
+  // S-179: the same resolver `importPdf` uses, checked without running a tool.
+  const poppler = popplerStatus(env);
+  // S-165: the notice is derived from the saved folder and the newest manifest;
+  // the page never sees a bundle that the start check did not also see.
+  const sync = syncNoticeFor(learner, evidence, env);
+  // A learner who already studied is past first use: the guide would only get
+  // in the way of the plan they already know how to use.
+  const firstUse = !hasExercises(learner);
+
+  return {
+    area: "inicio",
+    date,
+    dateLabel: dateLabel(now, zone),
+    greeting: greeting(now, zone),
+    routine:
+      routine === null
+        ? null
+        : {
+            timeZone: zone,
+            minutes: minutesAvailable,
+            slots: todaySlots,
+            exception: exceptions.some((entry) => entry.date === date),
+            label: formatSlots(todaySlots),
+          },
+    plan,
+    plannedMinutes: plan.reduce((total, block) => total + block.minutes, 0),
+    minutesAvailable,
+    concurso,
+    resume,
+    week,
+    ...(firstUse
+      ? {
+          onboarding: {
+            steps: [
+              { id: "model", done: activeModelConfigured(env) },
+              { id: "routine", done: routineHasSlots(routine) },
+              { id: "source", done: sources.source },
+              { id: "chapter", done: sources.chapter },
+            ],
+            dismissed: false,
+          } satisfies InicioOnboarding,
+        }
+      : {}),
+    ...(sync === null ? {} : { sync }),
+    ...(poppler.available ? {} : { poppler: { missing: poppler.missing, message: poppler.message } }),
+    actions: [
+      { label: "revisões", command: "/progress" },
+      { label: "rotina", command: "/routine" },
+    ],
+  };
+}
+
+/**
+ * S-165 — reads the saved folder and compares the newest manifest with this
+ * side. The view never imports: `decideImport` only classifies the bundle.
+ */
+function syncNoticeFor(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  env: NodeJS.ProcessEnv,
+): InicioSyncNotice | null {
+  if (learner === null) return null;
+  const settings = readSyncSettings(learner);
+  const folder = settings.folder === "" ? (env["LEARNING_OS_SYNC_DIR"]?.trim() ?? "") : settings.folder;
+  if (folder === "") return null;
+
+  let manifest: SyncManifest;
+  try {
+    const bundle = newestBundle(folder);
+    if (bundle === null) return null;
+    manifest = bundle.manifest;
+  } catch {
+    return null;
+  }
+
+  const dataDir = resolveDataDir(env);
+  let base: SyncManifest["base"] = null;
+  try {
+    base = readSyncStateIfPresent(dataDir)?.base ?? null;
+  } catch {
+    base = null;
+  }
+
+  const pinned = env["LEARNING_OS_PROFILE_DIR"]?.trim();
+  const profile = pinned === undefined || pinned === "" ? activeProfile(dataDir) : basename(pinned);
+  const decision = decideImport(
+    {
+      clock: { learner: readClock(learner), evidence: evidence === null ? 0 : readClock(evidence) },
+      base,
+      profile,
+    },
+    manifest,
+  );
+
+  if (decision.kind === "import") {
+    return {
+      kind: "import",
+      deviceName: manifest.deviceName,
+      exportedAt: manifest.exportedAt,
+      message: `Há progresso mais novo do ${manifest.deviceName} (${dateOfManifest(manifest.exportedAt)}). Trazer agora?`,
+      actions: [{ label: "Trazer", command: "/sync import" }],
+    };
+  }
+
+  if (decision.kind === "conflict") {
+    return {
+      kind: "conflict",
+      deviceName: manifest.deviceName,
+      exportedAt: manifest.exportedAt,
+      message: `Conflito: este computador e o ${manifest.deviceName} mudaram desde o último sync.`,
+      actions: [
+        { label: "Manter este computador", command: "/sync import --keep local" },
+        { label: "Trazer o outro computador", command: "/sync import --keep remote" },
+      ],
+    };
+  }
+
+  return null;
+}
+
+function dateOfManifest(value: string): string {
+  const at = new Date(value);
+  if (!Number.isFinite(at.getTime())) return value;
+  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(at);
+}
+
+/** S-149: first use is the profile before any exercise was saved. */
+function hasExercises(learner: DatabaseSync | null): boolean {
+  if (learner === null) return false;
+  try {
+    return learner.prepare("SELECT 1 AS one FROM exercises LIMIT 1").get() !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/** S-149: "routine" means at least one weekday slot, exceptions do not count. */
+function routineHasSlots(routine: Routine | null): boolean {
+  if (routine === null) return false;
+  const week = routine.week;
+  if (week === null || typeof week !== "object") return false;
+  return Object.values(week).some((slots) => Array.isArray(slots) && slots.length > 0);
+}
+
+/** S-149: at least one imported source, and at least one source split into chapters. */
+function sourceState(evidence: DatabaseSync | null): { source: boolean; chapter: boolean } {
+  if (evidence === null) return { source: false, chapter: false };
+  try {
+    const sourceRow = evidence.prepare("SELECT COUNT(*) AS n FROM sources").get() as Row | undefined;
+    const source = Number(sourceRow?.["n"] ?? 0) > 0;
+    if (!source) return { source: false, chapter: false };
+    const chapterRow = evidence.prepare("SELECT COUNT(DISTINCT source_id) AS n FROM source_chapters").get() as
+      | Row
+      | undefined;
+    return { source: true, chapter: Number(chapterRow?.["n"] ?? 0) > 0 };
+  } catch {
+    return { source: false, chapter: false };
+  }
+}
+
+/**
+ * S-149: "an authenticated model is active". The chosen tutor model is the Pi
+ * default (`settings.json`); it counts only when its provider has a stored
+ * credential (`auth.json`) or the provider's environment variable is set. The
+ * key itself is never read into the view.
+ */
+function activeModelConfigured(env: NodeJS.ProcessEnv): boolean {
+  const settings = readJsonRecord(settingsFilePath(env));
+  if (settings === null) return false;
+  const provider = nonEmptyString(settings["defaultProvider"]);
+  const modelId = nonEmptyString(settings["defaultModel"]);
+  if (provider === null || modelId === null) return false;
+  return providerAuthenticated(provider, env);
+}
+
+function providerAuthenticated(provider: string, env: NodeJS.ProcessEnv): boolean {
+  const stored = readJsonRecord(authFilePath(env));
+  const credential = stored === null ? undefined : stored[provider];
+  if (isRecord(credential)) {
+    const type = credential["type"];
+    if (type === "api_key") {
+      const value = credential["key"];
+      if (typeof value === "string" && value.trim().length > 0) return true;
+    } else if (typeof type === "string" && type.trim().length > 0) {
+      return true;
+    }
+  }
+  const variable = providerEnv(provider);
+  return variable !== null && typeof env[variable] === "string" && (env[variable] as string).trim().length > 0;
+}
+
+function readJsonRecord(path: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/** Mirrors `getRoutine`: the single JSON row, or null when none was set. */
+function readRoutine(learner: DatabaseSync | null): Routine | null {
+  if (learner === null) return null;
+  const row = learner.prepare("SELECT json FROM routine WHERE id = 1").get() as Row | undefined;
+  return row === undefined ? null : (JSON.parse(String(row["json"])) as Routine);
+}
+
+/** Mirrors `routineExceptions`: every one-day exception, in date order. */
+function readExceptions(learner: DatabaseSync | null): RoutineException[] {
+  if (learner === null) return [];
+  const rows = learner.prepare("SELECT date, json FROM routine_exceptions ORDER BY date").all() as Row[];
+  return rows.map((row) => {
+    const stored = JSON.parse(String(row["json"])) as RoutineException;
+    return { date: String(row["date"]), slots: stored.slots };
+  });
+}
+
+/** Mirrors `due`: schedule entries already due, one line per target. */
+function dueRetrievals(learner: DatabaseSync | null, now: Date): { targetId: string; estMin: number }[] {
+  if (learner === null) return [];
+  const rows = learner
+    .prepare(
+      `SELECT target_id FROM schedule
+        WHERE archived = 0 AND due_at <= ?
+        ORDER BY due_at, target_id`,
+    )
+    .all(now.toISOString()) as Row[];
+
+  const seen = new Set<string>();
+  const due: { targetId: string; estMin: number }[] = [];
+  for (const row of rows) {
+    const targetId = String(row["target_id"]);
+    if (seen.has(targetId)) continue;
+    seen.add(targetId);
+    due.push({ targetId, estMin: DUE_RETRIEVAL_MINUTES });
+  }
+  return due;
+}
+
+/** Mirrors `listExercises(50)`: the targets of the most recently updated rows. */
+function recentTargetIds(learner: DatabaseSync | null): string[] {
+  if (learner === null) return [];
+  const rows = learner
+    .prepare("SELECT target_json FROM exercises ORDER BY updated_at DESC, session_id LIMIT 50")
+    .all() as Row[];
+  return rows.map((row) => (JSON.parse(String(row["target_json"])) as Target).targetId);
+}
+
+/** Mirrors the slots the store returns, without opening a second handle. */
+function filledSlots(learner: DatabaseSync | null): Map<string, SlotKind[]> {
+  const byTarget = new Map<string, SlotKind[]>();
+  if (learner === null) return byTarget;
+
+  const rows = learner
+    .prepare(
+      `SELECT exercises.target_json AS target_json, slots.slot AS slot
+         FROM exercises
+         JOIN slots ON slots.session_id = exercises.session_id
+        ORDER BY exercises.rowid, slots.rowid`,
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    const target = JSON.parse(String(row["target_json"])) as Target;
+    const slots = byTarget.get(target.targetId) ?? [];
+    const slot = String(row["slot"]) as SlotKind;
+    if (!slots.includes(slot)) slots.push(slot);
+    byTarget.set(target.targetId, slots);
+  }
+  return byTarget;
+}
+
+function readProfiles(evidence: DatabaseSync): ExamProfile[] {
+  const rows = evidence.prepare("SELECT payload_json FROM exam_profiles ORDER BY profile_id").all() as Row[];
+  return rows.map((row) => JSON.parse(String(row["payload_json"])) as ExamProfile);
+}
+
+function dateLabel(now: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
+    .format(now)
+    .replace("-feira", "");
+}
+
+function greeting(now: Date, timeZone: string): string {
+  const hour =
+    Number(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        hourCycle: "h23",
+        hour: "2-digit",
+      }).format(now),
+    ) % 24;
+  if (hour < 5) return "Boa madrugada";
+  if (hour < 12) return "Bom dia";
+  if (hour < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+function formatSlots(slots: readonly Slot[]): string {
+  if (slots.length === 0) return "—";
+  return slots.map((slot) => `${slot.start}–${slot.end}`).join(" · ");
+}

@@ -1,0 +1,115 @@
+{
+  "packId": "language.es",
+  "version": "1.0.0",
+  "targets": [
+    {
+      "targetId": "es-vocab-science",
+      "statement": "Dizer em espanhol o termo que cada definição descreve, com a fonte fechada.",
+      "retention": "fluente",
+      "requiredSlots": ["closed_production", "new_item_execution", "later_retrieval"],
+      "hiddenCues": [
+        "fotosíntesis",
+        "fotosintesis",
+        "evaporación",
+        "evaporacion",
+        "condensación",
+        "condensacion",
+        "erosión",
+        "erosion",
+        "gravedad",
+        "fricción",
+        "friccion",
+        "electrón",
+        "electron",
+        "catalizador",
+        "disolvente",
+        "hábitat",
+        "habitat",
+        "depredador",
+        "equilibrio"
+      ],
+      "discipline": "Espanhol",
+      "skills": ["es-vocabulary"],
+      "publicParameters": {
+        "kind": "vocabulary",
+        "prompt": "Processo pelo qual as plantas transformam luz em energia química.",
+        "lang": "pt"
+      }
+    },
+    {
+      "targetId": "es-reading-short",
+      "statement": "Responder, com a fonte fechada, às perguntas de compreensão do texto.",
+      "retention": "consultar",
+      "requiredSlots": ["closed_production"],
+      "hiddenCues": [
+        "a las siete",
+        "pan con queso",
+        "en bicicleta",
+        "lee un libro",
+        "clientes",
+        "retienen parte del agua de la lluvia",
+        "si el autobús no llega a tiempo",
+        "carriles para bicicletas, autobuses frecuentes y espacios verdes"
+      ],
+      "discipline": "Espanhol",
+      "skills": ["es-reading"],
+      "publicParameters": {
+        "kind": "reading",
+        "passageSourceId": "a2-rutina",
+        "questions": [
+          {
+            "id": "levantarse",
+            "prompt": "¿A qué hora se levanta Marta?"
+          },
+          {
+            "id": "desayuno",
+            "prompt": "¿Qué desayuna Marta?"
+          },
+          {
+            "id": "transporte",
+            "prompt": "¿Cómo va al trabajo?"
+          },
+          {
+            "id": "noche",
+            "prompt": "¿Qué hace por la noche?"
+          }
+        ]
+      }
+    },
+    {
+      "targetId": "es-listening",
+      "statement": "Responder, com a legenda fechada, à pergunta do trecho de escuta em espanhol.",
+      "retention": "consultar",
+      "requiredSlots": ["closed_production"],
+      "hiddenCues": [],
+      "discipline": "Espanhol",
+      "skills": ["es-listening"],
+      "publicParameters": {
+        "kind": "listening",
+        "segmentId": "es-listening",
+        "itemId": "es-listening-1"
+      }
+    },
+    {
+      "targetId": "es-writing",
+      "statement": "Escrever, em até 20 linhas, um pequeno texto em espanhol sobre a rotina ou a cidade.",
+      "retention": "consultar",
+      "requiredSlots": [],
+      "hiddenCues": [],
+      "discipline": "Espanhol",
+      "skills": ["es-writing"],
+      "publicParameters": {
+        "kind": "writing",
+        "maxLines": 20
+      }
+    }
+  ],
+  "courses": [
+    {
+      "courseId": "language-es-basics",
+      "title": "Espanhol: vocabulário, leitura, escuta e escrita curta",
+      "discipline": "Espanhol",
+      "targets": ["es-vocab-science", "es-reading-short", "es-listening", "es-writing"]
+    }
+  ]
+}

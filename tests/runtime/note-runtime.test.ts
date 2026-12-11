@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import type { ExerciseState, Target } from "../../src/core/types.ts";
@@ -227,7 +227,8 @@ describe("S-58 runtime — /note", () => {
       const firstFile = notebookFile(rt.paths.notesDir, new Date());
       assert.equal(existsSync(firstFile), true, "the note lands in the default profile's notes folder");
       assert.ok(readFileSync(firstFile, "utf8").includes("comprar café e revisar a lei de Bragg"));
-      assert.match(ui.notifications.at(-1) ?? "", /^anotado em .*notes\/\d{4}-\d{2}-\d{2}\.md$/);
+      // S-193 — the notification carries the platform separator; compare in `/`.
+      assert.match((ui.notifications.at(-1) ?? "").replaceAll(sep, "/"), /^anotado em .*notes\/\d{4}-\d{2}-\d{2}\.md$/);
       const defaultContent = readFileSync(firstFile, "utf8");
 
       await note.handler("", ui.ctx);
