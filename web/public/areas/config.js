@@ -906,6 +906,14 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
     }),
     "backup",
   );
+  const listButton = markCommand(
+    ui.button(documentRef, {
+      label: "Listar backups",
+      className: "backup-refresh",
+      onClick: () => onCommand("/backup list"),
+    }),
+    "backup list",
+  );
   const folderButton = ui.button(documentRef, { label: "Trocar pasta", className: "backup-folder" });
   const folderNote = domElement(documentRef, "p", "area-note", "");
   folderButton.addEventListener("click", () => {
@@ -913,7 +921,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
       "Para trocar a pasta, feche o Learning_OS e abra de novo com LEARNING_OS_DATA_DIR apontando " +
       "para a nova pasta; esta página não move os dados.";
   });
-  toolbar.append(backupButton, folderButton);
+  toolbar.append(backupButton, listButton, folderButton);
   container.append(toolbar, folderNote);
 
   const last = view.last;
@@ -953,7 +961,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         documentRef,
         "p",
         "area-note",
-        `Restaurar ${record.backupId}? O estado atual será substituído após um backup pré-restauração.`,
+        `Restaurar ${record.backupId}? O estado atual vai primeiro para um backup pré-restauração (pre-restore).`,
       ),
     );
     const yes = markCommand(
@@ -989,6 +997,14 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${record.createdAt} · ${record.reason}`,
       ),
     );
+    const verify = markCommand(
+      ui.button(documentRef, {
+        label: "Verificar",
+        className: "backup-verify",
+        onClick: () => onCommand(`/backup verify ${record.backupId}`),
+      }),
+      "backup verify",
+    );
     const button = markCommand(
       ui.button(documentRef, {
         label: "Restaurar",
@@ -997,7 +1013,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
       }),
       "backup restore",
     );
-    row.append(button);
+    row.append(verify, button);
     rows.set(record.backupId, row);
     list.append(row);
   }
@@ -1101,13 +1117,115 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     );
     toolbar.append(button);
   }
+
+  /** S-201 — the conflict dialog: both sides, then `/sync conflict local|remote`. */
+  let conflictDialog = null;
+  const closeConflict = () => {
+    if (conflictDialog !== null && typeof conflictDialog.remove === "function") conflictDialog.remove();
+    conflictDialog = null;
+  };
+  const chooseConflict = (command) => {
+    closeConflict();
+    onCommand(command);
+    return command;
+  };
+  const conflict = view.conflict !== null && typeof view.conflict === "object" ? view.conflict : null;
+  const openConflict = () => {
+    if (conflict === null) {
+      note.textContent = "nenhum conflito agora: nada a resolver.";
+      return null;
+    }
+    closeConflict();
+    const local = conflict.local !== null && typeof conflict.local === "object" ? conflict.local : {};
+    const remote = conflict.remote !== null && typeof conflict.remote === "object" ? conflict.remote : {};
+    const card = ui.card(documentRef, {
+      title: "Conflito: os dois computadores mudaram",
+      className: "sync-conflict-dialog",
+    });
+    setAttributeSafe(card, "role", "dialog");
+    setAttributeSafe(card, "aria-modal", "true");
+    card.append(
+      domElement(
+        documentRef,
+        "p",
+        "area-note sync-conflict-local",
+        `Este computador (${String(local.deviceName ?? device)}): ${Number(local.sessions ?? 0)} sessões · última atividade ${String(local.at ?? "nunca")}.`,
+      ),
+      domElement(
+        documentRef,
+        "p",
+        "area-note sync-conflict-remote",
+        `Outro computador (${String(remote.deviceName ?? "o outro")}): ${Number(remote.sessions ?? 0)} sessões · pacote de ${String(remote.at ?? "data desconhecida")}.`,
+      ),
+    );
+    const keepLocal = markCommand(
+      ui.button(documentRef, {
+        label: "Manter este computador",
+        kind: "primary",
+        className: "sync-conflict-keep-local",
+        onClick: () => chooseConflict("/sync conflict local"),
+      }),
+      "sync conflict",
+    );
+    const keepRemote = markCommand(
+      ui.button(documentRef, {
+        label: "Trazer o outro computador",
+        kind: "primary",
+        className: "sync-conflict-keep-remote",
+        onClick: () => chooseConflict("/sync conflict remote"),
+      }),
+      "sync conflict",
+    );
+    const cancel = ui.button(documentRef, {
+      label: "Cancelar",
+      className: "sync-conflict-cancel",
+      onClick: () => closeConflict(),
+    });
+    card.append(keepLocal, keepRemote, cancel);
+    conflictDialog = card;
+    container.append(card);
+    return card;
+  };
+
+  const helpButton = markCommand(
+    ui.button(documentRef, {
+      label: "Dois computadores",
+      className: "sync-help",
+      onClick: () => onCommand("/sync"),
+    }),
+    "sync",
+  );
+  const statusButton = markCommand(
+    ui.button(documentRef, {
+      label: "Ver estado do sync",
+      className: "sync-status-refresh",
+      onClick: () => onCommand("/sync status"),
+    }),
+    "sync status",
+  );
+  const conflictButton = markCommand(
+    ui.button(documentRef, {
+      label: "Resolver o conflito",
+      className: "sync-conflict-open",
+      onClick: () => openConflict(),
+    }),
+    "sync conflict",
+  );
+  conflictButton.disabled = view.status !== "conflict";
+  toolbar.append(helpButton, statusButton, conflictButton);
   container.append(toolbar, note);
 
   if (typeof view.error === "string" && view.error.length > 0) {
     container.append(domElement(documentRef, "p", "area-note toast error", view.error));
   }
 
-  return { folderInput, autoExportInput: autoExportInput.control, save };
+  return {
+    folderInput,
+    autoExportInput: autoExportInput.control,
+    save,
+    openConflict,
+    chooseConflict,
+  };
 }
 
 /** "Perfis": the list, "Usar este" (`/profile <nome>`) and "Criar perfil". */
@@ -1177,18 +1295,26 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
   };
 }
 
-/** "Orçamento": the saved limits, "Salvar limites" and "Restaurar padrão". */
+/**
+ * "Orçamento": the saved limits, the current spend, the three fields and
+ * "Atualizar o orçamento". S-201 keeps `/budget reset` out of the web: it is an
+ * operator command (`terminalOnly` in the map).
+ */
 export function renderBudgetSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
   const onCommand = commandOf(handlers);
   const limits =
     view !== null && typeof view === "object" && view.limits !== null && typeof view.limits === "object"
       ? view.limits
-      : { sessionUsd: 0.5, monthUsd: 10 };
+      : { sessionUsd: 0.5, dayUsd: 0, monthUsd: 10 };
   const defaults =
     view !== null && typeof view === "object" && view.defaults !== null && typeof view.defaults === "object"
       ? view.defaults
-      : { sessionUsd: 0.5, monthUsd: 10 };
+      : { sessionUsd: 0.5, dayUsd: 0, monthUsd: 10 };
+  const usage =
+    view !== null && typeof view === "object" && view.usage !== null && typeof view.usage === "object"
+      ? view.usage
+      : { sessionUsd: 0, dayUsd: 0, monthUsd: 0 };
 
   const grid = domElement(documentRef, "div", "budget-grid");
   const sessionInput = ui.input(documentRef, {
@@ -1197,6 +1323,13 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
     step: 0.05,
     min: 0,
     value: String(limits.sessionUsd ?? defaults.sessionUsd),
+  });
+  const dayInput = ui.input(documentRef, {
+    type: "number",
+    className: "input budget-day",
+    step: 1,
+    min: 0,
+    value: String(limits.dayUsd ?? defaults.dayUsd ?? 0),
   });
   const monthInput = ui.input(documentRef, {
     type: "number",
@@ -1214,6 +1347,12 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       className: "budget-field",
     }),
     ui.field(documentRef, {
+      label: "Limite por dia (US$)",
+      hint: "o tutor para quando o dia passa deste valor (0 = sem limite)",
+      control: dayInput,
+      className: "budget-field",
+    }),
+    ui.field(documentRef, {
       label: "Limite por mês (US$)",
       hint: "o tutor para quando o mês passa deste valor",
       control: monthInput,
@@ -1221,15 +1360,27 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
     }),
   );
   container.append(grid);
+  container.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note budget-usage",
+      `gasto: sessão US$ ${usd(usage.sessionUsd)} · hoje US$ ${usd(usage.dayUsd)} · mês US$ ${usd(usage.monthUsd)}`,
+    ),
+  );
 
   const toolbar = domElement(documentRef, "div", "budget-toolbar");
   const saveButton = markCommand(
     ui.button(documentRef, { label: "Salvar limites", className: "budget-save" }),
     "budget set",
   );
-  const resetButton = markCommand(
-    ui.button(documentRef, { label: "Restaurar padrão", className: "budget-reset" }),
-    "budget reset",
+  const refreshButton = markCommand(
+    ui.button(documentRef, {
+      label: "Atualizar o orçamento",
+      className: "budget-refresh",
+      onClick: () => onCommand("/budget"),
+    }),
+    "budget",
   );
   container.append(toolbar);
 
@@ -1237,29 +1388,32 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
     const commands = [];
     const session = Number(sessionInput.value);
     if (Number.isFinite(session) && session >= 0) commands.push(`/budget set session ${session}`);
+    const day = Number(dayInput.value);
+    if (Number.isFinite(day) && day >= 0) commands.push(`/budget set day ${day}`);
     const month = Number(monthInput.value);
     if (Number.isFinite(month) && month >= 0) commands.push(`/budget set month ${month}`);
     for (const command of commands) onCommand(command);
     return commands;
   };
-  const reset = () => {
-    onCommand("/budget reset");
-    return "/budget reset";
-  };
   saveButton.addEventListener("click", save);
-  resetButton.addEventListener("click", reset);
-  toolbar.append(saveButton, resetButton);
+  toolbar.append(saveButton, refreshButton);
 
   container.append(
     domElement(
       documentRef,
       "p",
       "area-note",
-      `padrão: sessão US$ ${defaults.sessionUsd} · mês US$ ${defaults.monthUsd}`,
+      `padrão: sessão US$ ${usd(defaults.sessionUsd)} · dia US$ ${usd(defaults.dayUsd ?? 0)} · mês US$ ${usd(defaults.monthUsd)}`,
     ),
   );
 
-  return { sessionInput, monthInput, save, reset };
+  return { sessionInput, dayInput, monthInput, save };
+}
+
+/** `0.5` → `0,50`; the learner's decimal comma, two places. */
+function usd(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(2).replace(".", ",") : "—";
 }
 
 /** "Aparência": claro, escuro or igual ao sistema (S-142 `applyTheme`). */
@@ -1303,6 +1457,11 @@ function currentTheme(documentRef) {
  * S-167 — "Lembretes": the generated .ics file, the automatic rewrite and the
  * browser permission. The page writes nothing itself: `ics` and `auto` are
  * slash commands, and the browser permission is display only.
+ *
+ * S-201 — the section lives in Revisões: "Baixar calendário (.ics)" sends
+ * `/remind ics` and downloads the file through the asset URL the view carries,
+ * the switch answers `/remind auto on|off` and the status line shows the
+ * `/remind status` text. The two phone sentences explain how to import it.
  */
 export function renderRemindersSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -1311,13 +1470,20 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
   const viewRef = documentRef?.defaultView ?? globalThis;
   const path = typeof data.path === "string" && data.path.length > 0 ? data.path : "learning-os.ics";
   const settings = data.settings !== null && typeof data.settings === "object" ? data.settings : {};
+  const statusText =
+    typeof data.status === "string" && data.status.length > 0
+      ? data.status
+      : typeof data.statusText === "string" && data.statusText.length > 0
+        ? data.statusText
+        : `arquivo do calendário: ${path}`;
+  const assetUrl = typeof data.assetUrl === "string" ? data.assetUrl : "";
 
   container.append(domElement(documentRef, "p", "area-note", `arquivo do calendário: ${path}`));
 
   const autoRow = ui.switchControl(documentRef, {
-    label: "Reescrever o .ics a cada sessão",
+    label: "Atualizar sozinho a cada sessão",
     className: "toggle reminder-auto",
-    inputClassName: "toggle-input",
+    inputClassName: "toggle-input reminder-auto-input",
     checked: settings.icsAuto === true,
     onChange: (checked) => {
       onCommand(`/remind auto ${checked === true ? "on" : "off"}`);
@@ -1327,40 +1493,85 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
   container.append(autoRow);
 
   const toolbar = domElement(documentRef, "div", "reminder-toolbar");
+  const download = assetUrl.length === 0 ? null : domElement(documentRef, "a", "reminder-download", "");
+  if (download !== null) {
+    download.href = assetUrl;
+    setAttributeSafe(download, "download", "learning-os.ics");
+    download.hidden = true;
+  }
   const generate = markCommand(
     ui.button(documentRef, {
-      label: "Gerar arquivo .ics agora",
+      label: "Baixar calendário (.ics)",
       className: "reminder-generate",
-      onClick: () => onCommand("/remind ics"),
+      onClick: () => {
+        const command = onCommand("/remind ics");
+        if (download !== null) downloadClick(download);
+        return command;
+      },
     }),
     "remind ics",
   );
+  const help = markCommand(
+    ui.button(documentRef, {
+      label: "Lembretes",
+      className: "reminder-help",
+      onClick: () => onCommand("/remind"),
+    }),
+    "remind",
+  );
+  const statusButton = markCommand(
+    ui.button(documentRef, {
+      label: "Ver estado dos lembretes",
+      className: "reminder-status-button",
+      onClick: () => onCommand("/remind status"),
+    }),
+    "remind status",
+  );
   const browserButton = ui.button(documentRef, { label: "", className: "reminder-browser" });
-  const status = domElement(documentRef, "p", "area-note", "");
-  toolbar.append(generate, browserButton);
-  container.append(toolbar, status);
+  const status = domElement(documentRef, "p", "area-note reminder-status", statusText);
+  const permission = domElement(documentRef, "p", "area-note reminder-permission", "");
+  toolbar.append(generate, help, statusButton, browserButton);
+  container.append(toolbar, status, permission);
+  if (download !== null) container.append(download);
+
+  const phone = domElement(documentRef, "div", "reminder-phone-help");
+  phone.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "No Android, abra o arquivo .ics no Google Agenda e toque em “Adicionar à agenda”.",
+    ),
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      "No iPhone, abra o arquivo .ics no app Calendário e toque em “Adicionar tudo”.",
+    ),
+  );
+  container.append(phone);
 
   const setBrowserLabel = () => {
     const on = browserRemindersEnabled(viewRef);
     browserButton.textContent = on ? "Desativar lembretes no navegador" : "Ativar lembretes no navegador";
-    if (!on) status.textContent = "";
+    if (!on) permission.textContent = "";
   };
 
   const enable = async () => {
-    const permission =
+    const answer =
       typeof handlers.permission === "function"
         ? await handlers.permission()
         : await requestReminderPermission(viewRef);
-    if (permission !== "granted") {
-      status.textContent = "permissão não concedida — o navegador não mostrará lembretes.";
-      return permission;
+    if (answer !== "granted") {
+      permission.textContent = "permissão não concedida — o navegador não mostrará lembretes.";
+      return answer;
     }
     setBrowserRemindersEnabled(viewRef, true);
     if (typeof handlers.start === "function") await handlers.start();
     else await startBrowserReminders(viewRef);
-    status.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
+    permission.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
     setBrowserLabel();
-    return permission;
+    return answer;
   };
 
   const disable = () => {
@@ -1368,7 +1579,7 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     if (typeof handlers.stop === "function") handlers.stop();
     else stopBrowserReminders();
     setBrowserLabel();
-    status.textContent = "lembretes do navegador desligados.";
+    permission.textContent = "lembretes do navegador desligados.";
     return false;
   };
 
@@ -1379,10 +1590,20 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
 
   setBrowserLabel();
   if (browserRemindersEnabled(viewRef) && permissionState(viewRef) === "granted") {
-    status.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
+    permission.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
   }
 
-  return { auto: autoBox, generate, browser: browserButton, status, enable, disable };
+  return { auto: autoBox, generate, browser: browserButton, status, permission, enable, disable };
+}
+
+/** S-201 — a browser click on the hidden asset link starts the .ics download. */
+function downloadClick(link) {
+  if (typeof link.click === "function") {
+    link.click();
+    return link;
+  }
+  if (typeof link.dispatchEvent === "function") link.dispatchEvent({ type: "click" });
+  return link;
 }
 
 /** One toggle per optional feature; the handler is the config features route. */
@@ -1624,16 +1845,6 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(routineSection);
   const routine = renderRoutineSection(data.routine ?? null, routineBody, documentRef, { onCommand });
 
-  const reminderSection = domElement(documentRef, "section", "area-group config-block");
-  reminderSection.append(domElement(documentRef, "h3", undefined, "Lembretes"));
-  const reminderBody = domElement(documentRef, "div", "config-reminders");
-  reminderSection.append(reminderBody);
-  body.append(reminderSection);
-  const reminders = renderRemindersSection(data.reminders ?? null, reminderBody, documentRef, {
-    onCommand,
-    ...(handlers.reminder ?? {}),
-  });
-
   const backupSection = domElement(documentRef, "section", "area-group config-block");
   backupSection.append(domElement(documentRef, "h3", undefined, "Dados e backups"));
   const backupBody = domElement(documentRef, "div", "config-backups");
@@ -1688,7 +1899,7 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(shutdownSection);
   const shutdown = renderShutdownSection(shutdownBody, documentRef, { shutdown: handlers.shutdown });
 
-  const result = { model, keys, toggles, routine, reminders, backups, sync, appearance, budget, profiles, shutdown };
+  const result = { model, keys, toggles, routine, backups, sync, appearance, budget, profiles, shutdown };
 
   if (live !== null) {
     // S-174 — after a key restart the server publishes the new catalog.

@@ -1,0 +1,321 @@
+/**
+ * S-201 — Revisões and Configurações without commands: reminders, backup, sync
+ * and budget.
+ *
+ * The area modules are plain ES modules; the S-178 DOM shim gives them the
+ * browser surface they use. Every assertion reads the command the control put
+ * on `onCommand`; no test reaches into Pi or the databases.
+ */
+import assert from "node:assert/strict";
+import { before, describe, it } from "node:test";
+
+import { COMMAND_MAP, type CommandMapEntry, commandKey } from "../../web/command-map.ts";
+import { createDom, type DomShim, installDom, type ShimElement } from "./dom-shim.ts";
+
+interface ReviewsModule {
+  renderReviews(view: unknown, body: ShimElement, onCommand: (command: string) => void): void;
+}
+
+interface ConfigModule {
+  renderBackupsSection(
+    view: unknown,
+    container: ShimElement,
+    documentRef: unknown,
+    handlers?: { onCommand?: (command: string) => void },
+  ): unknown;
+  renderSyncSection(
+    view: unknown,
+    container: ShimElement,
+    documentRef: unknown,
+    handlers?: { onCommand?: (command: string) => void },
+  ): unknown;
+  renderBudgetSection(
+    view: unknown,
+    container: ShimElement,
+    documentRef: unknown,
+    handlers?: { onCommand?: (command: string) => void },
+  ): unknown;
+}
+
+const PAGE_HREF = "http://127.0.0.1:9/?t=s201-config";
+
+let dom: DomShim;
+let revisoes: ReviewsModule;
+let config: ConfigModule;
+
+function allNodes(root: ShimElement): ShimElement[] {
+  return [root, ...root.children.flatMap(allNodes)];
+}
+
+function textOf(node: ShimElement): string {
+  return [node.textContent, ...node.children.map(textOf)].join(" ");
+}
+
+function buttonByText(root: ShimElement, label: string): ShimElement {
+  const found = allNodes(root).find((node) => node.tag.toLowerCase() === "button" && node.textContent.trim() === label);
+  assert.ok(found !== undefined, `missing button '${label}'`);
+  return found;
+}
+
+function byClass(root: ShimElement, className: string): ShimElement[] {
+  return allNodes(root).filter((node) => node.classList.contains(className));
+}
+
+function click(node: ShimElement): void {
+  node.dispatchEvent({ type: "click" });
+}
+
+function recorder(): { sent: string[]; onCommand: (command: string) => void } {
+  const sent: string[] = [];
+  return { sent, onCommand: (command) => sent.push(command) };
+}
+
+function mapEntry(command: string, sub: string): CommandMapEntry {
+  const entry = COMMAND_MAP.find((candidate) => candidate.command === command && candidate.sub === sub);
+  assert.ok(entry !== undefined, `/${command} ${sub}`.trim());
+  return entry;
+}
+
+const REMINDERS = {
+  path: "/dados/learning-os.ics",
+  assetUrl: "/api/figure/calendar-asset",
+  settings: { icsAuto: false },
+  status: "Lembretes\narquivo .ics: /dados/learning-os.ics (existe)\nreescrita automática: desligada",
+};
+
+const REVIEWS = {
+  area: "reviews",
+  due: [],
+  routine: null,
+  disciplines: ["Cristalografia"],
+  reminders: REMINDERS,
+  actions: [],
+};
+
+const BACKUP_RECENT = {
+  backupId: "learner-20261211T120000Z-manual",
+  kind: "learner",
+  file: "/dados/backups/learner-20261211T120000Z-manual.sqlite",
+  sha256: "0".repeat(64),
+  bytes: 8192,
+  createdAt: "2026-12-11T12:00:00.000Z",
+  reason: "manual",
+};
+
+const BACKUP_OLDER = {
+  backupId: "learner-20261210T090000Z-pre-restore",
+  kind: "learner",
+  file: "/dados/backups/learner-20261210T090000Z-pre-restore.sqlite",
+  sha256: "1".repeat(64),
+  bytes: 4096,
+  createdAt: "2026-12-10T09:00:00.000Z",
+  reason: "pre-restore",
+};
+
+const BACKUPS = {
+  area: "config.backups",
+  folder: "/dados",
+  last: BACKUP_RECENT,
+  records: [BACKUP_RECENT, BACKUP_OLDER],
+  actions: [],
+};
+
+const SYNC_ACTIONS = [
+  { label: "Exportar agora", command: "/sync export" },
+  { label: "Trazer do outro computador", command: "/sync import" },
+];
+
+const SYNC_IDLE = {
+  area: "config.sync",
+  deviceName: "PC do Gabriel",
+  folder: "",
+  autoExport: false,
+  lastSync: null,
+  status: "no_folder",
+  statusText: "pasta de sync não configurada",
+  conflict: null,
+  error: null,
+  actions: SYNC_ACTIONS,
+};
+
+const SYNC_CONFLICT = {
+  ...SYNC_IDLE,
+  status: "conflict",
+  statusText: "os dois lados mudaram (conflito)",
+  conflict: {
+    local: { deviceName: "PC do Gabriel", at: "2026-12-10T10:00:00.000Z", sessions: 7 },
+    remote: { deviceName: "Notebook", at: "2026-12-11T08:00:00.000Z", sessions: 3 },
+  },
+};
+
+const BUDGET = {
+  area: "config.orcamento",
+  limits: { sessionUsd: 0.5, dayUsd: 2, monthUsd: 10 },
+  defaults: { sessionUsd: 0.5, dayUsd: 0, monthUsd: 10 },
+  usage: { sessionUsd: 0.25, dayUsd: 1.1, monthUsd: 4.3 },
+  actions: [{ label: "Atualizar o orçamento", command: "/budget" }],
+};
+
+before(async () => {
+  dom = createDom({ href: PAGE_HREF, hash: "#/revisoes" });
+  installDom(dom);
+  revisoes = (await import(new URL("../../web/public/areas/revisoes.js", import.meta.url).href)) as ReviewsModule;
+  config = (await import(new URL("../../web/public/areas/config.js", import.meta.url).href)) as ConfigModule;
+});
+
+describe("S-201 — Revisões and Configurações without commands", () => {
+  it("lembretes downloads the ics and toggles auto", () => {
+    dom.window.location.hash = "#/revisoes";
+    const body = dom.document.createElement("div");
+    const run = recorder();
+    revisoes.renderReviews(REVIEWS, body, run.onCommand);
+
+    const download = byClass(body, "reminder-download")[0];
+    assert.ok(download !== undefined, "the .ics asset link is rendered");
+    assert.equal(download.href, REMINDERS.assetUrl, "the download uses the asset route");
+    assert.equal(download.getAttribute("download"), "learning-os.ics");
+
+    click(buttonByText(body, "Baixar calendário (.ics)"));
+    assert.ok(run.sent.includes("/remind ics"), "baixar sends /remind ics");
+
+    const auto = byClass(body, "reminder-auto-input")[0];
+    assert.ok(auto !== undefined, "the auto switch is rendered");
+    auto.checked = true;
+    auto.dispatchEvent({ type: "change" });
+    assert.ok(run.sent.includes("/remind auto on"));
+    auto.checked = false;
+    auto.dispatchEvent({ type: "change" });
+    assert.ok(run.sent.includes("/remind auto off"));
+
+    click(buttonByText(body, "Ver estado dos lembretes"));
+    assert.ok(run.sent.includes("/remind status"), "the status button asks for /remind status");
+
+    const text = textOf(body);
+    assert.match(text, /reescrita automática: desligada/u, "the status line shows the /remind status text");
+    assert.match(text, /Android/u, "the help explains the phone import on Android");
+    assert.match(text, /iPhone/u, "the help explains the phone import on iPhone");
+
+    for (const [command, sub] of [
+      ["remind", ""],
+      ["remind", "ics"],
+      ["remind", "auto"],
+      ["remind", "status"],
+    ] as const) {
+      assert.equal(mapEntry(command, sub).status, "web");
+      assert.equal(mapEntry(command, sub).area, "revisoes");
+    }
+  });
+
+  it("backup lists, creates and verifies; restore confirms pre-restore first", () => {
+    const body = dom.document.createElement("div");
+    const run = recorder();
+    config.renderBackupsSection(BACKUPS, body, dom.document, { onCommand: run.onCommand });
+
+    const text = textOf(body);
+    assert.match(text, /2026-12-11T12:00:00\.000Z/u, "each backup shows its date");
+    assert.match(text, /8192 bytes/u, "each backup shows its size");
+
+    click(buttonByText(body, "Listar backups"));
+    assert.ok(run.sent.includes("/backup list"), "the list sends /backup list");
+    click(buttonByText(body, "Fazer backup agora"));
+    assert.ok(run.sent.includes("/backup"));
+
+    click(buttonByText(body, "Verificar"));
+    assert.ok(run.sent.includes(`/backup verify ${BACKUP_RECENT.backupId}`));
+
+    click(buttonByText(body, "Restaurar"));
+    assert.equal(run.sent.filter((command) => command.startsWith("/backup restore")).length, 0);
+    assert.match(textOf(body), /pre-restore/u, "the confirm says the current state becomes a pre-restore backup");
+    click(buttonByText(body, "Confirmar restauração"));
+    assert.ok(run.sent.includes(`/backup restore ${BACKUP_RECENT.backupId}`));
+
+    for (const sub of ["list", "verify", "restore"]) {
+      assert.equal(mapEntry("backup", sub).status, "web");
+    }
+  });
+
+  it("sync export and import buttons send the commands", () => {
+    const body = dom.document.createElement("div");
+    const run = recorder();
+    config.renderSyncSection(SYNC_IDLE, body, dom.document, { onCommand: run.onCommand });
+
+    click(buttonByText(body, "Exportar agora"));
+    click(buttonByText(body, "Trazer do outro computador"));
+    assert.deepEqual(run.sent, ["/sync export", "/sync import"]);
+
+    click(buttonByText(body, "Ver estado do sync"));
+    click(buttonByText(body, "Dois computadores"));
+    assert.ok(run.sent.includes("/sync status"));
+    assert.ok(run.sent.includes("/sync"));
+
+    for (const [command, sub] of [
+      ["sync", ""],
+      ["sync", "export"],
+      ["sync", "import"],
+      ["sync", "status"],
+      ["sync", "conflict"],
+    ] as const) {
+      assert.equal(mapEntry(command, sub).status, "web");
+    }
+    assert.ok(
+      allNodes(body).some((node) => node.getAttribute("data-command") === commandKey(mapEntry("sync", "import"))),
+    );
+  });
+
+  it("a sync conflict opens a dialog with both sides", () => {
+    const body = dom.document.createElement("div");
+    const run = recorder();
+    config.renderSyncSection(SYNC_CONFLICT, body, dom.document, { onCommand: run.onCommand });
+
+    click(buttonByText(body, "Resolver o conflito"));
+    assert.deepEqual(run.sent, [], "opening the dialog sends nothing yet");
+    const text = textOf(body);
+    assert.match(text, /PC do Gabriel/u, "the dialog names this computer");
+    assert.match(text, /Notebook/u, "the dialog names the other computer");
+    assert.match(text, /7 sessões/u, "the local session count is shown");
+    assert.match(text, /3 sessões/u, "the remote session count is shown");
+    assert.match(text, /2026-12-10T10:00:00\.000Z/u, "the local date is shown");
+    assert.match(text, /2026-12-11T08:00:00\.000Z/u, "the remote date is shown");
+
+    click(buttonByText(body, "Manter este computador"));
+    assert.deepEqual(run.sent, ["/sync conflict local"]);
+
+    const second = dom.document.createElement("div");
+    const runRemote = recorder();
+    config.renderSyncSection(SYNC_CONFLICT, second, dom.document, { onCommand: runRemote.onCommand });
+    click(buttonByText(second, "Resolver o conflito"));
+    click(buttonByText(second, "Trazer o outro computador"));
+    assert.deepEqual(runRemote.sent, ["/sync conflict remote"]);
+  });
+
+  it("budget limits are set from fields", () => {
+    const body = dom.document.createElement("div");
+    const run = recorder();
+    config.renderBudgetSection(BUDGET, body, dom.document, { onCommand: run.onCommand });
+
+    const text = textOf(body);
+    assert.match(text, /gasto: sessão US\$ 0,25/u, "the current session use is shown");
+    assert.match(text, /hoje US\$ 1,10/u, "the current day use is shown");
+    assert.match(text, /mês US\$ 4,30/u, "the current month use is shown");
+
+    byClass(body, "budget-session")[0]!.value = "0.75";
+    byClass(body, "budget-day")[0]!.value = "3";
+    byClass(body, "budget-month")[0]!.value = "15";
+    click(buttonByText(body, "Salvar limites"));
+    assert.deepEqual(run.sent, ["/budget set session 0.75", "/budget set day 3", "/budget set month 15"]);
+
+    click(buttonByText(body, "Atualizar o orçamento"));
+    assert.equal(run.sent.at(-1), "/budget");
+    assert.equal(buttonByTextOrNull(body, "Restaurar padrão"), null, "reset stays out of the web");
+
+    assert.equal(mapEntry("budget", "").status, "web");
+    assert.equal(mapEntry("budget", "set").status, "web");
+    assert.equal(mapEntry("budget", "reset").status, "terminalOnly");
+  });
+});
+
+function buttonByTextOrNull(root: ShimElement, label: string): ShimElement | null {
+  return (
+    allNodes(root).find((node) => node.tag.toLowerCase() === "button" && node.textContent.trim() === label) ?? null
+  );
+}

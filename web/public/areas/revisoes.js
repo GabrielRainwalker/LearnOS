@@ -14,6 +14,7 @@ const SESSION_SUFFIX =
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
 const { disciplineFilter, selectedDiscipline } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
+const configArea = await import(`./config.js${FILTER_SUFFIX}`);
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -170,4 +171,14 @@ export function renderReviews(view, body, onCommand) {
     );
   }
   body.append(routineSection);
+
+  // S-201 — "Lembretes": the .ics download, the auto switch, the `/remind status`
+  // line and the two phone sentences. The section is last so the concursos
+  // switch above stays the first `role="switch"` on the page.
+  const reminderSection = element("section", "area-group");
+  reminderSection.append(element("h3", undefined, "Lembretes"));
+  const reminderBody = element("div", "config-reminders");
+  reminderSection.append(reminderBody);
+  body.append(reminderSection);
+  configArea.renderRemindersSection(view.reminders ?? null, reminderBody, document, { onCommand });
 }
