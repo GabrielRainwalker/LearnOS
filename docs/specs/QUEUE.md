@@ -194,7 +194,7 @@
 | S-198 | Biblioteca without commands: generic upload to the data inbox, drop a PDF or images to import, a menu per source | done | S-197 | false |
 | S-199 | Provas without commands: import an exam by dropping it, build the bank with a cost confirm, profiles by name | done | S-198 | false |
 | S-200 | Aprofundar, Progresso, Percursos and Idiomas without commands | done | S-197 | false |
-| S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | pending | S-200 | false |
+| S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | running | S-200 | false |
 | S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | done | S-193 | false |
 | S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
 | S-204 | promptFigure gets its own column in reading_items (replaces the S-196 encoding inside origin) | pending | S-203 | true |
