@@ -46,6 +46,40 @@ function setAttributeSafe(node, name, value) {
     node.setAttribute(name, value);
   }
 }
+
+/** S-197 — the command the control sends, in the map's `data-command` form. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    setAttributeSafe(node, "data-command", command.trim().replace(/^\/+/, ""));
+  }
+  return node;
+}
+
+const CONFIG_SUBCOMMANDS = [
+  "set",
+  "clear",
+  "exception",
+  "list",
+  "verify",
+  "restore",
+  "export",
+  "import",
+  "status",
+  "conflict",
+  "ics",
+  "auto",
+];
+
+/** S-197 — the map key of a command: the first token, plus a known subcommand. */
+function commandFamily(command) {
+  const tokens = String(command ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .split(/\s+/u);
+  const first = tokens[0] ?? "";
+  const second = tokens[1] ?? "";
+  return CONFIG_SUBCOMMANDS.includes(second) ? `${first} ${second}` : first;
+}
 const IMAGE_INPUT = "image";
 
 /** S-148 — the opcional S-157 reads. Mirrors `web/config.ts`. */
@@ -746,19 +780,25 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
     const key = typeof day.key === "string" && day.key.length > 0 ? day.key : fallback.key;
     const row = domElement(documentRef, "div", "routine-day");
-    const startInput = ui.input(documentRef, {
-      type: "text",
-      className: "input routine-start",
-      value: typeof day.start === "string" ? day.start : "19:00",
-      placeholder: "HH:MM",
-    });
-    const minutesInput = ui.input(documentRef, {
-      type: "number",
-      className: "input routine-minutes",
-      min: 0,
-      step: 5,
-      value: String(typeof day.minutes === "number" ? day.minutes : 0),
-    });
+    const startInput = markCommand(
+      ui.input(documentRef, {
+        type: "text",
+        className: "input routine-start",
+        value: typeof day.start === "string" ? day.start : "19:00",
+        placeholder: "HH:MM",
+      }),
+      "routine set",
+    );
+    const minutesInput = markCommand(
+      ui.input(documentRef, {
+        type: "number",
+        className: "input routine-minutes",
+        min: 0,
+        step: 5,
+        value: String(typeof day.minutes === "number" ? day.minutes : 0),
+      }),
+      "routine set",
+    );
 
     const save = () => {
       const minutes = Math.max(0, Math.round(Number(minutesInput.value)));
@@ -808,7 +848,10 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     step: 5,
     value: "60",
   });
-  const addButton = ui.button(documentRef, { label: "Adicionar exceção", className: "exception-add" });
+  const addButton = markCommand(
+    ui.button(documentRef, { label: "Adicionar exceção", className: "exception-add" }),
+    "routine exception",
+  );
 
   const addException = () => {
     const date = String(dateInput.value ?? "").trim();
@@ -855,11 +898,14 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   container.append(domElement(documentRef, "p", "area-note", `pasta de dados: ${folder}`));
 
   const toolbar = domElement(documentRef, "div", "backup-toolbar");
-  const backupButton = ui.button(documentRef, {
-    label: "Fazer backup agora",
-    className: "backup-now",
-    onClick: () => onCommand("/backup"),
-  });
+  const backupButton = markCommand(
+    ui.button(documentRef, {
+      label: "Fazer backup agora",
+      className: "backup-now",
+      onClick: () => onCommand("/backup"),
+    }),
+    "backup",
+  );
   const folderButton = ui.button(documentRef, { label: "Trocar pasta", className: "backup-folder" });
   const folderNote = domElement(documentRef, "p", "area-note", "");
   folderButton.addEventListener("click", () => {
@@ -910,12 +956,15 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         `Restaurar ${record.backupId}? O estado atual será substituído após um backup pré-restauração.`,
       ),
     );
-    const yes = ui.button(documentRef, {
-      label: "Confirmar restauração",
-      kind: "primary",
-      className: "backup-confirm-yes",
-      onClick: () => confirm(backupId),
-    });
+    const yes = markCommand(
+      ui.button(documentRef, {
+        label: "Confirmar restauração",
+        kind: "primary",
+        className: "backup-confirm-yes",
+        onClick: () => confirm(backupId),
+      }),
+      "backup restore",
+    );
     const no = ui.button(documentRef, {
       label: "Cancelar",
       className: "backup-confirm-no",
@@ -940,11 +989,14 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${record.createdAt} · ${record.reason}`,
       ),
     );
-    const button = ui.button(documentRef, {
-      label: "Restaurar",
-      className: "backup-restore",
-      onClick: () => restore(record.backupId),
-    });
+    const button = markCommand(
+      ui.button(documentRef, {
+        label: "Restaurar",
+        className: "backup-restore",
+        onClick: () => restore(record.backupId),
+      }),
+      "backup restore",
+    );
     row.append(button);
     rows.set(record.backupId, row);
     list.append(row);
@@ -1039,11 +1091,14 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
   const actions = Array.isArray(view.actions) ? view.actions : [];
   for (const action of actions) {
     if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
-    const button = ui.button(documentRef, {
-      label: action.label,
-      className: "sync-action",
-      onClick: () => onCommand(action.command),
-    });
+    const button = markCommand(
+      ui.button(documentRef, {
+        label: action.label,
+        className: "sync-action",
+        onClick: () => onCommand(action.command),
+      }),
+      commandFamily(action.command),
+    );
     toolbar.append(button);
   }
   container.append(toolbar, note);
@@ -1075,11 +1130,14 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
     if (profile.active === true) {
       row.append(domElement(documentRef, "span", "profile-active", "ativo"));
     } else {
-      const use = ui.button(documentRef, {
-        label: "Usar este",
-        className: "profile-use",
-        onClick: () => onCommand(`/profile ${name}`),
-      });
+      const use = markCommand(
+        ui.button(documentRef, {
+          label: "Usar este",
+          className: "profile-use",
+          onClick: () => onCommand(`/profile ${name}`),
+        }),
+        "profile",
+      );
       row.append(use);
     }
     list.append(row);
@@ -1088,7 +1146,10 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
 
   const form = domElement(documentRef, "div", "profile-form");
   const nameInput = ui.input(documentRef, { type: "text", className: "profile-new", placeholder: "nome" });
-  const createButton = ui.button(documentRef, { label: "Criar perfil", className: "profile-create" });
+  const createButton = markCommand(
+    ui.button(documentRef, { label: "Criar perfil", className: "profile-create" }),
+    "profile",
+  );
   const note = domElement(documentRef, "p", "area-note", "");
   const create = () => {
     const name = String(nameInput.value ?? "")
@@ -1162,8 +1223,14 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
   container.append(grid);
 
   const toolbar = domElement(documentRef, "div", "budget-toolbar");
-  const saveButton = ui.button(documentRef, { label: "Salvar limites", className: "budget-save" });
-  const resetButton = ui.button(documentRef, { label: "Restaurar padrão", className: "budget-reset" });
+  const saveButton = markCommand(
+    ui.button(documentRef, { label: "Salvar limites", className: "budget-save" }),
+    "budget set",
+  );
+  const resetButton = markCommand(
+    ui.button(documentRef, { label: "Restaurar padrão", className: "budget-reset" }),
+    "budget reset",
+  );
   container.append(toolbar);
 
   const save = () => {
@@ -1256,15 +1323,18 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
       onCommand(`/remind auto ${checked === true ? "on" : "off"}`);
     },
   });
-  const autoBox = autoRow.control;
+  const autoBox = markCommand(autoRow.control, "remind auto");
   container.append(autoRow);
 
   const toolbar = domElement(documentRef, "div", "reminder-toolbar");
-  const generate = ui.button(documentRef, {
-    label: "Gerar arquivo .ics agora",
-    className: "reminder-generate",
-    onClick: () => onCommand("/remind ics"),
-  });
+  const generate = markCommand(
+    ui.button(documentRef, {
+      label: "Gerar arquivo .ics agora",
+      className: "reminder-generate",
+      onClick: () => onCommand("/remind ics"),
+    }),
+    "remind ics",
+  );
   const browserButton = ui.button(documentRef, { label: "", className: "reminder-browser" });
   const status = domElement(documentRef, "p", "area-note", "");
   toolbar.append(generate, browserButton);

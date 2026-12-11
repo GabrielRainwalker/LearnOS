@@ -25,13 +25,38 @@ function element(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
+
+/** S-197 — the command the control sends, in the map's `data-command` form. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    node.setAttribute("data-command", command.trim().replace(/^\/+/, ""));
+  }
+  return node;
+}
+
+/** S-197 — the map key of a command: the first token, plus a known subcommand. */
+function commandFamily(command, subcommands) {
+  const tokens = String(command ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .split(/\s+/u);
+  const first = tokens[0] ?? "";
+  const second = tokens[1] ?? "";
+  return subcommands.includes(second) ? `${first} ${second}` : first;
+}
+
+const LIBRARY_SUBCOMMANDS = ["import", "figures", "classify", "review", "chapters", "items", "reextract", "language"];
+
 function actionButton(action, onCommand, primary = false) {
-  return ui.button(document, {
-    label: action.label,
-    kind: primary ? "primary" : "secondary",
-    className: primary ? "area-action primary" : "area-action",
-    onClick: () => onCommand(action.command),
-  });
+  return markCommand(
+    ui.button(document, {
+      label: action.label,
+      kind: primary ? "primary" : "secondary",
+      className: primary ? "area-action primary" : "area-action",
+      onClick: () => onCommand(action.command),
+    }),
+    commandFamily(action.command, LIBRARY_SUBCOMMANDS),
+  );
 }
 
 function appendActions(container, actions, onCommand) {
@@ -216,21 +241,24 @@ function figureGrid(source, figureUrl) {
 
 /** S-187 — the language is editable here; the choice is an existing command. */
 function languageField(source, onCommand) {
-  const select = ui.select(document, {
-    className: "select library-language",
-    ariaLabel: "Idioma da fonte",
-    value: typeof source?.language === "string" ? source.language : "",
-    options: [
-      { value: "", label: "não identificado" },
-      { value: "pt", label: "português" },
-      { value: "en", label: "inglês" },
-      { value: "es", label: "espanhol" },
-    ],
-    onChange: () => {
-      if (select.value === "") return;
-      onCommand(`/library language ${source.sourceId} ${select.value}`);
-    },
-  });
+  const select = markCommand(
+    ui.select(document, {
+      className: "select library-language",
+      ariaLabel: "Idioma da fonte",
+      value: typeof source?.language === "string" ? source.language : "",
+      options: [
+        { value: "", label: "não identificado" },
+        { value: "pt", label: "português" },
+        { value: "en", label: "inglês" },
+        { value: "es", label: "espanhol" },
+      ],
+      onChange: () => {
+        if (select.value === "") return;
+        onCommand(`/library language ${source.sourceId} ${select.value}`);
+      },
+    }),
+    "library language",
+  );
   return ui.field(document, { label: "Idioma", control: select, className: "library-language-field" });
 }
 
@@ -297,17 +325,20 @@ function chapterEditor(source, heading, note, onCommand) {
   panel.append(rows);
 
   const actions = element("div", "editor-actions");
-  const save = ui.button(document, {
-    label: "Salvar divisão",
-    kind: "primary",
-    className: "area-action primary",
-    onClick: () => {
-      const specs = inputs.map(
-        (row, index) => `"${chapterSpec(index + 1, row.title.value, row.start.value, row.end.value)}"`,
-      );
-      onCommand(`/library chapters ${source.sourceId} --set ${specs.join(" ")}`);
-    },
-  });
+  const save = markCommand(
+    ui.button(document, {
+      label: "Salvar divisão",
+      kind: "primary",
+      className: "area-action primary",
+      onClick: () => {
+        const specs = inputs.map(
+          (row, index) => `"${chapterSpec(index + 1, row.title.value, row.start.value, row.end.value)}"`,
+        );
+        onCommand(`/library chapters ${source.sourceId} --set ${specs.join(" ")}`);
+      },
+    }),
+    "library chapters",
+  );
 
   const add = ui.button(document, {
     label: "Adicionar capítulo",
@@ -404,11 +435,14 @@ function gapsNotice(gaps, onCommand) {
       link.href = "#/concursos/estudar";
       item.append(link);
     } else {
-      const node = ui.button(document, {
-        label: "ver cobertura",
-        className: "area-action list-row__action",
-        onClick: () => onCommand("/coverage"),
-      });
+      const node = markCommand(
+        ui.button(document, {
+          label: "ver cobertura",
+          className: "area-action list-row__action",
+          onClick: () => onCommand("/coverage"),
+        }),
+        "/coverage",
+      );
       item.append(node);
     }
     list.append(item);

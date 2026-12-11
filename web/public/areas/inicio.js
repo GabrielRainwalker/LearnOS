@@ -65,11 +65,16 @@ function element(documentRef, tag, className, text) {
 }
 
 function button(documentRef, label, command, onCommand) {
-  return ui.button(documentRef, {
+  const node = ui.button(documentRef, {
     label,
     className: "area-action",
     onClick: () => onCommand(command),
   });
+  if (typeof command === "string" && command.trim().length > 0) {
+    const first = command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
+    node.setAttribute("data-command", first);
+  }
+  return node;
 }
 
 function link(documentRef, label, href, className = "area-action") {

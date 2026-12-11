@@ -74,14 +74,60 @@ function appendActions(container, actions, onCommand, documentRef) {
   const doc = documentRef ?? container.ownerDocument ?? globalThis.document;
   for (const action of actions ?? []) {
     if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      const node = ui.button(doc, {
-        label: action.label,
-        className: "area-action",
-        onClick: () => onCommand(action.command),
-      });
+      const node = markCommand(
+        ui.button(doc, {
+          label: action.label,
+          className: "area-action",
+          onClick: () => onCommand(action.command),
+        }),
+        commandFamily(action.command),
+      );
       container.append(node);
     }
   }
+}
+
+/** S-197 — the command the control sends, in the map's `data-command` form. */
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    node.setAttribute("data-command", command.trim().replace(/^\/+/, ""));
+  }
+  return node;
+}
+
+const CONCURSOS_SUBCOMMANDS = [
+  "build",
+  "generate",
+  "show",
+  "regions",
+  "remove",
+  "import",
+  "add",
+  "from-edital",
+  "link",
+  "study",
+  "rules",
+  "list",
+  "history",
+  "report",
+  "regrade",
+  "submit",
+  "confirm",
+  "contest",
+  "next",
+  "remediate",
+  "retest",
+];
+
+/** S-197 — the map key of a command: the first token, plus a known subcommand. */
+function commandFamily(command) {
+  const tokens = String(command ?? "")
+    .trim()
+    .replace(/^\/+/, "")
+    .split(/\s+/u);
+  const first = tokens[0] ?? "";
+  const second = tokens[1] ?? "";
+  return CONCURSOS_SUBCOMMANDS.includes(second) ? `${first} ${second}` : first;
 }
 
 /**
@@ -140,14 +186,17 @@ function commandButton(documentRef, label, command, onCommand, className = "area
   // S-192 — a classifier that already carries `primary` must also be the filled
   // button, not only the outlined secondary component.
   const kind = String(className).split(/\s+/).includes("primary") ? "primary" : "secondary";
-  return ui.button(documentRef, {
-    label,
-    kind,
-    className,
-    onClick: () => {
-      if (typeof onCommand === "function") onCommand(command);
-    },
-  });
+  return markCommand(
+    ui.button(documentRef, {
+      label,
+      kind,
+      className,
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(command);
+      },
+    }),
+    commandFamily(command),
+  );
 }
 
 function radio(documentRef, name, className, label, checked, description) {
@@ -227,25 +276,28 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   const modes = domElement(documentRef, "div", "exam-modes");
   modes.append(simulation.wrapper, diagnostic.wrapper);
 
-  const start = ui.button(documentRef, {
-    label: "iniciar simulado",
-    kind: "primary",
-    className: "area-action exam-start",
-    onClick: () => {
-      if (typeof onCommand !== "function") return;
-      onCommand(
-        examCommand({
-          source: source.value,
-          id: id.value,
-          n: n.value,
-          minutes: minutes.value,
-          kind: kind.value,
-          skills: skills.value,
-          diagnostic: diagnostic.input.checked,
-        }),
-      );
-    },
-  });
+  const start = markCommand(
+    ui.button(documentRef, {
+      label: "iniciar simulado",
+      kind: "primary",
+      className: "area-action exam-start",
+      onClick: () => {
+        if (typeof onCommand !== "function") return;
+        onCommand(
+          examCommand({
+            source: source.value,
+            id: id.value,
+            n: n.value,
+            minutes: minutes.value,
+            kind: kind.value,
+            skills: skills.value,
+            diagnostic: diagnostic.input.checked,
+          }),
+        );
+      },
+    }),
+    "exam",
+  );
 
   form.append(
     modes,
@@ -306,16 +358,19 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
   const diagnostic = radio(documentRef, "novo-simulado-mode", "exam-mode-diagnostic", "Treino diagnóstico", false);
   modes.append(simulation.wrapper, diagnostic.wrapper);
 
-  const start = ui.button(documentRef, {
-    label: "começar simulado",
-    kind: "primary",
-    className: "area-action exam-start",
-    onClick: () => {
-      if (typeof onCommand !== "function") return;
-      const id = selectedProfile.length > 0 ? selectedProfile : (profiles[0]?.profileId ?? "");
-      onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
-    },
-  });
+  const start = markCommand(
+    ui.button(documentRef, {
+      label: "começar simulado",
+      kind: "primary",
+      className: "area-action exam-start",
+      onClick: () => {
+        if (typeof onCommand !== "function") return;
+        const id = selectedProfile.length > 0 ? selectedProfile : (profiles[0]?.profileId ?? "");
+        onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
+      },
+    }),
+    "exam",
+  );
 
   panel.append(modes, profilePicker, start);
   panel.append(
@@ -604,14 +659,17 @@ export function renderExamCard(container, view, documentRef, handlers = {}) {
   }
 
   const footer = domElement(documentRef, "div", "exam-card-footer");
-  const submit = ui.button(documentRef, {
-    label: "Entregar simulado",
-    className: "area-action exam-submit",
-    onClick: () => {
-      if (!askConfirmation(handlers, "Entregar o simulado agora?")) return;
-      if (typeof handlers.onInput === "function") handlers.onInput("/exam submit");
-    },
-  });
+  const submit = markCommand(
+    ui.button(documentRef, {
+      label: "Entregar simulado",
+      className: "area-action exam-submit",
+      onClick: () => {
+        if (!askConfirmation(handlers, "Entregar o simulado agora?")) return;
+        if (typeof handlers.onInput === "function") handlers.onInput("/exam submit");
+      },
+    }),
+    "exam submit",
+  );
   footer.append(submit);
   card.append(footer);
 

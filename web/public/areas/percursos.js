@@ -31,11 +31,16 @@ function setHash(hash) {
   if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
 function actionButton(action, onCommand) {
-  return ui.button(document, {
+  const node = ui.button(document, {
     label: action.label,
     className: "area-action",
     onClick: () => onCommand(action.command),
   });
+  if (typeof action.command === "string" && action.command.trim().length > 0) {
+    const first = action.command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
+    node.setAttribute("data-command", first);
+  }
+  return node;
 }
 
 function appendActions(container, actions, onCommand) {

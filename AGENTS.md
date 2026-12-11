@@ -42,6 +42,7 @@ tests/          node:test; fixtures are data copied from V1, never code
 
 - One spec per branch: `feature/s-xx` from `develop`, in its own clone under `.workers/` (the scheduler does this). The spec is in `docs/specs/S-xx.md`; implement exactly it, nothing adjacent. Never edit `docs/specs/QUEUE.md` from a worker: status is owned by the scheduler.
 - Every spec names its acceptance tests. Write the tests first (they may already exist as `it.todo`), then make them pass. Never delete or weaken a test to pass.
+- A new command or subcommand needs an entry in `web/command-map.ts` (a control in its area, or `terminalOnly` with a reason).
 - Keep functions small and pure in `src/core`. Side effects go through the store interfaces.
 - `tests/fixtures/ponder_bragg_2theta.json` is the canonical oracle (`docs/architecture/mastery-and-evaluation.md`). `tests/core/ponder.test.ts` must stay green forever.
 - Never commit `package-lock.json` (or run `npm install` to add dependencies) unless your spec lists it under Files touched; the publisher drops it otherwise.
