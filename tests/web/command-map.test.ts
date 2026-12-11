@@ -40,7 +40,37 @@ interface FakePi {
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EXTENSION_URL = pathToFileURL(join(ROOT, "extensions", "learning-os", "index.ts")).href;
+const STORES_URL = pathToFileURL(join(ROOT, "extensions", "learning-os", "stores.ts")).href;
 const PAGE_HREF = "http://127.0.0.1:9/?t=map-token";
+
+/**
+ * The extension opens the learner and evidence SQLite files while it loads,
+ * and its default export does not hand the runtime back. The resolve hook in
+ * `loadRegisteredCommands` redirects the extension's own `stores.ts` here so
+ * every `openStores` call is recorded. The `after()` hook then closes each pair
+ * the way `tests/runtime/*` does (`store.close()` + `evidence.close()`):
+ * Windows cannot remove a directory that still holds an open database.
+ */
+const TRACKED_STORES_SOURCE = `
+export * from ${JSON.stringify(STORES_URL)};
+import { openStores as realOpenStores } from ${JSON.stringify(STORES_URL)};
+export const trackedStores = [];
+export function openStores(paths) {
+  const opened = realOpenStores(paths);
+  trackedStores.push(opened);
+  return opened;
+}
+`;
+const TRACKED_STORES_URL = `data:text/javascript,${encodeURIComponent(TRACKED_STORES_SOURCE)}`;
+
+interface StoresHandle {
+  store: { close(): void };
+  evidence: { close(): void };
+}
+
+interface StoresShim {
+  trackedStores: StoresHandle[];
+}
 
 /** Portuguese words that begin a sentence after the usage example, not a subcommand. */
 const USAGE_STOPWORDS = new Set([
@@ -62,6 +92,7 @@ const USAGE_STOPWORDS = new Set([
 const registered = new Map<string, CommandDefinition>();
 let dom: DomShim;
 let dataDir = "";
+let storesShim: StoresShim | null = null;
 const previousEnv: Record<string, string | undefined> = {};
 
 function escapeRegExp(value: string): string {
@@ -128,7 +159,11 @@ async function loadRegisteredCommands(): Promise<void> {
       if (specifier === "typebox") {
         return { url: `data:text/javascript,${encodeURIComponent(typebox)}`, shortCircuit: true };
       }
-      return nextResolve(specifier, context);
+      const resolved = nextResolve(specifier, context);
+      if (context.parentURL !== TRACKED_STORES_URL && resolved.url === STORES_URL) {
+        return { url: TRACKED_STORES_URL, shortCircuit: true };
+      }
+      return resolved;
     },
   });
   const module = (await import(EXTENSION_URL)) as { default(pi: FakePi): void };
@@ -501,6 +536,8 @@ before(async () => {
   process.env["LEARNING_OS_PROFILE_DIR"] = profileDir;
 
   await loadRegisteredCommands();
+  storesShim = (await import(TRACKED_STORES_URL)) as StoresShim;
+  assert.ok(storesShim.trackedStores.length > 0, "the extension opened the learner and evidence stores");
 
   dom = createDom({ href: PAGE_HREF, hash: "#/estudar" });
   installDom(dom);
@@ -519,6 +556,13 @@ before(async () => {
 });
 
 after(() => {
+  // Close the SQLite handles the extension opened (the same calls the runtime
+  // helpers make) before removing the temp dir. An open handle is the bug;
+  // Windows refuses to unlink the file, so this must not be swallowed.
+  for (const opened of storesShim?.trackedStores ?? []) {
+    opened.store.close();
+    opened.evidence.close();
+  }
   for (const [name, value] of Object.entries(previousEnv)) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
