@@ -65,10 +65,12 @@ import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
 import { type CadernoView, caderno } from "./caderno.ts";
 import {
   type ConcursosEditalDraftView,
+  type ConcursosEstudarView,
   type ConcursosProgressoView,
   type ConcursosViewArea,
   type ConcursosVisaoView,
   concursosEditalDraft,
+  concursosEstudar,
   concursosProgresso,
   concursosVisao,
   isConcursosView,
@@ -120,9 +122,11 @@ import {
 } from "./estudar.ts";
 import {
   type IdiomasEscutaView,
+  type IdiomasPortuguesView,
   type IdiomasSessionView,
   type IdiomasView,
   idiomasEscuta,
+  idiomasPortugues,
   idiomasSessao,
   idiomasView,
 } from "./idiomas.ts";
@@ -178,6 +182,7 @@ export type {
   ConcursoObjectProgress,
   ConcursoRuleLine,
   ConcursoSelectorLine,
+  ConcursosEstudarView,
   ConcursosProgressoView,
   ConcursosVisaoView,
   ExamProfileLine,
@@ -222,6 +227,7 @@ export type {
   IdiomasLanguage,
   IdiomasListeningLine,
   IdiomasListeningSegmentLine,
+  IdiomasPortuguesView,
   IdiomasReadingLine,
   IdiomasSessionBlock,
   IdiomasSessionView,
@@ -338,8 +344,8 @@ export function isProgressoView(value: string): value is ProgressoView {
   return (PROGRESSO_VIEWS as readonly string[]).includes(value);
 }
 
-/** S-158 — Idiomas: the area, today's session and Escuta. */
-export const IDIOMAS_VIEWS = ["idiomas", "idiomas.sessao", "idiomas.escuta"] as const;
+/** S-158 — Idiomas: the area, today's session, Escuta and the Portuguese text. */
+export const IDIOMAS_VIEWS = ["idiomas", "idiomas.sessao", "idiomas.escuta", "idiomas.portugues"] as const;
 
 export type IdiomasViewArea = (typeof IDIOMAS_VIEWS)[number];
 
@@ -356,10 +362,24 @@ export function isAprofundarView(value: string): value is AprofundarViewArea {
   return (APROFUNDAR_VIEWS as readonly string[]).includes(value);
 }
 
+/**
+ * S-208 — Concursos → Estudar. S-156 wrote `concursosEstudar` but no dispatch
+ * case ever existed, so the sub-tab answered `vista 404`; the view is part of
+ * the area's own list here because `concursos.ts` names only the S-153 tabs.
+ */
+export const CONCURSOS_ESTUDAR_VIEWS = ["concursos.estudar"] as const;
+
+export type ConcursosEstudarViewArea = (typeof CONCURSOS_ESTUDAR_VIEWS)[number];
+
+export function isConcursosEstudarView(value: string): value is ConcursosEstudarViewArea {
+  return (CONCURSOS_ESTUDAR_VIEWS as readonly string[]).includes(value);
+}
+
 export type ViewArea =
   | (typeof VIEW_AREAS)[number]
   | ProvasView
   | ConcursosViewArea
+  | ConcursosEstudarViewArea
   | ExamView
   | StudyView
   | BibliotecaView
@@ -376,6 +396,7 @@ export function isViewArea(value: string): value is ViewArea {
     (VIEW_AREAS as readonly string[]).includes(value) ||
     isProvasView(value) ||
     isConcursosView(value) ||
+    isConcursosEstudarView(value) ||
     isExamView(value) ||
     isStudyView(value) ||
     isBibliotecaView(value) ||
@@ -614,6 +635,7 @@ export type View =
   | ConcursosVisaoView
   | ConcursosProgressoView
   | ConcursosEditalDraftView
+  | ConcursosEstudarView
   | ExamCurrentView
   | StudyCurrentView
   | CadernoView
@@ -630,6 +652,7 @@ export type View =
   | IdiomasView
   | IdiomasSessionView
   | IdiomasEscutaView
+  | IdiomasPortuguesView
   | AprofundarView;
 
 export interface HarnessState {
@@ -838,6 +861,15 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
         );
       case "concursos.edital-draft":
         return concursosEditalDraft(databases.evidence, paths.dir, options.id);
+      case "concursos.estudar":
+        // S-208 — the server owns no model entry, so it passes no search
+        // availability and the view says search is unavailable, as designed.
+        return concursosEstudar(
+          databases.evidence,
+          databases.learner,
+          (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+          options.id,
+        );
       case "exam.current":
         return examCurrentView(databases.learner, databases.evidence, harness.sessionId);
       case "study.current":
@@ -896,6 +928,14 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
         );
       case "idiomas.escuta":
         return idiomasEscuta(databases.learner, databases.evidence, harness, options.id);
+      case "idiomas.portugues":
+        return idiomasPortugues(
+          databases.learner,
+          databases.evidence,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          harness,
+          options.id,
+        );
       case "aprofundar":
         return aprofundar(
           databases.evidence,
