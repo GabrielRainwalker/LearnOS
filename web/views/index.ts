@@ -61,7 +61,7 @@ import {
   type AprofundarView,
   aprofundar,
 } from "./aprofundar.ts";
-import { bibliotecaLista, type LibraryView } from "./biblioteca.ts";
+import { bibliotecaLista, type LibraryView, type MaterialsView, materialsView } from "./biblioteca.ts";
 import { type CadernoView, caderno } from "./caderno.ts";
 import {
   type ConcursosEditalDraftView,
@@ -166,9 +166,14 @@ export type {
   LibraryChapterLine,
   LibrarySourceLine,
   LibraryView,
+  MaterialChapterLine,
+  MaterialKind,
+  MaterialSourceLine,
+  MaterialsView,
   SynthesisLine,
   VideoLine,
 } from "./biblioteca.ts";
+export { MATERIAL_KINDS, materialKind, materialTitle } from "./biblioteca.ts";
 export type {
   CadernoNoteLine,
   CadernoTargetInfo,
@@ -290,8 +295,11 @@ export function isStudyView(value: string): value is StudyView {
  */
 export { ESTUDAR_VIEWS, isEstudarView } from "./estudar.ts";
 
-/** S-146 — the Biblioteca list: chapters, items per chapter and library gaps. */
-export const BIBLIOTECA_VIEWS = ["biblioteca.lista"] as const;
+/**
+ * S-146 — the Biblioteca list: chapters, items per chapter and library gaps.
+ * S-209 adds the `materials` bookshelf the page opens by default.
+ */
+export const BIBLIOTECA_VIEWS = ["biblioteca.lista", "materials"] as const;
 
 export type BibliotecaView = (typeof BIBLIOTECA_VIEWS)[number];
 
@@ -624,6 +632,7 @@ export class ExamNotActiveError extends Error {
 export type View =
   | DisciplinesView
   | LibraryView
+  | MaterialsView
   | ProgressView
   | ReviewsView
   | ProvasPerfisView
@@ -785,6 +794,14 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
       case "library":
       case "biblioteca.lista":
         return bibliotecaLista(
+          databases.evidence,
+          databases.learner,
+          harness,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          readProfiles(databases.evidence),
+        );
+      case "materials":
+        return materialsView(
           databases.evidence,
           databases.learner,
           harness,
