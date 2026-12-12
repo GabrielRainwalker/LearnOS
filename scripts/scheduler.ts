@@ -300,6 +300,13 @@ function saveState(st: SpecState, event: string, root = ROOT): void {
   } finally {
     rmSync(tmp, { force: true });
   }
+  // Simulator only: leave exactly after this phase is on disk, the same way a SIGTERM kill would.
+  // LEARNOS_SIM_STATE is set by the pipeline simulator's worlds and never in a real run, so this
+  // cannot fire outside scripts/pipeline-sim (S-214: the kill race cannot be won from outside).
+  const exitAfter = process.env["LEARNOS_SIM_EXIT_AFTER"];
+  if (exitAfter && process.env["LEARNOS_SIM_STATE"] && st.phase === exitAfter) {
+    process.exit(143);
+  }
 }
 
 function newState(spec: Spec): SpecState {

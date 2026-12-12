@@ -284,12 +284,11 @@ let runCounter = 0;
 interface RunOutcome {
   code: number | null;
   out: string;
-  killed: boolean;
 }
 
 function runScheduler(
   w: World,
-  opts: { args?: string[]; env?: Record<string, string>; killWhen?: (st: any) => boolean; timeoutMs?: number } = {},
+  opts: { args?: string[]; env?: Record<string, string>; timeoutMs?: number } = {},
 ): Promise<RunOutcome> {
   return new Promise((res) => {
     const child = spawn(
@@ -306,28 +305,20 @@ function runScheduler(
       },
     );
     let out = "";
-    let killed = false;
     child.stdout.on("data", (d) => {
       out += d;
     });
     child.stderr.on("data", (d) => {
       out += d;
     });
-    const poll = setInterval(() => {
-      if (!killed && opts.killWhen && opts.killWhen(state(w))) {
-        killed = true;
-        child.kill("SIGTERM");
-      }
-    }, 50);
     const timer = setTimeout(() => {
       out += "\n[sim] scheduler timed out\n";
       child.kill("SIGKILL");
     }, opts.timeoutMs ?? 180_000);
     child.on("close", (code) => {
-      clearInterval(poll);
       clearTimeout(timer);
       writeFileSync(join(w.tmp, `scheduler-run-${++runCounter}.out`), out);
-      res({ code, out, killed });
+      res({ code, out });
     });
   });
 }
@@ -660,18 +651,22 @@ const scenarios: Scenario[] = [
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
-      // Kill with SIGTERM at a phase, wait for `close`, then read the state with a short retry: the
-      // scheduler may be saving when the signal lands, so a single read can catch it mid-write.
-      const a = await runScheduler(w, { killWhen: (st) => st?.phase === "gated" });
+      // The scheduler exits itself right after saving the phase (LEARNOS_SIM_EXIT_AFTER), so the state
+      // is already on disk when the child closes: an outside SIGTERM can never win this race.
+      const a = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "gated" } });
       const aState = await settledState(w);
-      expect(f, a.killed && aState?.phase === "gated", `run 1 killed at gated (phase ${aState?.phase ?? "(none)"})`);
+      expect(
+        f,
+        a.code === 143 && aState?.phase === "gated",
+        `run 1 exit ${a.code} at gated (phase ${aState?.phase ?? "(none)"})`,
+      );
       expect(f, !/containers still running/.test(a.out), "no orphan containers");
-      const b = await runScheduler(w, { killWhen: (st) => st?.phase === "published" });
+      const b = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "published" } });
       const bState = await settledState(w);
       expect(
         f,
-        b.killed && bState?.phase === "published",
-        `run 2 killed at published (phase ${bState?.phase ?? "(none)"})`,
+        b.code === 143 && bState?.phase === "published",
+        `run 2 exit ${b.code} at published (phase ${bState?.phase ?? "(none)"})`,
       );
       expect(f, b.out.includes("resuming at phase 'gated'"), `run 2 did not resume at gated:\n${b.out.slice(-600)}`);
       const c = await runScheduler(w);
@@ -1101,14 +1096,9 @@ const scenarios: Scenario[] = [
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
-      // The state is saved as merged before the status push; kill exactly in that window.
-      const a = await runScheduler(w, {
-        killWhen: (st) =>
-          st?.phase === "merged" &&
-          (st.history ?? []).some((h: any) => h.event === "done") &&
-          developStatus(w) !== "done",
-      });
-      expect(f, a.killed, `run 1 was not killed (exit ${a.code}); tail: ${a.out.slice(-500)}`);
+      // The state is saved as merged before the status push; exit exactly in that window.
+      const a = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "merged" } });
+      expect(f, a.code === 143, `run 1 exit ${a.code} (want 143 at merged); tail: ${a.out.slice(-500)}`);
       const aState = await settledState(w);
       expect(f, aState?.phase === "merged", `state after the kill: phase ${aState?.phase ?? "(none)"}`);
       expect(f, developStatus(w) !== "done", `QUEUE on develop already says ${developStatus(w)}`);
