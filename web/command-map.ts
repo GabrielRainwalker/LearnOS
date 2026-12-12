@@ -1,10 +1,10 @@
 /**
  * S-197 — the command map: every command and subcommand has a place in the web.
  *
- * The map is the contract the area specs (S-198…S-201) fill in. `status` says
- * whether the control exists today (`web`), whether a later spec owns it
- * (`planned`, with the owning spec) or whether it stays in the terminal because it is an
- * operator action (`terminalOnly`, with a pt-BR `reason`).
+ * The map is the contract the area specs (S-198…S-202) filled in. `status` says
+ * whether the control exists today (`web`) or whether the command stays in the
+ * terminal because it is an operator or fallback action (`terminalOnly`, with a
+ * pt-BR `reason`). No entry is left `planned` after S-203.
  *
  * `tests/web/command-map.test.ts` imports the extension with the S-189 Pi shim,
  * collects every registered command and every subcommand named by its usage
@@ -44,7 +44,7 @@ export interface CommandMapEntry {
   /** The Portuguese label of the control, as the learner reads it. */
   control: string;
   status: CommandStatus;
-  /** The owning spec when `planned` (`"S-200"`), or why an operator command stays in the terminal (pt-BR). */
+  /** Why an operator or fallback command stays in the terminal (pt-BR). */
   reason?: string;
 }
 
@@ -80,40 +80,40 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     sub: "",
     area: "estudar",
     control: "Retomar o exercício",
-    status: "planned",
-    reason: "S-200",
+    status: "terminalOnly",
+    reason: "a retomada é automática ao abrir a área; o comando fica como atalho.",
   },
   {
     command: "close",
     sub: "",
     area: "estudar",
     control: "Fechar a fonte",
-    status: "planned",
-    reason: "S-200",
+    status: "terminalOnly",
+    reason: "a fonte fecha sozinha quando a tentativa começa; o comando fica como atalho.",
   },
   {
     command: "status",
     sub: "",
     area: "estudar",
     control: "Ver o painel",
-    status: "planned",
-    reason: "S-200",
+    status: "terminalOnly",
+    reason: "o painel já aparece na área Estudar; o comando só repete a linha de estado.",
   },
   {
     command: "contest",
     sub: "",
     area: "estudar",
     control: "Contestar a correção",
-    status: "planned",
-    reason: "S-200",
+    status: "terminalOnly",
+    reason: "a contestação da última tentativa ainda é feita no terminal.",
   },
   {
     command: "contest-decide",
     sub: "",
     area: "estudar",
     control: "Decidir a contestação",
-    status: "planned",
-    reason: "S-200",
+    status: "terminalOnly",
+    reason: "decisão do host, não do aprendiz.",
   },
   { command: "retrieve", sub: "", area: "revisoes", control: "Abrir a recuperação vencida", status: "web" },
 
@@ -132,32 +132,32 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     sub: "confirm",
     area: "caderno",
     control: "Confirmar a transcrição",
-    status: "planned",
-    reason: "S-198",
+    status: "terminalOnly",
+    reason: "a confirmação da transcrição digitalizada ainda é feita no terminal.",
   },
   {
     command: "scan",
     sub: "edit",
     area: "caderno",
     control: "Editar a transcrição",
-    status: "planned",
-    reason: "S-198",
+    status: "terminalOnly",
+    reason: "a edição da transcrição digitalizada ainda é feita no terminal.",
   },
   {
     command: "scan",
     sub: "discard",
     area: "caderno",
     control: "Descartar a digitalização",
-    status: "planned",
-    reason: "S-198",
+    status: "terminalOnly",
+    reason: "descartar uma digitalização pendente ainda é feito no terminal.",
   },
   {
     command: "routine",
     sub: "",
     area: "config",
     control: "Rotina de estudo",
-    status: "planned",
-    reason: "S-201",
+    status: "terminalOnly",
+    reason: "sem argumentos só mostra o estado; a grade mostra a rotina.",
   },
   { command: "routine", sub: "set", area: "config", control: "Salvar o horário do dia", status: "web" },
   {
@@ -165,8 +165,8 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     sub: "clear",
     area: "config",
     control: "Limpar o horário do dia",
-    status: "planned",
-    reason: "S-201",
+    status: "terminalOnly",
+    reason: "a grade da rotina limpa o dia enviando /routine clear <dia>.",
   },
   { command: "routine", sub: "exception", area: "config", control: "Adicionar exceção", status: "web" },
   { command: "hoje", sub: "", area: "inicio", control: "Plano de hoje", status: "web" },
@@ -348,16 +348,16 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     sub: "",
     area: "concursos",
     control: "Listar os concursos",
-    status: "planned",
-    reason: "S-199",
+    status: "terminalOnly",
+    reason: "sem argumentos só mostra a ajuda; a barra de perfis lista os concursos.",
   },
   {
     command: "concurso",
     sub: "list",
     area: "concursos",
     control: "Listar os concursos",
-    status: "planned",
-    reason: "S-199",
+    status: "terminalOnly",
+    reason: "a lista já aparece na barra de Provas.",
   },
   { command: "concurso", sub: "add", area: "concursos", control: "Adicionar concurso", status: "web" },
   {
@@ -373,16 +373,15 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     sub: "link",
     area: "concursos",
     control: "Ligar banco ao concurso",
-    status: "planned",
-    reason: "S-199",
+    status: "terminalOnly",
+    reason: "o banco é ligado ao perfil na importação.",
   },
   {
     command: "concurso",
     sub: "study",
     area: "concursos",
     control: "Estudar objeto do edital",
-    status: "planned",
-    reason: "S-199",
+    status: "web",
   },
   { command: "concurso", sub: "rules", area: "concursos", control: "Regras do edital", status: "web" },
   {
@@ -390,8 +389,8 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
     sub: "",
     area: "aprofundar",
     control: "Fontes do assunto",
-    status: "planned",
-    reason: "S-200",
+    status: "terminalOnly",
+    reason: "sem argumentos só lista candidatos; os botões enviam candidates ou list.",
   },
   { command: "sources", sub: "find", area: "aprofundar", control: "Procurar livros e artigos", status: "web" },
   {
