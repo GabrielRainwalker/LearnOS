@@ -34,6 +34,31 @@ export function applyInitialTheme(doc = globalThis.document) {
 
 if (typeof document !== "undefined") applyInitialTheme(document);
 
+/**
+ * S-217 — what the top banner says for a `/api/version` answer.
+ *
+ * Pure so a test can read it without a browser. `null` means the page loaded the
+ * code that is on disk. Only the launcher can restart the server (it watches
+ * exit code 75), so without it the text asks for `npm run web` and no button is
+ * offered. During a study attempt or a simulation the button asks first.
+ */
+export function versionBannerNotice(version) {
+  if (version === null || typeof version !== "object" || version.stale !== true) return null;
+  const launched = version.launcher === true;
+  if (!launched) {
+    return {
+      text: "há uma versão nova do Learning_OS (git pull feito). feche e rode npm run web de novo",
+      action: null,
+      confirm: null,
+    };
+  }
+  return {
+    text: "há uma versão nova do Learning_OS (git pull feito).",
+    action: "Reiniciar agora",
+    confirm: version.busy === true ? "a sessão é retomada de onde parou" : null,
+  };
+}
+
 const math = await import(`./math.js${MODULE_SUFFIX}`);
 const markdown = await import(`./markdown.js${MODULE_SUFFIX}`);
 const widgetCard = await import(`./widget-card.js${MODULE_SUFFIX}`);
@@ -1205,6 +1230,61 @@ function boot() {
   ) {
     return;
   }
+
+  /**
+   * S-217 — the top banner for "the code on disk is newer than the code this
+   * process loaded". It never reloads on its own: with the launcher the button
+   * asks `/api/restart` (exit 75, the launcher starts it again); without the
+   * launcher the text asks for `npm run web` and no button exists.
+   */
+  let versionBanner = document.getElementById("version-banner");
+  if (versionBanner === null) {
+    versionBanner = document.createElement("section");
+    versionBanner.id = "version-banner";
+    // The page body is the three-column grid; the banner rides above the main
+    // column so it never adds a fourth grid item.
+    versionBanner.className = "notice notice--warning version-banner";
+    versionBanner.setAttribute("role", "status");
+    (document.getElementById("main-column") ?? document.body).prepend(versionBanner);
+  }
+  versionBanner.hidden = true;
+
+  const showVersionNotice = (version) => {
+    const notice = versionBannerNotice(version);
+    versionBanner.replaceChildren();
+    versionBanner.hidden = notice === null;
+    if (notice === null) return;
+    const text = document.createElement("span");
+    text.className = "notice__text";
+    text.textContent = notice.text;
+    versionBanner.append(text);
+    if (notice.action === null) return;
+    const restart = ui.button(document, {
+      label: notice.action,
+      kind: "primary",
+      className: "version-restart",
+      onClick: async () => {
+        if (notice.confirm !== null && !window.confirm(notice.confirm)) return;
+        restart.disabled = true;
+        try {
+          await fetch("/api/restart", { method: "POST", headers: { "X-Learning-OS-Token": token } });
+        } catch {
+          restart.disabled = false;
+        }
+      },
+    });
+    versionBanner.append(restart);
+  };
+
+  const checkVersion = async () => {
+    try {
+      const response = await fetch("/api/version", { headers: { "X-Learning-OS-Token": token } });
+      if (!response.ok) return;
+      showVersionNotice(await response.json());
+    } catch {
+      // A missed check is not a version change; the next tick tries again.
+    }
+  };
 
   // S-175/S-197 — typing `/` opens Pi's command list with the Portuguese name,
   // the area and "abrir na área"; choosing still only completes the text.
@@ -2554,6 +2634,12 @@ function boot() {
   setConnection("conectando…");
   render();
   route();
+  void checkVersion();
+  // The check is not a reason for a test process to stay alive (S-217).
+  const versionTimer = setInterval(() => void checkVersion(), 60_000);
+  if (versionTimer !== null && typeof versionTimer === "object" && typeof versionTimer.unref === "function") {
+    versionTimer.unref();
+  }
   void loadWidget();
   void loadScanner();
   void refreshCatalog();

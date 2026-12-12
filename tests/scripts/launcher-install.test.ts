@@ -100,4 +100,24 @@ describe("S-202 — launcher install", () => {
     assert.match(script, /-Tail 20/, "the failure balloon carries the last 20 log lines");
     assert.match(script, /o Learning_OS parou/, "the failure balloon names the stop");
   });
+
+  it("the launcher restarts the server on exit code 75 and only then", () => {
+    const script = readFileSync(join(REPO_ROOT, "launcher", "learning-os.ps1"), "utf8");
+
+    assert.match(script, /\$server\.Refresh\(\)/, "the launcher asks the process for its exit code");
+    assert.match(script, /\$server\.HasExited/, "only an exited server is restarted");
+    assert.match(script, /\$server\.ExitCode\s+-eq\s+75/, "exit code 75 is the restart request");
+    assert.match(script, /Start-Server/, "the launcher can start the server again");
+    assert.match(script, /Wait-Instance/, "the restart waits for the new instance file");
+    assert.match(script, /Start-Browser \$script:instance/, "the restart opens the browser at the new URL");
+
+    const comparisons = script
+      .split(/\r?\n/)
+      .filter((line) => /ExitCode/.test(line) && /-eq/.test(line))
+      .map((line) => line.trim());
+    assert.ok(comparisons.length > 0, "the exit code is compared");
+    for (const line of comparisons) {
+      assert.match(line, /ExitCode\s+-eq\s+75/, `only 75 restarts the server: ${line}`);
+    }
+  });
 });

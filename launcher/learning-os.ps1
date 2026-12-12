@@ -78,6 +78,7 @@ if (Test-Live $current) {
 }
 
 # 2. Start the server hidden, in the repo root, with the S-130 environment.
+#    S-217 — the same function starts it again when the page asks for a restart.
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($null -eq $node) {
@@ -86,26 +87,36 @@ if ($null -eq $node) {
 $env:LEARNING_OS_DATA_DIR = $dataDir
 $env:LEARNING_OS_WEB_LOG = $logFile
 
-$server = Start-Process -FilePath $node.Source `
-  -ArgumentList @("--import", "tsx", "web/server.ts", "--open") `
-  -WorkingDirectory $repoRoot `
-  -WindowStyle Hidden `
-  -PassThru
+function Start-Server([switch]$OpenBrowser) {
+  $arguments = @("--import", "tsx", "web/server.ts")
+  if ($OpenBrowser) {
+    $arguments += "--open"
+  }
+  return Start-Process -FilePath $node.Source `
+    -ArgumentList $arguments `
+    -WorkingDirectory $repoRoot `
+    -WindowStyle Hidden `
+    -PassThru
+}
 
 # 3. Wait up to 60 s for the instance file.
-$instance = $null
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline) {
-  Start-Sleep -Milliseconds 500
-  $candidate = Read-Instance
-  if (Test-Live $candidate) {
-    $instance = $candidate
-    break
+function Wait-Instance([int]$seconds, $process) {
+  $deadline = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 500
+    $candidate = Read-Instance
+    if (Test-Live $candidate) {
+      return $candidate
+    }
+    if ($null -ne $process -and $process.HasExited) {
+      break
+    }
   }
-  if ($null -ne $server -and $server.HasExited) {
-    break
-  }
+  return $null
 }
+
+$server = Start-Server -OpenBrowser
+$instance = Wait-Instance 60 $server
 if ($null -eq $instance) {
   exit 1
 }
@@ -171,6 +182,9 @@ $startupItem.add_Click({
 })
 
 # 5. If the server dies, tell the learner and show the tail of the log.
+#    S-217 — exit code 75 is different: the page asked for a restart, so start
+#    the same server again, wait for its instance file and open the new URL.
+#    Every other exit code keeps today's balloon.
 $watch = New-Object System.Windows.Forms.Timer
 $watch.Interval = 2000
 $watch.add_Tick({
@@ -178,6 +192,16 @@ $watch.add_Tick({
     return
   }
   $watch.Stop()
+  $server.Refresh()
+  if ($null -ne $server -and $server.HasExited -and $server.ExitCode -eq 75) {
+    $script:server = Start-Server
+    $script:instance = Wait-Instance 60 $script:server
+    if ($null -ne $script:instance) {
+      Start-Browser $script:instance
+      $watch.Start()
+      return
+    }
+  }
   $tail = ""
   if (Test-Path -LiteralPath $logFile) {
     $tail = (Get-Content -LiteralPath $logFile -Tail 20 -ErrorAction SilentlyContinue) -join "`r`n"
