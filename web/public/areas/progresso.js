@@ -20,6 +20,7 @@ const TABS = [
   { id: "concursos", label: "Concursos", hash: "#/progresso/concursos" },
   { id: "provas", label: "Provas", hash: "#/progresso/provas" },
   { id: "mapa", label: "Mapa", hash: "#/progresso/mapa" },
+  { id: "padroes", label: "Padrões que se repetem", hash: "#/progresso/padroes" },
   { id: "geral", label: "Visão geral", hash: "#/progresso/geral" },
   { id: "uso", label: "Uso e custo", hash: "#/progresso/uso" },
   { id: "cobertura", label: "Cobertura", hash: "#/progresso/cobertura" },
@@ -112,6 +113,93 @@ function money(totals) {
   return `US$ ${Number(totals?.costUsd ?? 0).toFixed(2)} · ${Number(totals?.requests ?? 0)} requisição(ões)`;
 }
 
+/* ------------------------------------------- S-212 Padrões que se repetem -- */
+
+function patternsOf(view) {
+  return Array.isArray(view?.patterns) ? view.patterns : [];
+}
+
+/** `2026-12-12T…` → `12/12/2026`, in the learner's calendar (UTC storage). */
+function patternDate(iso) {
+  if (typeof iso !== "string" || iso.length === 0) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const date = new Date(ms);
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${day}/${month}/${date.getUTCFullYear()}`;
+}
+
+/** The only cross-material wording: "parece que…", never a label about the learner. */
+function hypothesisOf(pattern) {
+  return typeof pattern?.hypothesis === "string" && pattern.hypothesis.length > 0
+    ? pattern.hypothesis
+    : "parece que há um padrão";
+}
+
+function patternCounts(pattern) {
+  const attempts = Number(pattern?.attempts ?? 0);
+  const sessions = Number(pattern?.sessions ?? 0);
+  return `${attempts} tentativa(s) em ${sessions} sessão(ões)`;
+}
+
+/**
+ * S-212 — the materials a pattern appeared in, each linking to its own page.
+ * Individual attempts and confirmed gaps never enter this list; they stay on
+ * the material page's history.
+ */
+function patternMaterialLine(pattern) {
+  const line = element("li", "progress-pattern-materials");
+  line.append(element("span", "area-note", "aparece em"));
+  const materials = Array.isArray(pattern?.materials) ? pattern.materials : [];
+  if (materials.length === 0) {
+    line.append(element("span", "sep", " "), element("span", "pattern-material-none", "nenhum material registrado"));
+    return line;
+  }
+  materials.forEach((material, index) => {
+    if (index > 0) line.append(element("span", "sep", ", "));
+    else line.append(element("span", "sep", " "));
+    const link = element("a", "pattern-material", String(material?.title ?? material?.sourceId ?? "material"));
+    link.href = typeof material?.href === "string" ? material.href : `#/biblioteca/${material?.sourceId ?? ""}`;
+    line.append(link);
+  });
+  return line;
+}
+
+function renderPadroes(view, container, onCommand) {
+  const section = element("section", "progress-command padroes progress-patterns");
+  section.append(element("h3", undefined, "Padrões que se repetem"));
+  section.append(
+    commandButton("Ver o progresso", "/progress", onCommand),
+    element(
+      "p",
+      "area-note",
+      "só os padrões básicos cruzam materiais; lacunas, tentativas e sessões ficam na página de cada material.",
+    ),
+  );
+
+  const patterns = patternsOf(view);
+  if (patterns.length === 0) {
+    section.append(emptyNote("nenhum padrão recorrente."));
+    container.append(section);
+    return;
+  }
+
+  const list = element("ul", "progress-pattern-list");
+  for (const pattern of patterns) {
+    const item = element("li", "progress-pattern");
+    item.append(element("span", "pattern-skill", String(pattern?.skillLabel ?? pattern?.skill ?? "")));
+    item.append(element("p", "pattern-hypothesis", hypothesisOf(pattern)));
+    item.append(element("p", "pattern-counts", patternCounts(pattern)));
+    const last = patternDate(pattern?.lastAt);
+    if (last.length > 0) item.append(element("p", "pattern-last", `última tentativa em ${last}`));
+    item.append(patternMaterialLine(pattern));
+    list.append(item);
+  }
+  section.append(list);
+  container.append(section);
+}
+
 /* ------------------------------------------- S-200 Visão geral / uso / etc -- */
 
 function renderGeral(view, container, onCommand) {
@@ -119,25 +207,19 @@ function renderGeral(view, container, onCommand) {
   section.append(element("h3", undefined, "Visão geral"));
   section.append(
     commandButton("Ver o progresso", "/progress", onCommand),
-    element("p", "area-note", "a mesma leitura de /progress: recorrências, lacunas e o resumo dos simulados."),
+    element("p", "area-note", "os padrões que se repetem são a única visão que cruza materiais."),
   );
 
-  const recurrences = Array.isArray(view?.recurrences) ? view.recurrences : [];
-  const gaps = Array.isArray(view?.gaps) ? view.gaps : [];
+  const patterns = patternsOf(view);
   section.append(
     appendList(
-      "Recorrências",
-      recurrences.map(
-        (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · ${entry.sessions} sessões`,
-      ),
-    ),
-  );
-  section.append(
-    appendList(
-      "Lacunas",
-      gaps.map(
-        (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · aberta em ${entry.openedAt}`,
-      ),
+      "Padrões que se repetem",
+      patterns.map((pattern) => {
+        const materials = (Array.isArray(pattern.materials) ? pattern.materials : [])
+          .map((material) => material.title ?? material.sourceId)
+          .join(", ");
+        return `${pattern.skillLabel ?? pattern.skill} · ${hypothesisOf(pattern)} · ${patternCounts(pattern)} · ${materials}`;
+      }),
     ),
   );
   container.append(section);
@@ -701,6 +783,7 @@ export function renderProgress(view, body, onCommand, deps = {}) {
   else if (tab === "concursos") renderConcursos(Array.isArray(view?.concursos) ? view.concursos : [], container);
   else if (tab === "provas") renderProvas(view?.provas ?? {}, container);
   else if (tab === "mapa") renderMapa(view ?? {}, container, deps, onCommand);
+  else if (tab === "padroes") renderPadroes(view ?? {}, container, onCommand);
   body.append(container);
 
   // S-200 — each command section stays in the DOM so its control is always
@@ -721,13 +804,14 @@ export function renderProgress(view, body, onCommand, deps = {}) {
   }
   body.append(commandSections);
 
-  // The S-112 registries stay available at the bottom of the area.
-  const recurrences = (view?.recurrences ?? []).map(
-    (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · ${entry.sessions} sessões`,
-  );
-  const gaps = (view?.gaps ?? []).map(
-    (entry) => `${entry.skill} · ${entry.diagnosis} · ${entry.attempts} tentativas · aberta em ${entry.openedAt}`,
-  );
+  // The S-112 registries stay available at the bottom of the area. S-212 — only
+  // patterns cross materials; gaps and attempts stay on their material page.
+  const patterns = patternsOf(view).map((pattern) => {
+    const materials = (Array.isArray(pattern.materials) ? pattern.materials : [])
+      .map((material) => material.title ?? material.sourceId)
+      .join(", ");
+    return `${pattern.skillLabel ?? pattern.skill} · ${hypothesisOf(pattern)} · ${patternCounts(pattern)} · ${materials}`;
+  });
   const portfolio = view?.portfolio ?? {};
   const counts = (portfolio.counts ?? []).map((count) => `${count.label}: ${count.value}`);
   const closed = (portfolio.closed ?? []).map(
@@ -738,8 +822,7 @@ export function renderProgress(view, body, onCommand, deps = {}) {
   const money = (totals) => `US$ ${Number(totals?.costUsd ?? 0).toFixed(2)} · ${totals?.requests ?? 0} requisições`;
 
   const registries = element("div", "progress-registries");
-  registries.append(appendList("Recorrências", recurrences));
-  registries.append(appendList("Lacunas", gaps));
+  registries.append(appendList("Padrões que se repetem", patterns));
   registries.append(appendList("Portfólio", [...counts, ...closed]));
   registries.append(
     appendList("Uso", [`sessão: ${money(usage.session)}`, `hoje: ${money(usage.day)}`, `mês: ${money(usage.month)}`]),
