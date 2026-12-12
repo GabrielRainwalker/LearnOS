@@ -242,29 +242,18 @@ const state = (w: World): any => {
     return null;
   }
 };
-/** The scheduler's phase order (scripts/scheduler.ts, `type Phase`). */
-const PHASE_ORDER = ["coding", "gated", "reviewed", "published", "merged"] as const;
-/**
- * A kill is not instant: the scheduler handles SIGTERM only at its next async boundary, so by then it may
- * already have saved a later phase than the one the kill was aimed at (S-214: killed while `gated` was
- * observed, but `reviewed` was saved). Every kill assertion therefore accepts the target phase or later.
- */
-const phaseReached = (phase: unknown, target: string): boolean =>
-  typeof phase === "string" &&
-  PHASE_ORDER.indexOf(phase as (typeof PHASE_ORDER)[number]) >=
-    PHASE_ORDER.indexOf(target as (typeof PHASE_ORDER)[number]);
-/** How long the simulator keeps re-reading a killed run's state, and how often. */
+/** How long the simulator keeps re-reading a run's state, and how often. */
 const STATE_SETTLE_MS = 1000;
 const STATE_POLL_MS = 50;
 /**
- * The state right after a kill. `runScheduler` already waits for the child's `close`, but on a loaded CI
- * runner the file can still be settling when it is read, and a read that lands mid-write parses as null
- * (S-214: `phase undefined`). Re-read until the state parses into a known phase at or after `target`.
+ * The state after a run stops at a deterministic kill point (`LEARNOS_SIM_EXIT_AFTER`). The scheduler
+ * writes it with write-then-rename, so it normally parses on the first read; the retry only absorbs fs
+ * visibility on a loaded CI runner. Re-read until the state parses at exactly `phase`.
  */
-async function settledState(w: World, target: string): Promise<any> {
+async function settledState(w: World, phase: string): Promise<any> {
   const deadline = Date.now() + STATE_SETTLE_MS;
   let st = state(w);
-  while (!phaseReached(st?.phase, target) && Date.now() < deadline) {
+  while (st?.phase !== phase && Date.now() < deadline) {
     await new Promise((res) => setTimeout(res, STATE_POLL_MS));
     st = state(w);
   }
@@ -300,7 +289,7 @@ interface RunOutcome {
 
 function runScheduler(
   w: World,
-  opts: { args?: string[]; env?: Record<string, string>; killWhen?: (st: any) => boolean; timeoutMs?: number } = {},
+  opts: { args?: string[]; env?: Record<string, string>; timeoutMs?: number } = {},
 ): Promise<RunOutcome> {
   return new Promise((res) => {
     const child = spawn(
@@ -317,28 +306,21 @@ function runScheduler(
       },
     );
     let out = "";
-    let killed = false;
     child.stdout.on("data", (d) => {
       out += d;
     });
     child.stderr.on("data", (d) => {
       out += d;
     });
-    const poll = setInterval(() => {
-      if (!killed && opts.killWhen && opts.killWhen(state(w))) {
-        killed = true;
-        child.kill("SIGTERM");
-      }
-    }, 50);
     const timer = setTimeout(() => {
       out += "\n[sim] scheduler timed out\n";
       child.kill("SIGKILL");
     }, opts.timeoutMs ?? 180_000);
     child.on("close", (code) => {
-      clearInterval(poll);
       clearTimeout(timer);
       writeFileSync(join(w.tmp, `scheduler-run-${++runCounter}.out`), out);
-      res({ code, out, killed });
+      // `LEARNOS_SIM_EXIT_AFTER` makes the scheduler exit 143 — the same code as a SIGTERM kill.
+      res({ code, out, killed: code === 143 });
     });
   });
 }
@@ -671,36 +653,25 @@ const scenarios: Scenario[] = [
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
-      const a = await runScheduler(w, { killWhen: (st) => st?.phase === "gated" });
+      // Deterministic kill points instead of racing SIGTERM against a fast fake pipeline: the scheduler
+      // exits 143 right after saving the requested phase, so run 2/3 resume from exactly that phase.
+      const a = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "gated" } });
       const aState = await settledState(w, "gated");
-      expect(
-        f,
-        a.killed && phaseReached(aState?.phase, "gated"),
-        `run 1 killed at gated or later (phase ${aState?.phase ?? "(none)"})`,
-      );
+      expect(f, a.killed && aState?.phase === "gated", `run 1 killed at gated (phase ${aState?.phase ?? "(none)"})`);
       expect(f, !/containers still running/.test(a.out), "no orphan containers");
-      const b = await runScheduler(w, {
-        // Kill only after run 2 has saved at least once, so an immediate kill cannot outrun the resume
-        // itself when run 1 already left the state at `published`.
-        killWhen: (st) =>
-          phaseReached(st?.phase, "published") && (st?.history?.length ?? 0) > (aState?.history?.length ?? 0),
-      });
+      const b = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "published" } });
       const bState = await settledState(w, "published");
       expect(
         f,
-        b.killed && phaseReached(bState?.phase, "published"),
-        `run 2 killed at published or later (phase ${bState?.phase ?? "(none)"})`,
+        b.killed && bState?.phase === "published",
+        `run 2 killed at published (phase ${bState?.phase ?? "(none)"})`,
       );
-      expect(
-        f,
-        aState?.phase ? b.out.includes(`resuming at phase '${aState.phase}'`) : false,
-        `run 2 did not resume at the phase saved after run 1 ('${aState?.phase ?? "(none)"}'):\n${b.out.slice(-600)}`,
-      );
+      expect(f, b.out.includes("resuming at phase 'gated'"), `run 2 did not resume at gated:\n${b.out.slice(-600)}`);
       const c = await runScheduler(w);
       expect(
         f,
-        bState?.phase ? c.out.includes(`resuming at phase '${bState.phase}'`) : false,
-        `run 3 did not resume at the phase saved after run 2 ('${bState?.phase ?? "(none)"}'):\n${c.out.slice(-600)}`,
+        c.out.includes("resuming at phase 'published'"),
+        `run 3 did not resume at published:\n${c.out.slice(-600)}`,
       );
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
@@ -1123,23 +1094,14 @@ const scenarios: Scenario[] = [
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
-      // The state is saved as done before the status push; kill exactly in that window.
-      const a = await runScheduler(w, {
-        killWhen: (st) =>
-          st?.phase === "merged" &&
-          (st.history ?? []).some((h: any) => h.event === "done") &&
-          developStatus(w) !== "done",
-      });
+      // The state is saved as merged before the status push; the hook exits exactly in that window.
+      const a = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "merged" } });
       expect(f, a.killed, `run 1 was not killed (exit ${a.code}); tail: ${a.out.slice(-500)}`);
       const aState = await settledState(w, "merged");
-      expect(f, phaseReached(aState?.phase, "merged"), `state after the kill: phase ${aState?.phase ?? "(none)"}`);
+      expect(f, aState?.phase === "merged", `state after the kill: phase ${aState?.phase ?? "(none)"}`);
       expect(f, developStatus(w) !== "done", `QUEUE on develop already says ${developStatus(w)}`);
       const b = await runScheduler(w);
-      expect(
-        f,
-        aState?.phase ? b.out.includes(`resuming at phase '${aState.phase}'`) : false,
-        `run 2 did not resume at the phase saved after the kill ('${aState?.phase ?? "(none)"}'):\n${b.out.slice(-600)}`,
-      );
+      expect(f, b.out.includes("resuming at phase 'merged'"), `run 2 did not resume at merged:\n${b.out.slice(-600)}`);
       expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
       expect(f, w.gh.prs.length === 1 && Boolean(w.gh.prs[0]?.merged_at), "the same PR, merged once");

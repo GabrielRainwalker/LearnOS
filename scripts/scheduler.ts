@@ -76,6 +76,12 @@ const SHIPPER_ENV = [
 ];
 /** Env vars forwarded to agent containers when set (deterministic fake agents in pipeline tests). */
 const AGENT_ENV = ["LEARNOS_FAKE_PLAN", "LEARNOS_FAKE_LOG"];
+/**
+ * Test-only kill point for the pipeline simulator (`scripts/pipeline-sim`, scenarios L10 and L27): right
+ * after a state whose phase equals this value is saved, exit 143 exactly as a SIGTERM kill would. It is
+ * ignored unless LEARNOS_SIM_STATE is also set, so a real scheduler can never trip it.
+ */
+const SIM_EXIT_AFTER = process.env["LEARNOS_SIM_STATE"] ? (process.env["LEARNOS_SIM_EXIT_AFTER"] ?? "") : "";
 const TRUSTED_DIR = join(WORKERS_DIR, ".trusted");
 /**
  * What the shipper actually mounts at /trusted: only the publisher's own files, copied from the trusted
@@ -300,6 +306,8 @@ function saveState(st: SpecState, event: string, root = ROOT): void {
   } finally {
     rmSync(tmp, { force: true });
   }
+  // Deterministic kill point for the simulator: the state is already on disk when the process exits.
+  if (SIM_EXIT_AFTER && st.phase === SIM_EXIT_AFTER) process.exit(143);
 }
 
 function newState(spec: Spec): SpecState {
