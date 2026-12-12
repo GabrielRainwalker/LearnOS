@@ -20,8 +20,10 @@ import {
   type InvestigationPhase,
 } from "../../src/core/investigation.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
-import type { SlotKind, Target } from "../../src/core/types.ts";
+import type { Phase, SlotKind, Target } from "../../src/core/types.ts";
+import { dayKey, learnerTimeZone } from "../../src/core/usage.ts";
 
+import { materialTitle } from "./biblioteca.ts";
 import type { HarnessState, ViewAction } from "./index.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -127,18 +129,58 @@ export interface EstudarChapterLine {
   met: number;
 }
 
-/** One book in progress: only sources that already have chapters. */
+/**
+ * One material in progress. A source imported without chapters keeps an empty
+ * list; it still appears so "Escolher outro material" lists the whole shelf.
+ */
 export interface EstudarSourceLine {
   sourceId: string;
   title: string;
   chapters: EstudarChapterLine[];
+  /**
+   * S-211 — the newest stored session of this material when the exercise it
+   * holds is unfinished. Opening the material resumes that session; `null`
+   * means `Estudar` starts a fresh one.
+   */
+  resumeSessionId: string | null;
+}
+
+/**
+ * S-211 — one "Continuar de onde parou" card. A material appears when it has
+ * an unfinished exercise, a due review or a target already started but not
+ * met; `lastStudiedAt` orders the cards newest first.
+ */
+export interface EstudarContinueCard {
+  sourceId: string;
+  title: string;
+  /** Chapter of the newest session, when the material has one. */
+  chapter: { ord: number; title: string } | null;
+  /** Chapter targets met / generated, the same counts the shelf shows. */
+  progress: { met: number; total: number };
+  /** Non-archived reviews of this material due today (or overdue). */
+  reviewsToday: number;
+  /** The newest unfinished session, or null when only a review is due. */
+  sessionId: string | null;
+  /** Newest attempt or exercise write of this material, ISO-8601. */
+  lastStudiedAt: string;
 }
 
 /** The Capítulos sub-tab: read-only, no source text. */
 export interface EstudarCapitulosView {
   area: "estudar.capitulos";
   sources: EstudarSourceLine[];
+  /** S-211 — one card per material with work in progress, newest first. */
+  continueCards: EstudarContinueCard[];
+  /** S-211 — Concursos with a stored profile get their own card. */
+  concursosInProgress: number;
   actions: ViewAction[];
+}
+
+export interface EstudarCapitulosOptions {
+  /** Fixed clock for "revisões hoje"; the page uses the default. */
+  now?: Date | undefined;
+  /** The learner's calendar; defaults to the same zone the reviews use. */
+  timeZone?: string | undefined;
 }
 
 /** The active investigation, stripped to the state the tab may show. */
@@ -184,18 +226,25 @@ const INVESTIGATION_STAGES: readonly InvestigationPhase[] = [
  * Books in progress and their chapters. A target belongs to a chapter when its
  * public parameters name both `sourceId` and `chapterOrd` (S-139). A chapter
  * without targets reports `0 / 0`, never an invented denominator.
+ *
+ * S-211 adds the "Continuar de onde parou" cards and, per source, the stored
+ * session an opening resumes. Membership is derived from the target (ADR-020
+ * §1), so a derived practice counts for the material of its lineage.
  */
 export function estudarCapitulos(
   evidence: DatabaseSync | null,
   learner: DatabaseSync | null,
   targets: readonly Target[],
+  options: EstudarCapitulosOptions = {},
 ): EstudarCapitulosView {
   const actions: ViewAction[] = [{ label: "biblioteca", command: "/library" }];
-  if (evidence === null) return { area: "estudar.capitulos", sources: [], actions };
+  if (evidence === null) {
+    return { area: "estudar.capitulos", sources: [], continueCards: [], concursosInProgress: 0, actions };
+  }
 
   const rows = evidence
     .prepare(
-      `SELECT sources.source_id AS source_id, sources.title AS title,
+      `SELECT sources.source_id AS source_id, sources.title AS title, sources.origin AS origin,
               source_chapters.ord AS ord, source_chapters.title AS chapter_title,
               source_chapters.start_page AS start_page, source_chapters.end_page AS end_page
          FROM sources
@@ -204,8 +253,35 @@ export function estudarCapitulos(
     )
     .all() as Row[];
 
+  const now = options.now ?? new Date();
+  const timeZone = options.timeZone ?? learnerTimeZone();
+  const storedSessions = readStoredSessions(learner);
+  const allTargets = mergeTargets(
+    targets,
+    storedSessions.map((session) => session.target),
+  );
+  const memberships = materialMemberships(allTargets);
+  const sessionsBySource = sessionsByMaterial(storedSessions, memberships);
+  const latestBySource = latestActivityByMaterial(learner, memberships);
+  const reviewsBySource = dueReviewsByMaterial(learner, allTargets, memberships, now, timeZone);
   const filled = filledSlots(learner);
   const counts = chapterTargetCounts(targets, filled);
+  const chapterTitles = new Map<string, string>();
+  for (const row of rows) {
+    chapterTitles.set(chapterKey(String(row["source_id"]), Number(row["ord"])), String(row["chapter_title"]));
+  }
+
+  // A material can have a stored session before any chapter exists (an
+  // apostila imported without an outline); it still earns a continue card.
+  const chapterlessRows = evidence
+    .prepare(
+      `SELECT source_id, title, origin
+         FROM sources
+        WHERE source_id NOT IN (SELECT source_id FROM source_chapters)
+        ORDER BY source_id`,
+    )
+    .all() as Row[];
+
   const bySource = new Map<string, EstudarSourceLine>();
   const sources: EstudarSourceLine[] = [];
 
@@ -215,8 +291,13 @@ export function estudarCapitulos(
     if (source === undefined) {
       source = {
         sourceId,
-        title: typeof row["title"] === "string" ? row["title"] : sourceId,
+        title: materialTitle(
+          typeof row["title"] === "string" ? row["title"] : undefined,
+          typeof row["origin"] === "string" ? row["origin"] : undefined,
+          sourceId,
+        ),
         chapters: [],
+        resumeSessionId: resumeSessionIdFor(sourceId, sessionsBySource),
       };
       bySource.set(sourceId, source);
       sources.push(source);
@@ -234,7 +315,283 @@ export function estudarCapitulos(
     });
   }
 
-  return { area: "estudar.capitulos", sources, actions };
+  for (const row of chapterlessRows) {
+    const sourceId = String(row["source_id"]);
+    sources.push({
+      sourceId,
+      title: materialTitle(
+        typeof row["title"] === "string" ? row["title"] : undefined,
+        typeof row["origin"] === "string" ? row["origin"] : undefined,
+        sourceId,
+      ),
+      chapters: [],
+      resumeSessionId: resumeSessionIdFor(sourceId, sessionsBySource),
+    });
+  }
+
+  const continueCards = continueCardsFor(
+    sources,
+    sessionsBySource,
+    latestBySource,
+    reviewsBySource,
+    filled,
+    allTargets,
+    memberships,
+    chapterTitles,
+  );
+
+  return {
+    area: "estudar.capitulos",
+    sources,
+    continueCards,
+    concursosInProgress: countExamProfiles(evidence),
+    actions,
+  };
+}
+
+interface StoredSession {
+  sessionId: string;
+  target: Target;
+  phase: Phase;
+  updatedAt: string;
+}
+
+function readStoredSessions(learner: DatabaseSync | null): StoredSession[] {
+  if (learner === null) return [];
+  const rows = learner
+    .prepare("SELECT session_id, target_json, phase, updated_at FROM exercises ORDER BY updated_at DESC, session_id")
+    .all() as Row[];
+  const sessions: StoredSession[] = [];
+  for (const row of rows) {
+    try {
+      const target = JSON.parse(String(row["target_json"])) as Target;
+      if (typeof target?.targetId !== "string") continue;
+      sessions.push({
+        sessionId: String(row["session_id"]),
+        target,
+        phase: String(row["phase"]) as Phase,
+        updatedAt: String(row["updated_at"]),
+      });
+    } catch {
+      // A corrupt row never hides the rest of the material's sessions.
+    }
+  }
+  return sessions;
+}
+
+/** Catalog targets plus the ones only the learner's exercises remember. */
+function mergeTargets(catalog: readonly Target[], stored: readonly Target[]): Target[] {
+  const byId = new Map<string, Target>();
+  for (const target of catalog) byId.set(target.targetId, target);
+  for (const target of stored) if (!byId.has(target.targetId)) byId.set(target.targetId, target);
+  return [...byId.values()];
+}
+
+/** Every source a target belongs to, following `lineage.from` (ADR-020 §1). */
+function materialMemberships(targets: readonly Target[]): Map<string, Set<string>> {
+  const byId = new Map(targets.map((target) => [target.targetId, target]));
+  const memberships = new Map<string, Set<string>>();
+  for (const target of targets) {
+    const sourceIds = new Set<string>();
+    for (const sourceId of sourceIdsOf(target)) sourceIds.add(sourceId);
+
+    const visited = new Set<string>();
+    let from = target.lineage?.from;
+    while (typeof from === "string" && !visited.has(from)) {
+      visited.add(from);
+      const parent = byId.get(from);
+      if (parent === undefined) break;
+      for (const sourceId of sourceIdsOf(parent)) sourceIds.add(sourceId);
+      from = parent.lineage?.from;
+    }
+
+    memberships.set(target.targetId, sourceIds);
+  }
+  return memberships;
+}
+
+function sourceIdsOf(target: Target): string[] {
+  const ids = new Set<string>();
+  const sourceId = target.publicParameters?.["sourceId"];
+  if (typeof sourceId === "string" && sourceId.length > 0) ids.add(sourceId);
+  for (const id of target.sourceIds ?? []) if (typeof id === "string" && id.length > 0) ids.add(id);
+  return [...ids];
+}
+
+function sessionsByMaterial(
+  sessions: readonly StoredSession[],
+  memberships: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, StoredSession[]> {
+  const bySource = new Map<string, StoredSession[]>();
+  for (const session of sessions) {
+    for (const sourceId of memberships.get(session.target.targetId) ?? []) {
+      const list = bySource.get(sourceId) ?? [];
+      list.push(session);
+      bySource.set(sourceId, list);
+    }
+  }
+  for (const list of bySource.values()) {
+    list.sort((left, right) =>
+      left.updatedAt === right.updatedAt
+        ? left.sessionId.localeCompare(right.sessionId)
+        : right.updatedAt < left.updatedAt
+          ? -1
+          : 1,
+    );
+  }
+  return bySource;
+}
+
+function latestActivityByMaterial(
+  learner: DatabaseSync | null,
+  memberships: ReadonlyMap<string, ReadonlySet<string>>,
+): Map<string, string> {
+  const latest = new Map<string, string>();
+  if (learner === null) return latest;
+
+  const rows = learner
+    .prepare(
+      `SELECT exercises.target_json AS target_json, exercises.updated_at AS updated_at,
+              attempts.created_at AS attempted_at
+         FROM exercises
+         LEFT JOIN attempts ON attempts.session_id = exercises.session_id`,
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    let target: Target;
+    try {
+      target = JSON.parse(String(row["target_json"])) as Target;
+    } catch {
+      continue;
+    }
+    const attemptAt = row["attempted_at"] === null ? null : String(row["attempted_at"]);
+    const at = attemptAt ?? String(row["updated_at"]);
+    for (const sourceId of memberships.get(target.targetId) ?? []) {
+      const previous = latest.get(sourceId);
+      if (previous === undefined || at > previous) latest.set(sourceId, at);
+    }
+  }
+  return latest;
+}
+
+/** Reviews that are due today (or overdue), counted per material. */
+function dueReviewsByMaterial(
+  learner: DatabaseSync | null,
+  targets: readonly Target[],
+  memberships: ReadonlyMap<string, ReadonlySet<string>>,
+  now: Date,
+  timeZone: string,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (learner === null) return counts;
+
+  const today = dayKey(now.toISOString(), timeZone);
+  const rows = learner.prepare("SELECT target_id, due_at FROM schedule WHERE archived = 0").all() as Row[];
+  const known = new Set(targets.map((target) => target.targetId));
+
+  for (const row of rows) {
+    const targetId = String(row["target_id"]);
+    if (!known.has(targetId)) continue;
+    let dueDay: string;
+    try {
+      dueDay = dayKey(String(row["due_at"]), timeZone);
+    } catch {
+      continue;
+    }
+    if (dueDay > today) continue;
+    for (const sourceId of memberships.get(targetId) ?? []) {
+      counts.set(sourceId, (counts.get(sourceId) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+function continueCardsFor(
+  sources: readonly EstudarSourceLine[],
+  sessionsBySource: ReadonlyMap<string, readonly StoredSession[]>,
+  latestBySource: ReadonlyMap<string, string>,
+  reviewsBySource: ReadonlyMap<string, number>,
+  filled: ReadonlyMap<string, readonly SlotKind[]>,
+  targets: readonly Target[],
+  memberships: ReadonlyMap<string, ReadonlySet<string>>,
+  chapterTitles: ReadonlyMap<string, string>,
+): EstudarContinueCard[] {
+  const cards: EstudarContinueCard[] = [];
+
+  for (const source of sources) {
+    const sessions = sessionsBySource.get(source.sourceId) ?? [];
+    const unfinishedSession = sessions.find((session) => !isCompletedPhase(session.phase)) ?? null;
+    const reviewsToday = reviewsBySource.get(source.sourceId) ?? 0;
+    const unfinishedTarget = hasUnfinishedTarget(source.sourceId, targets, filled, sessions, memberships);
+    if (unfinishedSession === null && reviewsToday === 0 && !unfinishedTarget) continue;
+
+    // "Continue where you left off": the chapter of the session that resumes,
+    // and only then the most recent one.
+    const current = unfinishedSession ?? sessions[0] ?? null;
+    const chapterOrd = chapterOrdOf(current?.target ?? null);
+    const chapterTitle = chapterOrd === null ? null : chapterTitles.get(chapterKey(source.sourceId, chapterOrd));
+    cards.push({
+      sourceId: source.sourceId,
+      title: source.title,
+      chapter: chapterOrd === null ? null : { ord: chapterOrd, title: chapterTitle ?? `Capítulo ${chapterOrd}` },
+      progress: source.chapters.reduce(
+        (total, chapter) => ({ met: total.met + chapter.met, total: total.total + chapter.targets }),
+        { met: 0, total: 0 },
+      ),
+      reviewsToday,
+      sessionId: unfinishedSession?.sessionId ?? null,
+      lastStudiedAt: latestBySource.get(source.sourceId) ?? sessions[0]?.updatedAt ?? "",
+    });
+  }
+
+  return cards.sort(
+    (left, right) =>
+      right.lastStudiedAt.localeCompare(left.lastStudiedAt) || left.title.localeCompare(right.title, "pt-BR"),
+  );
+}
+
+/** A target already studied whose objective is still not met. */
+function hasUnfinishedTarget(
+  sourceId: string,
+  targets: readonly Target[],
+  filled: ReadonlyMap<string, readonly SlotKind[]>,
+  sessions: readonly StoredSession[],
+  memberships: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  const started = new Set(sessions.map((session) => session.target.targetId));
+  for (const target of targets) {
+    if (!started.has(target.targetId)) continue;
+    if (!(memberships.get(target.targetId)?.has(sourceId) ?? false)) continue;
+    const slots = (filled.get(target.targetId) ?? []).map((slot) => ({ slot }));
+    if (!objectiveMet(target, slots)) return true;
+  }
+  return false;
+}
+
+function chapterOrdOf(target: Target | null): number | null {
+  const ord = target?.publicParameters?.["chapterOrd"];
+  return isPositiveInteger(ord) ? ord : null;
+}
+
+function isCompletedPhase(phase: Phase): boolean {
+  return phase === "Gate" || phase === "Schedule" || phase === "Advance";
+}
+
+function resumeSessionIdFor(
+  sourceId: string,
+  sessionsBySource: ReadonlyMap<string, readonly StoredSession[]>,
+): string | null {
+  return sessionsBySource.get(sourceId)?.find((session) => !isCompletedPhase(session.phase))?.sessionId ?? null;
+}
+
+function countExamProfiles(evidence: DatabaseSync): number {
+  try {
+    const row = evidence.prepare("SELECT COUNT(*) AS n FROM exam_profiles").get() as Row | undefined;
+    return Number(row?.["n"] ?? 0);
+  } catch {
+    return 0;
+  }
 }
 
 /**

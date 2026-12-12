@@ -1112,6 +1112,101 @@ export function sessionLocation(view) {
 }
 
 /**
+ * S-211 — `#/estudar/<sourceId>` names one material; `#/estudar` is the picker.
+ * The id is a route segment, never a query, so going from one material to
+ * another repaints the screen instead of keeping the first one.
+ */
+export function estudarMaterialId(hash) {
+  const raw = typeof hash === "string" ? hash : "";
+  const match = /^#\/estudar\/([^/?#]+)/u.exec(raw);
+  if (match === null || match[1] === undefined) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/** S-211 — the URL of one material's study screen. */
+export function estudarMaterialHash(sourceId) {
+  return `#/estudar/${encodeURIComponent(String(sourceId ?? ""))}`;
+}
+
+/** S-211 — the header reads "Estudar › <título>". */
+export function estudarMaterialHeader(sourceId, title) {
+  const name = typeof title === "string" && title.trim().length > 0 ? title.trim() : String(sourceId ?? "").trim();
+  return name.length > 0 ? `Estudar › ${name}` : "Estudar";
+}
+
+/**
+ * S-211 — what opening a material does. A stored session with an unfinished
+ * exercise is resumed for that session; otherwise the visible stream starts
+ * empty and `/study <sourceId>` opens it. Pi's RPC `new_session` has no
+ * passthrough in this web bridge, so the fallback ADR-020 §4 allows is used:
+ * one Pi session, a visible conversation keyed by material, and the history
+ * read from the LearnerStore.
+ */
+export function materialOpeningPlan(source) {
+  const sourceId = typeof source?.sourceId === "string" ? source.sourceId : "";
+  const candidate = source?.resumeSessionId ?? source?.sessionId ?? null;
+  const sessionId = typeof candidate === "string" && candidate.length > 0 ? candidate : null;
+  const hash = estudarMaterialHash(sourceId);
+  const header = estudarMaterialHeader(sourceId, source?.title);
+  if (sessionId !== null) {
+    return {
+      sourceId,
+      sessionId,
+      hash,
+      header,
+      newSession: false,
+      clearStream: false,
+      conversation: "resume",
+      command: `/study-resume ${sessionId}`,
+    };
+  }
+  return {
+    sourceId,
+    sessionId: null,
+    hash,
+    header,
+    newSession: false,
+    clearStream: true,
+    conversation: "fresh",
+    command: `/study ${sourceId}`,
+  };
+}
+
+/** S-211 — the conversation of one material, or null when it has none yet. */
+export function materialStream(streams, sourceId) {
+  if (!(streams instanceof Map) || typeof sourceId !== "string" || sourceId.length === 0) return null;
+  return streams.get(sourceId) ?? null;
+}
+
+/** S-211 — stores one material's conversation without touching the others. */
+export function storeMaterialStream(streams, sourceId, next) {
+  const map = streams instanceof Map ? new Map(streams) : new Map();
+  if (typeof sourceId === "string" && sourceId.length > 0) map.set(sourceId, next);
+  return map;
+}
+
+/** S-211 — a material opened without a stored session starts with an empty stream. */
+export function clearMaterialStream(streams, sourceId) {
+  return storeMaterialStream(streams, sourceId, initialState());
+}
+
+/** S-211 — appends one Pi record to one material; another material is untouched. */
+export function applyMaterialRecord(streams, sourceId, record, session = null) {
+  const stream = materialStream(streams, sourceId) ?? initialState();
+  return storeMaterialStream(streams, sourceId, applyPiRecord(stream, record, session));
+}
+
+/** S-211 — the visible messages of one material, never of another. */
+export function materialTranscript(streams, sourceId) {
+  const stream = materialStream(streams, sourceId);
+  return stream === null ? [] : learnerTranscript(stream).visible;
+}
+
+/**
  * S-194 — while a question is pinned, the system notice in the stream must not
  * repeat the statement. It collapses to one line; the pinned card is the only
  * full copy. Text that is not a question notice comes back untouched.
@@ -1325,6 +1420,14 @@ function boot() {
   messagesHost.id = "conversation-messages";
   conversation.append(messagesHost, examHost);
 
+  // S-211 — with no active session Estudar opens on "Continuar de onde parou".
+  const materialHomeHost = document.createElement("section");
+  materialHomeHost.id = "estudar-home";
+  materialHomeHost.className = "estudar-home";
+  materialHomeHost.setAttribute("aria-label", "continuar de onde parou");
+  materialHomeHost.hidden = true;
+  conversation.prepend(materialHomeHost);
+
   // S-184 — internals are off by default; the toggle only controls the view,
   // never what Pi or the harness record.
   const detailsToggle = ui.button(document, {
@@ -1372,7 +1475,20 @@ function boot() {
     contextHost.setAttribute("aria-label", "Contexto da área");
     contextColumn?.prepend(contextHost);
   }
+  // S-211 — the material side column (last attempts, gaps, full history).
+  let materialSideHost = document.getElementById("estudar-material-side");
+  if (materialSideHost === null) {
+    materialSideHost = document.createElement("section");
+    materialSideHost.id = "estudar-material-side";
+    materialSideHost.setAttribute("aria-label", "Este material");
+    materialSideHost.hidden = true;
+    contextColumn?.prepend(materialSideHost);
+  }
   let currentArea = "estudar";
+  // S-211 — the open material and one conversation per material (ADR-020 §4).
+  let studyMaterialId = null;
+  let materialStreams = new Map();
+  let materialIndex = null;
   let areaView = null;
   // S-187 — the study state card is a session card, not a permanent fixture.
   let studyActive = false;
@@ -1658,7 +1774,9 @@ function boot() {
   };
 
   const renderConversation = () => {
-    const transcript = learnerTranscript(state);
+    // S-211 — while a material is open, its keyed stream is the only source of
+    // messages; the global stream never leaks another material into this pane.
+    const transcript = learnerTranscript(activeMaterialState());
     messagesHost.replaceChildren();
     for (const message of transcript.visible) {
       messagesHost.append(renderTranscriptEntry(message, false));
@@ -1739,6 +1857,17 @@ function boot() {
     renderToasts();
     renderSources();
     renderContextColumn(contextHost, currentArea, contextState(), document);
+    // S-211 — the home cards belong to Estudar with no session and no open
+    // material; the side column belongs to the open material.
+    const homeVisible =
+      currentArea === "estudar" &&
+      !conversation.hidden &&
+      !studyActive &&
+      !examActive &&
+      studyMaterialId === null &&
+      (activeSessionView === null || !sessionDetached);
+    materialHomeHost.hidden = !homeVisible;
+    materialSideHost.hidden = currentArea !== "estudar" || conversation.hidden || studyMaterialId === null;
     const headerText = headerStatusText(state.status, activeSessionView);
     headerStatus.textContent = headerText ?? "";
     headerStatus.hidden = headerText === null;
@@ -1800,7 +1929,14 @@ function boot() {
     // S-181 — the command is the learner's message; it appears before the result.
     // S-192 — answering, resuming or closing a stale session is activity again.
     if (idleSessionView !== null) rememberSession(idleSessionView);
-    state = echoLearnerCommand(state, text);
+    // S-211 — the echo belongs to the open material's conversation, not to the
+    // global stream another material would show.
+    if (studyMaterialId !== null) {
+      const stream = materialStream(materialStreams, studyMaterialId) ?? initialState();
+      materialStreams = storeMaterialStream(materialStreams, studyMaterialId, echoLearnerCommand(stream, text));
+    } else {
+      state = echoLearnerCommand(state, text);
+    }
     render();
     cancelButton.hidden = false;
     try {
@@ -2026,10 +2162,20 @@ function boot() {
     if (menu !== null) shell.renderMenu(menu, "estudar");
     currentArea = "estudar";
     sessionCrumb.hidden = true;
+    backToConcursos.hidden = false;
     // S-194 — a training keeps running under Concursos; Estudar offers the card.
     if (activeSessionView !== null) showContinueTraining(activeSessionView);
     renderWidget();
     renderContextColumn(contextHost, currentArea, contextState(), document);
+    // S-211 — the picker when nothing is open, the side column when a material is.
+    if (studyMaterialId === null) {
+      materialSideHost.hidden = true;
+      materialSideHost.replaceChildren();
+      void refreshEstudarHome();
+    } else {
+      materialHomeHost.hidden = true;
+      void refreshMaterialSide();
+    }
     setConnection("conectado");
   };
 
@@ -2049,6 +2195,7 @@ function boot() {
     if (menu !== null) shell.renderMenu(menu, location.area);
     currentArea = location.area;
     sessionCrumbLabel.textContent = location.header;
+    backToConcursos.hidden = false;
     sessionCrumb.hidden = false;
     renderWidget();
     renderContextColumn(contextHost, currentArea, contextState(), document);
@@ -2072,6 +2219,113 @@ function boot() {
       resume: () => resumeSession(view),
     });
     studyHost.hidden = false;
+  };
+
+  /** S-211 — the conversation of the material on screen, or the global one. */
+  const activeMaterialState = () => {
+    if (studyMaterialId === null) return state;
+    return materialStream(materialStreams, studyMaterialId) ?? state;
+  };
+
+  /** S-211 — the continue cards and the shelf come from `estudar.capitulos`. */
+  const loadMaterialIndex = async () => {
+    try {
+      const response = await fetch("/api/view/estudar.capitulos", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) throw new Error(`vista ${response.status}`);
+      const view = await response.json();
+      materialIndex = view !== null && typeof view === "object" ? view : null;
+    } catch {
+      materialIndex = { area: "estudar.capitulos", sources: [], continueCards: [], concursosInProgress: 0 };
+    }
+    return materialIndex;
+  };
+
+  /** S-211 — the side column reads the S-210 history of this material only. */
+  const refreshMaterialSide = async () => {
+    if (studyMaterialId === null || currentArea !== "estudar" || conversation.hidden) {
+      materialSideHost.hidden = true;
+      materialSideHost.replaceChildren();
+      return;
+    }
+    const sourceId = studyMaterialId;
+    materialSideHost.hidden = false;
+    materialSideHost.replaceChildren();
+    try {
+      const query = JSON.stringify({ sourceId, limit: 5 });
+      const response = await fetch(`/api/view/material.history?q=${encodeURIComponent(query)}`, {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) throw new Error(`histórico ${response.status}`);
+      const history = await response.json();
+      if (studyMaterialId !== sourceId) return;
+      estudar.renderMaterialSide(history, materialSideHost, document);
+    } catch {
+      if (studyMaterialId === sourceId) materialSideHost.hidden = true;
+    }
+  };
+
+  /** S-211 — "Continuar de onde parou": cards, shelf and the Concursos card. */
+  const refreshEstudarHome = async () => {
+    const visible = () =>
+      currentArea === "estudar" &&
+      !conversation.hidden &&
+      !studyActive &&
+      !examActive &&
+      studyMaterialId === null &&
+      (activeSessionView === null || !sessionDetached);
+    if (!visible()) {
+      materialHomeHost.hidden = true;
+      return;
+    }
+    const view = await loadMaterialIndex();
+    if (!visible()) {
+      materialHomeHost.hidden = true;
+      return;
+    }
+    estudar.renderContinue(view, materialHomeHost, document, {
+      open: (source) => void openMaterial(source),
+      concursos: () => {
+        window.location.hash = CONCURSOS_HASH;
+        void showArea("concursos");
+      },
+    });
+    materialHomeHost.hidden = false;
+  };
+
+  /** S-211 — opening a material resumes its stored session or starts a fresh one. */
+  const openMaterial = async (source) => {
+    const plan = materialOpeningPlan(source);
+    if (plan.sourceId.length === 0) return;
+    studyMaterialId = plan.sourceId;
+    materialIndex = null;
+    if (plan.clearStream || materialStream(materialStreams, plan.sourceId) === null) {
+      materialStreams = clearMaterialStream(materialStreams, plan.sourceId);
+    }
+    // The hash change this call causes is already routed; the picker must not
+    // open the same material a second time.
+    routed = `estudar/${plan.sourceId}`;
+    if (window.location.hash !== plan.hash) window.location.hash = plan.hash;
+    showConversation();
+    // S-211 — the header names the material: "Estudar › <título>".
+    sessionCrumbLabel.textContent = plan.header;
+    backToConcursos.hidden = true;
+    sessionCrumb.hidden = false;
+    render();
+    await send(plan.command);
+  };
+
+  /** S-211 — a URL that names a material opens it with the shelf's own data. */
+  const openMaterialId = async (sourceId) => {
+    const view = materialIndex ?? (await loadMaterialIndex());
+    const sources = view !== null && typeof view === "object" && Array.isArray(view.sources) ? view.sources : [];
+    const source = sources.find((candidate) => candidate?.sourceId === sourceId) ?? {
+      sourceId,
+      title: sourceId,
+      resumeSessionId: null,
+    };
+    await openMaterial(source);
   };
 
   const loadMap = async (courseId, container, onCommand) => {
@@ -2403,6 +2657,14 @@ function boot() {
       if (typeof scanAreaHost.remove === "function") scanAreaHost.remove();
       scanAreaHost = null;
     }
+    // S-211 — the home cards, the material side column and its header crumb are
+    // Estudar's.
+    if (area !== "estudar") {
+      materialHomeHost.hidden = true;
+      materialSideHost.hidden = true;
+      sessionCrumb.hidden = true;
+      backToConcursos.hidden = false;
+    }
     // S-194 — leaving the session pane for an area keeps the session running
     // behind the "continuar treino" card.
     if (activeSessionView !== null && !isSessionHash(window.location.hash)) sessionDetached = true;
@@ -2497,10 +2759,27 @@ function boot() {
     // S-209 — `#/biblioteca/<sourceId>` is a page of the Biblioteca area; the
     // source id is part of the route, so going from one material to another
     // repaints the page instead of keeping the first one on screen.
+    // S-211 — `#/estudar/<sourceId>` is the same idea for the study screen.
     const materialId = next.area === "biblioteca" ? biblioteca.materialIdFromHash(routeHash) : null;
-    const key = next.area === "biblioteca" ? `biblioteca/${materialId ?? ""}` : `${next.area}/${next.tab ?? ""}`;
+    const studiedId = next.area === "estudar" ? estudarMaterialId(routeHash) : null;
+    const key =
+      next.area === "biblioteca"
+        ? `biblioteca/${materialId ?? ""}`
+        : next.area === "estudar"
+          ? `estudar/${studiedId ?? ""}`
+          : `${next.area}/${next.tab ?? ""}`;
     if (key === routed) return;
     routed = key;
+    if (next.area === "estudar") {
+      if (studiedId === null) {
+        // The picker: no material is open, but no stored exercise ends either.
+        studyMaterialId = null;
+        void showArea("estudar");
+      } else {
+        void openMaterialId(studiedId);
+      }
+      return;
+    }
     void showArea(next.area);
   };
   window.addEventListener("hashchange", route);
@@ -2548,7 +2827,29 @@ function boot() {
       if (record.notifyType !== "error") showScanCard(record.message);
     }
     if (record.type === "agent_settled") cancelButton.hidden = true;
-    state = applyPiRecord(state, record, activeSessionView);
+    if (studyMaterialId !== null) {
+      // S-211 — the record lands in the open material's stream; the widget,
+      // status and visibility it carries still belong to the one Pi session, so
+      // they are copied to the shared state and never bring the messages with them.
+      const next = applyPiRecord(
+        materialStream(materialStreams, studyMaterialId) ?? initialState(),
+        record,
+        activeSessionView,
+      );
+      materialStreams = storeMaterialStream(materialStreams, studyMaterialId, next);
+      state = {
+        ...state,
+        widget: next.widget,
+        status: next.status,
+        toasts: next.toasts,
+        nextToastId: next.nextToastId,
+        piExited: next.piExited,
+        sourceVisibility: next.sourceVisibility,
+        sourceElements: next.sourceElements,
+      };
+    } else {
+      state = applyPiRecord(state, record, activeSessionView);
+    }
     render();
     void refreshExam();
     void refreshStudy();
