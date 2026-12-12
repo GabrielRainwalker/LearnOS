@@ -204,7 +204,7 @@
 | S-208 | Concursos › Estudar opens (concursos.estudar was never wired); every view the client requests exists | done | — | false |
 | S-209 | Biblioteca as a bookshelf, one page per material (tabs, folded front/back matter, title fallback) | done | S-203 | false |
 | S-210 | The material's history: sessions, attempts and errors of this material only | done | S-209 | false |
-| S-211 | Estudar by material: continue where you left off, one conversation per material | pending | S-210 | false |
+| S-211 | Estudar by material: continue where you left off, one conversation per material | running | S-210 | false |
 | S-212 | Padrões que se repetem: the only view that crosses materials | running | S-209 | false |
 | S-213 | UAT V3.5: two books and a concurso on the same day, without mixing | pending | S-211, S-212 | false |
 | S-214 | pipeline simulator L10 is stable on the CI runner (state read races the kill) | running | — | false |
