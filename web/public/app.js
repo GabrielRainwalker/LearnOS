@@ -739,6 +739,19 @@ export function shortStatusText(status) {
   return parts.slice(0, 2).join(" · ");
 }
 
+/**
+ * S-207 — the header never repeats the engine's status line. A harness status
+ * becomes plain words ("estudando · fonte fechada", "lendo · fonte aberta",
+ * "treino em andamento"); the raw `fase=`/`fonte=` line stays in the technical
+ * card. Any other status keeps the S-195 short form.
+ */
+export function headerStatusText(status, session = null) {
+  if (session !== null && typeof session === "object" && session.mode === "diagnostic") {
+    return "treino em andamento";
+  }
+  return widgetCard.headerStatusText(status) ?? shortStatusText(status);
+}
+
 export function roleLabel(role) {
   if (typeof role === "string" && Object.hasOwn(ROLE_LABELS, role)) return ROLE_LABELS[role];
   return typeof role === "string" && role.length > 0 ? role : "sistema";
@@ -1630,9 +1643,9 @@ function boot() {
     renderToasts();
     renderSources();
     renderContextColumn(contextHost, currentArea, contextState(), document);
-    const shortStatus = shortStatusText(state.status);
-    headerStatus.textContent = shortStatus ?? "";
-    headerStatus.hidden = shortStatus === null;
+    const headerText = headerStatusText(state.status, activeSessionView);
+    headerStatus.textContent = headerText ?? "";
+    headerStatus.hidden = headerText === null;
     if (currentArea === "biblioteca" && areaView !== null) {
       renderAreaView(areaView, areaBody, areaActions, (command) => void send(command), loadMap, {
         status: state.status,

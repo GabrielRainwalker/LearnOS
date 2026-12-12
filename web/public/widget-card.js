@@ -57,7 +57,9 @@ export function parseWidgetPanel(state) {
     gap: null,
     next: null,
     later: null,
-    status: status.length > 0 && phaseOf(status) === null ? status : null,
+    // S-207 — the raw engine line (`fase=… · fonte=…`) stays available: it is
+    // the card's "Estado" row under detalhes técnicos, never the header.
+    status: status.length > 0 ? status : null,
     notes: [],
   };
 
@@ -127,6 +129,22 @@ export function plainPanel(state) {
   lines.push(`Próximo passo: ${plainNextStep(panel.phase)}`);
   if (panel.budget !== null) lines.push(`Orçamento: ${panel.budget}`);
   return { lines };
+}
+
+/**
+ * S-207 — the header in the learner's words. The engine's `fase=` and `fonte=`
+ * tokens never reach the header; they stay in the technical card. Returns null
+ * when the status is not the harness line, so the caller keeps its own text.
+ */
+export function headerStatusText(status) {
+  if (typeof status !== "string") return null;
+  const panel = parseWidgetPanel({ status });
+  if (panel.phase === null && panel.visibility === null) return null;
+  if (panel.phase === "Diagnose") return "treino em andamento";
+  if (panel.visibility === "visible" || (panel.visibility === null && panel.phase === "Target")) {
+    return "lendo · fonte aberta";
+  }
+  return "estudando · fonte fechada";
 }
 
 function element(documentRef, tag, className, text) {

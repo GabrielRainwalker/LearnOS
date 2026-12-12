@@ -635,3 +635,21 @@ textarea:focus {
   padding-top: var(--space-3);
   position: sticky;
 }
+
+/* — Visually hidden (S-207) — */
+/* Kept in the DOM, not display:none: the Abrir arquivo button can click it and
+   a screen reader still reaches it, while no second native picker is painted. */
+.visually-hidden {
+  border: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  height: 1px;
+  margin: -1px;
+  max-height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}

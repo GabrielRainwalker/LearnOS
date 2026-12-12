@@ -237,7 +237,7 @@ describe("S-132 — Configuração", () => {
     assert.ok(select);
     select.value = "openrouter";
     await picker.apply();
-    assert.deepEqual(applied, [{ provider: "openrouter", modelId: "kimi-k3", makeDefault: false }]);
+    assert.deepEqual(applied, [{ provider: "openrouter", modelId: "kimi-k3", makeDefault: true }]);
   });
 
   it("saving a key clears the field and shows only the hint", async () => {
