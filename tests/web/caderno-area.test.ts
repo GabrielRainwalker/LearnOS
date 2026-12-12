@@ -61,6 +61,12 @@ interface CadernoModule {
     options?: Record<string, unknown>,
   ): FakeNode;
   sendNote(documentRef: FakeDocument, token: string, text: string): Promise<unknown>;
+  renderScanCard(
+    container: FakeNode,
+    pending: { text?: string; transcription?: string },
+    documentRef: FakeDocument,
+    onCommand: (command: string) => void,
+  ): FakeNode;
 }
 
 interface CadernoNote {
@@ -399,6 +405,40 @@ describe("S-150 — Caderno area", () => {
     assert.equal(calls[0]?.url, "/api/input");
     assert.deepEqual(JSON.parse(String(calls[0]?.init?.["body"])), { text: "/note minha nota sobre Bragg" });
     assert.equal((calls[0]?.init?.["method"] ?? "") as string, "POST");
+  });
+
+  it("a scanned transcription offers confirmar, editar and descartar", async () => {
+    const caderno = await loadCaderno();
+    const doc = fakeDocument();
+    const body = fakeNode("div");
+    const commands: string[] = [];
+    const transcription = "a clorofila capta a luz";
+
+    caderno.renderScanCard(body, { text: transcription }, doc, (command) => commands.push(command));
+    assert.ok(byTagAndText(body, "h3", "Confira a transcrição"), "the card names the transcription");
+    assert.ok(byTagAndText(body, "blockquote", transcription), "the transcription is shown verbatim");
+
+    const confirm = byTagAndText(body, "button", "Confirmar");
+    assert.ok(confirm, "the card offers Confirmar");
+    confirm.dispatch("click");
+    assert.equal(commands[0], "/scan confirm");
+
+    const edit = byTagAndText(body, "button", "Editar");
+    assert.ok(edit, "the card offers Editar");
+    edit.dispatch("click");
+    const [field] = byClass(body, "caderno-scan-edit");
+    assert.ok(field, "Editar opens the prefilled editor");
+    assert.equal(field.value, transcription, "the dialog starts with the transcription");
+    field.value = "a clorofila absorve a luz";
+    const save = byTagAndText(body, "button", "Salvar edição");
+    assert.ok(save, "the editor offers Salvar edição");
+    save.dispatch("click");
+    assert.equal(commands[1], "/scan edit a clorofila absorve a luz");
+
+    const discard = byTagAndText(body, "button", "Descartar");
+    assert.ok(discard, "the card offers Descartar");
+    discard.dispatch("click");
+    assert.equal(commands[2], "/scan discard");
   });
 
   it("the export route is classified and closes with the source", async () => {

@@ -95,6 +95,8 @@ interface ConcursosModule {
   examKeyLetter(view: Record<string, unknown>, key: string): string | null;
   examCommand(choice: Record<string, unknown>): string;
   confirmRulesCommand(profileId: string, keys: readonly string[]): string;
+  bankImportCommand(provaPath: string): string;
+  bankBuildCommand(input: Record<string, unknown>): string;
   provasTabFor(area: string): string;
 }
 
@@ -348,6 +350,28 @@ function examView(overrides: Record<string, unknown> = {}): Record<string, unkno
 }
 
 describe("S-153 — Concursos area", () => {
+  it("a Windows path is quoted without escaping backslashes", async () => {
+    installGlobals(fakeDocument());
+    const concursos = await loadConcursos();
+    const prova = "C:\\Users\\Gabriel\\provas\\enade.pdf";
+    assert.equal(
+      concursos.bankImportCommand(prova),
+      `/bank import "${prova}"`,
+      "the path reaches the command with one backslash per separator",
+    );
+    assert.equal(concursos.bankImportCommand(prova).includes("\\\\"), false, "no doubled backslashes");
+
+    const build = concursos.bankBuildCommand({ prova, name: "ENADE 2024" });
+    assert.ok(build.startsWith(`/bank build --prova "${prova}"`), build);
+    assert.equal(build.includes("\\\\"), false, "the build command quotes the same way");
+
+    assert.equal(
+      concursos.bankImportCommand('C:\\provas\\"citada".pdf'),
+      "",
+      "a path with a quote is refused instead of escaped",
+    );
+  });
+
   it("Visão geral lists each rule with its origin and draft or confirmed status", async () => {
     installGlobals(fakeDocument());
     const concursos = await loadConcursos();

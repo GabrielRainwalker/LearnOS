@@ -108,6 +108,86 @@ export function noteCommand(text) {
   return `/note ${textOf(text).trim()}`;
 }
 
+/**
+ * S-203 — the command a scanned answer card sends. `/scan edit` carries the
+ * learner's replacement text; confirm and discard take no argument.
+ */
+export function scanCommand(verb, text = "") {
+  if (verb === "edit") {
+    const value = textOf(text).trim();
+    return value.length === 0 ? "" : `/scan edit ${value}`;
+  }
+  return `/scan ${verb}`;
+}
+
+/**
+ * S-203 — the card after "Digitalizar": the transcription is shown as it came,
+ * with Confirmar, Editar (a prefilled dialog) and Descartar. The learner never
+ * has to type the command itself.
+ */
+export function renderScanCard(container, pending, documentRef, onCommand) {
+  const doc = documentRef ?? globalThis.document;
+  const text = textOf(pending?.transcription ?? pending?.text).trim();
+  container.replaceChildren();
+  if (text.length === 0) {
+    container.hidden = true;
+    return container;
+  }
+  container.hidden = false;
+  const command = typeof onCommand === "function" ? onCommand : () => {};
+
+  const section = element(doc, "section", "caderno-scan-card");
+  section.append(element(doc, "h3", undefined, "Confira a transcrição"));
+  section.append(element(doc, "blockquote", "caderno-scan-text", text));
+
+  const editor = element(doc, "div", "caderno-scan-editor");
+  editor.hidden = true;
+  editor.setAttribute("role", "dialog");
+  editor.setAttribute("aria-label", "Editar a transcrição");
+  const transcript = ui.textarea(doc, {
+    className: "textarea caderno-scan-edit",
+    ariaLabel: "Editar a transcrição",
+    value: text,
+  });
+  const editorActions = element(doc, "div", "caderno-scan-edit-actions");
+  editorActions.append(
+    button(
+      doc,
+      "Salvar edição",
+      () => {
+        const edited = scanCommand("edit", transcript.value);
+        if (edited.length > 0) command(edited);
+      },
+      "area-action",
+      "scan edit",
+    ),
+    button(doc, "Cancelar", () => {
+      editor.hidden = true;
+    }),
+  );
+  editor.append(ui.field(doc, { label: "Transcrição", control: transcript }), editorActions);
+
+  const actions = element(doc, "div", "caderno-scan-actions");
+  actions.append(
+    button(doc, "Confirmar", () => command("/scan confirm"), "area-action", "scan confirm"),
+    button(
+      doc,
+      "Editar",
+      () => {
+        editor.hidden = !editor.hidden;
+        if (editor.hidden === false && typeof transcript.focus === "function") transcript.focus();
+      },
+      "area-action",
+      "scan edit",
+    ),
+    button(doc, "Descartar", () => command("/scan discard"), "area-action", "scan discard"),
+  );
+
+  section.append(actions, editor);
+  container.append(section);
+  return container;
+}
+
 /** The authenticated POST /api/input the "Nova nota" button performs. */
 export function sendNote(documentRef, token, text) {
   return documentRef.defaultView.fetch("/api/input", {
@@ -187,6 +267,10 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
       }),
     );
     body.append(header);
+
+    const scanCard = element(doc, "div", "caderno-scan-host");
+    renderScanCard(scanCard, view?.pendingScan ?? options?.pendingScan, doc, command);
+    body.append(scanCard);
 
     const layout = element(doc, "div", "caderno-layout");
     layout.append(
@@ -453,7 +537,7 @@ async function requestJson(documentRef, token, path) {
 }
 
 /** The router hook. Without a live browser session it keeps the placeholder. */
-export function render(body, documentRef = globalThis.document) {
+export function render(body, documentRef = globalThis.document, options = {}) {
   const doc = documentRef ?? globalThis.document;
   const view = doc?.defaultView ?? null;
   const token = view === null ? "" : tokenOf(view);
@@ -482,16 +566,21 @@ export function render(body, documentRef = globalThis.document) {
     void sendCommand(doc, token, command).then(() => reload());
   };
 
-  const onScan = async () => {
-    try {
-      await doc.defaultView.fetch("/api/scan", {
-        method: "POST",
-        headers: { "X-Learning-OS-Token": token },
-      });
-    } finally {
-      await reload();
-    }
-  };
+  // S-203 — the page's own scan flow also shows the transcription card, so the
+  // caller may hand in the composer's scan handler instead.
+  const onScan =
+    typeof options?.onScan === "function"
+      ? () => options.onScan()
+      : async () => {
+          try {
+            await doc.defaultView.fetch("/api/scan", {
+              method: "POST",
+              headers: { "X-Learning-OS-Token": token },
+            });
+          } finally {
+            await reload();
+          }
+        };
 
   void reload();
   return body;

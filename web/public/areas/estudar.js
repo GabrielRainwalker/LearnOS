@@ -623,6 +623,90 @@ export function renderInvestigar(view, container, documentRef, onCommand) {
 }
 
 /**
+ * S-203 — the command the contest dialog sends. The justification is required;
+ * the checkbox adds `--diagnosis` when the learner disputes the diagnosis too.
+ */
+export function contestCommand(justification, diagnosis = false) {
+  const text = typeof justification === "string" ? justification.trim() : "";
+  if (text.length === 0) return "";
+  return `/contest ${text}${diagnosis === true ? " --diagnosis" : ""}`;
+}
+
+/**
+ * S-203 — the justification dialog (S-180's input, drawn by the area): one
+ * textarea and the "contestar o diagnóstico" checkbox. Nothing is sent until
+ * the learner confirms, and an empty justification never becomes a command.
+ */
+export function renderContestForm(container, documentRef, onCommand) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const dialog = domElement(doc, "div", "study-contest-dialog ui-dialog");
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-label", "Contestar a correção");
+  dialog.append(
+    domElement(
+      doc,
+      "p",
+      "ui-dialog__message",
+      "A correção ou o diagnóstico não se aplica? Escreva a justificativa; a decisão fica com o host.",
+    ),
+  );
+  const justification = ui.textarea(doc, {
+    className: "textarea study-contest-justification ui-dialog__control",
+    ariaLabel: "Justificativa",
+    placeholder: "por que a correção não se aplica",
+  });
+  dialog.append(ui.field(doc, { label: "Justificativa", control: justification }));
+
+  const diagnosis = ui.input(doc, {
+    type: "checkbox",
+    className: "study-contest-diagnosis ui-dialog__checkbox",
+    checked: false,
+  });
+  const diagnosisLabel = domElement(doc, "label", "study-contest-diagnosis-label");
+  diagnosisLabel.append(diagnosis, domElement(doc, "span", undefined, "contestar o diagnóstico"));
+  dialog.append(diagnosisLabel);
+
+  const actions = domElement(doc, "div", "ui-dialog__actions");
+  actions.append(
+    ui.button(doc, {
+      label: "Enviar contestação",
+      kind: "primary",
+      onClick: () => {
+        const command = contestCommand(justification.value, diagnosis.checked === true);
+        if (command.length === 0) return;
+        container.replaceChildren();
+        if (typeof onCommand === "function") onCommand(command);
+      },
+    }),
+    ui.button(doc, {
+      label: "Cancelar",
+      onClick: () => {
+        container.replaceChildren();
+      },
+    }),
+  );
+  dialog.append(actions);
+  container.append(dialog);
+  return container;
+}
+
+/** The "contestar" button and the host its dialog opens into. */
+function appendContestControl(container, documentRef, onCommand) {
+  const host = domElement(documentRef, "div", "study-contest");
+  const open = markCommand(
+    ui.button(documentRef, {
+      label: "contestar",
+      className: "area-action study-contest-open",
+      onClick: () => renderContestForm(host, documentRef, onCommand),
+    }),
+    "contest",
+  );
+  container.append(open, host);
+  return host;
+}
+
+/**
  * The current item pinned above the chat while the attempt is closed. Only the
  * prompt and the options reach the DOM; a key is never part of this view.
  *
@@ -663,6 +747,7 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
     });
     panel.append(list);
   }
+  appendContestControl(panel, doc, onCommand);
   container.append(panel);
 }
 
@@ -1052,6 +1137,7 @@ export function renderFim(view, container, documentRef, onCommand) {
     actions.append(node);
   }
   section.append(actions);
+  appendContestControl(section, doc, onCommand);
   section.append(
     domElement(
       doc,

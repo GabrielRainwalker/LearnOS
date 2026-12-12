@@ -496,6 +496,7 @@ const CADERNO = {
   targets: [{ targetId: "bragg-2theta", statement: "Lei de Bragg" }],
   query: "",
   targetId: "",
+  pendingScan: { text: "transcrição de teste" },
 };
 
 const INICIO = {
