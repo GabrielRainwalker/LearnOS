@@ -1418,9 +1418,15 @@ function boot() {
   const headerStatus = element("span", "header-status");
   headerStatus.id = "header-status";
   headerStatus.hidden = true;
+  // S-215 — a broken models.json is a warning in the header until it parses.
+  const modelsJsonWarning = element("span", "models-json-warning");
+  modelsJsonWarning.id = "models-json-warning";
+  modelsJsonWarning.hidden = true;
+  modelsJsonWarning.setAttribute("role", "alert");
   const headerElement = document.querySelector("header");
   if (headerElement !== null) headerElement.insertBefore(modelChip, connection);
   if (headerElement !== null) headerElement.insertBefore(headerStatus, connection);
+  if (headerElement !== null) headerElement.insertBefore(modelsJsonWarning, connection);
 
   // S-194 — while a diagnostic training or a simulation runs, the header says
   // where the learner is and offers the way back to the Concursos overview.
@@ -2003,8 +2009,28 @@ function boot() {
 
   let catalog = null;
 
+  /** S-215 — the header repeats the card's sentence while models.json is broken. */
+  const modelsJsonWarningTextOf = (view) => {
+    if (view === null || typeof view !== "object") return null;
+    const check = view.modelsJson;
+    if (check === null || check === undefined || typeof check !== "object") return null;
+    if (!Array.isArray(check.issues)) return null;
+    const lines = check.issues
+      .filter((issue) => issue !== null && typeof issue === "object" && typeof issue.text === "string")
+      .map((issue) => issue.text);
+    return lines.length === 0 ? null : lines.join(" ");
+  };
+
+  const updateModelsJsonWarning = () => {
+    const text = modelsJsonWarningTextOf(catalog);
+    modelsJsonWarning.textContent = text ?? "";
+    modelsJsonWarning.hidden = text === null;
+    modelsJsonWarning.title = text ?? "";
+  };
+
   const updateModelChip = () => {
     modelChip.textContent = modelChipLabel(catalog);
+    updateModelsJsonWarning();
   };
 
   const configRequest = async (path, method, payload) => {

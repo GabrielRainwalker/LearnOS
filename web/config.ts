@@ -50,6 +50,35 @@ export interface CatalogView {
   models: CatalogModel[];
   current: ModelRef | null;
   default: ModelRef | null;
+  /** S-215 — the result of parsing Pi's `models.json` before showing the catalog. */
+  modelsJson?: ModelsJsonCheck | undefined;
+}
+
+/**
+ * S-215 — one reason the learner must look at `models.json`. The sentence is
+ * already worded for the page; `line`, `column`, `provider` and `env` stay
+ * structured so tests and future controls can use them. No key value is ever
+ * part of an issue: only a provider id and a `$NAME` environment variable.
+ */
+export interface ModelsJsonIssue {
+  kind: "invalid_json" | "missing_provider";
+  /** The pt-BR card sentence. */
+  text: string;
+  /** 1-based line of the parse error; null for a provider issue. */
+  line: number | null;
+  /** 1-based column of the parse error; null for a provider issue. */
+  column: number | null;
+  /** The provider id for a missing-provider issue; null for invalid JSON. */
+  provider: string | null;
+  /** The environment variable Pi accepts for the provider, when it is known. */
+  env: string | null;
+}
+
+/** S-215 — what the config view carries about `models.json`. */
+export interface ModelsJsonCheck {
+  /** The absolute path the card offers to copy. */
+  path: string;
+  issues: ModelsJsonIssue[];
 }
 
 /** Provider ids Pi ships with and the environment variable of each (docs/providers.md). */
@@ -337,6 +366,126 @@ export function settingsFilePath(env: NodeJS.ProcessEnv): string {
 
 export function modelsFilePath(env: NodeJS.ProcessEnv): string {
   return join(agentDirectory(env), "models.json");
+}
+
+/** The `$NAME` of an `apiKey` value, or null for a literal value we must not read. */
+function envNameFromApiKey(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  const match = /^\$([A-Za-z_][A-Za-z0-9_]*)$/u.exec(trimmed);
+  return match?.[1] ?? null;
+}
+
+/** Every provider id `models.json` declares, with the env var it names for the key. */
+function modelsJsonProviders(value: unknown): Array<{ id: string; env: string | null }> {
+  const found = new Map<string, string | null>();
+  const add = (id: unknown, config: unknown): void => {
+    if (typeof id !== "string") return;
+    const trimmed = id.trim();
+    if (trimmed.length === 0) return;
+    const env = isRecord(config) ? envNameFromApiKey(config["apiKey"]) : null;
+    if (!found.has(trimmed)) found.set(trimmed, env);
+  };
+
+  if (isRecord(value)) {
+    const declared = value["providers"];
+    if (isRecord(declared)) {
+      for (const [id, config] of Object.entries(declared)) add(id, config);
+    } else if (Array.isArray(declared)) {
+      for (const config of declared) {
+        if (isRecord(config)) add(config["id"], config);
+      }
+    }
+  } else if (Array.isArray(value)) {
+    for (const config of value) {
+      if (isRecord(config)) add(config["provider"], config);
+    }
+  }
+
+  return [...found].map(([id, env]) => ({ id, env }));
+}
+
+/** The 1-based line and column of a character position in JSON text. */
+function lineAndColumn(text: string, position: number): { line: number; column: number } {
+  const clamped = Math.max(0, Math.min(position, text.length));
+  const before = text.slice(0, clamped);
+  const line = before.split("\n").length;
+  const column = clamped - before.lastIndexOf("\n");
+  return { line, column };
+}
+
+/** The JSON.parse position, stripped of V8's own `(line … column …)` suffix. */
+function jsonErrorDetail(text: string, error: unknown): { line: number; column: number; message: string } {
+  const raw = error instanceof Error ? error.message : String(error);
+  const at = /at position (\d+)/u.exec(raw);
+  const position = at?.[1] === undefined ? 0 : Number(at[1]);
+  const { line, column } = lineAndColumn(text, position);
+  const message = raw.replace(/\s+at position \d+(?:\s+\(line \d+ column \d+\))?\s*$/u, "").trim() || raw;
+  return { line, column, message };
+}
+
+/**
+ * S-215 — parses Pi's `models.json` and explains exactly what Pi is ignoring.
+ *
+ * `text` is null when the file does not exist: that is not a problem, Pi then
+ * uses the bundled catalog. `catalogProviders` is the provider set from
+ * `get_available_models`; null skips the provider check (the server-start pass,
+ * before Pi has answered). Key values are never read: a literal `apiKey` stays
+ * inside this function and only a `$NAME` becomes an `env`.
+ */
+export function checkModelsJson(
+  text: string | null,
+  path: string,
+  catalogProviders: readonly string[] | null = null,
+): ModelsJsonCheck {
+  const issues: ModelsJsonIssue[] = [];
+  if (text === null) return { path, issues };
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    const detail = jsonErrorDetail(text, error);
+    issues.push({
+      kind: "invalid_json",
+      text:
+        `o arquivo models.json tem um erro na linha ${detail.line}, coluna ${detail.column}: ${detail.message}; ` +
+        "enquanto isso, o Pi ignora o arquivo inteiro (modelos e preços)",
+      line: detail.line,
+      column: detail.column,
+      provider: null,
+      env: null,
+    });
+    return { path, issues };
+  }
+
+  if (catalogProviders === null) return { path, issues };
+
+  const known = new Set<string>();
+  for (const provider of catalogProviders) {
+    known.add(provider);
+    known.add(authProviderId(provider));
+  }
+  for (const [alias, canonical] of Object.entries(AUTH_PROVIDER_ALIASES)) {
+    if (known.has(canonical)) known.add(alias);
+  }
+
+  for (const provider of modelsJsonProviders(parsed)) {
+    if (known.has(provider.id) || known.has(authProviderId(provider.id))) continue;
+    const env = provider.env ?? providerEnv(provider.id);
+    issues.push({
+      kind: "missing_provider",
+      text:
+        `o provedor ${provider.id} está no models.json mas o Pi não o listou: confira a chave` +
+        `${env === null ? "" : ` (${env})`} em Chaves de API`,
+      line: null,
+      column: null,
+      provider: provider.id,
+      env,
+    });
+  }
+
+  return { path, issues };
 }
 
 /** The file the reminder settings live in, next to the learner data. */
