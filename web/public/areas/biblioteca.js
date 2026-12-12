@@ -487,7 +487,9 @@ function uploadArea(onCommand, options) {
     element("p", "area-note", "os arquivos ficam na pasta de dados; nada entra no repositório."),
   );
 
-  const input = ui.input(document, { type: "file", className: "input library-file-input" });
+  // S-207 — the native picker stays in the DOM (clickable, focusable and
+  // announced) but never paints a second "Escolher arquivos" control.
+  const input = ui.input(document, { type: "file", className: "input library-file-input visually-hidden" });
   input.multiple = true;
   input.accept = ".pdf,.png,.jpg,.jpeg,.json,.ics";
   const open = markCommand(

@@ -165,8 +165,12 @@ function modelPriceState(model) {
  * S-182 — `unpriced` is true when every entry names no price, so the picker
  * can warn beside the model that the budget cannot count its spending.
  *
+ * S-207 — `pricedProviders` lists the providers of the same id that carry a
+ * price, so the picker can steer an unpriced choice to a priced twin.
+ *
  * @returns {{ id: string, label: string, image: boolean, reasoning: boolean,
- *   unpriced: boolean, providers: { provider: string, label: string }[] }[]}
+ *   unpriced: boolean, providers: { provider: string, label: string }[],
+ *   pricedProviders: string[] }[]}
  */
 export function modelGroups(models, providers = []) {
   const providerLabels = new Map();
@@ -190,6 +194,8 @@ export function modelGroups(models, providers = []) {
       entries: 0,
       unpricedEntries: 0,
       providers: [],
+      // S-207 — the providers of the same model id that carry a usable price.
+      pricedProviders: [],
       cost: null,
     };
     if (Array.isArray(model.input) && model.input.includes(IMAGE_INPUT)) group.image = true;
@@ -200,6 +206,9 @@ export function modelGroups(models, providers = []) {
         input: model.cost?.input ?? null,
         output: model.cost?.output ?? null,
       };
+    }
+    if (modelPriceState(model) === "priced" && !group.pricedProviders.includes(model.provider)) {
+      group.pricedProviders.push(model.provider);
     }
     if (modelPriceState(model) === "unpriced") group.unpricedEntries += 1;
     if (!group.providers.some((entry) => entry.provider === model.provider)) {
@@ -214,6 +223,7 @@ export function modelGroups(models, providers = []) {
     delete group.entries;
     delete group.unpricedEntries;
     group.providers.sort((left, right) => left.provider.localeCompare(right.provider));
+    group.pricedProviders.sort((left, right) => left.localeCompare(right));
   }
   grouped.sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
   return grouped;
@@ -307,9 +317,16 @@ function initialModelId(groups, catalog) {
   return groups[0]?.id ?? null;
 }
 
+/** S-207 — why the unpriced choice was replaced by its priced twin. */
+export const PRICED_TWIN_NOTE = "este tem preço; o orçamento funciona";
+
+/** S-207 — the warning before a model with no price can serve the tutor. */
+export const UNPRICED_MODEL_CONFIRM = "sem preço o orçamento não consegue limitar gastos; usar mesmo assim?";
+
 /**
  * The searchable model list: grouped rows, a provider `<select>` only when the
- * id has several providers, the "usar como padrão" checkbox and "Aplicar".
+ * id has several providers and "Aplicar". S-207 removes the "usar como padrão"
+ * switch: every choice is saved as the default, so it survives a restart.
  * Returns the groups and an `apply()` that hands the choice to the page.
  */
 export function renderModelPicker(container, catalog, documentRef, handlers = {}) {
@@ -323,6 +340,19 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   const selectedProviders = new Map();
   let selectedId = initialModelId(groups, catalog);
   let opened = false;
+
+  // S-207 — when the chosen provider has no price but the same id does
+  // elsewhere, preselect the priced twin instead of the silent unpriced one.
+  const chosenGroup =
+    chosen === null ? undefined : groups.find((group) => group.id === chosen.id && group.providers.length > 0);
+  const pricedTwin =
+    chosenGroup !== undefined &&
+    typeof chosen?.provider === "string" &&
+    !chosenGroup.pricedProviders.includes(chosen.provider) &&
+    chosenGroup.pricedProviders.length > 0
+      ? chosenGroup.pricedProviders[0]
+      : null;
+  if (pricedTwin !== null && chosenGroup !== undefined) selectedProviders.set(chosenGroup.id, pricedTwin);
 
   const providerFor = (group) =>
     selectedProviders.get(group.id) ??
@@ -355,14 +385,10 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   });
   const list = domElement(documentRef, "div", "combobox__list model-list");
   const note = domElement(documentRef, "p", "area-note", "");
-  const defaultToggle = ui.switchControl(documentRef, {
-    label: "usar como padrão",
-    className: "model-default-label",
-    inputClassName: "model-default",
-  });
+  if (pricedTwin !== null) note.textContent = PRICED_TWIN_NOTE;
   const applyButton = ui.button(documentRef, { label: "Aplicar", kind: "primary", className: "model-apply" });
   const footer = domElement(documentRef, "div", "model-footer");
-  footer.append(defaultToggle, applyButton);
+  footer.append(applyButton);
 
   const close = () => {
     opened = false;
@@ -561,6 +587,16 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     return typeof list.querySelector === "function" ? (list.querySelector(".model-key") ?? null) : null;
   };
 
+  // S-207 — the S-180-style confirmation before a priced-less model takes over.
+  const confirmFn =
+    typeof handlers.confirm === "function"
+      ? (message) => handlers.confirm(message) === true
+      : typeof documentRef?.defaultView?.confirm === "function"
+        ? (message) => documentRef.defaultView.confirm(message) === true
+        : typeof globalThis.window?.confirm === "function"
+          ? (message) => globalThis.window.confirm(message) === true
+          : () => true;
+
   const apply = async () => {
     const group = groups.find((entry) => entry.id === selectedId) ?? groups[0];
     if (group === undefined) {
@@ -573,11 +609,17 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       note.textContent = "escolha um provedor.";
       return null;
     }
-    const choice = { provider, modelId: group.id, makeDefault: defaultToggle.control.checked === true };
+    // S-207 — no provider of this id carries a price, so the budget cannot
+    // count the spending. The learner confirms or picks another model.
+    if (group.pricedProviders.length === 0 && confirmFn(UNPRICED_MODEL_CONFIRM) !== true) {
+      note.textContent = "modelo não aplicado.";
+      return null;
+    }
+    const choice = { provider, modelId: group.id, makeDefault: true };
     note.textContent = "aplicando…";
     try {
       const result = typeof handlers.apply === "function" ? await handlers.apply(choice) : undefined;
-      note.textContent = `modelo ${choice.provider}/${choice.modelId} aplicado${choice.makeDefault ? " e salvo como padrão" : ""}.`;
+      note.textContent = `modelo ${choice.provider}/${choice.modelId} aplicado e salvo.`;
       return result ?? choice;
     } catch (error) {
       note.textContent = `falha ao aplicar: ${String(error)}`;
