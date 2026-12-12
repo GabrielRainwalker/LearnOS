@@ -207,6 +207,7 @@
 | S-211 | Estudar by material: continue where you left off, one conversation per material | pending | S-210 | false |
 | S-212 | Padrões que se repetem: the only view that crosses materials | pending | S-209 | false |
 | S-213 | UAT V3.5: two books and a concurso on the same day, without mixing | pending | S-211, S-212 | false |
+| S-214 | pipeline simulator L10 is stable on the CI runner (state read races the kill) | pending | — | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
