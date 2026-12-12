@@ -196,7 +196,7 @@
 | S-200 | Aprofundar, Progresso, Percursos and Idiomas without commands | done | S-197 | false |
 | S-201 | Revisões and Configurações without commands: reminders, backup, sync, budget | done | S-200 | false |
 | S-202 | Open without a terminal: desktop shortcut, tray icon, one instance, shutdown from the web | done | S-193 | false |
-| S-203 | UAT V3.4: section 24 and H15 | pending | S-198, S-199, S-200, S-201, S-202 | false |
+| S-203 | UAT V3.4: section 24 and H15 | running | S-198, S-199, S-200, S-201, S-202 | false |
 | S-204 | promptFigure gets its own column in reading_items (replaces the S-196 encoding inside origin) | pending | S-203 | true |
 | S-205 | uat:auto, uat:live and uat:bakeoff find Pi on Windows (no bare npm spawn) | done | — | false |
 | S-206 | The pending default model is applied reliably after a key restart (flaky key-restart test; header showed another model) | done | — | false |
