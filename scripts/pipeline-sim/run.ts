@@ -242,18 +242,29 @@ const state = (w: World): any => {
     return null;
   }
 };
+/** The scheduler's phase order (scripts/scheduler.ts, `type Phase`). */
+const PHASE_ORDER = ["coding", "gated", "reviewed", "published", "merged"] as const;
+/**
+ * A kill is not instant: the scheduler handles SIGTERM only at its next async boundary, so by then it may
+ * already have saved a later phase than the one the kill was aimed at (S-214: killed while `gated` was
+ * observed, but `reviewed` was saved). Every kill assertion therefore accepts the target phase or later.
+ */
+const phaseReached = (phase: unknown, target: string): boolean =>
+  typeof phase === "string" &&
+  PHASE_ORDER.indexOf(phase as (typeof PHASE_ORDER)[number]) >=
+    PHASE_ORDER.indexOf(target as (typeof PHASE_ORDER)[number]);
 /** How long the simulator keeps re-reading a killed run's state, and how often. */
 const STATE_SETTLE_MS = 1000;
 const STATE_POLL_MS = 50;
 /**
  * The state right after a kill. `runScheduler` already waits for the child's `close`, but on a loaded CI
  * runner the file can still be settling when it is read, and a read that lands mid-write parses as null
- * (S-214: `phase undefined`). Re-read until the state parses into the phase the kill was aimed at.
+ * (S-214: `phase undefined`). Re-read until the state parses into a known phase at or after `target`.
  */
-async function settledState(w: World, phase: string): Promise<any> {
+async function settledState(w: World, target: string): Promise<any> {
   const deadline = Date.now() + STATE_SETTLE_MS;
   let st = state(w);
-  while (st?.phase !== phase && Date.now() < deadline) {
+  while (!phaseReached(st?.phase, target) && Date.now() < deadline) {
     await new Promise((res) => setTimeout(res, STATE_POLL_MS));
     st = state(w);
   }
@@ -662,14 +673,35 @@ const scenarios: Scenario[] = [
       const f: string[] = [];
       const a = await runScheduler(w, { killWhen: (st) => st?.phase === "gated" });
       const aState = await settledState(w, "gated");
-      expect(f, a.killed && aState?.phase === "gated", `run 1 killed at gated (phase ${aState?.phase})`);
+      expect(
+        f,
+        a.killed && phaseReached(aState?.phase, "gated"),
+        `run 1 killed at gated or later (phase ${aState?.phase ?? "(none)"})`,
+      );
       expect(f, !/containers still running/.test(a.out), "no orphan containers");
-      const b = await runScheduler(w, { killWhen: (st) => st?.phase === "published" });
+      const b = await runScheduler(w, {
+        // Kill only after run 2 has saved at least once, so an immediate kill cannot outrun the resume
+        // itself when run 1 already left the state at `published`.
+        killWhen: (st) =>
+          phaseReached(st?.phase, "published") && (st?.history?.length ?? 0) > (aState?.history?.length ?? 0),
+      });
       const bState = await settledState(w, "published");
-      expect(f, b.killed && bState?.phase === "published", `run 2 killed at published (phase ${bState?.phase})`);
-      expect(f, /resuming at phase 'gated'/.test(b.out), "run 2 resumed at gated");
+      expect(
+        f,
+        b.killed && phaseReached(bState?.phase, "published"),
+        `run 2 killed at published or later (phase ${bState?.phase ?? "(none)"})`,
+      );
+      expect(
+        f,
+        aState?.phase ? b.out.includes(`resuming at phase '${aState.phase}'`) : false,
+        `run 2 did not resume at the phase saved after run 1 ('${aState?.phase ?? "(none)"}'):\n${b.out.slice(-600)}`,
+      );
       const c = await runScheduler(w);
-      expect(f, /resuming at phase 'published'/.test(c.out), "run 3 resumed at published");
+      expect(
+        f,
+        bState?.phase ? c.out.includes(`resuming at phase '${bState.phase}'`) : false,
+        `run 3 did not resume at the phase saved after run 2 ('${bState?.phase ?? "(none)"}'):\n${c.out.slice(-600)}`,
+      );
       expect(f, developStatus(w) === "done", `status ${developStatus(w)}`);
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
       expect(f, w.gh.prs.length === 1, "the same PR was reused");
@@ -1100,10 +1132,14 @@ const scenarios: Scenario[] = [
       });
       expect(f, a.killed, `run 1 was not killed (exit ${a.code}); tail: ${a.out.slice(-500)}`);
       const aState = await settledState(w, "merged");
-      expect(f, aState?.phase === "merged", `state after the kill: phase ${aState?.phase ?? "(none)"}`);
+      expect(f, phaseReached(aState?.phase, "merged"), `state after the kill: phase ${aState?.phase ?? "(none)"}`);
       expect(f, developStatus(w) !== "done", `QUEUE on develop already says ${developStatus(w)}`);
       const b = await runScheduler(w);
-      expect(f, /resuming at phase 'merged'/.test(b.out), `run 2 did not resume at merged:\n${b.out.slice(-600)}`);
+      expect(
+        f,
+        aState?.phase ? b.out.includes(`resuming at phase '${aState.phase}'`) : false,
+        `run 2 did not resume at the phase saved after the kill ('${aState?.phase ?? "(none)"}'):\n${b.out.slice(-600)}`,
+      );
       expect(f, developStatus(w) === "done", `run 2: ${developStatus(w)} / ${blockedCode(w)}`);
       expect(f, agentCalls(w, "coder").length === 1, `coder calls = ${agentCalls(w, "coder").length} (want 1)`);
       expect(f, w.gh.prs.length === 1 && Boolean(w.gh.prs[0]?.merged_at), "the same PR, merged once");
