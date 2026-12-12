@@ -1505,24 +1505,37 @@ function commandArgument(value) {
   return /^[A-Za-z0-9._/-]+$/u.test(text) ? text : JSON.stringify(text);
 }
 
-/** A file path in a command line is always quoted, as the library drop already does. */
+/**
+ * S-203 — a file path in a command line is always quoted, as the library drop
+ * already does. `JSON.stringify` would double every backslash on Windows, so
+ * the quotes are added by hand; the command tokenizers keep the path exactly as
+ * the learner chose it. A path carrying a quote cannot be quoted safely.
+ */
 function pathArgument(value) {
-  return JSON.stringify(String(value ?? ""));
+  const text = String(value ?? "");
+  return text.includes('"') ? "" : `"${text}"`;
 }
 
 /** S-199 — the "Só texto (sem custo)" path is the ordinary bank import. */
 export function bankImportCommand(provaPath) {
   const path = typeof provaPath === "string" ? provaPath.trim() : "";
-  return path.length === 0 ? "" : `/bank import ${pathArgument(path)}`;
+  const argument = pathArgument(path);
+  return path.length === 0 || argument.length === 0 ? "" : `/bank import ${argument}`;
 }
 
 /** S-199 — the "Montar banco com figuras" path; the answer key is optional. */
 export function bankBuildCommand({ prova, gabarito, name, year, profile } = {}) {
   const path = typeof prova === "string" ? prova.trim() : "";
   if (path.length === 0) return "";
-  const parts = ["/bank", "build", "--prova", pathArgument(path)];
+  const argument = pathArgument(path);
+  if (argument.length === 0) return "";
+  const parts = ["/bank", "build", "--prova", argument];
   const key = typeof gabarito === "string" ? gabarito.trim() : "";
-  if (key.length > 0) parts.push("--gabarito", pathArgument(key));
+  if (key.length > 0) {
+    const keyArgument = pathArgument(key);
+    if (keyArgument.length === 0) return "";
+    parts.push("--gabarito", keyArgument);
+  }
   const id = bankIdFromName(name);
   if (id.length > 0) parts.push("--id", commandArgument(id));
   const yearText = String(year ?? "").trim();
@@ -1736,7 +1749,12 @@ function renderProvasProfileBar(view, body, documentRef, handlers) {
                 shippedTitle.textContent = `Perfil '${title}' não encontrado no sistema.`;
                 return;
               }
-              if (typeof handlers.onCommand === "function") handlers.onCommand(`/concurso add ${pathArgument(path)}`);
+              const argument = pathArgument(path);
+              if (argument.length === 0) {
+                shippedTitle.textContent = "o caminho contém aspas; renomeie o arquivo";
+                return;
+              }
+              if (typeof handlers.onCommand === "function") handlers.onCommand(`/concurso add ${argument}`);
             } catch {
               shippedTitle.textContent = "Não foi possível abrir o perfil do sistema.";
             }
@@ -1755,8 +1773,13 @@ function renderProvasProfileBar(view, body, documentRef, handlers) {
       try {
         const uploaded = await uploadInbox(documentRef, chosen, "profile");
         if (uploaded.path.length === 0) return;
+        const argument = pathArgument(uploaded.path);
+        if (argument.length === 0) {
+          shippedTitle.textContent = "o caminho contém aspas; renomeie o arquivo";
+          return;
+        }
         if (typeof handlers.onCommand === "function") {
-          handlers.onCommand(`/concurso add ${pathArgument(uploaded.path)}`);
+          handlers.onCommand(`/concurso add ${argument}`);
         }
       } catch (error) {
         shippedTitle.textContent = `falha ao enviar: ${error instanceof Error ? error.message : String(error)}`;
@@ -1890,7 +1913,12 @@ function renderProvaImport(view, body, documentRef, handlers) {
           report("envie o PDF da prova primeiro.", true);
           return;
         }
-        if (typeof handlers.onCommand === "function") handlers.onCommand(bankImportCommand(state.provaPath));
+        const command = bankImportCommand(state.provaPath);
+        if (command.length === 0) {
+          report("o caminho contém aspas; renomeie o arquivo", true);
+          return;
+        }
+        if (typeof handlers.onCommand === "function") handlers.onCommand(command);
       },
     }),
     "bank import",
@@ -1917,7 +1945,10 @@ function renderProvaImport(view, body, documentRef, handlers) {
           year: yearInput.value,
           profile: profileSelect.value,
         });
-        if (command.length === 0) return;
+        if (command.length === 0) {
+          report("o caminho contém aspas; renomeie o arquivo", true);
+          return;
+        }
         if (typeof handlers.onCommand === "function") handlers.onCommand(command);
         report(`montando o banco · ${result.calls} chamada(s) previstas · ${result.pages} página(s)`);
       },

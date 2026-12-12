@@ -77,11 +77,11 @@ export const PALETTE_AREAS = {
 
 export const PALETTE_COMMANDS = [
   { command: "study", sub: "", label: "Estudar o capítulo", area: "biblioteca", status: "web" },
-  { command: "study-resume", sub: "", label: "Retomar o exercício", area: "estudar", status: "planned" },
-  { command: "close", sub: "", label: "Fechar a fonte", area: "estudar", status: "planned" },
-  { command: "status", sub: "", label: "Ver o painel", area: "estudar", status: "planned" },
-  { command: "contest", sub: "", label: "Contestar a correção", area: "estudar", status: "planned" },
-  { command: "contest-decide", sub: "", label: "Decidir a contestação", area: "estudar", status: "planned" },
+  { command: "study-resume", sub: "", label: "Retomar o exercício", area: "estudar", status: "terminalOnly" },
+  { command: "close", sub: "", label: "Fechar a fonte", area: "estudar", status: "terminalOnly" },
+  { command: "status", sub: "", label: "Ver o painel", area: "estudar", status: "terminalOnly" },
+  { command: "contest", sub: "", label: "Contestar a correção", area: "estudar", status: "web" },
+  { command: "contest-decide", sub: "", label: "Decidir a contestação", area: "estudar", status: "terminalOnly" },
   { command: "retrieve", sub: "", label: "Abrir a recuperação vencida", area: "revisoes", status: "web" },
   { command: "backup", sub: "", label: "Fazer backup agora", area: "config", status: "web" },
   { command: "backup", sub: "list", label: "Listar backups", area: "config", status: "web" },
@@ -92,12 +92,12 @@ export const PALETTE_COMMANDS = [
   { command: "note", sub: "edit", label: "Editar a nota", area: "caderno", status: "web" },
   { command: "note", sub: "delete", label: "Apagar a nota", area: "caderno", status: "web" },
   { command: "scan", sub: "", label: "Digitalizar uma resposta", area: "caderno", status: "web" },
-  { command: "scan", sub: "confirm", label: "Confirmar a transcrição", area: "caderno", status: "planned" },
-  { command: "scan", sub: "edit", label: "Editar a transcrição", area: "caderno", status: "planned" },
-  { command: "scan", sub: "discard", label: "Descartar a digitalização", area: "caderno", status: "planned" },
-  { command: "routine", sub: "", label: "Rotina de estudo", area: "config", status: "planned" },
+  { command: "scan", sub: "confirm", label: "Confirmar a transcrição", area: "caderno", status: "web" },
+  { command: "scan", sub: "edit", label: "Editar a transcrição", area: "caderno", status: "web" },
+  { command: "scan", sub: "discard", label: "Descartar a digitalização", area: "caderno", status: "web" },
+  { command: "routine", sub: "", label: "Rotina de estudo", area: "config", status: "terminalOnly" },
   { command: "routine", sub: "set", label: "Salvar o horário do dia", area: "config", status: "web" },
-  { command: "routine", sub: "clear", label: "Limpar o horário do dia", area: "config", status: "planned" },
+  { command: "routine", sub: "clear", label: "Limpar o horário do dia", area: "config", status: "terminalOnly" },
   { command: "routine", sub: "exception", label: "Adicionar exceção", area: "config", status: "web" },
   { command: "hoje", sub: "", label: "Plano de hoje", area: "inicio", status: "web" },
   { command: "sync", sub: "", label: "Dois computadores", area: "config", status: "terminalOnly" },
@@ -137,15 +137,15 @@ export const PALETTE_COMMANDS = [
   { command: "bank", sub: "show", label: "Ver questões", area: "concursos", status: "web" },
   { command: "bank", sub: "regions", label: "Gerar recortes da prova", area: "concursos", status: "web" },
   { command: "bank", sub: "remove", label: "Remover banco", area: "concursos", status: "web" },
-  { command: "concurso", sub: "", label: "Listar os concursos", area: "concursos", status: "planned" },
-  { command: "concurso", sub: "list", label: "Listar os concursos", area: "concursos", status: "planned" },
+  { command: "concurso", sub: "", label: "Listar os concursos", area: "concursos", status: "terminalOnly" },
+  { command: "concurso", sub: "list", label: "Listar os concursos", area: "concursos", status: "terminalOnly" },
   { command: "concurso", sub: "add", label: "Adicionar concurso", area: "concursos", status: "web" },
   { command: "concurso", sub: "from-edital", label: "Aceitar objetos do edital", area: "concursos", status: "web" },
   { command: "concurso", sub: "show", label: "Edital do concurso", area: "concursos", status: "web" },
-  { command: "concurso", sub: "link", label: "Ligar banco ao concurso", area: "concursos", status: "planned" },
-  { command: "concurso", sub: "study", label: "Estudar objeto do edital", area: "concursos", status: "planned" },
+  { command: "concurso", sub: "link", label: "Ligar banco ao concurso", area: "concursos", status: "terminalOnly" },
+  { command: "concurso", sub: "study", label: "Estudar objeto do edital", area: "concursos", status: "web" },
   { command: "concurso", sub: "rules", label: "Regras do edital", area: "concursos", status: "web" },
-  { command: "sources", sub: "", label: "Fontes do assunto", area: "aprofundar", status: "planned" },
+  { command: "sources", sub: "", label: "Fontes do assunto", area: "aprofundar", status: "terminalOnly" },
   { command: "sources", sub: "find", label: "Procurar livros e artigos", area: "aprofundar", status: "web" },
   { command: "sources", sub: "candidates", label: "Candidatos a fonte", area: "aprofundar", status: "web" },
   { command: "sources", sub: "list", label: "Listar candidatos", area: "aprofundar", status: "web" },
@@ -1270,6 +1270,15 @@ function boot() {
   studyHost.hidden = true;
   placeBefore(form, studyHost);
 
+  // S-203 — the scanned transcription card lives beside the pinned question, so
+  // the learner confirms, edits or discards it without typing a command.
+  const scanHost = document.createElement("section");
+  scanHost.id = "scan-pending";
+  scanHost.className = "scan-pending";
+  scanHost.setAttribute("aria-label", "transcrição digitalizada");
+  scanHost.hidden = true;
+  placeBefore(form, scanHost);
+
   const setConnection = (text) => {
     connection.textContent = text;
   };
@@ -1845,15 +1854,35 @@ function boot() {
   // menu, not as a permanent "Digitalizar" button. The server answers 404 while
   // LEARNING_OS_NAPS2 is unset, so the menu entry stays hidden.
   let scanning = false;
+  // S-203 — the next non-error notify after `/scan` is the transcription.
+  let awaitingScan = false;
+  let scanAreaHost = null;
+  const showScanCard = (text) => {
+    const mount = currentArea === "caderno" ? document.createElement("section") : scanHost;
+    if (currentArea === "caderno") {
+      if (scanAreaHost !== null && typeof scanAreaHost.remove === "function") scanAreaHost.remove();
+      scanAreaHost = mount;
+      mount.className = "scan-pending caderno-scan-pending";
+      areaBody.prepend(mount);
+    }
+    caderno.renderScanCard(mount, { text }, document, (command) => {
+      mount.replaceChildren();
+      mount.hidden = true;
+      void send(command);
+    });
+    mount.hidden = false;
+  };
   const scan = async () => {
     if (scanning) return;
     scanning = true;
+    awaitingScan = true;
     try {
       const response = await fetch("/api/scan", {
         method: "POST",
         headers: { "X-Learning-OS-Token": token },
       });
       if (!response.ok) {
+        awaitingScan = false;
         const body = await response.json().catch(() => null);
         const detail =
           body !== null && typeof body === "object" && typeof body.error === "string"
@@ -1863,8 +1892,9 @@ function boot() {
         notifyLocally(detail, "error");
         return;
       }
-      notifyLocally("página digitalizada; confira a transcrição e confirme com /scan confirm", "info");
+      notifyLocally("página digitalizada; confira a transcrição abaixo", "info");
     } catch (error) {
+      awaitingScan = false;
       notifyLocally(`falha ao digitalizar: ${String(error)}`, "error");
     } finally {
       scanning = false;
@@ -2248,6 +2278,12 @@ function boot() {
   };
 
   const showArea = async (area) => {
+    // S-203 — the scanned transcription card belongs to the area that asked for
+    // it; leaving that area drops it.
+    if (area !== "caderno" && scanAreaHost !== null) {
+      if (typeof scanAreaHost.remove === "function") scanAreaHost.remove();
+      scanAreaHost = null;
+    }
     // S-194 — leaving the session pane for an area keeps the session running
     // behind the "continuar treino" card.
     if (activeSessionView !== null && !isSessionHash(window.location.hash)) sessionDetached = true;
@@ -2279,6 +2315,12 @@ function boot() {
     }
     if (area === "concursos") {
       await showProvasArea("provas.perfis");
+      return;
+    }
+    if (area === "caderno") {
+      // S-203 — the page's scan button uses the same card and transcript flow as
+      // the Estudar composer, so the area cannot end in a command hint.
+      caderno.render(areaBody, document, { onScan: () => void scan() });
       return;
     }
     const placeholder = PLACEHOLDERS[area];
@@ -2365,6 +2407,18 @@ function boot() {
       return;
     }
     if (uiDialog.isDialogRequest(record)) dialogs.enqueue(record);
+    // S-203 — `/scan` answers with a notify carrying the transcription; that is
+    // what the confirm/edit/discard card shows, not a command hint.
+    if (
+      awaitingScan &&
+      record !== null &&
+      typeof record === "object" &&
+      record.method === "notify" &&
+      typeof record.message === "string"
+    ) {
+      awaitingScan = false;
+      if (record.notifyType !== "error") showScanCard(record.message);
+    }
     if (record.type === "agent_settled") cancelButton.hidden = true;
     state = applyPiRecord(state, record, activeSessionView);
     render();

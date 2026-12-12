@@ -46,6 +46,8 @@ interface FakeNode {
   alt: string;
   hidden: boolean;
   type: string;
+  value: string;
+  checked: boolean;
   attrs: Record<string, string>;
   children: FakeNode[];
   listeners: Record<string, (() => void)[]>;
@@ -128,6 +130,8 @@ function fakeNode(tag: string): FakeNode {
     alt: "",
     hidden: false,
     type: "",
+    value: "",
+    checked: false,
     attrs: {},
     children: [],
     listeners: {},
@@ -413,6 +417,39 @@ describe("S-144 — Estudar area", () => {
     } finally {
       fixture.cleanup();
     }
+  });
+
+  it("a contest button opens the justification dialog and sends /contest", async () => {
+    const estudar = await loadEstudar();
+    const body = fakeNode("div");
+    const doc = fakeDocument();
+    const sent: string[] = [];
+    estudar.renderPinnedItem(
+      { phase: "ClosedAttempt", item: { prompt: ITEM_PROMPT, options: ITEM_OPTIONS } } as unknown as StudyCurrentView,
+      body,
+      doc,
+      (command: string) => sent.push(command),
+    );
+
+    const open = buttons(body, "contestar")[0];
+    assert.ok(open, "the result card offers contestar");
+    open.dispatch("click");
+
+    const justification = allNodes(body).find((node) =>
+      node.className.split(/\s+/).includes("study-contest-justification"),
+    );
+    assert.ok(justification, "the dialog asks for the justification");
+    justification.value = "a resposta aceita também deveria valer";
+
+    const diagnosis = allNodes(body).find((node) => node.className.split(/\s+/).includes("study-contest-diagnosis"));
+    assert.ok(diagnosis, "the dialog offers contestar o diagnóstico");
+    diagnosis.checked = true;
+
+    const send = buttons(body, "Enviar contestação")[0];
+    assert.ok(send, "the dialog offers Enviar contestação");
+    send.dispatch("click");
+
+    assert.deepEqual(sent, ["/contest a resposta aceita também deveria valer --diagnosis"]);
   });
 
   it("estudar.capitulos lists chapters with met counts", () => {

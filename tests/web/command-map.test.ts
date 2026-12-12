@@ -430,6 +430,26 @@ const CONCURSOS = {
   actions: [],
 };
 
+const CONCURSOS_ESTUDAR = {
+  area: "concursos.estudar",
+  profile: { profileId: "enade-2024", title: "ENADE 2024" },
+  objects: [
+    {
+      skill: "ce_redes",
+      label: "Redes",
+      pastQuestions: 2,
+      accuracy: null,
+      sources: 1,
+      pendingCandidates: 0,
+      description: "",
+      sourceLines: [{ title: "Manual", chapters: 1, imported: true }],
+      candidateLines: [],
+    },
+  ],
+  search: { available: false, reason: null },
+  actions: [],
+};
+
 const PERCURSOS = {
   area: "disciplines",
   disciplines: [
@@ -476,6 +496,7 @@ const CADERNO = {
   targets: [{ targetId: "bragg-2theta", statement: "Lei de Bragg" }],
   query: "",
   targetId: "",
+  pendingScan: { text: "transcrição de teste" },
 };
 
 const INICIO = {
@@ -628,6 +649,13 @@ function renderAreas(): void {
     open: noop,
   });
   concursosNodes.push(...allWithDataCommand(concursosBody), ...allWithDataCommand(actions));
+  const estudarBody = areaBody();
+  const estudarActions = areaBody();
+  modules.concursos.renderConcursosView?.(CONCURSOS_ESTUDAR, estudarBody, estudarActions, dom.document, {
+    onCommand: noop,
+    open: noop,
+  });
+  concursosNodes.push(...allWithDataCommand(estudarBody), ...allWithDataCommand(estudarActions));
   const examBody = areaBody();
   modules.concursos.renderExamCard?.(examBody, EXAM_CARD, dom.document, { onInput: noop });
   concursosNodes.push(...allWithDataCommand(examBody));
@@ -787,5 +815,8 @@ describe("S-197 — the command map", () => {
     }
   });
 
-  it.todo("no planned entries remain");
+  it("no planned entries remain", () => {
+    const planned = COMMAND_MAP.filter((entry) => entry.status === "planned");
+    assert.deepEqual(planned.map(commandKey), [], "every command now lives in the web or stays in the terminal");
+  });
 });

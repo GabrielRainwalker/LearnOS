@@ -165,6 +165,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(humanEvaluationStatus(all, true), "concluida");
     assert.equal(overallHumanStatus(all, true), "pendente", "scores alone never approve");
@@ -179,7 +180,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
 
     assert.deepEqual(
       HUMAN_ITEMS.map((item) => item.id),
-      ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14"],
+      ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11", "H12", "H13", "H14", "H15"],
       "the human block holds every item",
     );
   });
@@ -228,6 +229,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH5, true), true);
     assert.equal(statusForScenario(scenario, allPassed(scenario), true), "aprovado");
@@ -280,6 +282,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH6, true), true);
     assert.equal(statusForScenario(scenario, allPassed(scenario), true), "aprovado");
@@ -335,6 +338,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH7, false), false);
     assert.equal(scenarioHumanAnswered(scenario, withH7, true), true);
@@ -388,6 +392,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH8, false), false);
     assert.equal(scenarioHumanAnswered(scenario, withH8, true), true);
@@ -441,6 +446,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH9, false), false);
     assert.equal(scenarioHumanAnswered(scenario, withH9, true), true);
@@ -494,6 +500,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH10, false), false);
     assert.equal(scenarioHumanAnswered(scenario, withH10, true), true);
@@ -550,6 +557,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(scenarioHumanAnswered(scenario, withH11, false), false);
     assert.equal(scenarioHumanAnswered(scenario, withH11, true), true);
@@ -602,6 +610,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(
       humanItemsReport(withH12, false).find((candidate) => candidate.id === "H12")?.status,
@@ -663,6 +672,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(
       humanItemsReport(withH13, false).find((candidate) => candidate.id === "H13")?.status,
@@ -725,6 +735,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 4,
       H13: 4,
       H14: 4,
+      H15: 4,
     });
     assert.equal(
       humanItemsReport(withH14, false).find((candidate) => candidate.id === "H14")?.status,
@@ -732,6 +743,49 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
     );
     assert.equal(humanEvaluationStatus(withH14, true), "concluida");
     assert.equal(overallHumanStatus(withH14, true), "pendente", "scores alone never approve");
+  });
+
+  it("H15 is listed and requires live", () => {
+    const h15 = HUMAN_ITEMS.find((item) => item.id === "H15");
+    assert.ok(h15, "the human block lists H15");
+    assert.equal(
+      h15.title,
+      "Um dia de uso sem digitar / e sem abrir terminal: abrir pelo atalho, importar livro e prova arrastando, capítulos, perguntas, estudo, treino, .ics, backup, exportar para o notebook e encerrar pela bandeja",
+    );
+    assert.equal(h15.requiresLive, true, "the no-commands day is read in a uat:live transcript");
+
+    // Without the live transcripts the answer alone never approves H15.
+    const withoutH15 = buildReport({ tap: new Map(), answers: answers({ H1: 4 }), liveAvailable: true });
+    const item = withoutH15.human.find((candidate) => candidate.id === "H15");
+    assert.ok(item);
+    assert.equal(item.status, "pendente_humano");
+    assert.equal(item.note, "rode `npm run uat:live`");
+    assert.equal(withoutH15.humanEvaluation, "pendente");
+    assert.match(renderMarkdown(withoutH15), /\(H15\) Um dia de uso sem digitar/);
+
+    const withH15 = answers({
+      H1: 4,
+      H2: 4,
+      H3: 4,
+      H4: 4,
+      H5: 4,
+      H6: 4,
+      H7: 4,
+      H8: 4,
+      H9: 4,
+      H10: 4,
+      H11: 4,
+      H12: 4,
+      H13: 4,
+      H14: 4,
+      H15: 4,
+    });
+    assert.equal(
+      humanItemsReport(withH15, false).find((candidate) => candidate.id === "H15")?.status,
+      "pendente_humano",
+    );
+    assert.equal(humanEvaluationStatus(withH15, true), "concluida");
+    assert.equal(overallHumanStatus(withH15, true), "pendente", "scores alone never approve");
   });
 
   it("a complete evaluation is not an approval: only an explicit human decision approves, whatever the scores", () => {
@@ -759,6 +813,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 1,
       H13: 1,
       H14: 1,
+      H15: 1,
     });
     assert.equal(humanEvaluationStatus(worst, true), "concluida");
     assert.equal(overallHumanStatus(worst, true), "pendente");
@@ -782,6 +837,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       "H12: nota 1/5",
       "H13: nota 1/5",
       "H14: nota 1/5",
+      "H15: nota 1/5",
     ]);
     assert.match(renderMarkdown(undecided), /UAT humana: pendente/);
     assert.match(renderMarkdown(undecided), /notas não aprovam/);
@@ -802,6 +858,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
       H12: 5,
       H13: 5,
       H14: 5,
+      H15: 5,
     });
     assert.equal(buildReport({ tap, answers: best, liveAvailable: true }).humanOverall, "pendente");
 
@@ -861,6 +918,7 @@ describe("S-36 UAT report — manifest, status, redaction, isolation", () => {
         H12: { nota: 2 },
         H13: { nota: 2 },
         H14: { nota: 2 },
+        H15: { nota: 2 },
       };
 
       writeFileSync(join(dir, "uat-results", "human.json"), JSON.stringify(notes), "utf8");

@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H14) keeps the
+ * invents a second assertion language. A `human` item (H1–H15) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H14. */
+  /** H1–H15. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H14 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H15 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The fourteen human items of the UAT report, scored 1–5. */
+/** The fifteen human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -102,6 +102,12 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
     id: "H14",
     title:
       "Estudo no PC, troca para o notebook pela pasta sincronizada e continuação do ponto exato; busca de fontes pelo Kimi com links que abrem; edital real virando concurso revisado; lembrete no calendário do celular",
+    requiresLive: true,
+  },
+  {
+    id: "H15",
+    title:
+      "Um dia de uso sem digitar / e sem abrir terminal: abrir pelo atalho, importar livro e prova arrastando, capítulos, perguntas, estudo, treino, .ics, backup, exportar para o notebook e encerrar pela bandeja",
     requiresLive: true,
   },
 ];
@@ -906,6 +912,46 @@ export const SCENARIOS: readonly UatScenario[] = [
     id: "23.8",
     title: "23.8 Leitura em espanhol é verificada pela chave guardada",
     tests: ["23.8 Spanish reading is verified by the stored key"],
+  },
+  // S-203 — V3.4 checklist, section 24. The whole V3.4 journey is re-asserted in
+  // `tests/uat/v3-4.test.ts` under the exact names of this spec: the command
+  // map, every area's controls, the upload round trip, the exam import, the
+  // shipped profile, backup/sync and the instance file. Pi and the helper model
+  // are scripted. H15 stays human.
+  {
+    id: "24.1",
+    title: "24.1 O mapa de comandos está completo e nenhuma entrada está planejada",
+    tests: ["24.1 the command map is complete and no entry is planned"],
+  },
+  {
+    id: "24.2",
+    title: "24.2 Cada área envia exatamente o comando que o seu controle anuncia",
+    tests: ["24.2 every area sends the exact command its control names"],
+  },
+  {
+    id: "24.3",
+    title: "24.3 Arrastar um PDF vira fonte importada; um tipo errado recebe 415",
+    tests: ["24.3 a dropped PDF becomes a source and a wrong kind is refused"],
+  },
+  {
+    id: "24.4",
+    title: "24.4 Prova importada com Só texto aparece como banco e abre um treino diagnóstico",
+    tests: ["24.4 an exam imported with só texto starts a diagnostic training"],
+  },
+  {
+    id: "24.5",
+    title: "24.5 Um perfil do sistema é adicionado pelo nome e trocado",
+    tests: ["24.5 a shipped profile is added by name and switched to"],
+  },
+  {
+    id: "24.6",
+    title: "24.6 Backup criado e verificado pelos controles das Configurações e exportação do sync",
+    tests: ["24.6 backup is created and verified and the sync export runs"],
+  },
+  {
+    id: "24.7",
+    title: "24.7 Uma segunda abertura reusa a instância viva; o encerramento exporta e remove o arquivo",
+    tests: ["24.7 a second open reuses the live instance and shutdown exports and removes it"],
   },
   {
     id: "X.cmd",
