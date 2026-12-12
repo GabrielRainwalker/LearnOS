@@ -531,6 +531,159 @@ export function renderCapitulos(view, container, documentRef, onCommand) {
   }
 }
 
+/**
+ * S-211 — the Estudar screen with no active session: one "Continuar de onde
+ * parou" card per material with work in progress, the shelf under "Escolher
+ * outro material" and the Concursos card. Opening a card hands the material to
+ * the caller, which decides between `/study-resume` and `/study` (app.js).
+ */
+export function renderContinue(view, container, documentRef, handlers = {}) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const section = domElement(doc, "section", "estudar-continue");
+  section.append(domElement(doc, "h2", "estudar-continue-heading", "Continuar de onde parou"));
+
+  const cards =
+    view !== null && typeof view === "object" && Array.isArray(view.continueCards) ? view.continueCards : [];
+  if (cards.length === 0) {
+    section.append(domElement(doc, "p", "area-note", "nada em andamento."));
+  } else {
+    const list = domElement(doc, "div", "estudar-continue-cards");
+    for (const card of cards) {
+      const item = domElement(doc, "article", "estudar-continue-card");
+      item.append(domElement(doc, "h3", "estudar-continue-title", String(card?.title ?? card?.sourceId ?? "material")));
+      const chapter =
+        card?.chapter === null || card?.chapter === undefined
+          ? "sem capítulo em aberto"
+          : `cap. ${Number(card.chapter.ord)} · ${String(card.chapter.title ?? "")}`;
+      item.append(domElement(doc, "p", "estudar-continue-chapter", chapter));
+      item.append(
+        domElement(
+          doc,
+          "p",
+          "estudar-continue-progress",
+          `${Number(card?.progress?.met ?? 0)}/${Number(card?.progress?.total ?? 0)} alvos`,
+        ),
+      );
+      item.append(
+        domElement(doc, "p", "estudar-continue-reviews", `revisões hoje: ${Number(card?.reviewsToday ?? 0)}`),
+      );
+      item.append(
+        ui.button(doc, {
+          label: "Continuar",
+          className: "area-action estudar-continue-open",
+          onClick: () => {
+            if (typeof handlers.open === "function") handlers.open(card);
+          },
+        }),
+      );
+      list.append(item);
+    }
+    section.append(list);
+  }
+
+  const choose = domElement(doc, "section", "estudar-choose");
+  choose.append(domElement(doc, "h3", "estudar-choose-heading", "Escolher outro material"));
+  const sources = view !== null && typeof view === "object" && Array.isArray(view.sources) ? view.sources : [];
+  const shelf = domElement(doc, "ul", "estudar-choose-list");
+  for (const source of sources) {
+    const item = domElement(doc, "li", "estudar-choose-item");
+    item.append(
+      domElement(doc, "span", "estudar-choose-title", String(source?.title ?? source?.sourceId ?? "material")),
+    );
+    item.append(
+      ui.button(doc, {
+        label: "Estudar",
+        className: "area-action estudar-choose-open",
+        onClick: () => {
+          if (typeof handlers.open === "function") handlers.open(source);
+        },
+      }),
+    );
+    shelf.append(item);
+  }
+  if (sources.length === 0) shelf.append(domElement(doc, "li", "area-note", "nenhum material importado."));
+  choose.append(shelf);
+  section.append(choose);
+
+  if (Number(view?.concursosInProgress ?? 0) > 0) {
+    const concursos = domElement(doc, "section", "estudar-concursos-card");
+    concursos.append(domElement(doc, "h3", "estudar-concursos-title", "Concursos em andamento"));
+    concursos.append(
+      ui.button(doc, {
+        label: "Ver Concursos",
+        className: "area-action estudar-concursos-open",
+        onClick: () => {
+          if (typeof handlers.concursos === "function") handlers.concursos();
+        },
+      }),
+    );
+    section.append(concursos);
+  }
+
+  container.append(section);
+}
+
+/** S-211 — the material page the side column links to; the tabs paint client-side. */
+export function materialHistoryHash(sourceId) {
+  return `#/biblioteca/${encodeURIComponent(String(sourceId ?? ""))}`;
+}
+
+/**
+ * S-211 — the side column during a material session. It reads the S-210
+ * `material.history` payload as-is: the last five attempts and the open gaps of
+ * this material only, plus "ver histórico completo" on the material page tab.
+ */
+export function renderMaterialSide(history, container, documentRef) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const section = domElement(doc, "section", "estudar-material-side");
+  section.append(domElement(doc, "h2", "estudar-material-side-heading", "Este material"));
+
+  const attempts =
+    history !== null && typeof history === "object" && Array.isArray(history.attempts)
+      ? history.attempts.slice(0, 5)
+      : [];
+  const attemptBlock = domElement(doc, "section", "estudar-material-attempts");
+  attemptBlock.append(domElement(doc, "h3", "estudar-material-attempts-heading", "Últimas tentativas"));
+  if (attempts.length === 0) {
+    attemptBlock.append(domElement(doc, "p", "area-note", "nenhuma tentativa ainda."));
+  } else {
+    const list = domElement(doc, "ul", "estudar-material-attempt-list");
+    for (const attempt of attempts) {
+      const result = ATTEMPT_RESULT_LABELS[attempt?.result] ?? "pendente";
+      const line = `${String(attempt?.prompt ?? "pergunta")} · ${result}`;
+      list.append(domElement(doc, "li", "estudar-material-attempt", line));
+    }
+    attemptBlock.append(list);
+  }
+  section.append(attemptBlock);
+
+  const gaps = history !== null && typeof history === "object" && Array.isArray(history.gaps) ? history.gaps : [];
+  const gapBlock = domElement(doc, "section", "estudar-material-gaps");
+  gapBlock.append(domElement(doc, "h3", "estudar-material-gaps-heading", "Lacunas em aberto"));
+  if (gaps.length === 0) {
+    gapBlock.append(domElement(doc, "p", "area-note", "nenhuma lacuna em aberto."));
+  } else {
+    const list = domElement(doc, "ul", "estudar-material-gap-list");
+    for (const gap of gaps) {
+      const label = DIAGNOSIS_LABELS[gap?.diagnosis] ?? String(gap?.diagnosis ?? "sem diagnóstico");
+      list.append(domElement(doc, "li", "estudar-material-gap", `${String(gap?.skill ?? "habilidade")} · ${label}`));
+    }
+    gapBlock.append(list);
+  }
+  section.append(gapBlock);
+
+  const link = domElement(doc, "a", "estudar-material-history", "ver histórico completo");
+  link.href = materialHistoryHash(history?.sourceId);
+  link.setAttribute("data-tab", "historico");
+  section.append(link);
+
+  container.append(section);
+}
+
+const ATTEMPT_RESULT_LABELS = { certo: "certo", errado: "errado", pendente: "pendente" };
+
 /** The Revisar tab: due retrievals from the reviews payload. */
 export function renderRevisar(view, container, documentRef, onCommand) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;

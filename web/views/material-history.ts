@@ -34,7 +34,9 @@ import type {
 } from "../../src/core/types.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
 
+import type { MaterialSourceLine, MaterialsView } from "./biblioteca.ts";
 import type { HarnessState } from "./index.ts";
+import type { ProgressoPattern } from "./progresso.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -684,4 +686,40 @@ function compareSessionDesc(left: MaterialHistorySessionLine, right: MaterialHis
 function compareAttemptDesc(left: MaterialHistoryAttemptLine, right: MaterialHistoryAttemptLine): number {
   if (left.at !== right.at) return left.at < right.at ? 1 : -1;
   return left.attemptId < right.attemptId ? 1 : left.attemptId > right.attemptId ? -1 : 0;
+}
+
+/* — S-212: the patterns that touch a material — */
+
+/** One material as the page receives it: its own patterns, no one else's. */
+export interface MaterialPatternSourceLine extends MaterialSourceLine {
+  patterns: ProgressoPattern[];
+}
+
+export interface MaterialsWithPatterns extends Omit<MaterialsView, "sources"> {
+  sources: MaterialPatternSourceLine[];
+}
+
+/** The recurrences whose supporting attempts include this material's targets. */
+export function patternsTouchingMaterial(patterns: readonly ProgressoPattern[], sourceId: string): ProgressoPattern[] {
+  return patterns.filter((pattern) => pattern.materials.some((material) => material.sourceId === sourceId));
+}
+
+/**
+ * S-212 — copies the shelf and attaches to each material only the patterns that
+ * touch it. The original view is left untouched, so a caller can still serve
+ * the plain bookshelf.
+ */
+export function withMaterialPatterns(
+  view: MaterialsView,
+  patterns: readonly ProgressoPattern[],
+): MaterialsWithPatterns {
+  return {
+    ...view,
+    sources: view.sources.map(
+      (source): MaterialPatternSourceLine => ({
+        ...source,
+        patterns: patternsTouchingMaterial(patterns, source.sourceId),
+      }),
+    ),
+  };
 }

@@ -1153,6 +1153,57 @@ function materialFiguresPanel(source, onCommand, options) {
   return panel;
 }
 
+/** `2026-12-12T…` → `12/12/2026`, the same date text the shelf uses (S-209). */
+function patternDateText(iso) {
+  return studyDateText(iso) ?? "";
+}
+
+/**
+ * S-212 — the "padrões que tocam este material" strip. It lists only the
+ * recurrences whose supporting attempts include this material's targets; gaps,
+ * individual attempts and sessions stay in the history itself (S-210).
+ */
+function materialPatternsStrip(source) {
+  const strip = element("section", "library-material-patterns");
+  strip.append(element("h4", undefined, "padrões que tocam este material"));
+  const patterns = Array.isArray(source?.patterns) ? source.patterns : [];
+  if (patterns.length === 0) {
+    strip.append(element("p", "area-note", "nenhum padrão toca este material."));
+    return strip;
+  }
+
+  const list = element("ul", "area-list library-material-pattern-list");
+  for (const pattern of patterns) {
+    const item = element("li", "library-material-pattern");
+    item.append(element("span", "pattern-skill", String(pattern?.skillLabel ?? pattern?.skill ?? "")));
+    item.append(element("span", "sep", " "));
+    item.append(
+      element(
+        "span",
+        "pattern-hypothesis",
+        typeof pattern?.hypothesis === "string" && pattern.hypothesis.length > 0
+          ? pattern.hypothesis
+          : "parece que há um padrão",
+      ),
+    );
+    item.append(element("span", "sep", " "));
+    item.append(
+      element(
+        "span",
+        "pattern-detail",
+        `${Number(pattern?.attempts ?? 0)} tentativa(s) em ${Number(pattern?.sessions ?? 0)} sessão(ões)`,
+      ),
+    );
+    const last = patternDateText(pattern?.lastAt);
+    if (last.length > 0) {
+      item.append(element("span", "sep", " "), element("span", "pattern-last", `última em ${last}`));
+    }
+    list.append(item);
+  }
+  strip.append(list);
+  return strip;
+}
+
 /* — S-210: the material's history — */
 
 const HISTORY_LIMIT = 30;
@@ -1411,7 +1462,7 @@ function materialHistoryPanel(source, options) {
     }
   };
 
-  panel.append(status, summary, filter, sessionHost, gapsHost, reviewsHost, more);
+  panel.append(materialPatternsStrip(source), status, summary, filter, sessionHost, gapsHost, reviewsHost, more);
   if (state !== null) paint(state);
   else void load(null);
   return panel;
