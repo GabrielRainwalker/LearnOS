@@ -266,7 +266,7 @@ describe("S-55 — migrations as files", () => {
 
         assert.deepEqual(
           versions(check, "evidence_migrations"),
-          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
         );
         assert.deepEqual(
           versions(check, "migrations"),
@@ -321,7 +321,7 @@ describe("S-55 — migrations as files", () => {
         ]);
         assert.deepEqual(
           versions(db, "evidence_migrations"),
-          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
         );
       } finally {
         db.close();
@@ -367,6 +367,20 @@ describe("S-55 — migrations as files", () => {
         (error: unknown) => error instanceof Error && error.message.includes("second.sql"),
       );
     });
+
+    // S-204: `00NN-<name>.sql` is the name a spec uses before its number is
+    // reserved. It documents the change next to the numbered file; it is never
+    // applied and it never opens a numbering gap.
+    withTempDir("learnos-migrations-reserved-", (dir) => {
+      write(dir, {
+        "0001-a.sql": "CREATE TABLE a (id INTEGER);",
+        "00NN-b.sql": "-- reserved: applied as 0002-b.sql",
+      });
+      assert.deepEqual(
+        loadMigrationsFrom(dir).map((migration) => migration.name),
+        ["a"],
+      );
+    });
   });
 
   it("pendingMigrations lists exactly the versions not yet applied", () => {
@@ -389,7 +403,7 @@ describe("S-55 — migrations as files", () => {
       // The learner bookkeeping is not evidence bookkeeping.
       assert.deepEqual(
         pendingMigrations(db, "evidence").map((migration) => migration.version),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
       );
     } finally {
       db.close();

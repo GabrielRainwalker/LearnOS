@@ -77,7 +77,6 @@ import { figureVisible, isProductionPhase, type PromptFigureVisibility } from ".
 import type { Phase } from "../src/core/types.ts";
 import { type CatalogSet, loadCatalogSet } from "../src/packs/catalog.ts";
 import { resolveDataDir } from "../src/state/data-dir.ts";
-import { decodeReadingOrigin } from "../src/state/evidence-store.ts";
 import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { readNotes } from "../src/state/notebook.ts";
 import { activeProfile, PROFILE_NAME, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
@@ -1159,12 +1158,14 @@ function readingPromptFigure(
     if (itemId === null) return null;
 
     const item = evidence
-      .prepare("SELECT source_id, chapter_ord, origin FROM reading_items WHERE item_id = ? AND status = 'active'")
+      .prepare(
+        "SELECT source_id, chapter_ord, prompt_figure FROM reading_items WHERE item_id = ? AND status = 'active'",
+      )
       .get(itemId) as Record<string, unknown> | undefined;
     if (item === undefined) return null;
-    const promptFigure = decodeReadingOrigin(String(item["origin"])).promptFigure;
+    const promptFigure = item["prompt_figure"];
     const sourceId = item["source_id"];
-    if (promptFigure === undefined || promptFigure !== asset.assetId) return null;
+    if (typeof promptFigure !== "string" || promptFigure === "" || promptFigure !== asset.assetId) return null;
     if (typeof sourceId !== "string" || sourceId !== asset.sourceId) return null;
 
     const chapter = evidence

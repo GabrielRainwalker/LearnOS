@@ -665,30 +665,8 @@ const READING_ITEM_CATEGORIES: readonly ReadingItemCategory[] = ["reconhecer", "
 const READING_ITEM_STATUSES: readonly ReadingItemStatus[] = ["active", "retired"];
 
 const READING_ITEM_SELECT = `SELECT item_id, source_id, chapter_ord, kind, category, prompt, options_json,
-         key_json, citations_json, origin, status, created_at
+         key_json, citations_json, origin, prompt_figure, status, created_at
   FROM reading_items`;
-
-/**
- * S-196 — `promptFigure` rides inside the free-text `origin` column, so an
- * existing evidence database needs no migration: `ai\u001ffigura-id`. The store
- * decodes it again, so callers only ever see the plain origin and the field.
- */
-const READING_ORIGIN_FIGURE_SEPARATOR = "\u001f";
-
-function encodeReadingOrigin(origin: string, promptFigure?: string): string {
-  const clean = origin.trim();
-  if (promptFigure === undefined || promptFigure.trim() === "") return clean;
-  return `${clean}${READING_ORIGIN_FIGURE_SEPARATOR}${promptFigure.trim()}`;
-}
-
-/** S-196 — splits the stored origin back into its plain text and promptFigure. */
-export function decodeReadingOrigin(value: string): { origin: string; promptFigure?: string } {
-  const index = value.indexOf(READING_ORIGIN_FIGURE_SEPARATOR);
-  if (index === -1) return { origin: value };
-  const origin = value.slice(0, index);
-  const promptFigure = value.slice(index + 1);
-  return promptFigure === "" ? { origin } : { origin, promptFigure };
-}
 
 const PROPOSAL_SELECT = `SELECT proposal_id, source_id, payload_json, from_blocks_json,
          uncertainty, rationale, status, created_at, decided_at, helper_model
@@ -921,8 +899,8 @@ export class SqliteEvidenceStore {
       const upsert = this.db.prepare(
         `INSERT INTO reading_items
            (item_id, source_id, chapter_ord, kind, category, prompt, options_json,
-            key_json, citations_json, origin, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+            key_json, citations_json, origin, prompt_figure, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
          ON CONFLICT(item_id) DO UPDATE SET
            source_id = excluded.source_id,
            chapter_ord = excluded.chapter_ord,
@@ -932,7 +910,8 @@ export class SqliteEvidenceStore {
            options_json = excluded.options_json,
            key_json = excluded.key_json,
            citations_json = excluded.citations_json,
-           origin = excluded.origin`,
+           origin = excluded.origin,
+           prompt_figure = excluded.prompt_figure`,
       );
       for (const item of items) {
         upsert.run(
@@ -945,7 +924,8 @@ export class SqliteEvidenceStore {
           item.options === undefined ? null : JSON.stringify(item.options.map((option: string) => option.trim())),
           JSON.stringify(item.key),
           JSON.stringify(item.citations),
-          encodeReadingOrigin(item.origin, item.promptFigure),
+          item.origin.trim(),
+          item.promptFigure === undefined || item.promptFigure.trim() === "" ? null : item.promptFigure.trim(),
           createdAt,
         );
       }
@@ -2895,7 +2875,7 @@ function validateChapterList(chapters: readonly SourceChapter[], pageCount: numb
 
 function hydrateReadingItem(row: Row): ReadingItem {
   const options = row["options_json"];
-  const decoded = decodeReadingOrigin(String(row["origin"]));
+  const promptFigure = row["prompt_figure"];
   return {
     itemId: String(row["item_id"]),
     sourceId: String(row["source_id"]),
@@ -2906,8 +2886,8 @@ function hydrateReadingItem(row: Row): ReadingItem {
     ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
     key: JSON.parse(String(row["key_json"])) as ReadingItemKey,
     citations: JSON.parse(String(row["citations_json"])) as ReadingCitation[],
-    origin: decoded.origin,
-    ...(decoded.promptFigure === undefined ? {} : { promptFigure: decoded.promptFigure }),
+    origin: String(row["origin"]),
+    ...(typeof promptFigure !== "string" || promptFigure === "" ? {} : { promptFigure }),
     status: String(row["status"]) as ReadingItemStatus,
     createdAt: String(row["created_at"]),
   };
