@@ -1022,10 +1022,267 @@ function materialFiguresPanel(source, onCommand, options) {
   return panel;
 }
 
-/** S-209 — Histórico belongs to S-210; until then the tab says so. */
-function materialHistoryPanel() {
+/* — S-210: the material's history — */
+
+const HISTORY_LIMIT = 30;
+const HISTORY_RESULT_LABELS = { certo: "certo", errado: "errado", pendente: "pendente" };
+
+/** `2026-12-12T…` → "12/12/2026", or a neutral placeholder. */
+function historyDate(iso) {
+  return studyDateText(iso) ?? "sem data";
+}
+
+function historyChapterText(chapter) {
+  return typeof chapter === "number" && Number.isInteger(chapter) && chapter >= 1
+    ? `capítulo ${chapter}`
+    : "sem capítulo";
+}
+
+function historyEndLabel(state) {
+  return state === "completed" ? "concluída" : "em andamento";
+}
+
+/** A skill id is not a label: underscores and hyphens never reach the screen. */
+function historySkillText(skill) {
+  const words = String(skill ?? "")
+    .replaceAll("_", " ")
+    .replaceAll("-", " ")
+    .trim();
+  return words.length === 0 ? "habilidade" : words;
+}
+
+/** S-210 — the tab sends its cursor as `q`; the server forwards that one field. */
+function historyCursorUrl(sourceId, chapter, before) {
+  const cursor = { sourceId, limit: HISTORY_LIMIT };
+  if (typeof chapter === "number" && Number.isInteger(chapter) && chapter >= 1) cursor.chapter = chapter;
+  if (typeof before === "string" && before.length > 0) cursor.before = before;
+  return withToken(`/api/view/material.history?q=${encodeURIComponent(JSON.stringify(cursor))}`);
+}
+
+async function fetchHistory(url) {
+  const response = await fetch(url, { headers: { "X-Learning-OS-Token": sessionToken() } });
+  if (!response.ok) throw new Error(`histórico indisponível (${response.status})`);
+  return response.json();
+}
+
+function historySummaryText(history) {
+  const summary = history?.summary ?? {};
+  const accuracy = Math.round(Number(summary.accuracy ?? 0) * 100);
+  return `${Number(summary.sessions ?? 0)} sessões · ${Number(summary.attempts ?? 0)} tentativas · ${accuracy}% de acerto · ${Number(summary.openGaps ?? 0)} lacunas abertas`;
+}
+
+/** One attempt row: prompt, result, hint and the diagnosis in plain words. */
+function historyAttemptRow(attempt) {
+  const row = element("li", `library-history-attempt result-${String(attempt?.result ?? "pendente")}`);
+  row.append(element("span", "library-history-date", historyDate(attempt?.at)));
+  row.append(element("span", "library-history-prompt", String(attempt?.prompt ?? "pergunta")));
+  row.append(element("span", "library-history-result", HISTORY_RESULT_LABELS[attempt?.result] ?? "pendente"));
+  const hint = String(attempt?.hintLevel ?? "none");
+  if (hint !== "none") row.append(element("span", "library-history-hint", `dica ${hint}`));
+  const diagnosisLabel = attempt?.diagnosisLabel ?? attempt?.diagnosis;
+  if (typeof diagnosisLabel === "string" && diagnosisLabel.length > 0) {
+    row.append(element("span", "library-history-diagnosis", diagnosisLabel));
+  }
+  return row;
+}
+
+/** Sessions grouped and collapsible; their attempts live inside the group. */
+function historySessionGroups(history) {
+  const sessions = Array.isArray(history?.sessions) ? history.sessions : [];
+  const attempts = Array.isArray(history?.attempts) ? history.attempts : [];
+  if (sessions.length === 0) return [element("p", "area-note", "nenhuma sessão deste material.")];
+
+  return sessions.map((session) => {
+    const details = element("details", "library-history-session");
+    details.open = false;
+    const head = element("summary", "library-history-session-head");
+    head.append(element("span", "library-history-date", historyDate(session.at)));
+    head.append(element("span", "library-history-chapter", historyChapterText(session.chapter)));
+    head.append(
+      element("span", "library-history-target", String(session.targetStatement ?? session.targetId ?? "alvo")),
+    );
+    const slots = Array.isArray(session.slotsFilled) ? session.slotsFilled.length : 0;
+    head.append(
+      element(
+        "span",
+        "library-history-counts",
+        `${Number(session.attempts ?? 0)} tentativas · ${slots} vagas preenchidas · ${historyEndLabel(session.endState)}`,
+      ),
+    );
+    details.append(head);
+
+    const list = element("ul", "area-list library-history-attempts");
+    for (const attempt of attempts.filter((candidate) => candidate?.sessionId === session.sessionId)) {
+      list.append(historyAttemptRow(attempt));
+    }
+    details.append(list);
+    return details;
+  });
+}
+
+function historyGapsSection(gaps) {
+  const section = element("section", "library-history-gaps");
+  if (!Array.isArray(gaps) || gaps.length === 0) return section;
+  section.append(element("h4", undefined, "Lacunas abertas"));
+  const list = element("ul", "area-list library-history-gap-list");
+  for (const gap of gaps) {
+    const label = String(gap?.diagnosisLabel ?? gap?.diagnosis ?? "sem diagnóstico");
+    list.append(
+      element(
+        "li",
+        "library-history-gap",
+        `${historySkillText(gap?.skill)} · ${label} · ${Number(gap?.attempts ?? 0)} tentativas em ${Number(gap?.sessions ?? 0)} sessões`,
+      ),
+    );
+  }
+  section.append(list);
+  return section;
+}
+
+function historyReviewsSection(reviews) {
+  const section = element("section", "library-history-reviews");
+  if (!Array.isArray(reviews) || reviews.length === 0) return section;
+  section.append(element("h4", undefined, "Revisões agendadas"));
+  const list = element("ul", "area-list library-history-review-list");
+  for (const review of reviews) {
+    list.append(
+      element(
+        "li",
+        "library-history-review",
+        `${historyDate(review?.dueAt)} · ${String(review?.question ?? review?.targetStatement ?? "revisão")}`,
+      ),
+    );
+  }
+  section.append(list);
+  return section;
+}
+
+/** Keeps the already loaded sessions and appends the next page. */
+function mergeHistory(current, page) {
+  const sessions = [...(current?.sessions ?? [])];
+  const seenSessions = new Set(sessions.map((session) => session.sessionId));
+  for (const session of page?.sessions ?? []) {
+    if (!seenSessions.has(session.sessionId)) sessions.push(session);
+  }
+  const attempts = [...(current?.attempts ?? [])];
+  const seenAttempts = new Set(attempts.map((attempt) => attempt.attemptId));
+  for (const attempt of page?.attempts ?? []) {
+    if (!seenAttempts.has(attempt.attemptId)) attempts.push(attempt);
+  }
+  return { ...page, sessions, attempts };
+}
+
+/** Filters an already loaded payload, for a page that has no fetch to ask. */
+function filterHistory(history, chapter) {
+  const sessions = (history?.sessions ?? []).filter((session) => chapter === null || session.chapter === chapter);
+  const kept = new Set(sessions.map((session) => session.sessionId));
+  const attempts = (history?.attempts ?? []).filter(
+    (attempt) => kept.has(attempt.sessionId) && (chapter === null || attempt.chapter === chapter),
+  );
+  return {
+    ...history,
+    chapter,
+    sessions,
+    attempts,
+    summary: historySummary(attempts, history?.summary?.openGaps),
+  };
+}
+
+function historySummary(attempts, openGaps) {
+  const correct = attempts.filter((attempt) => attempt.result === "certo").length;
+  const wrong = attempts.filter((attempt) => attempt.result === "errado").length;
+  const pending = attempts.filter((attempt) => attempt.result === "pendente").length;
+  const judged = correct + wrong;
+  return {
+    sessions: new Set(attempts.map((attempt) => attempt.sessionId)).size,
+    attempts: attempts.length,
+    correct,
+    wrong,
+    pending,
+    accuracy: judged === 0 ? 0 : Math.round((correct / judged) * 100) / 100,
+    openGaps: Number(openGaps ?? 0),
+  };
+}
+
+/** S-210 — Histórico: summary, chapter filter, collapsible sessions, more. */
+function materialHistoryPanel(source, options) {
   const panel = element("section", "library-material-history");
-  panel.append(element("h3", undefined, "Histórico do material"), element("p", "area-note", "em breve"));
+  panel.append(element("h3", undefined, "Histórico do material"));
+
+  const sourceId = String(source?.sourceId ?? "");
+  const provided =
+    options?.history !== null && typeof options?.history === "object" && options.history.sourceId === sourceId
+      ? options.history
+      : null;
+  let state = provided;
+  let chapter =
+    typeof state?.chapter === "number" && Number.isInteger(state.chapter) && state.chapter >= 1 ? state.chapter : null;
+
+  const status = element("p", "area-note library-history-status", state === null ? "carregando histórico…" : "");
+  const summary = element("p", "area-note library-history-summary");
+  const sessionHost = element("div", "library-history-sessions");
+  const gapsHost = element("section", "library-history-gaps");
+  const reviewsHost = element("section", "library-history-reviews");
+
+  const filter = ui.select(document, {
+    className: "select library-history-chapter",
+    ariaLabel: "Filtrar por capítulo",
+    options: [
+      { value: "", label: "Todos os capítulos" },
+      ...(Array.isArray(state?.chapters) ? state.chapters : []).map((entry) => ({
+        value: String(entry.ord),
+        label: `Capítulo ${entry.ord} · ${String(entry.title ?? "")}`,
+      })),
+    ],
+    value: chapter === null ? "" : String(chapter),
+    onChange: () => {
+      chapter = filter.value === "" ? null : Number(filter.value);
+      if (Number.isNaN(chapter)) chapter = null;
+      void load(null);
+    },
+  });
+
+  const more = ui.button(document, {
+    label: "carregar mais",
+    kind: "secondary",
+    className: "area-action library-history-more",
+    onClick: () => void load(state?.next ?? null),
+  });
+  more.hidden = true;
+
+  const paint = (payload) => {
+    state = payload;
+    summary.textContent = historySummaryText(state);
+    sessionHost.replaceChildren(...historySessionGroups(state));
+    gapsHost.replaceChildren(...historyGapsSection(state?.gaps).childNodes);
+    reviewsHost.replaceChildren(...historyReviewsSection(state?.reviews).childNodes);
+    more.hidden = typeof state?.next !== "string" || state.next.length === 0;
+  };
+
+  const load = async (before) => {
+    if (sourceId === "") return;
+    status.textContent = "carregando histórico…";
+    try {
+      let payload = null;
+      if (provided !== null && typeof options?.loadHistory !== "function") {
+        payload = filterHistory(provided, chapter);
+      } else if (typeof options?.loadHistory === "function") {
+        payload = await options.loadHistory({ sourceId, chapter, before });
+      } else {
+        payload = await fetchHistory(historyCursorUrl(sourceId, chapter, before));
+      }
+      if (payload !== null && typeof payload === "object") {
+        paint(before === null || state === null ? payload : mergeHistory(state, payload));
+      }
+      status.textContent = "";
+    } catch (error) {
+      status.textContent = String(error?.message ?? error);
+    }
+  };
+
+  panel.append(status, summary, filter, sessionHost, gapsHost, reviewsHost, more);
+  if (state !== null) paint(state);
+  else void load(null);
   return panel;
 }
 
@@ -1082,7 +1339,7 @@ function renderMaterialPage(source, body, onCommand, options) {
     content.replaceChildren();
     if (active === "perguntas") content.append(materialQuestionsPanel(source, onCommand));
     else if (active === "figuras") content.append(materialFiguresPanel(source, onCommand, options));
-    else if (active === "historico") content.append(materialHistoryPanel());
+    else if (active === "historico") content.append(materialHistoryPanel(source, options));
     else content.append(materialChaptersPanel(source, onCommand, options));
   };
   const select = (tab) => {

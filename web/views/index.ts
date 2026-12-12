@@ -131,6 +131,7 @@ import {
   idiomasView,
 } from "./idiomas.ts";
 import { type InicioView, inicioView } from "./inicio.ts";
+import { type MaterialHistoryView, materialHistoryView } from "./material-history.ts";
 import {
   type ProgressoBook,
   type ProgressoConcept,
@@ -251,6 +252,18 @@ export type {
   InicioWeekLine,
 } from "./inicio.ts";
 export type {
+  AttemptResult,
+  MaterialHistoryAttemptLine,
+  MaterialHistoryChapterLine,
+  MaterialHistoryEndState,
+  MaterialHistoryGapLine,
+  MaterialHistoryReviewLine,
+  MaterialHistorySessionLine,
+  MaterialHistorySummary,
+  MaterialHistoryView,
+} from "./material-history.ts";
+export { DIAGNOSIS_LABELS, MATERIAL_HISTORY_DEFAULT_LIMIT } from "./material-history.ts";
+export type {
   CategoryProgress,
   ProgressoBook,
   ProgressoChapter,
@@ -297,9 +310,10 @@ export { ESTUDAR_VIEWS, isEstudarView } from "./estudar.ts";
 
 /**
  * S-146 — the Biblioteca list: chapters, items per chapter and library gaps.
- * S-209 adds the `materials` bookshelf the page opens by default.
+ * S-209 adds the `materials` bookshelf the page opens by default; S-210 adds
+ * the material page's history tab.
  */
-export const BIBLIOTECA_VIEWS = ["biblioteca.lista", "materials"] as const;
+export const BIBLIOTECA_VIEWS = ["biblioteca.lista", "materials", "material.history"] as const;
 
 export type BibliotecaView = (typeof BIBLIOTECA_VIEWS)[number];
 
@@ -633,6 +647,7 @@ export type View =
   | DisciplinesView
   | LibraryView
   | MaterialsView
+  | MaterialHistoryView
   | ProgressView
   | ReviewsView
   | ProvasPerfisView
@@ -687,6 +702,11 @@ export interface LoadViewOptions {
   /** S-150: the Caderno search (`q`) and target filter (`target`). */
   query?: string | undefined;
   targetId?: string | undefined;
+  /** S-210: the material whose history is read, its chapter filter and cursor. */
+  sourceId?: string | undefined;
+  chapter?: number | undefined;
+  before?: string | undefined;
+  limit?: number | undefined;
 }
 
 const WEB_STATE_FILE = ".web-state.json";
@@ -807,6 +827,22 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           harness,
           options.catalog ?? loadCatalogSet(paths.catalogDir),
           readProfiles(databases.evidence),
+        );
+      case "material.history":
+        // S-210 — the tab's cursor arrives through `query` (the generic view
+        // route already forwards `q`); explicit options win over the cursor.
+        return materialHistoryView(
+          databases.evidence,
+          databases.learner,
+          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          harness,
+          {
+            ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }),
+            ...(options.chapter === undefined ? {} : { chapter: options.chapter }),
+            ...(options.before === undefined ? {} : { before: options.before }),
+            ...(options.limit === undefined ? {} : { limit: options.limit }),
+            ...(options.query === undefined ? {} : { query: options.query }),
+          },
         );
       case "caderno":
         return caderno(
