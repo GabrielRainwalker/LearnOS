@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H15) keeps the
+ * invents a second assertion language. A `human` item (H1–H16) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H15. */
+  /** H1–H16. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H15 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H16 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The fifteen human items of the UAT report, scored 1–5. */
+/** The sixteen human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -108,6 +108,12 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
     id: "H15",
     title:
       "Um dia de uso sem digitar / e sem abrir terminal: abrir pelo atalho, importar livro e prova arrastando, capítulos, perguntas, estudo, treino, .ics, backup, exportar para o notebook e encerrar pela bandeja",
+    requiresLive: true,
+  },
+  {
+    id: "H16",
+    title:
+      "Dois livros e um concurso no mesmo dia: estante, página de cada material, histórico separado, Estudar continua cada um do seu ponto, padrões básicos juntos em Progresso",
     requiresLive: true,
   },
 ];
@@ -952,6 +958,37 @@ export const SCENARIOS: readonly UatScenario[] = [
     id: "24.7",
     title: "24.7 Uma segunda abertura reusa a instância viva; o encerramento exporta e remove o arquivo",
     tests: ["24.7 a second open reuses the live instance and shutdown exports and removes it"],
+  },
+  // S-213 — V3.5 checklist, section 25. The S-209…S-212 pages are the ones a
+  // learner with two books and a concurso opens on the same day; the whole
+  // journey is re-asserted in `tests/uat/v3-5.test.ts` under the exact names of
+  // this spec. The model is scripted and every data dir is temporary. H16 stays
+  // human.
+  {
+    id: "25.1",
+    title: "25.1 Dois livros e um concurso: a estante mostra um cartão por fonte importada",
+    tests: ["25.1 two imported sources give two shelf cards and an empty title shows its file name"],
+  },
+  {
+    id: "25.2",
+    title: "25.2 Estudar A, depois B, e voltar para A: o exercício de A retoma fase, dica e vagas",
+    tests: ["25.2 studying A then B then A resumes A with phase, hint and slots and never shows B's messages"],
+  },
+  {
+    id: "25.3",
+    title: "25.3 O histórico de A lista só as tentativas de A; o de B só as de B",
+    tests: ["25.3 each material's history lists only its own attempts"],
+  },
+  {
+    id: "25.4",
+    title:
+      "25.4 Uma habilidade transversal com diagnósticos em A e B aparece uma vez nos padrões e nomeia os dois materiais",
+    tests: ["25.4 one transversal pattern appears once and names both materials"],
+  },
+  {
+    id: "25.5",
+    title: "25.5 Com a fonte de A fechada, o histórico de A não mostra o texto da pergunta nem a chave",
+    tests: ["25.5 with A's source hidden A's history shows no reading prompt and no key"],
   },
   {
     id: "X.cmd",
