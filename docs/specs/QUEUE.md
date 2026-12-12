@@ -202,7 +202,7 @@
 | S-206 | The pending default model is applied reliably after a key restart (flaky key-restart test; header showed another model) | done | — | false |
 | S-207 | The chosen model sticks (always saved as default), unpriced model confirmed, header in plain words, one file picker | done | — | false |
 | S-208 | Concursos › Estudar opens (concursos.estudar was never wired); every view the client requests exists | done | — | false |
-| S-209 | Biblioteca as a bookshelf, one page per material (tabs, folded front/back matter, title fallback) | pending | S-203 | false |
+| S-209 | Biblioteca as a bookshelf, one page per material (tabs, folded front/back matter, title fallback) | running | S-203 | false |
 | S-210 | The material's history: sessions, attempts and errors of this material only | pending | S-209 | false |
 | S-211 | Estudar by material: continue where you left off, one conversation per material | pending | S-210 | false |
 | S-212 | Padrões que se repetem: the only view that crosses materials | pending | S-209 | false |
