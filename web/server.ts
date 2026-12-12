@@ -90,6 +90,7 @@ import { readCodeVersion } from "./code-version.ts";
 import {
   authFilePath,
   type CatalogView,
+  checkModelsJson,
   keyHint,
   knownProvider,
   knownProviderIds,
@@ -684,6 +685,25 @@ async function readOptionalJson(path: string): Promise<unknown> {
     return JSON.parse(await readFile(path, "utf8"));
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * S-215 — reads `models.json` once, keeping the raw text. The text is what lets
+ * the check report the line and column of a parse error, which `JSON.parse`
+ * alone cannot do after it has swallowed the failure.
+ */
+async function readModelsFile(path: string): Promise<{ text: string | null; value: unknown }> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch {
+    return { text: null, value: undefined };
+  }
+  try {
+    return { text, value: JSON.parse(text) };
+  } catch {
+    return { text, value: undefined };
   }
 }
 
@@ -1883,7 +1903,16 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     } catch {
       rpcModels = [];
     }
-    const view = mergeCatalog(rpcModels, [], await readOptionalJson(configModelsPath));
+    const modelsFile = await readModelsFile(configModelsPath);
+    const view = mergeCatalog(rpcModels, [], modelsFile.value);
+    // S-215 — compare only against what Pi itself listed: mergeCatalog also adds
+    // every provider declared in `models.json`, which is exactly what hides a
+    // provider Pi ignored.
+    const listedProviders = new Set<string>();
+    for (const entry of rpcModels) {
+      if (isRecord(entry) && typeof entry["provider"] === "string") listedProviders.add(entry["provider"]);
+    }
+    view.modelsJson = checkModelsJson(modelsFile.text, configModelsPath, [...listedProviders]);
     const known = new Set(view.providers.map((provider) => provider.id));
     for (const provider of knownProviderIds()) {
       if (!known.has(provider)) view.providers.push(knownProvider(provider));
@@ -2045,6 +2074,19 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
    * the child reports a different one, the learner sees the same notice as
    * after a restart; Pi never falls back to another model silently.
    */
+  /**
+   * S-215 — Pi silently ignores a `models.json` it cannot parse, so the server
+   * parses it once at start and says what is wrong. The file is only read; it is
+   * never rewritten. The provider check waits for the page's catalog request,
+   * which is when Pi has answered `get_available_models`.
+   */
+  const checkModelsFileOnStart = async (): Promise<void> => {
+    const modelsFile = await readModelsFile(configModelsPath);
+    for (const issue of checkModelsJson(modelsFile.text, configModelsPath, null).issues) {
+      console.error(`models.json: ${issue.text}`);
+    }
+  };
+
   const checkStartupModel = async (): Promise<void> => {
     const settings = await readOptionalJson(configSettingsPath);
     if (!isRecord(settings)) return;
@@ -2703,6 +2745,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   // S-206 — do not block the first page: the child may still be loading the
   // catalog. The notice is stored and replayed to every new SSE client.
   void checkStartupModel().catch(() => undefined);
+  // S-215 — a broken models.json is reported at start, not silently ignored.
+  void checkModelsFileOnStart().catch(() => undefined);
 
   /**
    * S-202 — one close, shared by SIGINT/SIGTERM, `/api/shutdown` and the tests.

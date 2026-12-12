@@ -210,7 +210,7 @@
 | S-214 | pipeline simulator L10 is stable on the CI runner (state read races the kill) | review | — | false |
 | S-215 | A broken models.json is shown with line/column (Pi ignores it silently); missing provider reported | review | — | false |
 | S-216 | Bookshelf polish: compact cards, one chapter number, sentence-case titles, gaps folded | pending | S-210 | false |
-| S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | running | — | false |
+| S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | review | — | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
