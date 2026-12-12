@@ -32,7 +32,7 @@
  * Node built-ins only (+ tsx on the host). Works from PowerShell and Git Bash.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -289,7 +289,17 @@ function saveState(st: SpecState, event: string, root = ROOT): void {
   st.history.push({ at: new Date().toISOString(), phase: st.phase, event });
   if (st.history.length > 200) st.history = st.history.slice(-200);
   mkdirSync(join(root, ".opencode", "state", "specs"), { recursive: true });
-  writeFileSync(statePathIn(root, st.id), JSON.stringify(st, null, 2));
+  // Write-then-rename: a straight write onto the file truncates it first, so a scheduler interrupted
+  // inside that window leaves an empty (unparseable) state and the next run restarts the spec from
+  // scratch even though its branch and PR already exist (S-214, found by the pipeline simulator).
+  const p = statePathIn(root, st.id);
+  const tmp = `${p}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(st, null, 2));
+    renameSync(tmp, p);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 
 function newState(spec: Spec): SpecState {

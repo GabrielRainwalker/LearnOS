@@ -242,6 +242,23 @@ const state = (w: World): any => {
     return null;
   }
 };
+/** How long the simulator keeps re-reading a killed run's state, and how often. */
+const STATE_SETTLE_MS = 1000;
+const STATE_POLL_MS = 50;
+/**
+ * The state right after a kill. `runScheduler` already waits for the child's `close`, but on a loaded CI
+ * runner the file can still be settling when it is read, and a read that lands mid-write parses as null
+ * (S-214: `phase undefined`). Re-read until the state parses into the phase the kill was aimed at.
+ */
+async function settledState(w: World, phase: string): Promise<any> {
+  const deadline = Date.now() + STATE_SETTLE_MS;
+  let st = state(w);
+  while (st?.phase !== phase && Date.now() < deadline) {
+    await new Promise((res) => setTimeout(res, STATE_POLL_MS));
+    st = state(w);
+  }
+  return st;
+}
 const agentCalls = (w: World, agent?: string): any[] =>
   existsSync(w.fakeLog)
     ? readFileSync(w.fakeLog, "utf8")
@@ -644,10 +661,12 @@ const scenarios: Scenario[] = [
     run: async (w) => {
       const f: string[] = [];
       const a = await runScheduler(w, { killWhen: (st) => st?.phase === "gated" });
-      expect(f, a.killed && state(w)?.phase === "gated", `run 1 killed at gated (phase ${state(w)?.phase})`);
+      const aState = await settledState(w, "gated");
+      expect(f, a.killed && aState?.phase === "gated", `run 1 killed at gated (phase ${aState?.phase})`);
       expect(f, !/containers still running/.test(a.out), "no orphan containers");
       const b = await runScheduler(w, { killWhen: (st) => st?.phase === "published" });
-      expect(f, b.killed && state(w)?.phase === "published", `run 2 killed at published (phase ${state(w)?.phase})`);
+      const bState = await settledState(w, "published");
+      expect(f, b.killed && bState?.phase === "published", `run 2 killed at published (phase ${bState?.phase})`);
       expect(f, /resuming at phase 'gated'/.test(b.out), "run 2 resumed at gated");
       const c = await runScheduler(w);
       expect(f, /resuming at phase 'published'/.test(c.out), "run 3 resumed at published");
@@ -1080,7 +1099,8 @@ const scenarios: Scenario[] = [
           developStatus(w) !== "done",
       });
       expect(f, a.killed, `run 1 was not killed (exit ${a.code}); tail: ${a.out.slice(-500)}`);
-      expect(f, state(w)?.phase === "merged", `state after the kill: phase ${state(w)?.phase ?? "(none)"}`);
+      const aState = await settledState(w, "merged");
+      expect(f, aState?.phase === "merged", `state after the kill: phase ${aState?.phase ?? "(none)"}`);
       expect(f, developStatus(w) !== "done", `QUEUE on develop already says ${developStatus(w)}`);
       const b = await runScheduler(w);
       expect(f, /resuming at phase 'merged'/.test(b.out), `run 2 did not resume at merged:\n${b.out.slice(-600)}`);
@@ -1174,37 +1194,49 @@ const scenarios: Scenario[] = [
 
 const wanted = new Set(process.argv.slice(2).filter((a) => /^L\d+[a-z]?$/.test(a)));
 const keep = process.argv.includes("--keep");
+const repeatAt = process.argv.indexOf("--repeat");
+const repeat = repeatAt === -1 ? 1 : Number(process.argv[repeatAt + 1]);
+if (!Number.isInteger(repeat) || repeat < 1) {
+  console.error("--repeat needs a positive integer: npm run pipeline:sim -- L10 --repeat 20");
+  process.exit(2);
+}
+const selected = scenarios.filter((x) => wanted.size === 0 || wanted.has(x.id));
 let failed = 0;
-for (const s of scenarios.filter((x) => wanted.size === 0 || wanted.has(x.id))) {
-  const w = await makeWorld(s.world);
-  w.gh.ci = s.ci ?? "pass";
-  if (s.ciPolls) w.gh.ciPolls = s.ciPolls;
-  w.gh.checksForbidden = Boolean(s.checksForbidden);
-  w.env["LEARNOS_FAKE_PLAN"] = JSON.stringify(s.plan ?? {});
-  if (s.onRequest) {
-    const hook = s.onRequest;
-    w.gh.onRequest = (m, p) => hook(w, m, p);
-  }
-  const t0 = Date.now();
-  let fails: string[];
-  try {
-    fails = await s.run(w);
-  } catch (e) {
-    fails = [`threw: ${(e as Error).stack}`];
-  }
-  await w.gh.stop();
-  spawnSync("bash", [
-    "-c",
-    `for f in "${w.env["LEARNOS_SIM_STATE"]}"/containers/*.pid; do [ -e "$f" ] && kill -KILL -- -$(cat "$f") 2>/dev/null; done; true`,
-  ]);
-  const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  if (fails.length) {
-    failed++;
-    console.log(`✖ ${s.id} ${s.title} (${secs}s)\n${fails.map((x) => `    - ${x}`).join("\n")}\n    fixture: ${w.tmp}`);
-  } else {
-    console.log(`✔ ${s.id} ${s.title} (${secs}s)`);
-    if (!keep) rmSync(w.tmp, { recursive: true, force: true });
+for (let pass = 1; pass <= repeat; pass++) {
+  if (repeat > 1) console.log(`\n# pass ${pass}/${repeat}`);
+  for (const s of selected) {
+    const w = await makeWorld(s.world);
+    w.gh.ci = s.ci ?? "pass";
+    if (s.ciPolls) w.gh.ciPolls = s.ciPolls;
+    w.gh.checksForbidden = Boolean(s.checksForbidden);
+    w.env["LEARNOS_FAKE_PLAN"] = JSON.stringify(s.plan ?? {});
+    if (s.onRequest) {
+      const hook = s.onRequest;
+      w.gh.onRequest = (m, p) => hook(w, m, p);
+    }
+    const t0 = Date.now();
+    let fails: string[];
+    try {
+      fails = await s.run(w);
+    } catch (e) {
+      fails = [`threw: ${(e as Error).stack}`];
+    }
+    await w.gh.stop();
+    spawnSync("bash", [
+      "-c",
+      `for f in "${w.env["LEARNOS_SIM_STATE"]}"/containers/*.pid; do [ -e "$f" ] && kill -KILL -- -$(cat "$f") 2>/dev/null; done; true`,
+    ]);
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    if (fails.length) {
+      failed++;
+      console.log(
+        `✖ ${s.id} ${s.title}${repeat > 1 ? ` [pass ${pass}/${repeat}]` : ""} (${secs}s)\n${fails.map((x) => `    - ${x}`).join("\n")}\n    fixture: ${w.tmp}`,
+      );
+    } else {
+      console.log(`✔ ${s.id} ${s.title}${repeat > 1 ? ` [pass ${pass}/${repeat}]` : ""} (${secs}s)`);
+      if (!keep) rmSync(w.tmp, { recursive: true, force: true });
+    }
   }
 }
-console.log(failed ? `\n${failed} scenario(s) failed` : "\nall scenarios passed");
+console.log(failed ? `\n${failed} scenario run(s) failed` : "\nall scenarios passed");
 process.exit(failed ? 1 : 0);
