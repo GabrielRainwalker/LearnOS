@@ -131,12 +131,13 @@ import {
   idiomasView,
 } from "./idiomas.ts";
 import { type InicioView, inicioView } from "./inicio.ts";
-import { type MaterialHistoryView, materialHistoryView } from "./material-history.ts";
+import { type MaterialHistoryView, materialHistoryView, withMaterialPatterns } from "./material-history.ts";
 import {
   type ProgressoBook,
   type ProgressoConcept,
   type ProgressoConcurso,
   type ProgressoCoverage,
+  type ProgressoPattern,
   type ProgressoProvas,
   type ProgressoRelation,
   type ProgressoRubricLine,
@@ -144,6 +145,7 @@ import {
   progressoConcursos,
   progressoCoverage,
   progressoEstudo,
+  progressoPatterns,
   progressoRelations,
   progressoRubricas,
 } from "./progresso.ts";
@@ -261,6 +263,8 @@ export type {
   MaterialHistorySessionLine,
   MaterialHistorySummary,
   MaterialHistoryView,
+  MaterialPatternSourceLine,
+  MaterialsWithPatterns,
 } from "./material-history.ts";
 export { DIAGNOSIS_LABELS, MATERIAL_HISTORY_DEFAULT_LIMIT } from "./material-history.ts";
 export type {
@@ -273,6 +277,8 @@ export type {
   ProgressoCoverage,
   ProgressoCoverageLine,
   ProgressoCoverageReport,
+  ProgressoPattern,
+  ProgressoPatternMaterial,
   ProgressoProvas,
   ProgressoRelation,
   ProgressoRubricLine,
@@ -518,6 +524,8 @@ export interface UsageView {
 export interface ProgressView {
   area: "progress";
   recurrences: RecurrenceLine[];
+  /** S-212 — the only section that crosses materials, with their titles. */
+  patterns: ProgressoPattern[];
   gaps: GapLine[];
   portfolio: PortfolioView;
   usage: UsageView;
@@ -820,14 +828,19 @@ export function buildView(area: ViewArea, paths: ProfilePaths, options: LoadView
           options.catalog ?? loadCatalogSet(paths.catalogDir),
           readProfiles(databases.evidence),
         );
-      case "materials":
-        return materialsView(
+      case "materials": {
+        const catalog = options.catalog ?? loadCatalogSet(paths.catalogDir);
+        const shelf = materialsView(
           databases.evidence,
           databases.learner,
           harness,
-          options.catalog ?? loadCatalogSet(paths.catalogDir),
+          catalog,
           readProfiles(databases.evidence),
         );
+        // S-212 — each material page carries only the patterns that touch it.
+        const patterns = patternsOf(databases.learner, databases.evidence, catalog);
+        return withMaterialPatterns(shelf, patterns);
+      }
       case "material.history":
         // S-210 — the tab's cursor arrives through `query` (the generic view
         // route already forwards `q`); explicit options win over the cursor.
@@ -1617,8 +1630,14 @@ function filledSlots(learner: DatabaseSync | null): Map<string, SlotKind[]> {
   return byTarget;
 }
 
-function recurrences(learner: DatabaseSync | null): Recurrence[] {
-  if (learner === null) return [];
+interface RecurrenceScan {
+  closed: RecurrenceAttempt[];
+  /** The target stored with each attempt, so a pattern can name its materials. */
+  targetsByAttempt: Map<string, Target>;
+}
+
+function scanRecurrences(learner: DatabaseSync | null): RecurrenceScan {
+  if (learner === null) return { closed: [], targetsByAttempt: new Map() };
 
   const rows = learner
     .prepare(
@@ -1648,8 +1667,10 @@ function recurrences(learner: DatabaseSync | null): Recurrence[] {
   }
 
   const closed: RecurrenceAttempt[] = [];
+  const targetsByAttempt = new Map<string, Target>();
   for (const [sessionId, bucket] of buckets) {
     bucket.attempts.forEach((attempt, index) => {
+      targetsByAttempt.set(attempt.attemptId, bucket.target);
       if (attempt.phase !== "ClosedAttempt" && attempt.phase !== "Vary") return;
       closed.push({
         attemptId: attempt.attemptId,
@@ -1663,7 +1684,21 @@ function recurrences(learner: DatabaseSync | null): Recurrence[] {
       });
     });
   }
-  return recurring(closed);
+  return { closed, targetsByAttempt };
+}
+
+function recurrences(learner: DatabaseSync | null): Recurrence[] {
+  return recurring(scanRecurrences(learner).closed);
+}
+
+/** S-212 — the cross-material patterns built from one scan of the store. */
+function patternsOf(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+): ProgressoPattern[] {
+  const scan = scanRecurrences(learner);
+  return progressoPatterns(evidence, recurring(scan.closed), scan.targetsByAttempt, catalog.targets);
 }
 
 /** Restores the fields `taintedAtProduction` and the recurrence view read. */
@@ -1710,7 +1745,8 @@ function progressView(
   timeZone: string,
   now: Date,
 ): ProgressView {
-  const recurrenceList = recurrences(learner);
+  const scan = scanRecurrences(learner);
+  const recurrenceList = recurring(scan.closed);
   const gapList = openGaps(recurrenceList, gapEvents(learner));
   const summary = summarizeProgress(readExamResults(learner), recurrenceList);
 
@@ -1723,6 +1759,7 @@ function progressView(
       sessions: entry.sessions,
       lastAt: entry.lastAt,
     })),
+    patterns: progressoPatterns(evidence, recurrenceList, scan.targetsByAttempt, catalog.targets),
     gaps: gapList.map((entry) => ({
       skill: entry.skill,
       diagnosis: entry.diagnosis,

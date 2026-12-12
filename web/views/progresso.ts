@@ -14,7 +14,8 @@ import type { ExamProfile, ExamResultSummary } from "../../src/core/exam.ts";
 import { blockingGaps, type Gap } from "../../src/core/gaps.ts";
 import type { ConceptRelationKind, MapMark } from "../../src/core/map.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
-import type { Course, SlotKind, Target } from "../../src/core/types.ts";
+import type { Recurrence } from "../../src/core/recurrence.ts";
+import type { Course, Diagnosis, SlotKind, Target } from "../../src/core/types.ts";
 import { type CoverageReport, coverage } from "../../src/ingestion/coverage.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -119,6 +120,142 @@ export interface ProgressoProvas {
   }[];
   examCount: number;
   text: string;
+}
+
+/** The four diagnoses in the learner's own words (S-186, invariant 7). */
+export const DIAGNOSIS_LABELS: Record<Diagnosis, string> = {
+  sem_modelo: "não sabia o conceito",
+  sem_acesso: "não lembrei na hora",
+  sem_execucao: "sabia, errei a execução",
+  sem_selecao: "não reconheci o que a questão pedia",
+};
+
+/** One material a recurrence appeared in, linked to its own page. */
+export interface ProgressoPatternMaterial {
+  sourceId: string;
+  title: string;
+  href: string;
+}
+
+/**
+ * S-212 — a recurrence from `recurring()` (S-70) as the learner reads it: the
+ * transversal skill (S-69), the diagnosis in pt-BR and every material where the
+ * qualifying attempts happened. It is always a hypothesis ("parece que…"),
+ * never a label, and it carries counts rather than attempt or session ids.
+ */
+export interface ProgressoPattern {
+  skill: string;
+  skillLabel: string;
+  diagnosis: Diagnosis;
+  diagnosisLabel: string;
+  attempts: number;
+  sessions: number;
+  lastAt: string;
+  materials: ProgressoPatternMaterial[];
+  /** "parece que …": the only cross-material wording. */
+  hypothesis: string;
+}
+
+/**
+ * S-212 — the patterns that cross materials. Membership is derived from the
+ * target of each supporting attempt (ADR-020 §1): `sourceIds`, the legacy
+ * `publicParameters.sourceId`, and the lineage parent of a derived target.
+ * The source title comes from the evidence store, never from source text.
+ */
+export function progressoPatterns(
+  evidence: DatabaseSync | null,
+  recurrences: readonly Recurrence[],
+  targetsByAttempt: ReadonlyMap<string, Target>,
+  targets: readonly Target[],
+): ProgressoPattern[] {
+  const titles = sourceTitles(evidence);
+  const byId = new Map(targets.map((target) => [target.targetId, target]));
+
+  return recurrences.map((recurrence): ProgressoPattern => {
+    const sourceIds = new Set<string>();
+    for (const detail of recurrence.attemptDetails) {
+      const target = targetsByAttempt.get(detail.attemptId);
+      if (target === undefined) continue;
+      for (const sourceId of sourceIdsOfTarget(target, byId)) sourceIds.add(sourceId);
+    }
+
+    const materials = [...sourceIds]
+      .map(
+        (sourceId): ProgressoPatternMaterial => ({
+          sourceId,
+          title: titles.get(sourceId) ?? sourceId,
+          href: `#/biblioteca/${encodeURIComponent(sourceId)}`,
+        }),
+      )
+      .sort((left, right) => left.title.localeCompare(right.title, "pt-BR"));
+    const skillLabel = patternSkillLabel(recurrence.skill);
+    const diagnosisLabel = DIAGNOSIS_LABELS[recurrence.diagnosis];
+
+    return {
+      skill: recurrence.skill,
+      skillLabel,
+      diagnosis: recurrence.diagnosis,
+      diagnosisLabel,
+      attempts: recurrence.attempts.length,
+      sessions: recurrence.sessions,
+      lastAt: recurrence.lastAt,
+      materials,
+      hypothesis: `parece que ${diagnosisLabel} em ${skillLabel}`,
+    };
+  });
+}
+
+/** pt-BR words for the common skill tokens; unknown tokens stay readable. */
+const SKILL_WORD_LABELS: Record<string, string> = {
+  adicao: "adição",
+  analise: "análise",
+  assintotica: "assintótica",
+  execucao: "execução",
+  graficos: "gráficos",
+  leitura: "leitura",
+  reagrupamento: "reagrupamento",
+  selecao: "seleção",
+};
+
+/** `adicao-com-reagrupamento` → "Adição com reagrupamento"; never an engine token. */
+export function patternSkillLabel(skill: string): string {
+  const words = skill
+    .replaceAll("_", "-")
+    .split("-")
+    .filter((word) => word.length > 0)
+    .map((word) => SKILL_WORD_LABELS[word] ?? word);
+  if (words.length === 0) return skill;
+  const [first, ...rest] = words;
+  return [first === undefined ? "" : first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
+}
+
+function sourceTitles(evidence: DatabaseSync | null): Map<string, string> {
+  const titles = new Map<string, string>();
+  if (evidence === null) return titles;
+
+  const rows = evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all() as Row[];
+  for (const row of rows) {
+    const sourceId = String(row["source_id"]);
+    const title = typeof row["title"] === "string" ? row["title"].trim() : "";
+    titles.set(sourceId, title.length > 0 && title.toLowerCase() !== "fonte" ? title : sourceId);
+  }
+  return titles;
+}
+
+function sourceIdsOfTarget(target: Target, byId: ReadonlyMap<string, Target>): string[] {
+  const ids = new Set<string>();
+  collectSourceIds(target, ids);
+
+  const parentId = target.lineage?.from;
+  const parent = parentId === undefined ? undefined : byId.get(parentId);
+  if (parent !== undefined) collectSourceIds(parent, ids);
+  return [...ids];
+}
+
+function collectSourceIds(target: Target, ids: Set<string>): void {
+  const publicSource = target.publicParameters?.["sourceId"];
+  if (typeof publicSource === "string" && publicSource.length > 0) ids.add(publicSource);
+  for (const sourceId of target.sourceIds ?? []) if (sourceId.length > 0) ids.add(sourceId);
 }
 
 /**
