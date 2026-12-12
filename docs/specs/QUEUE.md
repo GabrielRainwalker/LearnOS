@@ -200,7 +200,7 @@
 | S-204 | promptFigure gets its own column in reading_items (replaces the S-196 encoding inside origin) | pending | S-203 | true |
 | S-205 | uat:auto, uat:live and uat:bakeoff find Pi on Windows (no bare npm spawn) | done | — | false |
 | S-206 | The pending default model is applied reliably after a key restart (flaky key-restart test; header showed another model) | done | — | false |
-| S-207 | The chosen model sticks (always saved as default), unpriced model confirmed, header in plain words, one file picker | running | — | false |
+| S-207 | The chosen model sticks (always saved as default), unpriced model confirmed, header in plain words, one file picker | review | — | false |
 | S-208 | Concursos › Estudar opens (concursos.estudar was never wired); every view the client requests exists | review | — | false |
 | S-209 | Biblioteca as a bookshelf, one page per material (tabs, folded front/back matter, title fallback) | pending | S-203 | false |
 | S-210 | The material's history: sessions, attempts and errors of this material only | pending | S-209 | false |
