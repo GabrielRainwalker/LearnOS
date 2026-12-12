@@ -1846,6 +1846,60 @@ export function renderShutdownSection(container, documentRef, handlers = {}) {
 }
 
 /**
+ * S-215 — the "models.json" card. Pi ignores a broken file completely, so the
+ * page shows the parse error (line and column) or every provider the file
+ * declares that Pi did not list. The card offers the path to copy; it never
+ * shows an `apiKey` value, only the `$NAME` the file declares.
+ *
+ * Returns null when the file has no problem, which is what keeps the valid
+ * case empty.
+ */
+export const MODELS_JSON_CARD_CLASS = "models-json-card";
+
+export function renderModelsJsonCard(check, documentRef, handlers = {}) {
+  if (check === null || typeof check !== "object") return null;
+  const issues = Array.isArray(check.issues)
+    ? check.issues.filter((issue) => issue !== null && typeof issue === "object" && typeof issue.text === "string")
+    : [];
+  if (issues.length === 0) return null;
+
+  const path = typeof check.path === "string" ? check.path : "";
+  const copyPath = async () => {
+    if (typeof handlers.copyPath === "function") {
+      await handlers.copyPath(path);
+      return;
+    }
+    const clipboard = documentRef?.defaultView?.navigator?.clipboard;
+    if (clipboard === null || clipboard === undefined || typeof clipboard.writeText !== "function") return;
+    await clipboard.writeText(path);
+  };
+  const copy = ui.button(documentRef, {
+    label: "copiar caminho",
+    kind: "secondary",
+    className: "models-json-copy",
+    onClick: () => {
+      Promise.resolve(copyPath()).catch(() => undefined);
+    },
+  });
+  const card = ui.notice(documentRef, {
+    kind: "error",
+    title: "models.json",
+    text: issues.map((issue) => issue.text).join("\n"),
+    action: copy,
+    className: MODELS_JSON_CARD_CLASS,
+  });
+  // The design system has no red notice; the card is red because Pi is ignoring
+  // the whole file. Inline so no other area's stylesheet changes.
+  if (card.style !== undefined && card.style !== null && typeof card.style === "object") {
+    card.style.background = "color-mix(in srgb, var(--error) 9%, var(--surface))";
+    card.style.borderColor = "var(--error)";
+    card.style.borderLeftColor = "var(--error)";
+  }
+  if (path.length > 0) card.title = path;
+  return card;
+}
+
+/**
  * The Configuração area: model picker, key rows, the V3.2 sections and the
  * optional feature toggles. Pure rendering; `boot()` supplies the fetch-backed
  * handlers. The key value only travels from the field to the handler.
@@ -1865,6 +1919,9 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       : live === null
         ? () => {}
         : (command) => void sendCommand(documentRef, live.token, command);
+
+  const modelsJsonCard = renderModelsJsonCard(data.modelsJson, documentRef, { copyPath: handlers.copyPath });
+  if (modelsJsonCard !== null) body.append(modelsJsonCard);
 
   const modelSection = domElement(documentRef, "section", "area-group config-block");
   modelSection.append(domElement(documentRef, "h3", undefined, "Modelo do tutor"));
@@ -2003,7 +2060,19 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.append(shutdownSection);
   const shutdown = renderShutdownSection(shutdownBody, documentRef, { shutdown: handlers.shutdown });
 
-  const result = { model, keys, toggles, routine, backups, sync, appearance, budget, profiles, shutdown };
+  const result = {
+    model,
+    keys,
+    toggles,
+    routine,
+    backups,
+    sync,
+    appearance,
+    budget,
+    profiles,
+    shutdown,
+    modelsJsonCard,
+  };
 
   if (live !== null) {
     // S-174 — after a key restart the server publishes the new catalog.
