@@ -203,14 +203,14 @@
 | S-207 | The chosen model sticks (always saved as default), unpriced model confirmed, header in plain words, one file picker | done | — | false |
 | S-208 | Concursos › Estudar opens (concursos.estudar was never wired); every view the client requests exists | done | — | false |
 | S-209 | Biblioteca as a bookshelf, one page per material (tabs, folded front/back matter, title fallback) | done | S-203 | false |
-| S-210 | The material's history: sessions, attempts and errors of this material only | review | S-209 | false |
+| S-210 | The material's history: sessions, attempts and errors of this material only | done | S-209 | false |
 | S-211 | Estudar by material: continue where you left off, one conversation per material | pending | S-210 | false |
 | S-212 | Padrões que se repetem: the only view that crosses materials | review | S-209 | false |
 | S-213 | UAT V3.5: two books and a concurso on the same day, without mixing | pending | S-211, S-212 | false |
 | S-214 | pipeline simulator L10 is stable on the CI runner (state read races the kill) | review | — | false |
-| S-215 | A broken models.json is shown with line/column (Pi ignores it silently); missing provider reported | review | — | false |
+| S-215 | A broken models.json is shown with line/column (Pi ignores it silently); missing provider reported | done | — | false |
 | S-216 | Bookshelf polish: compact cards, one chapter number, sentence-case titles, gaps folded | pending | S-210 | false |
-| S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | review | — | false |
+| S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | done | — | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
