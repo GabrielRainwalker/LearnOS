@@ -196,11 +196,32 @@ export function chapterLabel(chapter) {
   );
 }
 
-function chapterRow(chapter, sourceId, onCommand, statusText, onCancel) {
+/**
+ * S-216 — the material page's chapter line: the outline position, the book's
+ * own number and sentence-case title, then only the counts that exist.
+ * "Cap. 5 · 1 Vectors and kinematics · p. 81–120 · 4 itens · 2 de 3 objetivos".
+ */
+export function materialChapterLabel(chapter) {
+  const number = Number(chapter?.number ?? chapter?.ord ?? 0);
+  const title = String(chapter?.title ?? "").trim();
+  const start = chapter?.startPage ?? "?";
+  const end = chapter?.endPage ?? "?";
+  const items = Number(chapter?.itemCount ?? 0);
+  const total = Number(chapter?.targetCount ?? 0);
+  const met = Number(chapter?.met ?? 0);
+
+  const parts = [`Cap. ${number}`];
+  if (title.length > 0) parts.push(title);
+  parts.push(`p. ${start}–${end}`, items > 0 ? `${items} itens` : "sem perguntas");
+  if (total > 0) parts.push(`${met} de ${total} objetivos`);
+  return parts.join(" · ");
+}
+
+function chapterRow(chapter, sourceId, onCommand, statusText, onCancel, label = chapterLabel) {
   const row = element("li", "library-chapter");
   const ord = Number(chapter?.ord ?? 0);
   const generation = generationFor(statusText, sourceId, ord);
-  row.append(element("span", "library-chapter-line", chapterLabel(chapter)));
+  row.append(element("span", "library-chapter-line", label(chapter)));
 
   const buttons = element("span", "target-actions");
   buttons.append(element("span", "sep", " "));
@@ -821,6 +842,43 @@ function withToken(path) {
   return token.length > 0 ? `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}` : path;
 }
 
+/** S-216 — words that do not contribute an initial to a placeholder cover. */
+const INITIAL_STOPWORDS = new Set([
+  "a",
+  "an",
+  "as",
+  "da",
+  "das",
+  "de",
+  "do",
+  "dos",
+  "e",
+  "em",
+  "o",
+  "os",
+  "of",
+  "para",
+  "the",
+  "to",
+  "and",
+]);
+
+/** S-216 — "Estruturas de dados" → "ED"; at most two initials, never "sem capa". */
+export function materialInitials(title) {
+  const words = String(title ?? "")
+    .trim()
+    .split(/\s+/u)
+    .filter((word) => word.length > 0);
+  const meaningful = words.filter((word) => !INITIAL_STOPWORDS.has(word.toLocaleLowerCase("pt-BR")));
+  const chosen = meaningful.length > 0 ? meaningful : words;
+  const initials = chosen
+    .slice(0, 2)
+    .map((word) => [...word][0] ?? "")
+    .join("")
+    .toLocaleUpperCase("pt-BR");
+  return initials.length > 0 ? initials : "?";
+}
+
 function materialCover(source) {
   if (typeof source?.coverUrl === "string" && source.coverUrl.length > 0) {
     const image = document.createElement("img");
@@ -830,8 +888,15 @@ function materialCover(source) {
     image.loading = "lazy";
     return image;
   }
-  // S-209 — with the source hidden there is no page to render: a neutral card.
-  return element("div", "library-card-cover library-card-cover-placeholder", "sem capa");
+  // S-209/S-216 — with the source hidden there is no page to render: the same
+  // cover box, with the material's initials in place of an empty label.
+  const placeholder = element(
+    "div",
+    "library-card-cover library-card-cover-placeholder",
+    materialInitials(source?.title),
+  );
+  placeholder.setAttribute("aria-label", `capa de ${source?.title ?? "material"}`);
+  return placeholder;
 }
 
 function materialProgress(source) {
@@ -901,9 +966,70 @@ function disciplinePicker(disciplines, selected, onSelect) {
   return picker;
 }
 
+/**
+ * S-216 — under the shelf the gaps are one collapsed section. Catalog demos are
+ * already out (the view marks them `demo`), and edital objects belong to their
+ * concurso: they appear as a single count per edital, with the link to
+ * Concursos, never as one row each.
+ */
+function libraryGapsSection(gaps) {
+  const catalog = [];
+  const editais = new Map();
+  for (const gap of gaps) {
+    if (gap?.demo === true) continue;
+    if (gap?.origin === "edital") {
+      const key = String(gap.profileId ?? gap.profileTitle ?? "edital");
+      const entry = editais.get(key) ?? { title: String(gap.profileTitle ?? "concurso"), count: 0 };
+      entry.count += 1;
+      editais.set(key, entry);
+      continue;
+    }
+    catalog.push(gap);
+  }
+  const groups = [...editais.values()];
+  const total = catalog.length + groups.reduce((sum, group) => sum + group.count, 0);
+  if (total === 0) return null;
+
+  const section = element("details", "library-gaps");
+  section.open = false;
+  section.append(element("summary", "library-gaps-title", `O que ainda falta na biblioteca (${total})`));
+
+  const list = element("ul", "gap-list");
+  for (const gap of catalog) {
+    const item = element("li", "library-gap list-row");
+    const kind = gap.kind === "thin_source" ? "fonte rasa" : "sem fonte";
+    item.append(element("span", "gap-line list-row__title", `${gap.statement ?? gap.label} · ${kind}`));
+    item.append(element("span", "sep", " "));
+    item.append(
+      markCommand(
+        ui.button(document, {
+          label: "ver cobertura",
+          className: "area-action list-row__action",
+          onClick: () => onCommand("/coverage"),
+        }),
+        "/coverage",
+      ),
+    );
+    list.append(item);
+  }
+  for (const group of groups) {
+    const item = element("li", "library-gap library-gap-edital list-row");
+    const noun = group.count === 1 ? "objeto" : "objetos";
+    item.append(element("span", "gap-line list-row__title", `${group.count} ${noun} do ${group.title} sem fonte`));
+    item.append(element("span", "sep", " "));
+    const link = element("a", "gap-link list-row__action", "→ Concursos");
+    link.href = "#/concursos/estudar";
+    item.append(link);
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
 function appendLibraryExtras(body, view, onCommand) {
   const gaps = Array.isArray(view.gaps) ? view.gaps : [];
-  if (gaps.length > 0) body.append(gapsNotice(gaps, onCommand));
+  const gapsSection = libraryGapsSection(gaps);
+  if (gapsSection !== null) body.append(gapsSection);
 
   const synthesisLines = (view.syntheses ?? []).map((synthesis) => {
     const head = `${synthesis.targetStatement ?? "síntese"} · v${synthesis.version} · ${synthesis.status} · ${synthesis.statementCount} afirmações`;
@@ -965,7 +1091,9 @@ function materialChaptersPanel(source, onCommand, options) {
   } else {
     const list = element("ol", "library-chapters");
     for (const chapter of main) {
-      list.append(chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel));
+      list.append(
+        chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel, materialChapterLabel),
+      );
     }
     panel.append(list);
   }
@@ -976,7 +1104,9 @@ function materialChaptersPanel(source, onCommand, options) {
     details.append(element("summary", "library-other-sections-title", `outras seções (${other.length})`));
     const list = element("ol", "library-chapters library-other-sections-list");
     for (const chapter of other) {
-      list.append(chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel));
+      list.append(
+        chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel, materialChapterLabel),
+      );
     }
     details.append(list);
     panel.append(details);
@@ -994,11 +1124,12 @@ function materialQuestionsPanel(source, onCommand) {
   } else {
     const list = element("ul", "area-list library-question-list");
     for (const chapter of chapters) {
+      const items = Number(chapter?.itemCount ?? 0);
       list.append(
         element(
           "li",
           "library-question-chapter",
-          `${String(chapter?.title ?? "seção")} · ${Number(chapter?.itemCount ?? 0)} itens`,
+          `${String(chapter?.title ?? "seção")} · ${items > 0 ? `${items} itens` : "sem perguntas"}`,
         ),
       );
     }

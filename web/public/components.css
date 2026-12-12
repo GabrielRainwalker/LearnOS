@@ -659,7 +659,7 @@ textarea:focus {
 .library-shelf {
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
 
 .library-card {
@@ -681,10 +681,16 @@ textarea:focus {
 
 .library-card-title {
   color: var(--text);
+  display: block;
+  flex: 1 1 auto;
   font-family: var(--font-serif);
   font-size: var(--text-lg);
   font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
   text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .library-card-title:hover {
@@ -692,12 +698,15 @@ textarea:focus {
 }
 
 .library-card-cover {
-  aspect-ratio: 3 / 4;
+  align-self: flex-start;
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   display: block;
+  height: 160px;
+  max-height: 160px;
   object-fit: cover;
+  object-position: top;
   width: 100%;
 }
 
@@ -705,13 +714,25 @@ textarea:focus {
   align-items: center;
   color: var(--text-muted);
   display: flex;
-  font-size: 0.8rem;
+  font-family: var(--font-serif);
+  font-size: 1.6rem;
+  font-weight: 600;
+  height: 160px;
   justify-content: center;
+  letter-spacing: 0.06em;
+  max-height: 160px;
+  text-transform: uppercase;
 }
 
 .library-card-meta,
 .library-card-last {
   margin: 0;
+}
+
+.library-card-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .library-material {

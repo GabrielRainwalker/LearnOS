@@ -72,8 +72,10 @@ export interface SynthesisLine {
 /** S-191 — a gap keeps its id for commands but carries the statement the learner sees. */
 export interface LibraryGapLine extends LibraryGap {
   statement?: string;
-  /** A catalog fixture (`ponder`/`adicao`/`bragg`): hidden unless it is studied. */
+  /** A catalog fixture (`ponder`/`adicao`/`bragg`/language demos): hidden unless it is studied. */
   demo?: boolean;
+  /** S-216 — the edital a gap belongs to, so the shelf can fold it under its concurso. */
+  profileTitle?: string;
 }
 
 /** One chapter row: page range, active items and chapter-target progress. */
@@ -332,9 +334,7 @@ export function materialsView(
   const lastStudied = lastStudiedBySource(learner);
 
   const sources = list.sources.map((source): MaterialSourceLine => {
-    const chapters = source.chapters.map(
-      (chapter): MaterialChapterLine => ({ ...chapter, matter: isFrontOrBackMatter(chapter.title) }),
-    );
+    const chapters = materialChapterLines(source.chapters);
     const main = chapters.filter((chapter) => !chapter.matter);
     return {
       sourceId: source.sourceId,
@@ -365,6 +365,99 @@ export function materialsView(
     syntheses: list.syntheses,
     actions: list.actions,
   };
+}
+
+/**
+ * S-216 — the small words that are never acronyms when an all-caps title is
+ * written in sentence case. Without this, "VECTORS AND KINEMATICS" would keep
+ * "AND" in capitals because it is three letters long.
+ */
+const SENTENCE_CASE_WORDS = new Set([
+  "a",
+  "ao",
+  "aos",
+  "as",
+  "com",
+  "da",
+  "das",
+  "de",
+  "do",
+  "dos",
+  "e",
+  "em",
+  "na",
+  "nas",
+  "no",
+  "nos",
+  "o",
+  "os",
+  "ou",
+  "para",
+  "por",
+  "que",
+  "um",
+  "uma",
+  "and",
+  "at",
+  "by",
+  "for",
+  "from",
+  "in",
+  "of",
+  "on",
+  "the",
+  "to",
+  "with",
+]);
+
+/** `1 VECTORS AND KINEMATICS` → `1 Vectors and kinematics`; `SI`/`DNA` survive. */
+function sentenceCase(title: string): string {
+  if (title.length === 0) return title;
+  // Only an all-caps title is rewritten: a title the source already wrote in
+  // mixed case is left exactly as imported.
+  if (/\p{Ll}/u.test(title) || !/\p{Lu}/u.test(title)) return title;
+  return title
+    .split(/\s+/u)
+    .map((word, index) => sentenceCaseWord(word, index))
+    .join(" ");
+}
+
+function sentenceCaseWord(word: string, index: number): string {
+  const core = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  const lower = word.toLocaleLowerCase("pt-BR");
+  const acronym = /^\p{Lu}{2,4}$/u.test(core) && !SENTENCE_CASE_WORDS.has(core.toLocaleLowerCase("pt-BR"));
+  if (acronym) return word;
+  if (index > 0) return lower;
+  const [first, ...rest] = [...lower];
+  return `${first?.toLocaleUpperCase("pt-BR") ?? ""}${rest.join("")}`;
+}
+
+/**
+ * S-216 — the title the material page shows: the book's own number (from
+ * `^\d+\s`) kept in front and the all-caps remainder in sentence case.
+ */
+export function materialChapterTitle(title: string): string {
+  const clean = title.trim();
+  const match = /^(\d+)\s+(.*)$/u.exec(clean);
+  if (match === null) return sentenceCase(clean);
+  const own = match[1] ?? "";
+  const rest = sentenceCase((match[2] ?? "").trim());
+  return rest.length === 0 ? own : `${own} ${rest}`;
+}
+
+/**
+ * S-216 — main chapters are numbered 1…n in their own order (front and back
+ * matter does not take a position), and the title loses the book's own number
+ * only where it is shown separately in front of it. `ord` stays untouched: the
+ * commands that open a chapter keep using the stored order.
+ */
+export function materialChapterLines(chapters: readonly LibraryChapterLine[]): MaterialChapterLine[] {
+  let position = 0;
+  return chapters.map((chapter): MaterialChapterLine => {
+    if (isFrontOrBackMatter(chapter.title)) return { ...chapter, matter: true };
+    position += 1;
+    return { ...chapter, matter: false, number: position, title: materialChapterTitle(chapter.title) };
+  });
 }
 
 /**
@@ -649,32 +742,41 @@ function gapsFor(
     libraryGaps({ coverage: report, profiles, sources: summaries }),
     catalog.targets,
     studiedTargetId,
+    profiles,
   );
 }
 
 /** The demo fixtures the design boards used; they are not the learner's content. */
-const DEMO_TARGET = /^(?:ponder|aluminium|nickel)-bragg-|^bragg-derivation$|^adicao-tres-grupos(?:-\d+)?$/u;
+const DEMO_TARGET =
+  /^(?:ponder|aluminium|nickel)-bragg-|^bragg-derivation$|^adicao-tres-grupos(?:-\d+)?$|^(?:en|es)-(?:vocab-science|reading-short|listening|writing)$/u;
 
 /**
  * S-191 — the learner's gap list speaks in statements. A target that belongs to
- * the `ponder`/`adicao`/`bragg` fixtures is marked `demo` and hidden, unless it
- * is the target the learner is studying right now.
+ * the `ponder`/`adicao`/`bragg` or language fixtures is marked `demo` and
+ * hidden, unless it is the target the learner is studying right now.
+ *
+ * S-216 — the edital line also carries the profile title, so the shelf folds
+ * the object under the concurso it belongs to.
  */
 export function learnerGapLines(
   gaps: readonly LibraryGap[],
   targets: readonly Pick<Target, "targetId" | "statement">[],
   studiedTargetId: string | null,
+  profiles: readonly Pick<ExamProfile, "profileId" | "title">[] = [],
 ): LibraryGapLine[] {
   const byId = new Map(targets.map((target) => [target.targetId, target]));
+  const profileTitles = new Map(profiles.map((profile) => [profile.profileId, profile.title]));
   const lines: LibraryGapLine[] = [];
   for (const gap of gaps) {
     const target = byId.get(gap.label);
     const demo = target !== undefined && DEMO_TARGET.test(target.targetId);
     if (demo && gap.label !== studiedTargetId) continue;
+    const profileTitle = gap.profileId === undefined ? undefined : profileTitles.get(gap.profileId);
     lines.push({
       ...gap,
       ...(target === undefined ? {} : { statement: target.statement }),
       ...(demo ? { demo: true } : {}),
+      ...(profileTitle === undefined ? {} : { profileTitle }),
     });
   }
   return lines;
