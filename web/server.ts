@@ -12,6 +12,11 @@
  * - POST /api/abort        -> Pi's RPC `abort`, cancels the running command (S-181);
  * - POST /api/shutdown      -> runs "Exportar ao sair" (S-165) and stops Pi and
  *                              the server; the launcher's tray uses it (S-202);
+ * - GET  /api/version       -> S-217 the commit the server loaded versus the one
+ *                              on disk now (`stale`), and whether the launcher can
+ *                              restart it;
+ * - POST /api/restart       -> S-217 runs "Exportar ao sair", stops Pi and exits
+ *                              with code 75 so the launcher starts it again;
  * - GET  /api/events        -> Server-Sent Events (`event: pi`, `event: pi_exit`,
  *                              `event: visibility` while the harness state changes);
  * - GET  /api/widget        -> last `setWidget`/`setStatus` Pi reported (S-111);
@@ -81,6 +86,7 @@ import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { readNotes } from "../src/state/notebook.ts";
 import { activeProfile, PROFILE_NAME, type ProfilePaths, profilePaths } from "../src/state/profiles.ts";
 import { exportBundle } from "../src/state/sync.ts";
+import { readCodeVersion } from "./code-version.ts";
 import {
   authFilePath,
   type CatalogView,
@@ -163,11 +169,32 @@ const HELPER_CANCEL_TTL_MS = 30_000;
  */
 export const WEB_INSTANCE_FILE = "web-instance.json";
 
+/**
+ * S-217 — the only exit code that asks the launcher to start the server again.
+ * Any other code keeps S-202's behaviour: a balloon saying it stopped.
+ */
+export const RESTART_EXIT_CODE = 75;
+
+/**
+ * S-217 — the tray launcher starts the server with a log file in the
+ * environment (S-202); `npm run web` does not. The instance file records the
+ * same fact, so the launcher flag survives a `readWebInstance`.
+ */
+export function launchedByLauncher(env: NodeJS.ProcessEnv): boolean {
+  const log = env["LEARNING_OS_WEB_LOG"];
+  return typeof log === "string" && log.trim().length > 0;
+}
+
 export interface WebInstance {
   port: number;
   token: string;
   pid: number;
   startedAt: string;
+  /**
+   * S-217 — true when the tray launcher started this server. Only then may the
+   * page ask `/api/restart`, because only then is something watching exit 75.
+   */
+  launcher?: boolean;
 }
 
 /** The instance file inside a data directory. */
@@ -207,7 +234,9 @@ export function parseWebInstance(text: string): WebInstance | null {
   if (typeof token !== "string" || token.length === 0) return null;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return null;
   if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return null;
-  return { port, token, pid, startedAt };
+  const launcher = raw["launcher"];
+  if (launcher !== undefined && typeof launcher !== "boolean") return null;
+  return launcher === undefined ? { port, token, pid, startedAt } : { port, token, pid, startedAt, launcher };
 }
 
 export function readWebInstance(dataDir: string): WebInstance | null {
@@ -395,6 +424,7 @@ export interface WebRoute {
 /** Every route of the local web server, in dispatch order. */
 export const WEB_ROUTES: readonly WebRoute[] = [
   { method: "GET", pattern: "/api/events", access: "read", closure: "none" },
+  { method: "GET", pattern: "/api/version", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/widget", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/commands", access: "read", closure: "none" },
   { method: "GET", pattern: "/api/ui-pending", access: "read", closure: "none" },
@@ -485,6 +515,21 @@ export interface WebServerOptions {
    * pending model. The production default is 15 s; tests shorten it.
    */
   modelReadyTimeoutMs?: number | undefined;
+  /**
+   * S-217 — the repository root whose `.git/HEAD` names the loaded code. The
+   * default is this file's parent directory; tests point it at a temp checkout.
+   */
+  repoRoot?: string | undefined;
+  /**
+   * S-217 — true when the tray launcher started this server. Defaults to a
+   * non-empty `LEARNING_OS_WEB_LOG`, which only the launcher sets.
+   */
+  launcher?: boolean | undefined;
+  /**
+   * S-217 — how to leave the process with `RESTART_EXIT_CODE`. Tests capture
+   * the code instead of ending the test runner.
+   */
+  exitProcess?: ((code: number) => void) | undefined;
 }
 
 export interface RunningWebServer {
@@ -504,6 +549,13 @@ interface StaticFile {
 
 function defaultPublicDir(): string {
   return fileURLToPath(new URL("./public/", import.meta.url));
+}
+
+/** S-217 — the repository whose version the server reports. */
+function defaultRepoRoot(env: NodeJS.ProcessEnv): string {
+  const pinned = env["LEARNING_OS_CODE_ROOT"]?.trim();
+  if (pinned !== undefined && pinned.length > 0) return pinned;
+  return fileURLToPath(new URL("../", import.meta.url));
 }
 
 function tokenMatches(expected: string, provided: string | undefined): boolean {
@@ -1329,6 +1381,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       ? Math.max(0, options.modelReadyTimeoutMs)
       : MODEL_READY_TIMEOUT_MS;
   const profileDir = resolve(options.profileDir ?? activeProfileDir(env));
+  // S-217 — the version loaded at start, the repository it came from, and the
+  // launcher's exit-code contract. `/api/version` re-reads the disk each time.
+  const codeRoot = resolve(options.repoRoot ?? defaultRepoRoot(env));
+  const runningVersion = readCodeVersion(codeRoot).version;
+  const launcherControlled = options.launcher ?? launchedByLauncher(env);
+  const exitProcess = options.exitProcess ?? ((code: number): void => process.exit(code));
   const stateFile = join(profileDir, WEB_STATE_FILE);
   const sourcesDir = join(profileDir, "sources");
   const figuresDir = join(profileDir, "figures");
@@ -2305,6 +2363,56 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   };
 
   /**
+   * S-217 — a study attempt or a simulation is in progress. The banner is still
+   * shown, but the restart asks for confirmation first: the session resumes
+   * from where it stopped through `Harness.resume`.
+   */
+  const sessionInProgress = async (): Promise<boolean> => {
+    const state = await readState();
+    if (state === null || state.sessionId === null) return false;
+    try {
+      const profile = profilePaths(dataDir, activeProfile(dataDir));
+      if (readSimulation(profile, { sessionId: state.sessionId }).active) return true;
+    } catch {
+      // No store yet: a fresh profile has no simulation to interrupt.
+    }
+    return state.phase !== null && isProductionPhase(state.phase as Phase);
+  };
+
+  /** S-217 — the loaded version, the version now on disk, and who may restart. */
+  const versionReport = async (): Promise<Record<string, unknown>> => {
+    const onDisk = readCodeVersion(codeRoot).version;
+    return {
+      running: runningVersion,
+      onDisk,
+      stale: onDisk !== runningVersion,
+      launcher: launcherControlled,
+      busy: await sessionInProgress(),
+    };
+  };
+
+  /**
+   * S-217 — "Reiniciar agora". Only the launcher watches the exit code; without
+   * it the page tells the learner to close the server and run `npm run web`.
+   */
+  const handleRestart = (res: ServerResponse): void => {
+    if (!launcherControlled) {
+      sendJson(res, 409, { error: "feche e rode npm run web de novo" });
+      return;
+    }
+    const exported = exportOnExit();
+    sendJson(res, 200, { ok: true, exported });
+    // Let the reply reach the browser before the listener and Pi go away.
+    const stop = (): void => {
+      setTimeout(() => {
+        void close().finally(() => exitProcess(RESTART_EXIT_CODE));
+      }, 50);
+    };
+    if (res.writableFinished) stop();
+    else res.once("finish", stop);
+  };
+
+  /**
    * S-202 — stops Pi and the server from the page or from the tray. The reply
    * leaves first: the listener closes only after the socket flushed it.
    */
@@ -2334,6 +2442,10 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/version") {
+        sendJson(res, 200, await versionReport());
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/api/events") {
         await openEvents(req, res);
         return;
@@ -2535,6 +2647,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         await serveFont(res, publicDir, url.pathname);
         return;
       }
+      if (req.method === "POST" && url.pathname === "/api/restart") {
+        // S-217 — no body is used, so drain one before the 200 and the exit.
+        const cut = await drainRequestBody(req);
+        handleRestart(res);
+        if (cut) cutAfterReply(req, res);
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/shutdown") {
         // S-202 — no body is used, so drain one before the 200 and the close.
         const cut = await drainRequestBody(req);
@@ -2619,6 +2738,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       token,
       pid: process.pid,
       startedAt: new Date().toISOString(),
+      launcher: launcherControlled,
     });
   } catch (error) {
     await close();
