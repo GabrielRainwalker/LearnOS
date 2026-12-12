@@ -6,7 +6,7 @@
  *   - a fake GitHub REST API backed by a real bare repository (fake-github.ts).
  * Nothing here talks to the network or to any real GitHub repository.
  *
- *   npm run pipeline:sim [-- L1 L7 …]      (all scenarios by default)
+ *   npm run pipeline:sim [-- L1 L7 …] [--repeat N]   (all scenarios once by default)
  */
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -242,18 +242,18 @@ const state = (w: World): any => {
     return null;
   }
 };
-/** How long the simulator keeps re-reading a run's state, and how often. */
+/** How long the simulator keeps re-reading a run's state after the child closes, and how often. */
 const STATE_SETTLE_MS = 1000;
 const STATE_POLL_MS = 50;
 /**
- * The state after a run stops at a deterministic kill point (`LEARNOS_SIM_EXIT_AFTER`). The scheduler
- * writes it with write-then-rename, so it normally parses on the first read; the retry only absorbs fs
- * visibility on a loaded CI runner. Re-read until the state parses at exactly `phase`.
+ * The state after a killed run. SIGTERM can arrive while the scheduler is saving, so re-read until the
+ * file parses instead of trusting a single read (the scheduler writes it with write-then-rename, so the
+ * file is complete even when the process dies mid-save).
  */
-async function settledState(w: World, phase: string): Promise<any> {
+async function settledState(w: World): Promise<any> {
   const deadline = Date.now() + STATE_SETTLE_MS;
   let st = state(w);
-  while (st?.phase !== phase && Date.now() < deadline) {
+  while (st === null && Date.now() < deadline) {
     await new Promise((res) => setTimeout(res, STATE_POLL_MS));
     st = state(w);
   }
@@ -289,7 +289,7 @@ interface RunOutcome {
 
 function runScheduler(
   w: World,
-  opts: { args?: string[]; env?: Record<string, string>; timeoutMs?: number } = {},
+  opts: { args?: string[]; env?: Record<string, string>; killWhen?: (st: any) => boolean; timeoutMs?: number } = {},
 ): Promise<RunOutcome> {
   return new Promise((res) => {
     const child = spawn(
@@ -306,21 +306,28 @@ function runScheduler(
       },
     );
     let out = "";
+    let killed = false;
     child.stdout.on("data", (d) => {
       out += d;
     });
     child.stderr.on("data", (d) => {
       out += d;
     });
+    const poll = setInterval(() => {
+      if (!killed && opts.killWhen && opts.killWhen(state(w))) {
+        killed = true;
+        child.kill("SIGTERM");
+      }
+    }, 50);
     const timer = setTimeout(() => {
       out += "\n[sim] scheduler timed out\n";
       child.kill("SIGKILL");
     }, opts.timeoutMs ?? 180_000);
     child.on("close", (code) => {
+      clearInterval(poll);
       clearTimeout(timer);
       writeFileSync(join(w.tmp, `scheduler-run-${++runCounter}.out`), out);
-      // `LEARNOS_SIM_EXIT_AFTER` makes the scheduler exit 143 — the same code as a SIGTERM kill.
-      res({ code, out, killed: code === 143 });
+      res({ code, out, killed });
     });
   });
 }
@@ -653,14 +660,14 @@ const scenarios: Scenario[] = [
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
-      // Deterministic kill points instead of racing SIGTERM against a fast fake pipeline: the scheduler
-      // exits 143 right after saving the requested phase, so run 2/3 resume from exactly that phase.
-      const a = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "gated" } });
-      const aState = await settledState(w, "gated");
+      // Kill with SIGTERM at a phase, wait for `close`, then read the state with a short retry: the
+      // scheduler may be saving when the signal lands, so a single read can catch it mid-write.
+      const a = await runScheduler(w, { killWhen: (st) => st?.phase === "gated" });
+      const aState = await settledState(w);
       expect(f, a.killed && aState?.phase === "gated", `run 1 killed at gated (phase ${aState?.phase ?? "(none)"})`);
       expect(f, !/containers still running/.test(a.out), "no orphan containers");
-      const b = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "published" } });
-      const bState = await settledState(w, "published");
+      const b = await runScheduler(w, { killWhen: (st) => st?.phase === "published" });
+      const bState = await settledState(w);
       expect(
         f,
         b.killed && bState?.phase === "published",
@@ -1094,10 +1101,15 @@ const scenarios: Scenario[] = [
     plan: { coder: [CODER_OK] },
     run: async (w) => {
       const f: string[] = [];
-      // The state is saved as merged before the status push; the hook exits exactly in that window.
-      const a = await runScheduler(w, { env: { LEARNOS_SIM_EXIT_AFTER: "merged" } });
+      // The state is saved as merged before the status push; kill exactly in that window.
+      const a = await runScheduler(w, {
+        killWhen: (st) =>
+          st?.phase === "merged" &&
+          (st.history ?? []).some((h: any) => h.event === "done") &&
+          developStatus(w) !== "done",
+      });
       expect(f, a.killed, `run 1 was not killed (exit ${a.code}); tail: ${a.out.slice(-500)}`);
-      const aState = await settledState(w, "merged");
+      const aState = await settledState(w);
       expect(f, aState?.phase === "merged", `state after the kill: phase ${aState?.phase ?? "(none)"}`);
       expect(f, developStatus(w) !== "done", `QUEUE on develop already says ${developStatus(w)}`);
       const b = await runScheduler(w);
