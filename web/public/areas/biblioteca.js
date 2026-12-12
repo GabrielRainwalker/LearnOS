@@ -18,6 +18,9 @@ const SESSION_SUFFIX =
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
 const { selectedDiscipline, disciplineHash } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
+// S-209 — the browser copy of the S-198 rule, so the material page folds the
+// same entries the extension comments out in a chapter editor.
+const { isFrontOrBackMatter } = await import(`../ui-dialog.js${FILTER_SUFFIX}`);
 
 /** S-198 — the token of the page, read when a request is sent. */
 function sessionToken() {
@@ -762,7 +765,388 @@ function gapsNotice(gaps, onCommand) {
   return aside;
 }
 
+/** S-209 — the kind in the learner's language; `other` is the safe default. */
+const MATERIAL_KIND_LABELS = { book: "livro", apostila: "apostila", other: "outro" };
+
+export function materialKindLabel(kind) {
+  return MATERIAL_KIND_LABELS[kind] ?? MATERIAL_KIND_LABELS.other;
+}
+
+/** S-209 — the source id `#/biblioteca/<sourceId>` names, or null for the shelf. */
+export function materialIdFromHash(hash) {
+  const raw = typeof hash === "string" ? hash : "";
+  const match = /^#\/biblioteca\/([^/?#]+)/u.exec(raw);
+  if (match === null || match[1] === undefined) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+function materialHash(sourceId) {
+  return `#/biblioteca/${encodeURIComponent(String(sourceId ?? ""))}`;
+}
+
+/** S-209 — default order: last studied (newest first), then title. */
+export function sortMaterials(sources) {
+  return [...(Array.isArray(sources) ? sources : [])].sort((left, right) => {
+    const leftTime = left?.lastStudiedAt ? Date.parse(left.lastStudiedAt) : Number.NaN;
+    const rightTime = right?.lastStudiedAt ? Date.parse(right.lastStudiedAt) : Number.NaN;
+    const leftStudied = Number.isFinite(leftTime);
+    const rightStudied = Number.isFinite(rightTime);
+    if (leftStudied && rightStudied && leftTime !== rightTime) return rightTime - leftTime;
+    if (leftStudied !== rightStudied) return leftStudied ? -1 : 1;
+    return String(left?.title ?? left?.sourceId ?? "").localeCompare(
+      String(right?.title ?? right?.sourceId ?? ""),
+      "pt-BR",
+    );
+  });
+}
+
+/** `2026-12-12T…` → `12/12/2026`, in the learner's calendar (UTC storage). */
+export function studyDateText(iso) {
+  if (typeof iso !== "string" || iso.length === 0) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${day}/${month}/${date.getUTCFullYear()}`;
+}
+
+function withToken(path) {
+  if (typeof path !== "string" || path.length === 0) return path;
+  const token = sessionToken();
+  return token.length > 0 ? `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}` : path;
+}
+
+function materialCover(source) {
+  if (typeof source?.coverUrl === "string" && source.coverUrl.length > 0) {
+    const image = document.createElement("img");
+    image.className = "library-card-cover";
+    image.src = withToken(source.coverUrl);
+    image.alt = `capa de ${source.title ?? "material"}`;
+    image.loading = "lazy";
+    return image;
+  }
+  // S-209 — with the source hidden there is no page to render: a neutral card.
+  return element("div", "library-card-cover library-card-cover-placeholder", "sem capa");
+}
+
+function materialProgress(source) {
+  const met = Number(source?.progress?.met ?? 0);
+  const total = Number(source?.progress?.total ?? 0);
+  return ui.progressBar(document, {
+    value: total > 0 ? met / total : 0,
+    detail: `${met}/${total} alvos`,
+    className: "library-card-progress",
+  });
+}
+
+/** S-209 — one shelf card: cover, title, kind, progress, last study and "⋯". */
+function materialCard(source, onCommand) {
+  const card = element("article", "library-card");
+  const head = element("div", "library-card-head");
+  const title = element("a", "library-card-title", String(source?.title ?? source?.sourceId ?? "material"));
+  title.href = materialHash(source?.sourceId);
+  head.append(
+    title,
+    sourceMenu(
+      source,
+      onCommand,
+      () => {},
+      () => {},
+    ),
+  );
+
+  const chapters = Number(source?.chapterCount ?? 0);
+  const pages = typeof source?.pages === "number" ? `${source.pages} páginas · ` : "";
+  const meta = element(
+    "p",
+    "area-note library-card-meta",
+    `${materialKindLabel(source?.kind)} · ${pages}${chapters > 0 ? `${chapters} capítulos` : "sem capítulos"} · ` +
+      `${Number(source?.itemCount ?? 0)} itens`,
+  );
+  const studied = studyDateText(source?.lastStudiedAt);
+  card.append(
+    materialCover(source),
+    head,
+    meta,
+    materialProgress(source),
+    element("p", "area-note library-card-last", studied === null ? "nunca estudado" : `último estudo ${studied}`),
+  );
+  return card;
+}
+
+/** The discipline combobox is the S-191 one; the choice stays in the hash. */
+function disciplinePicker(disciplines, selected, onSelect) {
+  const items = [
+    { id: "", label: "Todas" },
+    ...disciplines.map((discipline) => ({ id: discipline, label: discipline })),
+  ];
+  let picker = null;
+  picker = ui.combobox(document, {
+    label: "Disciplina",
+    currentLabel: selected ?? "Todas",
+    placeholder: "buscar disciplina",
+    className: "discipline-filter",
+    groups: [{ id: "disciplines", label: "Disciplinas", items }],
+    onSelect: (item) => {
+      const choice = String(item.id);
+      onSelect(choice === "" ? null : choice);
+      picker.setCurrent(String(item.label));
+    },
+  });
+  return picker;
+}
+
+function appendLibraryExtras(body, view, onCommand) {
+  const gaps = Array.isArray(view.gaps) ? view.gaps : [];
+  if (gaps.length > 0) body.append(gapsNotice(gaps, onCommand));
+
+  const synthesisLines = (view.syntheses ?? []).map((synthesis) => {
+    const head = `${synthesis.targetStatement ?? "síntese"} · v${synthesis.version} · ${synthesis.status} · ${synthesis.statementCount} afirmações`;
+    if (!Array.isArray(synthesis.statementList)) return head;
+    return `${head}\n${synthesis.statementList.map((statement) => `— ${statement.text}`).join("\n")}`;
+  });
+  body.append(appendList("Sínteses", synthesisLines));
+
+  if (view.videoCount > 0) {
+    const lines = Array.isArray(view.videos)
+      ? view.videos.map((video) => `${video.segmentId} · ${video.title} · ${video.startSec}-${video.endSec}s`)
+      : [`${view.videoCount} vídeos (fonte fechada)`];
+    body.append(appendList("Vídeos", lines));
+  }
+}
+
+/** S-209 — the shelf: upload zone, filter and one card per material. */
+function renderShelf(view, body, onCommand, options) {
+  body.append(uploadArea(onCommand, options));
+
+  const disciplines = Array.isArray(view.disciplines) ? view.disciplines : [];
+  const wanted = selectedDiscipline(currentHash());
+  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+
+  const grid = element("section", "library-shelf");
+  const renderCards = () => {
+    grid.replaceChildren();
+    for (const source of sortMaterials(view.sources)) {
+      if (selected !== null && source.discipline !== selected) continue;
+      grid.append(materialCard(source, onCommand));
+    }
+    if (grid.children.length === 0) grid.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
+  };
+
+  const picker = disciplinePicker(disciplines, selected, (choice) => {
+    selected = choice;
+    setHash(disciplineHash(currentHash(), selected));
+    renderCards();
+  });
+  body.append(picker, grid);
+  renderCards();
+  appendLibraryExtras(body, view, onCommand);
+}
+
+function chapterMatter(chapter) {
+  if (chapter?.matter === true) return true;
+  return isFrontOrBackMatter(String(chapter?.title ?? ""));
+}
+
+/** S-209 — Capítulos: main chapters, front and back matter folded away. */
+function materialChaptersPanel(source, onCommand, options) {
+  const panel = element("div", "library-material-chapters");
+  const chapters = Array.isArray(source?.chapters) ? source.chapters : [];
+  const main = chapters.filter((chapter) => !chapterMatter(chapter));
+  const other = chapters.filter((chapter) => chapterMatter(chapter));
+
+  if (main.length === 0) {
+    panel.append(element("p", "area-note", "Sem capítulos: divida o PDF para estudar por capítulo."));
+  } else {
+    const list = element("ol", "library-chapters");
+    for (const chapter of main) {
+      list.append(chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel));
+    }
+    panel.append(list);
+  }
+
+  if (other.length > 0) {
+    const details = element("details", "library-other-sections");
+    details.open = false;
+    details.append(element("summary", "library-other-sections-title", `outras seções (${other.length})`));
+    const list = element("ol", "library-chapters library-other-sections-list");
+    for (const chapter of other) {
+      list.append(chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel));
+    }
+    details.append(list);
+    panel.append(details);
+  }
+  return panel;
+}
+
+/** S-209 — Perguntas: the items each chapter has, then the S-198 review list. */
+function materialQuestionsPanel(source, onCommand) {
+  const panel = element("section", "library-material-questions");
+  panel.append(element("h3", undefined, "Perguntas por capítulo"));
+  const chapters = Array.isArray(source?.chapters) ? source.chapters : [];
+  if (chapters.length === 0) {
+    panel.append(element("p", "area-note", "nenhum capítulo com perguntas."));
+  } else {
+    const list = element("ul", "area-list library-question-list");
+    for (const chapter of chapters) {
+      list.append(
+        element(
+          "li",
+          "library-question-chapter",
+          `${String(chapter?.title ?? "seção")} · ${Number(chapter?.itemCount ?? 0)} itens`,
+        ),
+      );
+    }
+    panel.append(list);
+  }
+  const review = reviewPanel(source, onCommand);
+  review.hidden = false;
+  panel.append(review);
+  return panel;
+}
+
+/** S-209 — Figuras: the S-198 gallery; hidden sources have no figure list. */
+function materialFiguresPanel(source, onCommand, options) {
+  const figureUrl =
+    typeof options?.figureUrl === "function"
+      ? options.figureUrl
+      : (assetId) => withToken(`/api/figure/${encodeURIComponent(assetId)}`);
+  const gallery = figureGrid(source, figureUrl, onCommand);
+  const panel = element("section", "library-material-figures");
+  panel.append(gallery ?? element("p", "area-note", "nenhuma figura."));
+  return panel;
+}
+
+/** S-209 — Histórico belongs to S-210; until then the tab says so. */
+function materialHistoryPanel() {
+  const panel = element("section", "library-material-history");
+  panel.append(element("h3", undefined, "Histórico do material"), element("p", "area-note", "em breve"));
+  return panel;
+}
+
+/** S-209 — header, tabs and content of `#/biblioteca/<sourceId>`. */
+function renderMaterialPage(source, body, onCommand, options) {
+  const page = element("section", "library-material");
+
+  const back = element("a", "area-action library-material-back", "Voltar à estante");
+  back.href = "#/biblioteca";
+  const heading = element("h2", "library-material-title", String(source?.title ?? source?.sourceId ?? "material"));
+  const met = Number(source?.progress?.met ?? 0);
+  const total = Number(source?.progress?.total ?? 0);
+  const meta = element(
+    "p",
+    "area-note library-material-meta",
+    `${materialKindLabel(source?.kind)} · ${met}/${total} alvos · ${Number(source?.chapterCount ?? 0)} capítulos`,
+  );
+
+  const header = element("header", "library-material-head");
+  const actions = element("div", "library-material-actions");
+  actions.append(
+    actionButton({ label: "Estudar este material", command: `/study ${source.sourceId}` }, onCommand, true),
+    sourceMenu(
+      source,
+      onCommand,
+      () => select("figuras"),
+      () => select("perguntas"),
+    ),
+  );
+  header.append(back, heading, meta, actions);
+
+  const tabsHost = element("div", "library-material-tabs-host");
+  const content = element("div", "library-material-tab-body");
+  const tabs = [
+    { id: "capitulos", label: "Capítulos" },
+    { id: "perguntas", label: "Perguntas" },
+    { id: "figuras", label: "Figuras" },
+    { id: "historico", label: "Histórico" },
+  ];
+  let active = "capitulos";
+
+  const paint = () => {
+    tabsHost.replaceChildren(
+      ui.tabs(document, {
+        items: tabs,
+        active,
+        ariaLabel: "Seções do material",
+        className: "library-material-tabs",
+        onSelect: (id) => {
+          if (typeof id === "string") select(id);
+        },
+      }),
+    );
+    content.replaceChildren();
+    if (active === "perguntas") content.append(materialQuestionsPanel(source, onCommand));
+    else if (active === "figuras") content.append(materialFiguresPanel(source, onCommand, options));
+    else if (active === "historico") content.append(materialHistoryPanel());
+    else content.append(materialChaptersPanel(source, onCommand, options));
+  };
+  const select = (tab) => {
+    active = tab;
+    paint();
+  };
+
+  page.append(header, tabsHost, content);
+  body.append(page);
+  paint();
+}
+
+/** S-209 — a material id that no longer exists still offers the way back. */
+function missingMaterial(body, sourceId) {
+  const page = element("section", "library-material library-material-missing");
+  const back = element("a", "area-action library-material-back", "Voltar à estante");
+  back.href = "#/biblioteca";
+  page.append(
+    back,
+    element("h2", "library-material-title", "material não encontrado"),
+    element("p", "area-note", `nenhuma fonte com o id ${sourceId}.`),
+  );
+  body.append(page);
+}
+
+/** S-209 — the bookshelf itself (`#/biblioteca`). */
+function renderMaterials(view, body, onCommand, options) {
+  const closed = view.closed === true;
+  body.append(
+    element(
+      "p",
+      "area-note",
+      closed ? "fonte fechada: títulos, datas e contagens." : "fonte visível: material completo.",
+    ),
+  );
+
+  const materialId =
+    typeof options?.materialId === "string" && options.materialId.length > 0
+      ? options.materialId
+      : materialIdFromHash(currentHash());
+  if (materialId !== null) {
+    const source = (Array.isArray(view.sources) ? view.sources : []).find(
+      (candidate) => candidate?.sourceId === materialId,
+    );
+    if (source === undefined) missingMaterial(body, materialId);
+    else renderMaterialPage(source, body, onCommand, options);
+    return;
+  }
+  renderShelf(view, body, onCommand, options);
+}
+
+/**
+ * S-209 — `materials` paints the shelf or one material page; the historical
+ * `library` payload keeps the S-146 chapter list for the old screens.
+ */
 export function renderLibrary(view, body, onCommand, options = {}) {
+  if (view?.area === "materials") {
+    renderMaterials(view, body, onCommand, options);
+    return;
+  }
+  renderLegacyLibrary(view, body, onCommand, options);
+}
+
+function renderLegacyLibrary(view, body, onCommand, options = {}) {
   const closed = view.closed === true;
   const statusText = typeof options.status === "string" ? options.status : null;
   const onCancel = typeof options.onCancel === "function" ? options.onCancel : null;

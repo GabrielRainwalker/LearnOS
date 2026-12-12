@@ -896,7 +896,8 @@ const PLACEHOLDERS = {
 
 /** Menu ids whose payload comes from `GET /api/view/<area>`. */
 const AREA_VIEWS = {
-  biblioteca: "library",
+  // S-209 — the area opens on the bookshelf, not the old one-column list.
+  biblioteca: "materials",
   percursos: "disciplines",
   progresso: "progress",
   revisoes: "reviews",
@@ -947,7 +948,7 @@ export function renderAreaView(view, body, actions, onCommand, loadMap, options 
   }
 
   if (view.area === "disciplines") renderDisciplines(view, body, onCommand, loadMap);
-  else if (view.area === "library") renderLibrary(view, body, onCommand, options);
+  else if (view.area === "library" || view.area === "materials") renderLibrary(view, body, onCommand, options);
   else if (view.area === "progress") renderProgress(view, body, onCommand);
   else if (view.area === "reviews") renderReviews(view, body, onCommand);
   else body.append(element("p", "area-note", "vista desconhecida."));
@@ -2277,6 +2278,18 @@ function boot() {
     });
   };
 
+  /**
+   * S-209 — `#/biblioteca` asks for the `materials` shelf. A server built before
+   * that view only knows `library`, so the fallback keeps the area usable.
+   */
+  const fetchView = async (viewArea) => {
+    const response = await fetch(`/api/view/${encodeURIComponent(viewArea)}`, {
+      headers: { "X-Learning-OS-Token": token },
+    });
+    if (response.status !== 404 || viewArea !== "materials") return response;
+    return fetch("/api/view/library", { headers: { "X-Learning-OS-Token": token } });
+  };
+
   const showArea = async (area) => {
     // S-203 — the scanned transcription card belongs to the area that asked for
     // it; leaving that area drops it.
@@ -2330,15 +2343,16 @@ function boot() {
     }
     const viewArea = AREA_VIEWS[area] ?? area;
     try {
-      const response = await fetch(`/api/view/${encodeURIComponent(viewArea)}`, {
-        headers: { "X-Learning-OS-Token": token },
-      });
+      const response = await fetchView(viewArea);
       if (!response.ok) throw new Error(`vista ${response.status}`);
       const view = await response.json();
       areaView = view;
       renderAreaView(view, areaBody, areaActions, (command) => void send(command), loadMap, {
         status: state.status,
         onCancel: () => void abortRun(),
+        // S-209 — `#/biblioteca/<sourceId>` opens that material's page.
+        materialId: biblioteca.materialIdFromHash(window.location.hash),
+        figureUrl: (assetId) => sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
       });
     } catch (error) {
       areaBody.replaceChildren(areaError(String(error), () => void showArea(area)));
@@ -2361,7 +2375,11 @@ function boot() {
       void showArea("concursos");
       return;
     }
-    const next = shell.routeFor(hash);
+    // The discipline filter appends `?d=…` to the hash; the query is display
+    // state, not a route segment.
+    const queryIndex = hash.indexOf("?");
+    const routeHash = queryIndex === -1 ? hash : hash.slice(0, queryIndex);
+    const next = shell.routeFor(routeHash);
     // S-194 — `#/concursos/sessao` is the live training/simulation pane.
     if (isSessionHash(hash) && activeSessionView !== null) {
       const sessionKey = `sessao/${sessionKeyOf(activeSessionView)}`;
@@ -2370,7 +2388,11 @@ function boot() {
       resumeSession(activeSessionView);
       return;
     }
-    const key = `${next.area}/${next.tab ?? ""}`;
+    // S-209 — `#/biblioteca/<sourceId>` is a page of the Biblioteca area; the
+    // source id is part of the route, so going from one material to another
+    // repaints the page instead of keeping the first one on screen.
+    const materialId = next.area === "biblioteca" ? biblioteca.materialIdFromHash(routeHash) : null;
+    const key = next.area === "biblioteca" ? `biblioteca/${materialId ?? ""}` : `${next.area}/${next.tab ?? ""}`;
     if (key === routed) return;
     routed = key;
     void showArea(next.area);

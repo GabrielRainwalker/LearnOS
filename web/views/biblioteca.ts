@@ -13,7 +13,9 @@
  * text). Chapter titles and item counts are
  * outline metadata (S-137), like the source outline, and stay available.
  */
+import { basename, extname } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { isFrontOrBackMatter } from "../../src/core/chapters.ts";
 import type { ExamProfile } from "../../src/core/exam.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
@@ -97,6 +99,8 @@ export interface LibrarySourceLine {
   sourceId: string;
   /** Visible only: bibliographic metadata is source material too. */
   title?: string;
+  /** S-209 — the imported file name, the fallback title of a material. */
+  origin?: string;
   edition?: string;
   pages?: number;
   /** S-187 — the detected or learner-chosen language, when known. */
@@ -125,6 +129,60 @@ export interface LibraryView {
   disciplines: string[];
   sources: LibrarySourceLine[];
   /** Catalog and edital gaps, from the pure S-146 helper. */
+  gaps: LibraryGapLine[];
+  videoCount: number;
+  /** Visible only. */
+  videos?: VideoLine[];
+  syntheses: SynthesisLine[];
+  actions: ViewAction[];
+}
+
+/** S-209 — what a material is, as the shelf names it. */
+export const MATERIAL_KINDS = ["book", "apostila", "other"] as const;
+
+export type MaterialKind = (typeof MATERIAL_KINDS)[number];
+
+/** One chapter of the material page; front and back matter is folded. */
+export interface MaterialChapterLine extends LibraryChapterLine {
+  /** S-198 — contents, preface, index…, shown under "outras seções". */
+  matter: boolean;
+}
+
+/**
+ * S-209 — one card on the shelf. The same entry opens the material page, so it
+ * carries the chapter list, the pending questions and the figure gallery too.
+ */
+export interface MaterialSourceLine {
+  sourceId: string;
+  title: string;
+  kind: MaterialKind;
+  /** Visible only: page count is source material. */
+  pages?: number;
+  /** Main chapters only; front and back matter does not count. */
+  chapterCount: number;
+  itemCount: number;
+  progress: { met: number; total: number };
+  /** Newest attempt on any of this material's targets, ISO-8601, or null. */
+  lastStudiedAt: string | null;
+  /** Page 1 through the existing page route; null while the source is hidden. */
+  coverUrl: string | null;
+  discipline: string | null;
+  /** Outline metadata, available with the source closed. */
+  chapters: MaterialChapterLine[];
+  /** S-198 — pending proposals the review menu decides, statement only. */
+  reviewItems: ReviewItemLine[];
+  /** Visible only: the figure assets of this source. */
+  figureList?: FigureLine[];
+  actions: ViewAction[];
+}
+
+/** S-209 — the bookshelf (`#/biblioteca`) and the material page it opens. */
+export interface MaterialsView {
+  area: "materials";
+  /** True while the harness hides source material. */
+  closed: boolean;
+  disciplines: string[];
+  sources: MaterialSourceLine[];
   gaps: LibraryGapLine[];
   videoCount: number;
   /** Visible only. */
@@ -162,10 +220,12 @@ export function bibliotecaLista(
 
   const sourceRows = (
     closed
-      ? // S-191 — the title is not source text; it identifies the source even
-        // while the blocks are closed.
-        evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all()
-      : evidence.prepare("SELECT source_id, title, edition, pages, language FROM sources ORDER BY source_id").all()
+      ? // S-191 — the title and the imported file name identify the source
+        // even while the blocks are closed; they are not source text (S-209).
+        evidence.prepare("SELECT source_id, title, origin FROM sources ORDER BY source_id").all()
+      : evidence
+          .prepare("SELECT source_id, title, origin, edition, pages, language FROM sources ORDER BY source_id")
+          .all()
   ) as Row[];
 
   const blockCounts = countBy(evidence, "SELECT source_id AS key, COUNT(*) AS n FROM evidence GROUP BY source_id");
@@ -208,6 +268,7 @@ export function bibliotecaLista(
       // S-191 — the title identifies the source and stays visible while the
       // blocks are closed; edition, pages and language are source material.
       ...(row["title"] === null ? {} : { title: String(row["title"]) }),
+      ...(row["origin"] === null ? {} : { origin: String(row["origin"]) }),
       ...(closed
         ? {}
         : {
@@ -246,6 +307,162 @@ export function bibliotecaLista(
     syntheses: readSyntheses(evidence, closed, catalog.targets),
     actions: libraryActions(),
   };
+}
+
+/**
+ * S-209 — the bookshelf. One entry per imported source; front and back matter
+ * is folded out of the chapter count, the cover obeys the S-113 closure, and
+ * the last attempt on any of the material's targets dates the card.
+ *
+ * The S-84 classification proposes catalog targets, not a source-level kind, so
+ * the view takes a `kind` the proposal does carry when it has one (`book` or
+ * `apostila`) and otherwise names the material by its shape: chapters make a
+ * book, continuous blocks make an apostila, anything else is `other`.
+ */
+export function materialsView(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  harness: HarnessState,
+  catalog: CatalogSet,
+  profiles: readonly ExamProfile[],
+): MaterialsView {
+  const list = bibliotecaLista(evidence, learner, harness, catalog, profiles);
+  const closed = list.closed;
+  const classified = evidence === null ? new Map<string, MaterialKind>() : readClassifiedKinds(evidence);
+  const lastStudied = lastStudiedBySource(learner);
+
+  const sources = list.sources.map((source): MaterialSourceLine => {
+    const chapters = source.chapters.map(
+      (chapter): MaterialChapterLine => ({ ...chapter, matter: isFrontOrBackMatter(chapter.title) }),
+    );
+    const main = chapters.filter((chapter) => !chapter.matter);
+    return {
+      sourceId: source.sourceId,
+      title: materialTitle(source.title, source.origin, source.sourceId),
+      kind: classified.get(source.sourceId) ?? materialKind(main.length, source.blocks),
+      ...(source.pages === undefined ? {} : { pages: source.pages }),
+      chapterCount: main.length,
+      itemCount: source.itemCount,
+      progress: source.progress,
+      lastStudiedAt: lastStudied.get(source.sourceId) ?? null,
+      coverUrl: closed ? null : coverUrl(source.sourceId),
+      discipline: source.discipline,
+      chapters,
+      reviewItems: source.reviewItems ?? [],
+      ...(source.figureList === undefined ? {} : { figureList: source.figureList }),
+      actions: source.actions,
+    };
+  });
+
+  return {
+    area: "materials",
+    closed,
+    disciplines: list.disciplines,
+    sources,
+    gaps: list.gaps,
+    videoCount: list.videoCount,
+    ...(list.videos === undefined ? {} : { videos: list.videos }),
+    syntheses: list.syntheses,
+    actions: list.actions,
+  };
+}
+
+/**
+ * S-209 — a source without a usable bibliographic title is named by the file it
+ * was imported from. "fonte" was the old placeholder and is not a title either.
+ */
+export function materialTitle(title: string | undefined, origin: string | undefined, sourceId: string): string {
+  const clean = typeof title === "string" ? title.trim() : "";
+  if (clean.length > 0 && clean.toLowerCase() !== "fonte") return clean;
+  const file = typeof origin === "string" ? basename(origin.trim(), extname(origin.trim())).trim() : "";
+  return file.length > 0 ? file : sourceId;
+}
+
+/** S-209 — chapters name a book; blocks with no chapter list name an apostila. */
+export function materialKind(mainChapters: number, blocks: number): MaterialKind {
+  if (mainChapters > 0) return "book";
+  if (blocks > 0) return "apostila";
+  return "other";
+}
+
+/** Page 1 through the existing gated page route (S-113). */
+export function coverUrl(sourceId: string): string {
+  return `/api/source/${encodeURIComponent(sourceId)}/page/1.png`;
+}
+
+/**
+ * S-84 proposals may carry a source-level kind in the proposed target's public
+ * parameters. When they do, the shelf uses it; invalid values are ignored.
+ */
+function readClassifiedKinds(evidence: DatabaseSync): Map<string, MaterialKind> {
+  const rows = evidence
+    .prepare(
+      `SELECT source_id, payload_json
+         FROM proposals
+        ORDER BY created_at, proposal_id`,
+    )
+    .all() as Row[];
+  const kinds = new Map<string, MaterialKind>();
+  for (const row of rows) {
+    const sourceId = String(row["source_id"]);
+    if (kinds.has(sourceId)) continue;
+    let target: Target;
+    try {
+      target = JSON.parse(String(row["payload_json"])) as Target;
+    } catch {
+      continue;
+    }
+    const kind = target?.publicParameters?.["kind"];
+    if (typeof kind === "string" && (MATERIAL_KINDS as readonly string[]).includes(kind)) {
+      kinds.set(sourceId, kind as MaterialKind);
+    }
+  }
+  return kinds;
+}
+
+/**
+ * S-209 — the newest attempt on any target that belongs to a source. A target
+ * belongs by `publicParameters.sourceId` or by its `sourceIds` (ADR-020 §1); the
+ * attempt's `target_json` is read directly so a retired target still dates the
+ * material it came from.
+ */
+function lastStudiedBySource(learner: DatabaseSync | null): Map<string, string> {
+  const last = new Map<string, string>();
+  if (learner === null) return last;
+
+  const rows = learner
+    .prepare(
+      `SELECT exercises.target_json AS target_json, MAX(attempts.created_at) AS last
+         FROM attempts
+         JOIN exercises ON exercises.session_id = attempts.session_id
+        GROUP BY exercises.target_json`,
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    if (row["last"] === null) continue;
+    let target: Target;
+    try {
+      target = JSON.parse(String(row["target_json"])) as Target;
+    } catch {
+      continue;
+    }
+    if (target === null || typeof target !== "object") continue;
+    const at = String(row["last"]);
+    for (const sourceId of sourceIdsOf(target)) {
+      const previous = last.get(sourceId);
+      if (previous === undefined || Date.parse(at) > Date.parse(previous)) last.set(sourceId, at);
+    }
+  }
+  return last;
+}
+
+function sourceIdsOf(target: Target): string[] {
+  const ids = new Set<string>();
+  const sourceId = target.publicParameters?.["sourceId"];
+  if (typeof sourceId === "string" && sourceId.length > 0) ids.add(sourceId);
+  for (const id of target.sourceIds ?? []) if (id.length > 0) ids.add(id);
+  return [...ids];
 }
 
 function libraryActions(): ViewAction[] {
