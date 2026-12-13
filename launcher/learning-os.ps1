@@ -224,6 +224,8 @@ $startupItem.add_Click({
 # 5. If the server dies, tell the learner and show the tail of the log.
 #    S-217 — exit code 75 is different: the page asked for a restart, so start
 #    the same server again, wait for its instance file and open the new URL.
+#    S-218 — that always reopens the browser: -Minimized only quiets the first
+#    start, and a restart is requested from a page the learner already has open.
 #    Every other exit code keeps today's balloon.
 $watch = New-Object System.Windows.Forms.Timer
 $watch.Interval = 2000
@@ -237,9 +239,7 @@ $watch.add_Tick({
     $script:server = Start-Server
     $script:instance = Wait-Instance 60 $script:server
     if ($null -ne $script:instance) {
-      if (-not $Minimized) {
-        Start-Browser $script:instance
-      }
+      Start-Browser $script:instance
       $watch.Start()
       return
     }

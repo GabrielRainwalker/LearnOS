@@ -201,6 +201,28 @@ describe("S-218 — the Startup item shows its state and a start stays quiet", (
     assert.ok(announce > on && announce > off, "both messages reach the tray balloon");
   });
 
+  it("a restart with exit code 75 reopens the browser even after a minimized start", () => {
+    const script = readLauncher();
+    const tick = handlerBlock(script, "$watch.add_Tick(");
+
+    const branchStart = tick.indexOf("ExitCode -eq 75");
+    assert.ok(branchStart >= 0, "the watch loop restarts the server on exit code 75");
+    const branchEnd = tick.indexOf('$tail = ""', branchStart);
+    assert.ok(branchEnd > branchStart, "the restart branch runs before the failure balloon");
+    const restart = tick.slice(branchStart, branchEnd);
+
+    assert.match(
+      restart,
+      /^\s*Start-Browser \$script:instance$/mu,
+      "a restart requested by the page always opens the new URL",
+    );
+    assert.doesNotMatch(
+      restart,
+      /\$Minimized/u,
+      "-Minimized quiets the first start only, never a restart asked for by an open page",
+    );
+  });
+
   it("double-clicking the tray icon opens the browser", () => {
     const script = readLauncher();
 
