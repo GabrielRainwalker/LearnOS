@@ -27,6 +27,32 @@ import {
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
+/** The launcher text without the UTF-8 BOM Windows PowerShell needs to read it. */
+function readLauncher(): string {
+  return readFileSync(join(REPO_ROOT, "launcher", "learning-os.ps1"), "utf8").replace(/^\uFEFF/u, "");
+}
+
+/**
+ * The body of the handler a registration such as `$menu.add_Opening(` opens.
+ * Braces are counted, so the assertions read the handler and nothing around it.
+ */
+function handlerBlock(script: string, registration: string): string {
+  const at = script.indexOf(registration);
+  assert.ok(at >= 0, `the launcher registers ${registration}`);
+  const open = script.indexOf("{", at);
+  assert.ok(open >= 0, `${registration} has a handler body`);
+  let depth = 0;
+  for (let index = open; index < script.length; index += 1) {
+    const char = script[index];
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return script.slice(open + 1, index);
+    }
+  }
+  return assert.fail(`${registration} closes its handler body`);
+}
+
 describe("S-202 — launcher install", () => {
   it("install writes the desktop and start-menu shortcuts and uninstall removes them", () => {
     const root = mkdtempSync(join(tmpdir(), "learning-os-launcher-"));
@@ -119,5 +145,75 @@ describe("S-202 — launcher install", () => {
     for (const line of comparisons) {
       assert.match(line, /ExitCode\s+-eq\s+75/, `only 75 restarts the server: ${line}`);
     }
+  });
+});
+
+describe("S-218 — the Startup item shows its state and a start stays quiet", () => {
+  it("the startup item reflects the shortcut with a check mark refreshed on open", () => {
+    const script = readLauncher();
+
+    assert.match(script, /\$startupItem\.CheckOnClick\s*=\s*\$false/u, "a click never flips the mark by itself");
+    assert.match(
+      script,
+      /\$startupItem\.Checked\s*=\s*\(Test-Path -LiteralPath \$startupShortcut\)/u,
+      "the mark mirrors whether the Startup shortcut exists",
+    );
+
+    const opening = handlerBlock(script, "$menu.add_Opening(");
+    assert.match(opening, /Update-StartupCheck/u, "opening the menu re-reads the Startup folder");
+
+    const click = handlerBlock(script, "$startupItem.add_Click(");
+    assert.match(click, /Update-StartupCheck/u, "a click refreshes the mark after the shortcut changes");
+
+    assert.doesNotMatch(script, /Checked\s*=\s*\$true/u, "the mark is never forced on");
+  });
+
+  it("the startup shortcut passes -Minimized and a minimized start opens no browser", () => {
+    const script = readLauncher();
+
+    assert.match(script, /param\(\s*\[switch\]\$Minimized\s*\)/u, "the launcher accepts -Minimized");
+
+    const startup = handlerBlock(script, "function Set-StartupShortcut");
+    assert.match(startup, /-Minimized/u, "the Startup shortcut asks for a quiet start");
+
+    assert.match(
+      script,
+      /\$server = Start-Server -OpenBrowser:\(-not \$Minimized\)/u,
+      "a minimized start starts the server without the browser",
+    );
+
+    const installer = readFileSync(join(REPO_ROOT, "scripts", "launcher-install.ts"), "utf8");
+    assert.doesNotMatch(installer, /-Minimized/u, "the Desktop and Start-menu shortcuts are unchanged");
+  });
+
+  it("turning startup on or off shows a balloon", () => {
+    const script = readLauncher();
+    const click = handlerBlock(script, "$startupItem.add_Click(");
+
+    assert.match(click, /if \(\$enable\)/u, "the balloon follows whether startup was turned on or off");
+    const on = click.indexOf(
+      "Learning_OS vai abrir junto com o Windows (só o ícone na bandeja). Clique de novo para desligar.",
+    );
+    const off = click.indexOf("Learning_OS não abre mais com o Windows.");
+    const announce = click.indexOf("ShowBalloonTip");
+    assert.ok(on >= 0, "the on balloon explains the quiet start and how to turn it off");
+    assert.ok(off >= 0, "the off balloon says the app stops opening with Windows");
+    assert.ok(announce > on && announce > off, "both messages reach the tray balloon");
+  });
+
+  it("double-clicking the tray icon opens the browser", () => {
+    const script = readLauncher();
+
+    const doubleClick = handlerBlock(script, "$tray.add_DoubleClick(");
+    assert.match(doubleClick, /Start-Browser \$instance/u, "a double-click opens the running instance");
+
+    const open = handlerBlock(script, "$openItem.add_Click(");
+    assert.match(open, /Start-Browser \$instance/u, "Abrir still opens the browser");
+
+    assert.match(
+      script,
+      /if \(\$Minimized\)\s*\{[\s\S]*?Learning_OS pronto, clique no ícone para abrir/u,
+      "the minimized start says how to open the browser",
+    );
   });
 });
