@@ -1,12 +1,21 @@
-# Learning_OS launcher (S-202).
+﻿# Learning_OS launcher (S-202, S-217, S-218).
 #
-# The Desktop shortcut runs this hidden:
+# The Desktop and Start-menu shortcuts run this hidden and open the browser:
 #   powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File launcher/learning-os.ps1
 #
+# The Startup shortcut (tray item "Iniciar com o Windows") adds -Minimized: the
+# server and the tray icon start, the browser stays closed until "Abrir" or a
+# double-click on the icon. That is what makes a Windows boot quiet.
+#
 # It opens the running instance, or starts the web server (which writes
-# <data>/web-instance.json and opens the browser) and keeps a tray icon.
-# It never reads a dotenv file and never prints the session token: the token
-# lives only in the instance file and in the URL handed to the browser.
+# <data>/web-instance.json and, unless -Minimized, opens the browser) and keeps
+# a tray icon. It never reads a dotenv file and never prints the session token:
+# the token lives only in the instance file and in the URL handed to the browser.
+#
+# The file is UTF-8 with a BOM: Windows PowerShell 5.1 reads a BOM-less script as
+# the ANSI code page, which would mangle the accented balloon texts below.
+
+param([switch]$Minimized)
 
 $ErrorActionPreference = "Stop"
 
@@ -71,9 +80,12 @@ function Start-Browser($candidate) {
 }
 
 # 1. A live instance is reused: open it and leave the tray to that launcher.
+#    A quiet (-Minimized) start leaves the browser alone too.
 $current = Read-Instance
 if (Test-Live $current) {
-  Start-Browser $current
+  if (-not $Minimized) {
+    Start-Browser $current
+  }
   exit 0
 }
 
@@ -115,7 +127,9 @@ function Wait-Instance([int]$seconds, $process) {
   return $null
 }
 
-$server = Start-Server -OpenBrowser
+# S-218 — -Minimized keeps the browser closed: the tray icon is how the learner
+# opens Learning_OS after a Windows start.
+$server = Start-Server -OpenBrowser:(-not $Minimized)
 $instance = Wait-Instance 60 $server
 if ($null -eq $instance) {
   exit 1
@@ -133,20 +147,22 @@ if (Test-Path -LiteralPath $icoPath) {
   $tray.Icon = [System.Drawing.SystemIcons]::Application
 }
 
+$startupShortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "Learning_OS.lnk"
+
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = $menu.Items.Add("Abrir")
 $stopItem = $menu.Items.Add("Encerrar")
 $startupItem = $menu.Items.Add("Iniciar com o Windows")
+# The item reports the Startup folder; it never toggles itself on click.
+$startupItem.CheckOnClick = $false
 $tray.ContextMenuStrip = $menu
-
-$startupShortcut = Join-Path ([Environment]::GetFolderPath("Startup")) "Learning_OS.lnk"
 
 function Set-StartupShortcut([bool]$enable) {
   if ($enable) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($startupShortcut)
     $shortcut.TargetPath = (Get-Command powershell.exe).Source
-    $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\learning-os.ps1`""
+    $shortcut.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\learning-os.ps1`" -Minimized"
     $shortcut.WorkingDirectory = $repoRoot
     $shortcut.IconLocation = $icoPath
     $shortcut.Description = "Learning_OS"
@@ -156,7 +172,22 @@ function Set-StartupShortcut([bool]$enable) {
   }
 }
 
+# The check mark is the shortcut itself: a shortcut deleted by hand turns the
+# item off the next time the menu opens.
+function Update-StartupCheck {
+  $startupItem.Checked = (Test-Path -LiteralPath $startupShortcut)
+}
+
+$menu.add_Opening({
+  Update-StartupCheck
+})
+
 $openItem.add_Click({
+  Start-Browser $instance
+})
+
+# S-218 — a double-click on the tray icon opens the browser, like "Abrir".
+$tray.add_DoubleClick({
   Start-Browser $instance
 })
 
@@ -176,14 +207,25 @@ $stopItem.add_Click({
   exit 0
 })
 
-# Off by default: only a click creates the shortcut in shell:startup.
+# Off by default: only a click creates the shortcut in shell:startup. Each
+# change is announced, so turning it on by accident is hard to miss.
 $startupItem.add_Click({
-  Set-StartupShortcut (-not (Test-Path -LiteralPath $startupShortcut))
+  $enable = -not (Test-Path -LiteralPath $startupShortcut)
+  Set-StartupShortcut $enable
+  Update-StartupCheck
+  if ($enable) {
+    $tip = "Learning_OS vai abrir junto com o Windows (só o ícone na bandeja). Clique de novo para desligar."
+  } else {
+    $tip = "Learning_OS não abre mais com o Windows."
+  }
+  $tray.ShowBalloonTip(10000, "Learning_OS", $tip, [System.Windows.Forms.ToolTipIcon]::Info)
 })
 
 # 5. If the server dies, tell the learner and show the tail of the log.
 #    S-217 — exit code 75 is different: the page asked for a restart, so start
 #    the same server again, wait for its instance file and open the new URL.
+#    S-218 — that always reopens the browser: -Minimized only quiets the first
+#    start, and a restart is requested from a page the learner already has open.
 #    Every other exit code keeps today's balloon.
 $watch = New-Object System.Windows.Forms.Timer
 $watch.Interval = 2000
@@ -211,4 +253,8 @@ $watch.add_Tick({
 $watch.Start()
 
 $tray.Visible = $true
+if ($Minimized) {
+  $readyTip = "Learning_OS pronto, clique no ícone para abrir"
+  $tray.ShowBalloonTip(10000, "Learning_OS", $readyTip, [System.Windows.Forms.ToolTipIcon]::Info)
+}
 [System.Windows.Forms.Application]::Run()
