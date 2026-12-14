@@ -230,14 +230,17 @@
 | S-235 | UAT V3.6: section 26 and H17 | pending | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
 | S-236 | Voice foundation: notice helpers, action/detail lines in the web, copy lint with per-group allowlists | pending | S-222 | false |
 | S-237 | Plain pt-BR in adaptive commands (exams, map, investigation, budget) | pending | S-236, S-234 | true |
-| S-238 | Plain pt-BR in source commands (library, concursos, banks, synthesis, deepen) | pending | S-236, S-233, S-242 | true |
-| S-239 | Plain pt-BR in background jobs, hooks, widget and tutor tools | pending | S-236, S-231 | true |
+| S-238 | Plain pt-BR in source commands (library, concursos, banks, synthesis, deepen) | pending | S-236, S-233, S-242, S-247 | true |
+| S-239 | Plain pt-BR in background jobs, hooks, widget and tutor tools | pending | S-236, S-231, S-246, S-248 | true |
 | S-240 | Plain pt-BR in study, data and course commands | pending | S-236, S-244 | true |
-| S-241 | Plain pt-BR in the web client and views (slot names, client errors) | pending | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233, S-243, S-245 | false |
+| S-241 | Plain pt-BR in the web client and views (slot names, client errors) | pending | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233, S-243, S-245, S-247, S-248 | false |
 | S-242 | Bookshelf covers: page 1 through a cover route, simple cover on failure or by choice | pending | S-221, S-233 | false |
 | S-243 | Where Estudar opens (session, today's study, last material); Início routes reviews to Revisões | pending | S-224, S-225, S-232 | false |
-| S-244 | Reading blocks from citations; study a chapter one block at a time (ADR-022) | pending | S-221, S-231, S-234 | false |
-| S-245 | Estudar shows the reading block, only its pages, and the chapter's blocks | pending | S-244, S-243, S-222 | false |
+| S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | pending | S-221, S-231, S-234 | false |
+| S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | pending | S-244, S-243, S-222 | false |
+| S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | pending | S-244 | false |
+| S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | pending | S-242 | false |
+| S-248 | Selective retention: reading targets start as consultar; tutor picks ≤3 per chapter; learner confirms (ADR-023) | pending | S-244, S-245, S-247 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -278,3 +281,5 @@ V3.6 (2026-12-14, Gabriel: "analise melhorias no projeto e no UI, inclusive no d
 V3.6 copy pass (2026-12-14, Gabriel: "escrita muito crua, com mistura de comandos internos com texto"; guide `docs/design/v3.7/voz.md`): S-236 builds the notice helpers and a copy lint with one allowlist per group; S-237…S-240 rewrite the extension strings in parallel (disjoint file groups); S-241 rewrites the web strings after the V3.6 area specs. The S-235 UAT does not wait for them.
 
 V3.6 additions (2026-12-14, Gabriel on the V3.7 canvas): S-242 (covers from page 1 with a simple fallback), S-243 (where Estudar opens; reviews go to Revisões), S-244 + S-245 (reading blocks, ADR-022). S-238 waits for S-242 and S-240 for S-244, because they share `library.ts` and `study.ts`.
+
+Method pass (2026-12-14, Gabriel: "blocos pelo PDF, fechar leitura, perguntas, voltar a ler até acabar o livro; a IA define blocos e o que revisar; não quero um Anki"): ADR-022 revised (tutor-proposed blocks, validated; whole-book loop; questions at import) and ADR-023 (selective retention). S-244 → S-246; S-247 → S-248. Learner migrations reserved: 0020 = S-244, 0021 = S-248.
