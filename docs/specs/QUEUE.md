@@ -212,7 +212,22 @@
 | S-216 | Bookshelf polish: compact cards, one chapter number, sentence-case titles, gaps folded | done | S-210 | false |
 | S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | done | — | false |
 | S-218 | "Iniciar com o Windows" shows a check mark and a balloon; a Windows start stays in the tray without opening the browser | done | — | false |
-| S-219 | Plain words after V3.5: provider notes out of the header, diagnosis labels, comma money, side panel points to the training | pending | — | false |
+| S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | pending | — | false |
+| S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | pending | — | false |
+| S-221 | Split the web server: route modules, view registry, command map per area, learner filter | pending | — | false |
+| S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | pending | S-220 | false |
+| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | pending | S-220, S-221 | false |
+| S-225 | Revisões: titles and dates people read, clear actions, no demo content | pending | S-220, S-221 | false |
+| S-226 | Percursos: course cards with progress and the next step | pending | S-220, S-221 | false |
+| S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | pending | S-220, S-221 | false |
+| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | pending | S-220, S-221 | false |
+| S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | pending | S-220, S-221 | false |
+| S-230 | Idiomas without file paths; Caderno explains itself when closed | pending | S-220, S-221 | false |
+| S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | pending | — | false |
+| S-232 | One Pi conversation per material (RPC new_session) | pending | S-220, S-221 | false |
+| S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | pending | S-221 | false |
+| S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | pending | — | false |
+| S-235 | UAT V3.6: section 26 and H17 | pending | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -247,3 +262,5 @@ V3.3 (2026-12-02, scope chosen by Gabriel; plan `docs/plans/learning-os-v3.3.md`
 V3.4 (2026-12-10, Gabriel: "sem comandos" and no terminal; plan `docs/plans/learning-os-v3.4.md`, ADR-019): S-197…S-203. S-197 (command map) first; S-198→S-199 share `web/server.ts`, S-200→S-201 share `app.js`; S-202 (launcher) runs in parallel after S-193. All stop in review: area specs are checked in the browser; S-197 touches AGENTS.md, S-202 adds `launcher/` and `scripts/`. No migrations reserved.
 
 V3.5 (2026-12-11, Gabriel: "cada material no seu lugar"; plan `docs/plans/learning-os-v3.5.md`, ADR-020): S-209…S-213. Runs after V3.4 closes (S-203). S-209 first; S-210 → S-211; S-212 parallel to S-210 (both touch biblioteca.js — the scheduler serialises them by shared paths). All stop in review for a browser check.
+
+V3.6 (2026-12-14, Gabriel: "analise melhorias no projeto e no UI, inclusive no design, specs paralelas"; plan `docs/plans/learning-os-v3.6.md`, ADR-021): S-219…S-235 (S-223 unused). Wave A (no deps, disjoint files): S-219, S-220, S-221, S-231, S-234. Wave B (after S-220/S-221, disjoint files): S-222, S-224…S-230, S-232, S-233. Wave C: S-235. Run with `--workers 5` to use the parallelism.
