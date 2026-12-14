@@ -228,6 +228,12 @@
 | S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | pending | S-221 | false |
 | S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | pending | — | false |
 | S-235 | UAT V3.6: section 26 and H17 | pending | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
+| S-236 | Voice foundation: notice helpers, action/detail lines in the web, copy lint with per-group allowlists | pending | S-222 | false |
+| S-237 | Plain pt-BR in adaptive commands (exams, map, investigation, budget) | pending | S-236, S-234 | true |
+| S-238 | Plain pt-BR in source commands (library, concursos, banks, synthesis, deepen) | pending | S-236, S-233 | true |
+| S-239 | Plain pt-BR in background jobs, hooks, widget and tutor tools | pending | S-236, S-231 | true |
+| S-240 | Plain pt-BR in study, data and course commands | pending | S-236 | true |
+| S-241 | Plain pt-BR in the web client and views (slot names, client errors) | pending | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -264,3 +270,5 @@ V3.4 (2026-12-10, Gabriel: "sem comandos" and no terminal; plan `docs/plans/lear
 V3.5 (2026-12-11, Gabriel: "cada material no seu lugar"; plan `docs/plans/learning-os-v3.5.md`, ADR-020): S-209…S-213. Runs after V3.4 closes (S-203). S-209 first; S-210 → S-211; S-212 parallel to S-210 (both touch biblioteca.js — the scheduler serialises them by shared paths). All stop in review for a browser check.
 
 V3.6 (2026-12-14, Gabriel: "analise melhorias no projeto e no UI, inclusive no design, specs paralelas"; plan `docs/plans/learning-os-v3.6.md`, ADR-021): S-219…S-235 (S-223 unused). Wave A (no deps, disjoint files): S-219, S-220, S-221, S-231, S-234. Wave B (after S-220/S-221, disjoint files): S-222, S-224…S-230, S-232, S-233. Wave C: S-235. Run with `--workers 5` to use the parallelism.
+
+V3.6 copy pass (2026-12-14, Gabriel: "escrita muito crua, com mistura de comandos internos com texto"; guide `docs/design/v3.7/voz.md`): S-236 builds the notice helpers and a copy lint with one allowlist per group; S-237…S-240 rewrite the extension strings in parallel (disjoint file groups); S-241 rewrites the web strings after the V3.6 area specs. The S-235 UAT does not wait for them.
