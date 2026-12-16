@@ -7,6 +7,7 @@
  * the key and lists the provider's models; the old one keeps rejecting them.
  */
 import assert from "node:assert/strict";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { get as httpGet, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
@@ -76,17 +77,25 @@ const hintTurn = () => ({
 interface FakePiOptions {
   /** S-206 — answer `get_available_models` only this long after startup. */
   catalogDelayMs?: number;
+  /** S-252 — inject a setTimeout that fires early, like a coarse Windows timer. */
+  timerFiresAfterMs?: number;
 }
 
 function fakePiScript(logPath: string, authPath: string, options: FakePiOptions = {}): string {
   const catalogDelayMs = options.catalogDelayMs ?? 0;
+  const timerOverride =
+    options.timerFiresAfterMs === undefined
+      ? ""
+      : `const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (callback, _delay, ...args) => realSetTimeout(callback, ${options.timerFiresAfterMs}, ...args);
+`;
   return `#!/usr/bin/env node
 // Fake Pi 1.5.2 RPC endpoint for tests/web/key-restart.test.ts.
 import { appendFileSync, readFileSync } from "node:fs";
 const logPath = ${JSON.stringify(logPath)};
 const authPath = ${JSON.stringify(authPath)};
 const catalogDelayMs = ${catalogDelayMs};
-let buffer = "";
+${timerOverride}let buffer = "";
 
 function model(provider, id, name) {
   return { provider, id, name, reasoning: true, input: ["text", "image"] };
@@ -106,8 +115,16 @@ function authKeyPresent() {
 const availableAtStart = authKeyPresent();
 // S-206 — the catalog loads asynchronously. Until it is ready the child answers
 // "Model not found", exactly as the real one does while it reads auth.json.
-const catalogReadyAt = Date.now() + catalogDelayMs;
-const catalogReady = () => Date.now() >= catalogReadyAt;
+// S-252 — the ready flag is set by the timer itself, never by recomputing
+// Date.now(); a coarse timer can fire before the wall clock reaches the target.
+let catalogReady = catalogDelayMs <= 0;
+const waitingForCatalog = [];
+function markCatalogReady() {
+  if (catalogReady) return;
+  catalogReady = true;
+  for (const answer of waitingForCatalog.splice(0)) answer();
+}
+if (!catalogReady) setTimeout(markCatalogReady, catalogDelayMs);
 let current = availableAtStart ? model("moonshot", "kimi-k3", "Kimi K3") : model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter");
 appendFileSync(logPath, JSON.stringify({ event: "start", moonshot: availableAtStart }) + "\\n");
 
@@ -141,14 +158,13 @@ function handle(line) {
   appendFileSync(logPath, JSON.stringify({ event: "command", ...command }) + "\\n");
   if (command.type === "get_available_models") {
     const answer = () => {
-      const models = availableAtStart && catalogReady()
+      const models = availableAtStart && catalogReady
         ? [model("moonshot", "kimi-k3", "Kimi K3"), model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")]
         : [model("openrouter", "kimi-k3", "Kimi K3 via OpenRouter")];
       respond(command, { models });
     };
-    const delay = catalogReadyAt - Date.now();
-    if (delay > 0) setTimeout(answer, delay);
-    else answer();
+    if (catalogReady) answer();
+    else waitingForCatalog.push(answer);
     return;
   }
   if (command.type === "get_state") {
@@ -156,7 +172,7 @@ function handle(line) {
     return;
   }
   if (command.type === "set_model") {
-    if (!catalogReady() || !availableAtStart || command.provider !== "moonshot" || command.modelId !== "kimi-k3") {
+    if (!catalogReady || !availableAtStart || command.provider !== "moonshot" || command.modelId !== "kimi-k3") {
       refuse(command, "Model not found: " + command.provider + "/" + command.modelId);
       return;
     }
@@ -215,6 +231,8 @@ interface FixtureOptions {
   settings?: Record<string, unknown>;
   /** S-206 — how slow the fake child is to load its model catalog. */
   catalogDelayMs?: number;
+  /** S-252 — inject an early-firing setTimeout into the fake child. */
+  timerFiresAfterMs?: number;
 }
 
 function makeFixture(withExistingKey: boolean, options: FixtureOptions = {}): Fixture {
@@ -250,7 +268,14 @@ function makeFixture(withExistingKey: boolean, options: FixtureOptions = {}): Fi
   );
 
   const fakePi = join(root, "fake-pi.mjs");
-  writeFileSync(fakePi, fakePiScript(rpcLog, authPath, { catalogDelayMs: options.catalogDelayMs ?? 0 }), "utf8");
+  writeFileSync(
+    fakePi,
+    fakePiScript(rpcLog, authPath, {
+      catalogDelayMs: options.catalogDelayMs ?? 0,
+      ...(options.timerFiresAfterMs === undefined ? {} : { timerFiresAfterMs: options.timerFiresAfterMs }),
+    }),
+    "utf8",
+  );
   chmodSync(fakePi, 0o755);
 
   return {
@@ -403,7 +428,117 @@ function starts(fixture: Fixture): LogRecord[] {
   return logRecords(fixture).filter((record) => record.event === "start");
 }
 
+/** S-252 — sends one RPC command to a fake Pi child and waits for its response. */
+function askFakePi(
+  child: ChildProcessWithoutNullStreams,
+  command: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let buffer = "";
+    const timer = setTimeout(() => {
+      child.stdout.off("data", onData);
+      reject(new Error(`timed out waiting for fake Pi response to ${String(command["type"])}`));
+    }, REQUEST_TIMEOUT_MS);
+    const onData = (chunk: Buffer): void => {
+      buffer += chunk.toString("utf8");
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.trim().length > 0) {
+          const record = JSON.parse(line) as Record<string, unknown>;
+          if (record["id"] === command["id"]) {
+            clearTimeout(timer);
+            child.stdout.off("data", onData);
+            resolve(record);
+            return;
+          }
+        }
+        newline = buffer.indexOf("\n");
+      }
+    };
+    child.stdout.on("data", onData);
+    child.stdin.write(`${JSON.stringify(command)}\n`);
+  });
+}
+
 describe("S-174 — a saved key restarts Pi", () => {
+  it("the fake catalog never answers before it is ready, whatever the timer resolution", async () => {
+    // S-252 — a Windows timer can fire before Date.now() reaches the target.
+    // The injected setTimeout fires 10 ms after startup for a 5 s delay; the
+    // timer firing is what makes the fake ready, so the answer still includes
+    // moonshot instead of the empty pre-catalog list.
+    const fixture = makeFixture(true, { catalogDelayMs: 5_000, timerFiresAfterMs: 10 });
+    const child = spawn(process.execPath, [fixture.fakePi], { stdio: ["pipe", "pipe", "pipe"] });
+    try {
+      const listed = await askFakePi(child, { id: "models-1", type: "get_available_models" });
+      assert.equal(listed["success"], true);
+      const data = listed["data"] as { models?: { provider?: string }[] };
+      assert.ok(
+        data.models?.some((entry) => entry.provider === "moonshot"),
+        "the catalog is ready once the timer fires, independent of Date.now()",
+      );
+
+      const switched = await askFakePi(child, {
+        id: "switch-1",
+        type: "set_model",
+        provider: "moonshot",
+        modelId: "kimi-k3",
+      });
+      assert.equal(switched["success"], true, "the same ready flag accepts set_model");
+    } finally {
+      child.kill();
+      fixture.cleanup();
+    }
+  });
+
+  it("a refused set_model on <path> leaves the model pending with a notice instead of throwing", async () => {
+    // S-252 — suspect 2: a refused `set_model` must never reach the test as a
+    // thrown error. `<path>` is POST /api/config/model, the only route these
+    // tests use to refuse a model directly. The refusal is answered with a 502
+    // and the requested default stays pending; a restart that still cannot
+    // authenticate the provider raises the pt-BR notice instead of rejecting.
+    const fixture = makeFixture(false);
+    const running = await start(fixture, 400);
+    const stream = await openRawStream(originOf(running), running.token);
+    try {
+      const refused = await jsonRequest(originOf(running), "/api/config/model", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "moonshot", modelId: "kimi-k3", makeDefault: true },
+      });
+      assert.equal(refused.status, 502, refused.text);
+      assert.equal(refused.body["error"], "Model not found: moonshot/kimi-k3");
+
+      // The refusal is pending, never applied: the default is not written yet.
+      let settings = JSON.parse(readFileSync(fixture.settingsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(settings["defaultModel"], undefined);
+
+      // A restart that still cannot list the provider keeps the model pending
+      // and raises the notice; the refused model is never an error.
+      const saved = await jsonRequest(originOf(running), "/api/config/key", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "deepseek", key: SENTINELA_FICTICIA },
+      });
+      assert.equal(saved.status, 200, saved.text);
+
+      const notice = await waitForEvent(
+        stream,
+        "model_notice",
+        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+      );
+      assert.match(String(notice["message"]), /ainda não está disponível/);
+
+      settings = JSON.parse(readFileSync(fixture.settingsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(settings["defaultModel"], undefined, "the refused default is never written");
+    } finally {
+      stream.close();
+      await running.close();
+      fixture.cleanup();
+    }
+  });
+
   it("saving a key restarts the Pi child and refreshes the model list", async () => {
     const fixture = makeFixture(false);
     const running = await start(fixture);
