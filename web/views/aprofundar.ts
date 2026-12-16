@@ -16,10 +16,11 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { deepenUnlocked } from "../../src/core/deepen.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
-import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { SynthesisStatus } from "../../src/state/evidence-store.ts";
 
 import type { HarnessState, ViewAction } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -481,3 +482,14 @@ function filledSlots(learner: DatabaseSync | null): Map<string, SlotKind[]> {
   }
   return byTarget;
 }
+
+export const views: Record<string, ViewBuilder> = {
+  aprofundar: ({ databases, harness, options, paths }) =>
+    aprofundar(
+      databases.evidence,
+      databases.learner,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      harness,
+      options.id,
+    ),
+};

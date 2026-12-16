@@ -15,7 +15,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import { parseRubric, type Rubric } from "../../src/core/rubric.ts";
 import type { Target } from "../../src/core/types.ts";
-import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import {
   type InterpretationParameters,
   LANGUAGE_PT_ID,
@@ -24,6 +24,7 @@ import {
   writingOpinionRubric,
 } from "../../src/packs/language-pt/index.ts";
 import type { HarnessState, ViewAction } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -903,3 +904,20 @@ function portuguesQuestion(
       ? { itemId, position, role, prompt: line.prompt }
       : { itemId, position, role, prompt: line.prompt, options: line.options };
 }
+
+export const views: Record<string, ViewBuilder> = {
+  idiomas: ({ databases, options, now, paths }) =>
+    idiomasView(databases.learner, databases.evidence, options.catalog ?? loadCatalogSet(paths.catalogDir), now),
+  "idiomas.sessao": ({ databases, options, now, paths }) =>
+    idiomasSessao(databases.learner, databases.evidence, options.catalog ?? loadCatalogSet(paths.catalogDir), now),
+  "idiomas.escuta": ({ databases, harness, options }) =>
+    idiomasEscuta(databases.learner, databases.evidence, harness, options.id),
+  "idiomas.portugues": ({ databases, harness, options, paths }) =>
+    idiomasPortugues(
+      databases.learner,
+      databases.evidence,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      harness,
+      options.id,
+    ),
+};

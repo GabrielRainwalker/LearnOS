@@ -21,10 +21,14 @@ import { objectiveMet } from "../../src/core/policy.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
 import { coverage } from "../../src/ingestion/coverage.ts";
 import { type LibraryGap, libraryGaps, type SourceSummary } from "../../src/ingestion/library-gaps.ts";
-import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { FigureClass, SourceLanguage, SynthesisStatus } from "../../src/state/evidence-store.ts";
-
+import { readProfiles } from "./concursos.ts";
 import type { HarnessState, ViewAction } from "./index.ts";
+import { isDemoTarget } from "./learner-filter.ts";
+import { withMaterialPatterns } from "./material-history.ts";
+import { patternsOf } from "./progresso.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -746,10 +750,6 @@ function gapsFor(
   );
 }
 
-/** The demo fixtures the design boards used; they are not the learner's content. */
-const DEMO_TARGET =
-  /^(?:ponder|aluminium|nickel)-bragg-|^bragg-derivation$|^adicao-tres-grupos(?:-\d+)?$|^(?:en|es)-(?:vocab-science|reading-short|listening|writing)$/u;
-
 /**
  * S-191 — the learner's gap list speaks in statements. A target that belongs to
  * the `ponder`/`adicao`/`bragg` or language fixtures is marked `demo` and
@@ -769,7 +769,7 @@ export function learnerGapLines(
   const lines: LibraryGapLine[] = [];
   for (const gap of gaps) {
     const target = byId.get(gap.label);
-    const demo = target !== undefined && DEMO_TARGET.test(target.targetId);
+    const demo = target !== undefined && isDemoTarget(target.targetId);
     if (demo && gap.label !== studiedTargetId) continue;
     const profileTitle = gap.profileId === undefined ? undefined : profileTitles.get(gap.profileId);
     lines.push({
@@ -909,3 +909,34 @@ function readVideos(evidence: DatabaseSync): VideoLine[] {
 function isString(value: string | null): value is string {
   return typeof value === "string" && value.length > 0;
 }
+
+export const views: Record<string, ViewBuilder> = {
+  library: ({ databases, harness, options, paths }) =>
+    bibliotecaLista(
+      databases.evidence,
+      databases.learner,
+      harness,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      readProfiles(databases.evidence),
+    ),
+  "biblioteca.lista": ({ databases, harness, options, paths }) =>
+    bibliotecaLista(
+      databases.evidence,
+      databases.learner,
+      harness,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      readProfiles(databases.evidence),
+    ),
+  materials: ({ databases, harness, options, paths }) => {
+    const catalog = options.catalog ?? loadCatalogSet(paths.catalogDir);
+    const shelf = materialsView(
+      databases.evidence,
+      databases.learner,
+      harness,
+      catalog,
+      readProfiles(databases.evidence),
+    );
+    const patterns = patternsOf(databases.learner, databases.evidence, catalog);
+    return withMaterialPatterns(shelf, patterns);
+  },
+};
