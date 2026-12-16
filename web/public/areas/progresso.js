@@ -31,6 +31,28 @@ const TABS = [
 const MARK_GLYPH = { met: "✓", open: "·", gap: "⚠" };
 const MARK_STATE = { met: "dominado", open: "não visto", gap: "lacuna" };
 
+/** S-219 — the four diagnoses in the learner's own words (S-186). */
+export const DIAGNOSIS_LABELS = {
+  sem_modelo: "não sabia o conceito",
+  sem_acesso: "não lembrei na hora",
+  sem_execucao: "sabia, errei a execução",
+  sem_selecao: "não reconheci o que a questão pedia",
+};
+
+/** S-219 — same output as S-80's formatUsd in src/core/budget.ts. */
+export function formatUsd(value) {
+  return value.toFixed(2).replace(".", ",");
+}
+
+/** S-219 — the portfolio keeps the codes; the page shows the plain label. */
+function portfolioLabel(label) {
+  const text = String(label ?? "");
+  const prefix = "diagnósticos registrados: ";
+  if (!text.startsWith(prefix)) return text;
+  const code = text.slice(prefix.length);
+  return Object.hasOwn(DIAGNOSIS_LABELS, code) ? `${prefix}${DIAGNOSIS_LABELS[code]}` : text;
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -110,7 +132,7 @@ function commandButton(label, command, onCommand) {
 }
 
 function money(totals) {
-  return `US$ ${Number(totals?.costUsd ?? 0).toFixed(2)} · ${Number(totals?.requests ?? 0)} requisição(ões)`;
+  return `US$ ${formatUsd(Number(totals?.costUsd ?? 0))} · ${Number(totals?.requests ?? 0)} requisição(ões)`;
 }
 
 /* ------------------------------------------- S-212 Padrões que se repetem -- */
@@ -310,7 +332,7 @@ function renderPortfolio(view, container, onCommand) {
   const counts = Array.isArray(portfolio.counts) ? portfolio.counts : [];
   const closed = Array.isArray(portfolio.closed) ? portfolio.closed : [];
   const list = element("ul", "progress-portfolio-lines");
-  for (const count of counts) list.append(line(count.label, String(count.value)));
+  for (const count of counts) list.append(line(portfolioLabel(count.label), String(count.value)));
   for (const investigation of closed) {
     list.append(line(investigation.investigationId, investigation.outcome ?? "sem avaliação"));
   }
@@ -813,13 +835,13 @@ export function renderProgress(view, body, onCommand, deps = {}) {
     return `${pattern.skillLabel ?? pattern.skill} · ${hypothesisOf(pattern)} · ${patternCounts(pattern)} · ${materials}`;
   });
   const portfolio = view?.portfolio ?? {};
-  const counts = (portfolio.counts ?? []).map((count) => `${count.label}: ${count.value}`);
+  const counts = (portfolio.counts ?? []).map((count) => `${portfolioLabel(count.label)}: ${count.value}`);
   const closed = (portfolio.closed ?? []).map(
     (investigation) =>
       `${investigation.investigationId} · ${investigation.question} · ${investigation.outcome ?? "sem avaliação"}`,
   );
   const usage = view?.usage ?? {};
-  const money = (totals) => `US$ ${Number(totals?.costUsd ?? 0).toFixed(2)} · ${totals?.requests ?? 0} requisições`;
+  const money = (totals) => `US$ ${formatUsd(Number(totals?.costUsd ?? 0))} · ${totals?.requests ?? 0} requisições`;
 
   const registries = element("div", "progress-registries");
   registries.append(appendList("Padrões que se repetem", patterns));
