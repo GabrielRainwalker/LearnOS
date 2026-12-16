@@ -188,7 +188,7 @@ describe("S-244 — reading blocks", () => {
     );
   });
 
-  it("the title comes from a section-heading line, otherwise null", () => {
+  it("the title comes from a section heading line, otherwise null", () => {
     const lines = new Map<number, string>([
       [10, "Introdução ao capítulo"],
       [12, "1.2 Estrutura cúbica"],
