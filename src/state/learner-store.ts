@@ -156,7 +156,7 @@ export interface VideoSuggestionQuery {
 }
 
 const ATTEMPT_COLUMNS =
-  "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at";
+  "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, resumed_after_pause, created_at";
 
 const VIDEO_SUGGESTION_COLUMNS =
   "id, target_id, attempt_id, url, start_s, end_s, title, status, created_at, decided_at";
@@ -261,7 +261,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   load(sessionId: string): ExerciseState | null {
     const exercise = this.db
       .prepare(
-        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, mode, deadline_at, submitted_at FROM exercises WHERE session_id = ?",
+        "SELECT target_json, phase, source_visibility, hint_level, last_diagnosis, rejection_streak, current_item_json, item_tainted, retrieval_session_id, mode, deadline_at, submitted_at, suspended_at FROM exercises WHERE session_id = ?",
       )
       .get(sessionId);
     if (!exercise) return null;
@@ -331,7 +331,22 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       mode: String(exercise["mode"] ?? "study") as SessionMode,
       deadlineAt: exercise["deadline_at"] === null ? null : String(exercise["deadline_at"]),
       submittedAt: exercise["submitted_at"] === null ? null : String(exercise["submitted_at"]),
-    };
+      // S-231: absent on rows that were not suspended, so old states stay equal.
+      ...(exercise["suspended_at"] === null || exercise["suspended_at"] === undefined
+        ? {}
+        : { suspendedAt: String(exercise["suspended_at"]) }),
+    } as ExerciseState;
+  }
+
+  /** S-231: stores (or clears, with null) when the exercise row was suspended. */
+  setSuspendedAt(sessionId: string, suspendedAt: string | null): void {
+    this.db.prepare("UPDATE exercises SET suspended_at = ? WHERE session_id = ?").run(suspendedAt, sessionId);
+  }
+
+  /** S-231: the row's last activity timestamp, read without loading the state. */
+  exerciseUpdatedAt(sessionId: string): string | null {
+    const row = this.db.prepare("SELECT updated_at FROM exercises WHERE session_id = ?").get(sessionId);
+    return row === undefined || row["updated_at"] === null ? null : String(row["updated_at"]);
   }
 
   save(state: ExerciseState): void {
@@ -383,10 +398,11 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       this.db.prepare("DELETE FROM violations WHERE session_id = ?").run(state.sessionId);
 
       const insertAttempt = this.db.prepare(
-        `INSERT INTO attempts (attempt_id, session_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO attempts (attempt_id, session_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, resumed_after_pause, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const attempt of state.attempts) {
+        const resumedAfterPause = (attempt as Attempt & { resumedAfterPause?: boolean }).resumedAfterPause;
         insertAttempt.run(
           attempt.attemptId,
           state.sessionId,
@@ -400,6 +416,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
           attempt.diagnosis ?? null,
           attempt.itemTaintedAtProduction === undefined ? null : attempt.itemTaintedAtProduction ? 1 : 0,
           attempt.retrievalSessionId ?? null,
+          resumedAfterPause === true ? 1 : null,
           attempt.createdAt,
         );
       }
@@ -1782,6 +1799,7 @@ function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt 
   // and `policy.taintedAtProduction` falls back to the legacy inference.
   const taintedAtProduction = row["item_tainted_at_production"];
   const retrievalSessionId = row["retrieval_session_id"];
+  const resumedAfterPause = row["resumed_after_pause"];
   return {
     attemptId: String(row["attempt_id"]),
     targetId,
@@ -1802,8 +1820,11 @@ function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt 
     ...(retrievalSessionId === null || retrievalSessionId === undefined
       ? {}
       : { retrievalSessionId: String(retrievalSessionId) }),
+    ...(resumedAfterPause === null || resumedAfterPause === undefined || Number(resumedAfterPause) === 0
+      ? {}
+      : { resumedAfterPause: true }),
     createdAt: String(row["created_at"]),
-  };
+  } as Attempt & { resumedAfterPause?: boolean };
 }
 
 /**

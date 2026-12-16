@@ -26,7 +26,7 @@ import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sour
 import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
-import type { LearningOsRuntime } from "./runtime.ts";
+import { installSuspensionBeforeLoad, type LearningOsRuntime, suspendIdleExercise } from "./runtime.ts";
 import { checkSyncAtStart, exportSyncAtShutdown } from "./sync-notice.ts";
 import { refreshUi } from "./widget.ts";
 
@@ -299,6 +299,8 @@ function showOpeningReminder(rt: LearningOsRuntime, ctx: ExtensionContext): void
 export function register(rt: LearningOsRuntime): void {
   // S-82: exploration is memory-only; a fresh runtime starts outside it.
   if (rt.exploring === undefined) rt.exploring = null;
+  // S-231: any command that loads an exercise suspends an idle one first.
+  installSuspensionBeforeLoad(rt);
 
   // S-61: every UI refresh first drops temporary exports if the source is
   // hidden (after /close) or the profile changed (/profile).
@@ -463,6 +465,13 @@ export function register(rt: LearningOsRuntime): void {
     // S-165: a newer bundle from the other computer raises the notice; a
     // failure left by the previous shutdown is shown once, before anything else.
     checkSyncAtStart(rt, ctx);
+    // S-231: an exercise idle for more than 12 h is suspended before any
+    // restore; a suspended simulation is impossible (S-104 keeps its deadline).
+    const suspended = suspendIdleExercise(rt, ctx);
+    if (suspended !== null) {
+      if (suspended.already) refreshUi(rt, ctx);
+      return;
+    }
     // S-121: an interrupted simulation comes back before the generic notice.
     if (restoreExam(rt, ctx) !== "none") return;
     refreshUi(rt, ctx);
