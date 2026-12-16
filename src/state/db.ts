@@ -8,10 +8,6 @@
  * URL, the same way `src/packs/catalog.ts` reads its JSON, because Pi loads the
  * package from the repository tree.
  *
- * A spec that runs before its number is reserved names the file
- * `00NN-<name>.sql` (S-204). That reservation is documentation of the change
- * and is never applied; the numbered file next to it is what runs.
- *
  * `node:sqlite` is experimental in Node 22 (emits an ExperimentalWarning).
  * That is acceptable per docs/specs/S-03.md; there are no native dependencies.
  */
@@ -32,8 +28,6 @@ export interface Migration {
 
 /** `0001-initial.sql`, `0002-current-item.sql`, … */
 const MIGRATION_FILE = /^\d{4}-[a-z0-9-]+\.sql$/;
-/** `00NN-reading-prompt-figure.sql` — a spec reservation, never applied (S-204). */
-const RESERVED_MIGRATION_FILE = /^00NN-[a-z0-9-]+\.sql$/;
 /** One `CREATE TABLE [IF NOT EXISTS] <name>` statement of a migration file. */
 const CREATE_TABLE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?/gi;
 
@@ -55,8 +49,7 @@ interface MigrationFile extends Migration {
 /**
  * Reads and validates every `NNNN-<name>.sql` file in `dir`, sorted by number.
  * Refuses a duplicate number, a gap in the numbering and a file that does not
- * match the pattern; every failure names the offending file. A `00NN-<name>.sql`
- * reservation is skipped: it documents a change whose number is not reserved yet.
+ * match the pattern; every failure names the offending file.
  *
  * Exported for the loader's tests; production code calls `loadMigrations`.
  */
@@ -66,7 +59,6 @@ export function loadMigrationsFrom(dir: string | URL): readonly Migration[] {
   const byVersion = new Map<number, string>();
 
   for (const file of readdirSync(directory).sort()) {
-    if (RESERVED_MIGRATION_FILE.test(file)) continue;
     if (!MIGRATION_FILE.test(file)) {
       throw new Error(`migration file '${file}' in '${directory}' does not match NNNN-<name>.sql`);
     }

@@ -369,17 +369,16 @@ describe("S-55 — migrations as files", () => {
       );
     });
 
-    // S-204: `00NN-<name>.sql` is the name a spec uses before its number is
-    // reserved. It documents the change next to the numbered file; it is never
-    // applied and it never opens a numbering gap.
+    // S-234: the old S-204 `00NN-<name>.sql` reservation is gone; the loader
+    // is strict and refuses it like any other badly named file.
     withTempDir("learnos-migrations-reserved-", (dir) => {
       write(dir, {
         "0001-a.sql": "CREATE TABLE a (id INTEGER);",
         "00NN-b.sql": "-- reserved: applied as 0002-b.sql",
       });
-      assert.deepEqual(
-        loadMigrationsFrom(dir).map((migration) => migration.name),
-        ["a"],
+      assert.throws(
+        () => loadMigrationsFrom(dir),
+        (error: unknown) => error instanceof Error && error.message.includes("00NN-b.sql"),
       );
     });
   });
