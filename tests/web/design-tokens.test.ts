@@ -1,13 +1,24 @@
 /**
- * S-191 — the approved V3.2 design is the source of truth for the look.
+ * S-253 — the approved V3.7 "editorial calmo" design is the source of truth
+ * for the look.
  *
- * These tests read the static boards in `docs/design/v3.2/*.dc.html` and compare
- * the values with the custom properties in `web/public/app.css`, so the site
- * cannot slowly drift away from the design again. They also check the local
- * font files and the one-way theme migration (`system` → `light`).
+ * These tests read the static board in `docs/design/v3.7/Tipografia.dc.html`
+ * and compare the values with the custom properties in `web/public/app.css`,
+ * so the site cannot slowly drift away from the design again. They also check
+ * the local font files, the shared components and the one-way theme migration
+ * (`system` → `light`).
  */
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { get as httpGet } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,46 +27,18 @@ import { fileURLToPath } from "node:url";
 
 import { startWebServer } from "../../web/server.ts";
 
-const DESIGN_DIR = new URL("../../docs/design/v3.2/", import.meta.url);
+const DESIGN_BOARD = new URL("../../docs/design/v3.7/Tipografia.dc.html", import.meta.url);
 const APP_CSS = new URL("../../web/public/app.css", import.meta.url);
 const COMPONENTS_CSS = new URL("../../web/public/components.css", import.meta.url);
 const FONTS_CSS = new URL("../../web/public/fonts.css", import.meta.url);
 
-function designFiles(): string[] {
-  const directory = fileURLToPath(DESIGN_DIR);
-  return readdirSync(directory)
-    .filter((name) => name.endsWith(".dc.html"))
-    .map((name) => readFileSync(`${directory}${name}`, "utf8"));
-}
-
-function designPixels(property: string): Set<number> {
-  const values = new Set<number>();
-  const pattern = new RegExp(`${property}\\s*:\\s*(\\d+)px`, "gi");
-  for (const html of designFiles()) {
-    for (const match of html.matchAll(pattern)) {
-      const value = Number(match[1]);
-      if (Number.isSafeInteger(value)) values.add(value);
-    }
-  }
-  return values;
+function designHtml(): string {
+  return readFileSync(DESIGN_BOARD, "utf8");
 }
 
 function designColors(): Set<string> {
   const values = new Set<string>();
-  for (const html of designFiles()) {
-    for (const match of html.matchAll(/#[0-9a-fA-F]{6}/g)) values.add((match[0] ?? "").toLowerCase());
-  }
-  return values;
-}
-
-function allDesignPixels(): Set<number> {
-  const values = new Set<number>();
-  for (const html of designFiles()) {
-    for (const match of html.matchAll(/(\d+)px/g)) {
-      const value = Number(match[1]);
-      if (Number.isSafeInteger(value)) values.add(value);
-    }
-  }
+  for (const match of designHtml().matchAll(/#[0-9a-fA-F]{6}/g)) values.add((match[0] ?? "").toLowerCase());
   return values;
 }
 
@@ -169,105 +152,143 @@ function fetchPath(origin: string, path: string): Promise<Fetched> {
   });
 }
 
-describe("S-191 — design fidelity tokens", () => {
-  it("type scale, radii, button height and primary color match the design files", () => {
+describe("S-253 — design fidelity tokens", () => {
+  it("colours and the type scale match docs/design/v3.7/Tipografia.dc.html", () => {
     const css = readFileSync(APP_CSS, "utf8");
     const root = tokens(cssBlock(css, ":root"));
-    const fontSizes = designPixels("font-size");
-    const radii = designPixels("border-radius");
-    const minHeights = designPixels("min-height");
-    const colors = designColors();
-    const everyPixel = allDesignPixels();
-
-    const typeScale: Record<string, number> = {
-      "text-xs": 12,
-      "text-sm": 13,
-      "text-base": 14,
-      "text-md": 15,
-      "text-lg": 17,
-      "text-xl": 20,
-      title: 26,
-    };
-    for (const [name, size] of Object.entries(typeScale)) {
-      assert.equal(root[name], `${size}px`, `--${name} keeps the design size`);
-      assert.ok(fontSizes.has(size), `the design boards use ${size}px type`);
-    }
-
-    const shape: Record<string, number> = {
-      "radius-xs": 6,
-      "radius-sm": 8,
-      "radius-md": 10,
-      "radius-lg": 14,
-    };
-    for (const [name, size] of Object.entries(shape)) {
-      assert.equal(root[name], `${size}px`, `--${name} keeps the design radius`);
-      assert.ok(radii.has(size), `the design boards use a ${size}px radius`);
-    }
-
-    const spacing: Record<string, number> = {
-      "space-1": 4,
-      "space-2": 8,
-      "space-3": 12,
-      "space-4": 16,
-      "space-5": 24,
-      "space-6": 32,
-    };
-    for (const [name, size] of Object.entries(spacing)) {
-      assert.equal(root[name], `${size}px`, `--${name} keeps the design spacing`);
-      assert.ok(everyPixel.has(size), `the design boards use ${size}px spacing`);
-    }
-
-    assert.ok(minHeights.has(44), "the boards use 44px controls");
-    assert.equal(root["card-padding"], "22px", "the design's card padding");
-    assert.ok(everyPixel.has(22), "the boards pad cards with 22px");
-
-    assert.equal(root["accent"], "#2f5d8a", "the design's primary colour");
-    assert.equal(root["on-accent"], "#ffffff", "white text on the primary button");
-    assert.equal(root["card-border"], "#e5e0d5", "the design's card border");
-    assert.ok(colors.has(root["accent"] ?? ""), "the design boards use the primary colour");
-    assert.ok(colors.has(root["on-accent"] ?? ""), "the design boards use white on the primary button");
-    assert.ok(colors.has(root["card-border"] ?? ""), "the design boards use the card border");
-
-    // The sizes above only matter if the components read the tokens.
-    const app = readFileSync(APP_CSS, "utf8");
     const components = readFileSync(COMPONENTS_CSS, "utf8");
-    assert.match(cssBlock(app, "header h1"), /font-size:\s*var\(--title\)/);
-    assert.match(cssBlock(components, ".card"), /border-radius:\s*var\(--radius-lg\)/);
-    assert.match(cssBlock(components, ".card"), /padding:\s*var\(--card-padding\)/);
-    assert.match(cssBlock(components, ".btn"), /min-height:\s*44px/);
-    assert.equal(root["control-height"], "44px", "the design's control height");
-    assert.match(cssBlock(components, ".list-row"), /min-height:\s*var\(--control-height\)/);
-    assert.match(cssBlock(components, ".btn"), /border-radius:\s*var\(--radius-md\)/);
-    assert.match(cssBlock(components, ".btn--primary"), /background:\s*var\(--accent\)/);
-    assert.match(cssBlock(components, ".btn--primary"), /color:\s*var\(--on-accent\)/);
+    const colors = designColors();
+    const html = designHtml().toLowerCase();
+
+    const palette: Record<string, string> = {
+      paper: "#f7f3ea",
+      surface: "#fffdf8",
+      "surface-muted": "#f1ebdf",
+      hover: "#ece5d7",
+      ink: "#1d2024",
+      "text-muted": "#5e6168",
+      label: "#6b6e74",
+      accent: "#2a4a73",
+      "on-accent": "#ffffff",
+      "accent-soft": "#e6ecf3",
+      warning: "#8a4b0f",
+      "warning-bg": "#f5e7d0",
+      ok: "#2f6b4f",
+      "ok-bg": "#eaf2ec",
+      rule: "#e0d8c8",
+      "card-border": "#e6decf",
+      "control-border": "#dcd3c2",
+      "input-border": "#cfc5b2",
+    };
+    for (const [name, value] of Object.entries(palette)) {
+      assert.equal(root[name], value, `--${name} matches the V3.7 palette`);
+    }
+    for (const name of [
+      "paper",
+      "surface",
+      "ink",
+      "text-muted",
+      "label",
+      "accent",
+      "warning",
+      "warning-bg",
+      "ok",
+      "rule",
+    ]) {
+      assert.ok(colors.has(root[name] ?? ""), `the board uses the --${name} colour`);
+    }
+
+    const typeScale: Record<string, string> = {
+      "text-title": "34px",
+      "text-highlight": "30px",
+      "text-section": "24px",
+      "text-reading": "19px",
+      "text-ui": "15px",
+      "text-small": "14px",
+      "text-label": "12px",
+    };
+    for (const [name, value] of Object.entries(typeScale)) {
+      assert.equal(root[name], value, `--${name} matches the V3.7 type scale`);
+    }
+    for (const size of ["34px", "30px", "24px", "19px", "15px", "12px"]) {
+      assert.ok(html.includes(size), `the board shows ${size} type`);
+    }
+
+    assert.match(root["font-serif"] ?? "", /^"newsreader"/, "Newsreader sets titles");
+    assert.match(root["font-sans"] ?? "", /^"instrument sans"/, "Instrument Sans sets the interface");
+    assert.match(cssBlock(css, "header h1"), /font-size:\s*var\(--text-title\)/);
+    assert.match(cssBlock(css, "header h1"), /font-weight:\s*500/);
+    assert.match(cssBlock(css, "header h1"), /letter-spacing:\s*-0\.015em/);
+    assert.match(cssBlock(css, ".message.tutor"), /font-size:\s*var\(--text-reading\)/);
+    assert.match(cssBlock(css, ".message.tutor"), /line-height:\s*1\.6/);
+    assert.match(css, /font-variant-numeric:\s*tabular-nums/);
+
+    const card = cssBlock(components, ".card");
+    assert.match(card, /background:\s*var\(--surface\)/);
+    assert.match(card, /border:\s*1px solid var\(--card-border\)/);
+    assert.match(card, /border-radius:\s*var\(--radius-lg\)/);
+    assert.match(card, /padding:\s*var\(--card-padding\)/);
+    assert.ok(Number.parseInt(root["card-padding"] ?? "", 10) >= 26, "cards pad 26-30 px");
+    assert.ok(Number.parseInt(root["card-padding"] ?? "", 10) <= 30, "cards pad 26-30 px");
+
+    const primary = cssBlock(components, ".btn-primary");
+    assert.match(primary, /background:\s*var\(--accent\)/);
+    assert.match(primary, /color:\s*var\(--on-accent\)/);
+    assert.match(primary, /font-weight:\s*600/);
+    assert.match(primary, /min-height:\s*46px/);
+    assert.match(primary, /border-radius:\s*var\(--radius-md\)/);
+    const secondary = cssBlock(components, ".btn-secondary");
+    assert.match(secondary, /background:\s*var\(--surface\)/);
+    assert.match(secondary, /border:\s*1px solid var\(--control-border\)/);
+    const quiet = cssBlock(components, ".btn-quiet");
+    assert.match(quiet, /background:\s*transparent/);
+    assert.match(quiet, /min-height:\s*44px/);
+    assert.match(components, /\.btn-quiet:hover[\s\S]*?text-decoration:\s*underline/);
+
+    const ruleList = cssBlock(components, ".rule-list > *");
+    assert.match(ruleList, /border-top:\s*1px solid var\(--rule\)/);
+    assert.doesNotMatch(ruleList, /background|border-radius|box-shadow/, "rule-list items have no box");
+    const kicker = cssBlock(components, ".kicker");
+    assert.match(kicker, /color:\s*var\(--label\)/);
+    assert.match(kicker, /font-size:\s*var\(--text-label\)/);
+    assert.match(kicker, /font-weight:\s*600/);
+    assert.match(kicker, /letter-spacing:\s*0\.1em/);
+    assert.match(kicker, /text-transform:\s*uppercase/);
+    const menuLabel = cssBlock(components, ".menu-group-label");
+    assert.match(menuLabel, /color:\s*var\(--label\)/);
+    assert.match(menuLabel, /text-transform:\s*uppercase/);
+    const tabs = cssBlock(components, ".tabs");
+    assert.match(tabs, /border-bottom:\s*1px solid var\(--rule\)/);
+    const tab = cssBlock(components, ".tab");
+    assert.match(tab, /border-bottom:\s*2px solid transparent/);
+    assert.match(components, /\.tab\.active[\s\S]*?border-bottom-color:\s*var\(--accent\)/);
   });
 
-  it("Inter and Source Serif 4 are declared with local woff2 files", () => {
+  it("Newsreader and Instrument Sans are declared with local woff2 files and OFL notices", () => {
     const css = readFileSync(FONTS_CSS, "utf8");
     const directory = fileURLToPath(new URL("../../web/public/", import.meta.url));
     const faces = [...css.matchAll(/@font-face\s*\{([\s\S]*?)\}/g)].map((match) => match[1] ?? "");
-    assert.equal(faces.length, 5, "three Inter weights and two Source Serif 4 weights");
+    assert.equal(faces.length, 7, "four Newsreader faces and three Instrument Sans weights");
 
-    const expected = new Map([
-      [
-        "Inter",
-        new Map([
-          ["400", "Inter-400.woff2"],
-          ["500", "Inter-500.woff2"],
-          ["600", "Inter-600.woff2"],
-        ]),
-      ],
-      [
-        "Source Serif 4",
-        new Map([
-          ["400", "SourceSerif4-400.woff2"],
-          ["600", "SourceSerif4-600.woff2"],
-        ]),
-      ],
-    ]);
+    interface ExpectedFace {
+      family: string;
+      style: string;
+      weight: string;
+      file: string;
+    }
+    const expected: ExpectedFace[] = [
+      { family: "Newsreader", style: "normal", weight: "400", file: "Newsreader-400.woff2" },
+      { family: "Newsreader", style: "normal", weight: "500", file: "Newsreader-500.woff2" },
+      { family: "Newsreader", style: "normal", weight: "600", file: "Newsreader-600.woff2" },
+      { family: "Newsreader", style: "italic", weight: "400", file: "Newsreader-400-italic.woff2" },
+      { family: "Instrument Sans", style: "normal", weight: "400", file: "InstrumentSans-400.woff2" },
+      { family: "Instrument Sans", style: "normal", weight: "500", file: "InstrumentSans-500.woff2" },
+      { family: "Instrument Sans", style: "normal", weight: "600", file: "InstrumentSans-600.woff2" },
+    ];
 
-    for (const face of faces) {
+    const declared = faces.map((face) => {
       const family = /font-family:\s*"([^"]+)"/.exec(face)?.[1] ?? "";
+      const style = /font-style:\s*([^;]+);/.exec(face)?.[1]?.trim() ?? "";
       const weight = /font-weight:\s*(\d+)/.exec(face)?.[1] ?? "";
       const url = /url\("?([^")]+)"?\)/.exec(face)?.[1] ?? "";
       assert.match(face, /font-display:\s*swap/, `${family} ${weight} swaps in`);
@@ -275,15 +296,39 @@ describe("S-191 — design fidelity tokens", () => {
       assert.ok(!url.startsWith("http"), `${family} ${weight} is served locally`);
 
       const file = url.split("/").at(-1) ?? "";
-      assert.equal(file, expected.get(family)?.get(weight), `${family} ${weight} names its local file`);
       const bytes = readFileSync(`${directory}fonts/${file}`);
       assert.equal(bytes.subarray(0, 4).toString("latin1"), "wOF2", `${file} is a real woff2 file`);
+      return { family, style, weight, file };
+    });
+
+    for (const face of expected) {
+      assert.ok(
+        declared.some(
+          (found) =>
+            found.family === face.family &&
+            found.style === face.style &&
+            found.weight === face.weight &&
+            found.file === face.file,
+        ),
+        `${face.family} ${face.style} ${face.weight} names ${face.file}`,
+      );
     }
 
     assert.doesNotMatch(css, /https?:\/\//, "no CDN font in the stylesheet");
-    for (const license of ["OFL-Inter.txt", "OFL-SourceSerif4.txt"]) {
+    for (const license of ["OFL-Newsreader.txt", "OFL-InstrumentSans.txt"]) {
       const text = readFileSync(`${directory}fonts/${license}`, "utf8");
       assert.match(text, /SIL OPEN FONT LICENSE/i, `${license} ships beside the fonts`);
+    }
+    for (const removed of [
+      "Inter-400.woff2",
+      "Inter-500.woff2",
+      "Inter-600.woff2",
+      "SourceSerif4-400.woff2",
+      "SourceSerif4-600.woff2",
+      "OFL-Inter.txt",
+      "OFL-SourceSerif4.txt",
+    ]) {
+      assert.equal(existsSync(`${directory}fonts/${removed}`), false, `${removed} is gone`);
     }
 
     const html = readFileSync(new URL("../../web/public/index.html", import.meta.url), "utf8");
@@ -293,6 +338,47 @@ describe("S-191 — design fidelity tokens", () => {
       "fonts.css loads before the styles that use the families",
     );
     assert.doesNotMatch(html, /fonts\.(?:googleapis|gstatic)\.com/, "the page works offline");
+  });
+
+  it("the old token names still resolve as aliases", () => {
+    const css = readFileSync(APP_CSS, "utf8");
+    for (const [selector, theme] of [
+      [":root", "light"],
+      ['[data-theme="dark"]', "dark"],
+    ] as const) {
+      const palette = tokens(cssBlock(css, selector));
+      assert.equal(palette.bg, palette.paper, `${theme}: --bg resolves to --paper`);
+      assert.equal(palette.text, palette.ink, `${theme}: --text resolves to --ink`);
+      assert.equal(palette.muted, palette["text-muted"], `${theme}: --muted resolves to --text-muted`);
+      assert.equal(palette.border, palette.rule, `${theme}: --border resolves to --rule`);
+    }
+  });
+
+  it("the dark theme defines every light token", () => {
+    const css = readFileSync(APP_CSS, "utf8");
+    const light = tokens(cssBlock(css, ":root"));
+    const dark = tokens(cssBlock(css, '[data-theme="dark"]'));
+    const isColor = (value: string | undefined): boolean => /^#[0-9a-f]{3,8}$/i.test(value ?? "");
+    const lightColors = Object.keys(light).filter((name) => isColor(light[name]));
+    assert.ok(lightColors.length >= 20, "the light theme exposes the full palette");
+    for (const name of lightColors) {
+      assert.ok(isColor(dark[name]), `dark theme defines --${name}`);
+    }
+
+    const expectedDark: Record<string, string> = {
+      paper: "#16181b",
+      surface: "#1e2125",
+      rule: "#33373d",
+      ink: "#ece6da",
+      "text-muted": "#a7abb1",
+      accent: "#8fb0d6",
+      "on-accent": "#10233a",
+      warning: "#e8c58a",
+      ok: "#8cc7a6",
+    };
+    for (const [name, value] of Object.entries(expectedDark)) {
+      assert.equal(dark[name], value, `dark --${name} matches the V3.7 palette`);
+    }
   });
 
   it("the default theme is light and a stored system choice migrates once", async () => {
@@ -341,7 +427,7 @@ describe("S-191 — design fidelity tokens", () => {
       assert.equal(served.headers["content-type"], "text/css; charset=utf-8");
 
       const urls = [...served.text.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((match) => match[1] ?? "");
-      assert.equal(urls.length, 5, "three Inter weights and two Source Serif 4 weights");
+      assert.equal(urls.length, 7, "four Newsreader faces and three Instrument Sans weights");
 
       const directory = fileURLToPath(new URL("../../web/public/fonts/", import.meta.url));
       const available = new Set(readdirSync(directory));
@@ -356,7 +442,7 @@ describe("S-191 — design fidelity tokens", () => {
         assert.equal(font.body.subarray(0, 4).toString("latin1"), "wOF2", `${file} is a real woff2 file`);
       }
 
-      const licence = await fetchPath(origin, `/fonts/OFL-Inter.txt?t=${running.token}`);
+      const licence = await fetchPath(origin, `/fonts/OFL-Newsreader.txt?t=${running.token}`);
       assert.equal(licence.status, 404, "only woff2 is served from the fonts folder");
       const traversal = await fetchPath(origin, `/fonts/..%2findex.html?t=${running.token}`);
       assert.equal(traversal.status, 404, "the font route cannot escape its folder");

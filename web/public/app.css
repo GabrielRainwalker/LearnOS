@@ -1,39 +1,56 @@
 /*
- * Learning_OS web page (S-142). The V3.2 "caderno calmo" shell: a side menu,
- * the main column and the context column. Every colour, type and spacing value
- * is a custom property; `[data-theme="dark"]` overrides the light palette, and
- * `shell.js` resolves `system` to one of the two before painting `<html>`.
+ * Learning_OS web page (S-142, tokens S-253). The V3.7 "editorial calmo"
+ * shell: a side menu, the main column and the context column. Every colour,
+ * type and spacing value is a custom property; the dark theme block overrides
+ * the light palette, and `shell.js` resolves `system` to one of the two before
+ * painting `<html>`.
  */
 :root {
   color-scheme: light;
 
-  /* Palette — from `docs/design/v3.2/Main.dc.html`. */
-  --paper: #faf7f0;
-  --ink: #22262b;
-  --surface: #ffffff;
-  --surface-muted: #f1ede3;
-  --text-muted: #5a5f66;
-  --accent: #2f5d8a;
+  /* Palette — from `docs/design/v3.7/Tipografia.dc.html`. */
+  --paper: #f7f3ea;
+  --surface: #fffdf8;
+  --surface-muted: #f1ebdf;
+  --hover: #ece5d7;
+  --ink: #1d2024;
+  --text-muted: #5e6168;
+  --label: #6b6e74;
+  --accent: #2a4a73;
   --on-accent: #ffffff;
-  --warning: #6b4510;
-  --warning-bg: #f7ead2;
-  --border: #e2dccf;
-  --card-border: #e5e0d5;
-  --learner: #e4ecf4;
-  --tutor: #ffffff;
+  --accent-soft: #e6ecf3;
+  --warning: #8a4b0f;
+  --warning-bg: #f5e7d0;
+  --ok: #2f6b4f;
+  --ok-bg: #eaf2ec;
+  --rule: #e0d8c8;
+  --card-border: #e6decf;
+  --control-border: #dcd3c2;
+  --input-border: #cfc5b2;
+  --learner: #e6ecf3;
+  --tutor: #fffdf8;
   --error: #9b2424;
-  --code-bg: #f1ede3;
+  --code-bg: #f1ebdf;
 
   /* Semantic aliases the rest of the stylesheet reads; literal so a tool can
      resolve any token pair without following `var()`. */
-  --bg: #faf7f0;
-  --text: #22262b;
-  --muted: #5a5f66;
+  --bg: #f7f3ea;
+  --text: #1d2024;
+  --muted: #5e6168;
+  --border: #e0d8c8;
 
-  /* Type — the scale in `docs/design/v3.2/*.dc.html`. */
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  /* Type — the scale in `docs/design/v3.7/Tipografia.dc.html`. */
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --text-title: 34px;
+  --text-highlight: 30px;
+  --text-section: 24px;
+  --text-reading: 19px;
+  --text-ui: 15px;
+  --text-small: 14px;
+  --text-label: 12px;
+  /* Legacy names kept for the screens scheduled after S-253. */
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
@@ -54,12 +71,12 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --control-height: 44px;
-  --card-padding: 22px;
+  --card-padding: 28px;
   --menu-width: 232px;
   --context-width: 300px;
 
   font-family: var(--font-sans);
-  font-size: var(--text-md);
+  font-size: var(--text-ui);
   line-height: 1.5;
 }
 
@@ -72,29 +89,45 @@
   color-scheme: dark;
 
   /* Same hue, inverted luminance. */
-  --paper: #14171b;
-  --ink: #ece7dc;
-  --surface: #1b1f24;
-  --surface-muted: #252a30;
-  --text-muted: #a9afb6;
-  --accent: #7fa9d0;
-  --on-accent: #0e1b27;
+  --paper: #16181b;
+  --surface: #1e2125;
+  --surface-muted: #262a2f;
+  --hover: #2c3036;
+  --ink: #ece6da;
+  --text-muted: #a7abb1;
+  --label: #979ca3;
+  --accent: #8fb0d6;
+  --on-accent: #10233a;
+  --accent-soft: #243243;
   --warning: #e8c58a;
   --warning-bg: #3a2d18;
-  --border: #363c43;
-  --card-border: #363c43;
-  --learner: #1e2c3b;
-  --tutor: #1b1f24;
+  --ok: #8cc7a6;
+  --ok-bg: #1f3328;
+  --rule: #33373d;
+  --card-border: #33373d;
+  --control-border: #3d4148;
+  --input-border: #494e55;
+  --learner: #203042;
+  --tutor: #1e2125;
   --error: #f19a9a;
-  --code-bg: #252a30;
+  --code-bg: #262a2f;
 
-  --bg: #14171b;
-  --text: #ece7dc;
-  --muted: #a9afb6;
+  --bg: #16181b;
+  --text: #ece6da;
+  --muted: #a7abb1;
+  --border: #33373d;
 }
+
+/* S-253 replaced the V3.2 palette; its primary colour was --accent: #2f5d8a. */
 
 * {
   box-sizing: border-box;
+}
+
+table,
+time,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 body {
@@ -183,8 +216,9 @@ header {
 
 header h1 {
   font-family: var(--font-serif);
-  font-size: var(--title);
-  font-weight: 600;
+  font-size: var(--text-title);
+  font-weight: 500;
+  letter-spacing: -0.015em;
   margin: 0;
 }
 
@@ -211,7 +245,7 @@ header h1 {
 .message {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  font-size: var(--text-md);
+  font-size: var(--text-ui);
   max-width: 86%;
   padding: var(--space-3) var(--space-4);
   white-space: normal;
@@ -226,7 +260,8 @@ header h1 {
   align-self: flex-start;
   background: var(--tutor);
   font-family: var(--font-serif);
-  font-size: var(--text-lg);
+  font-size: var(--text-reading);
+  line-height: 1.6;
 }
 
 .message.streaming .body::after {
@@ -361,8 +396,9 @@ header h1 {
 
 #area-title {
   font-family: var(--font-serif);
-  font-size: var(--title);
-  font-weight: 600;
+  font-size: var(--text-title);
+  font-weight: 500;
+  letter-spacing: -0.015em;
   margin: 0;
 }
 
@@ -381,8 +417,8 @@ header h1 {
 
 .area-group h3 {
   font-family: var(--font-serif);
-  font-size: var(--text-xl);
-  font-weight: 600;
+  font-size: var(--text-section);
+  font-weight: 500;
   margin: 0 0 var(--space-2);
 }
 

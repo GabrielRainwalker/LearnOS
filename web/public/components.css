@@ -1,8 +1,8 @@
 /*
- * S-176 — shared components for the V3.2 "caderno calmo" web UI.
+ * S-176 / S-253 — shared components for the V3.7 "editorial calmo" web UI.
  *
  * Every area builds its controls with `web/public/ui.js`, which emits these
- * classes. Values come from the S-142 tokens in `app.css`; this file only names
+ * classes. Values come from the S-253 tokens in `app.css`; this file only names
  * the components and their states. Nothing here is layout for one screen.
  */
 
@@ -11,12 +11,12 @@
 .btn,
 .area-action {
   align-items: center;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  font-size: var(--text-base);
+  font-size: var(--text-ui);
   font-weight: 500;
   gap: var(--space-1);
   justify-content: center;
@@ -35,11 +35,28 @@
   border-color: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
+  min-height: 46px;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  border-radius: var(--radius-md);
+  color: var(--on-accent);
+  font-weight: 600;
+  min-height: 46px;
 }
 
 .btn--secondary,
 .area-action:not(.primary):not(.quiet) {
   background: var(--surface);
+  border-color: var(--control-border);
+  color: var(--text);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  border: 1px solid var(--control-border);
   color: var(--text);
 }
 
@@ -48,6 +65,14 @@
   background: transparent;
   border-color: transparent;
   color: var(--text);
+  min-height: 44px;
+}
+
+.btn-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+  min-height: 44px;
 }
 
 .btn:hover,
@@ -57,9 +82,18 @@
 }
 
 .btn--primary:hover,
-.area-action.primary:hover {
+.area-action.primary:hover,
+.btn-primary:hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--ink));
   color: var(--on-accent);
+}
+
+.btn--quiet:hover,
+.btn-quiet:hover,
+.area-action.quiet:hover {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .btn:focus-visible,
@@ -104,11 +138,11 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 select,
 textarea {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
   color: var(--text);
   font: inherit;
-  font-size: var(--text-md);
+  font-size: var(--text-ui);
   min-height: 44px;
   padding: 0 var(--space-3);
   width: 100%;
@@ -228,9 +262,48 @@ textarea:focus {
 
 .card__title {
   font-family: var(--font-serif);
-  font-size: var(--text-xl);
-  font-weight: 600;
+  font-size: var(--text-section);
+  font-weight: 500;
   margin: 0;
+}
+
+/* — Rule list — */
+
+.rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rule-list > * {
+  border-top: 1px solid var(--rule);
+  padding: var(--space-3) 0;
+}
+
+.rule-list > *:first-child {
+  border-top: 0;
+}
+
+/* — Labels — */
+
+.kicker {
+  color: var(--label);
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.menu-group-label {
+  color: var(--label);
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  text-transform: uppercase;
 }
 
 /* — Chips and pills — */
@@ -258,8 +331,9 @@ textarea:focus {
 
 .chip--ok,
 .pill--ok {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
 }
 
 .chip--warn,
@@ -373,25 +447,25 @@ textarea:focus {
 
 /* — Tabs — */
 
-.tabs {
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
 .tab {
   align-items: center;
-  border-bottom: 3px solid transparent;
+  border-bottom: 2px solid transparent;
   border-radius: 0;
   color: var(--text-muted);
   display: inline-flex;
   font: inherit;
-  font-size: var(--text-md);
+  font-size: var(--text-ui);
   font-weight: 500;
   min-height: var(--control-height);
   padding: 0 var(--space-3);
   text-decoration: none;
+}
+
+.tabs {
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .tab:hover {
