@@ -30,6 +30,7 @@ import {
 
 import { readSyncSettings, readSyncStateIfPresent } from "../config.ts";
 import type { ViewAction } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -503,3 +504,11 @@ function formatSlots(slots: readonly Slot[]): string {
     })
     .join(", ");
 }
+
+export const views: Record<string, ViewBuilder> = {
+  "config.rotina": ({ databases, now, timeZone }) => configRoutineView(databases.learner, now, timeZone),
+  "config.backups": ({ paths }) => configBackupsView(paths),
+  "config.perfis": ({ paths }) => configProfilesView(paths),
+  "config.orcamento": ({ databases }) => configBudgetView(databases.learner),
+  "config.sync": ({ databases, paths }) => configSyncView(databases.learner, paths),
+};

@@ -14,15 +14,31 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { concursoPlan, type ObjectStanding } from "../../src/core/concurso-plan.ts";
-import type { ExamProfile, ExamResult, ExamResultSummary, ExamRuleKey, RuleOrigin } from "../../src/core/exam.ts";
+import {
+  type DiagnosticFigureQuestion,
+  type DiagnosticPhase,
+  drawQuestions,
+  type ExamParameters,
+  type ExamProfile,
+  type ExamResult,
+  type ExamResultSummary,
+  type ExamRuleKey,
+  type RuleOrigin,
+  readExamParameters,
+  selectDiagnosticQuestions,
+} from "../../src/core/exam.ts";
 import { formatProgress, type ProgressSummary, summarizeProgress } from "../../src/core/progress.ts";
 import { isVisualStatement } from "../../src/core/statement-readability.ts";
-import type { Target } from "../../src/core/types.ts";
+import type { Diagnosis, Phase, Target } from "../../src/core/types.ts";
 import { regionCropAssetId } from "../../src/ingestion/question-regions.ts";
+import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
 import { listProfiles, type ProfilePaths } from "../../src/state/profiles.ts";
-import type { ViewAction } from "./index.ts";
-import { progressoConcursos } from "./progresso.ts";
+import type { ExamCurrentView, SimulationViewState, ViewAction } from "./index.ts";
+import { progressoConcursos, readExamResult, readExamResults, recurrences } from "./progresso.ts";
+import type { ViewBuilder } from "./registry.ts";
+
+export { readExamResults };
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -1542,8 +1558,6 @@ export function readQuestionCropAssetIds(evidence: DatabaseSync, bankId: string,
 
 const EXAM_SUMMARY_COLUMNS =
   "exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, correct, total, pending";
-const EXAM_RESULT_COLUMNS =
-  "exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json, correct, total, pending, items_json, report_text";
 
 /** Mirrors `listExamResults`: newest first, summary columns only. */
 function readExamSummaries(learner: DatabaseSync | null): ExamResultSummary[] {
@@ -1565,43 +1579,381 @@ function readExamSummaries(learner: DatabaseSync | null): ExamResultSummary[] {
   }));
 }
 
-/** Mirrors `getExamResult`: the stored row with its items and report. */
-function readExamResult(learner: DatabaseSync | null, examId: string): ExamResult | null {
-  if (learner === null) return null;
-  const row = learner.prepare(`SELECT ${EXAM_RESULT_COLUMNS} FROM exam_results WHERE exam_id = ?`).get(examId) as
-    | Row
-    | undefined;
-  return row === undefined ? null : hydrateExamResult(row);
-}
-
-/** Mirrors `listExamResults` without a limit, for `summarizeProgress`. */
-export function readExamResults(learner: DatabaseSync | null): ExamResult[] {
-  if (learner === null) return [];
-  const rows = learner
-    .prepare(`SELECT ${EXAM_RESULT_COLUMNS} FROM exam_results ORDER BY submitted_at DESC, rowid DESC`)
-    .all() as Row[];
-  return rows.map(hydrateExamResult);
-}
-
-function hydrateExamResult(row: Row): ExamResult {
-  const skillsFilter = row["skills_filter_json"];
-  return {
-    examId: String(row["exam_id"]),
-    bankId: String(row["bank_id"]),
-    profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
-    startedAt: String(row["started_at"]),
-    submittedAt: String(row["submitted_at"]),
-    minutes: Number(row["minutes"]),
-    n: Number(row["n"]),
-    skillsFilter: skillsFilter === null ? null : (JSON.parse(String(skillsFilter)) as string[]),
-    correct: Number(row["correct"]),
-    total: Number(row["total"]),
-    pending: Number(row["pending"]),
-    items: JSON.parse(String(row["items_json"])) as ExamResult["items"],
-    reportText: String(row["report_text"]),
-  };
-}
-
 function hasTable(db: DatabaseSync, name: string): boolean {
   return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
 }
+
+/** Raised by `loadView("exam.current")` when no simulation is running. */
+export class ExamNotActiveError extends Error {
+  readonly status = 409;
+
+  constructor(message = "nenhum simulado em andamento") {
+    super(message);
+    this.name = "ExamNotActiveError";
+  }
+}
+
+/**
+ * The simulation is the session `.web-state.json` names. Its row must still be
+ * an unsubmitted `exam_simulation`; after `/exam submit` the browser reopens.
+ */
+export function simulationState(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  sessionId: string | null,
+): SimulationViewState {
+  const snapshot = examSnapshot(learner, evidence, sessionId);
+  return {
+    active: snapshot.active,
+    phase: snapshot.phase,
+    currentQuestionId: snapshot.currentQuestionId,
+    questionFigureIds: snapshot.questionFigureIds,
+  };
+}
+
+interface ExamSnapshot {
+  active: boolean;
+  /** True when `.web-state.json` names a session row that exists in the store. */
+  sessionKnown: boolean;
+  mode: "simulation" | "diagnostic";
+  step: DiagnosticPhase | null;
+  diagnosis: Diagnosis | null;
+  skill: string | null;
+  phase: Phase;
+  examId: string | null;
+  index: number;
+  total: number;
+  deadlineAt: string | null;
+  currentQuestionId: string | null;
+  questionFigureIds: string[];
+  /** S-194 — the profile whose knowledge labels the skills, when the exam has one. */
+  profileId: string | null;
+}
+
+/**
+ * S-134 — reads the live exam row without touching keys, attempts' verdicts or
+ * rubrics. `index` is the question being answered (1-based); when every item was
+ * answered it stays at `total` and `currentQuestionId` is null so the card can
+ * offer submission.
+ */
+function examSnapshot(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  sessionId: string | null,
+): ExamSnapshot {
+  const idle: ExamSnapshot = {
+    active: false,
+    sessionKnown: false,
+    mode: "simulation",
+    step: null,
+    diagnosis: null,
+    skill: null,
+    phase: "Gate",
+    examId: null,
+    index: 0,
+    total: 0,
+    deadlineAt: null,
+    currentQuestionId: null,
+    questionFigureIds: [],
+    profileId: null,
+  };
+  if (learner === null || sessionId === null) return idle;
+
+  const row = learner
+    .prepare("SELECT phase, target_json, mode, deadline_at, submitted_at FROM exercises WHERE session_id = ?")
+    .get(sessionId) as Row | undefined;
+  if (row === undefined) return idle;
+
+  const phase = String(row["phase"] ?? "Gate") as Phase;
+  const deadlineAt =
+    row["deadline_at"] === null || row["deadline_at"] === undefined ? null : String(row["deadline_at"]);
+  const mode = String(row["mode"] ?? "study");
+  const target = JSON.parse(String(row["target_json"])) as Target;
+  // S-186 — a diagnostic training is visible as a session of its own, with its
+  // step and the question in front of the learner.
+  if (mode === "diagnostic_training") {
+    return diagnosticSnapshot(evidence, sessionId, phase, target);
+  }
+  if (mode !== "exam_simulation" || row["submitted_at"] !== null) {
+    return { ...idle, sessionKnown: true, phase, deadlineAt };
+  }
+
+  const parameters = readExamParameters(target.publicParameters);
+  const answeredRow = learner.prepare("SELECT COUNT(*) AS n FROM attempts WHERE session_id = ?").get(sessionId) as
+    | Row
+    | undefined;
+  const answered = Number(answeredRow?.["n"] ?? 0);
+  if (parameters === null) {
+    return {
+      active: true,
+      sessionKnown: true,
+      mode: "simulation",
+      step: null,
+      diagnosis: null,
+      skill: null,
+      phase,
+      examId: sessionId,
+      index: Math.max(1, answered + 1),
+      total: Math.max(1, answered + 1),
+      deadlineAt,
+      currentQuestionId: null,
+      questionFigureIds: [],
+      profileId: null,
+    };
+  }
+
+  const drawn =
+    parameters.questionIds === undefined ? drawExamQuestionIds(parameters, evidence) : parameters.questionIds;
+  const existing = evidence === null ? drawn : existingQuestionIds(evidence, drawn);
+  const total = existing.length > 0 ? existing.length : parameters.n;
+  const currentQuestionId = existing[answered] ?? null;
+  const questionFigureIds =
+    currentQuestionId === null || evidence === null ? [] : questionFigureIdsFor(evidence, currentQuestionId);
+
+  return {
+    active: true,
+    sessionKnown: true,
+    mode: "simulation",
+    step: null,
+    diagnosis: null,
+    skill: null,
+    phase,
+    examId: sessionId,
+    index: Math.max(1, Math.min(answered + 1, total)),
+    total,
+    deadlineAt,
+    currentQuestionId,
+    questionFigureIds,
+    profileId: parameters.profileId ?? null,
+  };
+}
+
+/**
+ * S-196 — the figures the current question may show: its linked figures plus the
+ * page crops of its own region. A crop of another question never enters the
+ * list, so the figure route keeps refusing it (ADR-014 §2).
+ */
+function questionFigureIdsFor(evidence: DatabaseSync, questionId: string): string[] {
+  const figures = readQuestionFigures(evidence, questionId).map((figure) => figure.assetId);
+  const question = readQuestionById(evidence, questionId);
+  const crops = question === null ? [] : readQuestionCropAssetIds(evidence, question.bankId, questionId);
+  return [...new Set([...figures, ...crops])];
+}
+
+/**
+ * S-186 — the diagnostic training as a web session. `index` counts questions
+ * set out or answered: during `remediate` there is no current item, only the
+ * gap's skill. The proposal is exposed only while the harness waits for the
+ * learner's confirm/contest.
+ */
+function diagnosticSnapshot(
+  evidence: DatabaseSync | null,
+  sessionId: string,
+  phase: Phase,
+  target: Target,
+): ExamSnapshot {
+  const parameters = readExamParameters(target.publicParameters);
+  const diagnostic = parameters?.diagnostic;
+  if (parameters === null || diagnostic === undefined) {
+    return {
+      active: false,
+      sessionKnown: true,
+      mode: "diagnostic",
+      step: null,
+      diagnosis: null,
+      skill: null,
+      phase,
+      examId: sessionId,
+      index: 0,
+      total: 0,
+      deadlineAt: null,
+      currentQuestionId: null,
+      questionFigureIds: [],
+      profileId: parameters?.profileId ?? null,
+    };
+  }
+
+  const currentQuestionId = diagnostic.phase === "remediate" ? null : diagnostic.current;
+  const question =
+    currentQuestionId === null || evidence === null ? null : readQuestionById(evidence, currentQuestionId);
+  const gap = diagnostic.gaps.find((candidate) => candidate.questionId === diagnostic.current);
+  const step = diagnostic.phase;
+  const asked = diagnostic.asked.length;
+  const total = Math.max(parameters.n, asked + (currentQuestionId === null ? 0 : 1), 1);
+  const questionFigureIds =
+    currentQuestionId === null || evidence === null ? [] : questionFigureIdsFor(evidence, currentQuestionId);
+
+  return {
+    active: diagnostic.done !== true,
+    sessionKnown: true,
+    mode: "diagnostic",
+    step,
+    diagnosis: step === "diagnose" ? (diagnostic.proposed ?? null) : null,
+    skill: gap?.skill ?? question?.skills?.[0] ?? null,
+    phase,
+    examId: sessionId,
+    index: Math.max(1, Math.min(asked + 1, total)),
+    total,
+    deadlineAt: null,
+    currentQuestionId,
+    questionFigureIds,
+    profileId: parameters.profileId ?? null,
+  };
+}
+
+/** S-134 — the current question alone, as the web card renders it. */
+function examCurrentView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  sessionId: string | null,
+): ExamCurrentView {
+  const snapshot = examSnapshot(learner, evidence, sessionId);
+  const empty: ExamCurrentView = {
+    area: "exam.current",
+    mode: "simulation",
+    step: null,
+    diagnosis: null,
+    skill: null,
+    examId: null,
+    index: 0,
+    total: 0,
+    kind: null,
+    statement: null,
+    options: [],
+    figureIds: [],
+    page: null,
+    sourceId: null,
+    skillLabel: null,
+    skillLabels: [],
+    deadlineAt: null,
+  };
+  // A state file that names no stored session yet has nothing to inspect; the
+  // server answers 200 with this empty payload so a fresh page opens quietly.
+  if (!snapshot.sessionKnown) return empty;
+  if (!snapshot.active || snapshot.examId === null) throw new ExamNotActiveError();
+
+  const question =
+    snapshot.currentQuestionId === null || evidence === null
+      ? null
+      : readQuestionById(evidence, snapshot.currentQuestionId);
+  const figures = question === null || evidence === null ? [] : readQuestionFigures(evidence, question.questionId);
+  const knowledge =
+    snapshot.profileId === null || evidence === null || !hasTable(evidence, "exam_profiles")
+      ? []
+      : (readProfiles(evidence).find((profile) => profile.profileId === snapshot.profileId)?.knowledge ?? []);
+  const sourceId = question === null || evidence === null ? null : bankSourceId(evidence, question.bankId);
+  const pinned = question === null ? null : pinnedQuestionLine(question, figures, knowledge, sourceId !== null);
+
+  return {
+    area: "exam.current",
+    mode: snapshot.mode,
+    step: snapshot.step,
+    diagnosis: snapshot.diagnosis,
+    skill: snapshot.skill,
+    examId: snapshot.examId,
+    index: snapshot.index,
+    total: snapshot.total,
+    kind: question?.kind ?? null,
+    statement: pinned?.statement ?? null,
+    options: question?.options === undefined ? [] : [...question.options],
+    figureIds: [...snapshot.questionFigureIds],
+    page: pinned?.page ?? null,
+    sourceId,
+    skillLabel: snapshot.skill === null ? null : skillLabel(snapshot.skill, knowledge),
+    skillLabels: pinned?.skillLabels ?? [],
+    deadlineAt: snapshot.deadlineAt,
+  };
+}
+
+/** S-194 — the source PDF a bank's questions can render a page from, when known. */
+function bankSourceId(evidence: DatabaseSync, bankId: string): string | null {
+  if (!hasTable(evidence, "question_banks")) return null;
+  const row = evidence.prepare("SELECT notice_json FROM question_banks WHERE bank_id = ?").get(bankId) as
+    | Row
+    | undefined;
+  const raw = row?.["notice_json"];
+  if (raw === null || raw === undefined) return null;
+  let notice: { sourceId?: unknown };
+  try {
+    notice = JSON.parse(String(raw)) as { sourceId?: unknown };
+  } catch {
+    return null;
+  }
+  const sourceId = notice.sourceId;
+  if (typeof sourceId !== "string" || sourceId.trim() === "") return null;
+  return evidence.prepare("SELECT 1 AS found FROM sources WHERE source_id = ?").get(sourceId) === undefined
+    ? null
+    : sourceId;
+}
+
+/** Same draw as `/exam`; a bank exam stores no explicit id list (S-118/S-125). */
+function drawExamQuestionIds(parameters: ExamParameters, evidence: DatabaseSync | null): string[] {
+  if (evidence === null) return [];
+  const questions = readQuestions(evidence, parameters.bankId);
+  const drawn = drawQuestions(questions, parameters.n, parameters.seed, {
+    allowGenerated: parameters.allowGenerated,
+    ...(parameters.skills === undefined ? {} : { skills: parameters.skills }),
+    ...(parameters.kind === undefined ? {} : { kind: parameters.kind }),
+  });
+  // S-194 — the diagnostic draw drops the questions whose figure the bank
+  // cannot present, so a garbled legacy statement never reaches the card.
+  if (parameters.mode !== "diagnostic") return drawn;
+  const byId = new Map(questions.map((question) => [question.questionId, question]));
+  const candidates = drawn.flatMap((questionId): DiagnosticFigureQuestion[] => {
+    const question = byId.get(questionId);
+    if (question === undefined) return [];
+    return [
+      {
+        questionId,
+        statement: question.statement,
+        figureIds: readQuestionFigures(evidence, questionId).map((figure) => figure.assetId),
+        sourceAvailable: bankSourceId(evidence, question.bankId) !== null,
+      },
+    ];
+  });
+  return selectDiagnosticQuestions(candidates).kept.map((question) => question.questionId);
+}
+
+function existingQuestionIds(evidence: DatabaseSync, questionIds: readonly string[]): string[] {
+  const statement = evidence.prepare("SELECT 1 AS found FROM questions WHERE question_id = ?");
+  return questionIds.filter((questionId) => statement.get(questionId) !== undefined);
+}
+
+export const views: Record<string, ViewBuilder> = {
+  "concursos.visao": ({ databases, options }) => concursosVisao(databases.evidence, options.id),
+  "concursos.progresso": ({ databases, options, paths }) =>
+    concursosProgresso(
+      databases.evidence,
+      databases.learner,
+      (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+      options.id,
+    ),
+  "concursos.edital-draft": ({ databases, options, paths }) =>
+    concursosEditalDraft(databases.evidence, paths.dir, options.id),
+  "concursos.estudar": ({ databases, options, paths }) =>
+    concursosEstudar(
+      databases.evidence,
+      databases.learner,
+      (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+      options.id,
+    ),
+  "provas.perfis": ({ databases, paths }) =>
+    provasPerfisView(databases.evidence, { paths, learner: databases.learner }),
+  "provas.bancos": ({ databases, paths }) =>
+    provasBancosView(databases.evidence, { paths, learner: databases.learner }),
+  "provas.banco": ({ databases, harness, options, paths }) =>
+    provasBancoView(
+      databases.evidence,
+      options.id,
+      simulationState(databases.learner, databases.evidence, harness.sessionId).active,
+      { paths, learner: databases.learner },
+    ),
+  "provas.simulados": ({ databases }) => provasSimuladosView(databases.learner, databases.evidence),
+  "provas.simulado": ({ databases, options }) => provasSimuladoView(databases.learner, databases.evidence, options.id),
+  "provas.desempenho": ({ databases }) =>
+    provasDesempenhoView(
+      summarizeProgress(readExamResults(databases.learner), recurrences(databases.learner)),
+      databases.evidence,
+    ),
+  "exam.current": ({ databases, harness }) => examCurrentView(databases.learner, databases.evidence, harness.sessionId),
+};

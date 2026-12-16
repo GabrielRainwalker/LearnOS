@@ -10,13 +10,37 @@
 import { readFileSync } from "node:fs";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
-import type { ExamProfile, ExamResultSummary } from "../../src/core/exam.ts";
-import { blockingGaps, type Gap } from "../../src/core/gaps.ts";
+import type { ExamProfile, ExamResult, ExamResultSummary } from "../../src/core/exam.ts";
+import { blockingGaps, type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
 import type { ConceptRelationKind, MapMark } from "../../src/core/map.ts";
-import { objectiveMet } from "../../src/core/policy.ts";
-import type { Recurrence } from "../../src/core/recurrence.ts";
-import type { Course, Diagnosis, SlotKind, Target } from "../../src/core/types.ts";
+import { isUnaided, objectiveMet, taintedAtProduction } from "../../src/core/policy.ts";
+import {
+  type HabitCount,
+  habitCounts,
+  hiddenCountIds,
+  type PortfolioContest,
+  type PortfolioEntry,
+  type PortfolioInvestigation,
+  type PortfolioReviewContest,
+  portfolioCountIdFromContest,
+} from "../../src/core/portfolio.ts";
+import { formatProgress, summarizeProgress } from "../../src/core/progress.ts";
+import { type Recurrence, type RecurrenceAttempt, recurring } from "../../src/core/recurrence.ts";
+import type {
+  Attempt,
+  Course,
+  Diagnosis,
+  ExerciseState,
+  HintLevel,
+  Phase,
+  SlotKind,
+  Target,
+} from "../../src/core/types.ts";
+import { dayKey, monthKey, type UsageTotals } from "../../src/core/usage.ts";
 import { type CoverageReport, coverage } from "../../src/ingestion/coverage.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
+import type { GapLine, PortfolioView, ProgressView, RecurrenceLine, UsageView } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -645,3 +669,390 @@ function readExamSummaries(learner: DatabaseSync | null, profileId: string): Exa
       };
     });
 }
+
+const EXAM_RESULT_COLUMNS =
+  "exam_id, bank_id, profile_id, started_at, submitted_at, minutes, n, skills_filter_json, correct, total, pending, items_json, report_text";
+
+/** Mirrors `getExamResult`: the stored row with its items and report. */
+export function readExamResult(learner: DatabaseSync | null, examId: string): ExamResult | null {
+  if (learner === null) return null;
+  const row = learner.prepare(`SELECT ${EXAM_RESULT_COLUMNS} FROM exam_results WHERE exam_id = ?`).get(examId) as
+    | Row
+    | undefined;
+  return row === undefined ? null : hydrateExamResult(row);
+}
+
+/** Mirrors `listExamResults` without a limit, for `summarizeProgress`. */
+export function readExamResults(learner: DatabaseSync | null): ExamResult[] {
+  if (learner === null) return [];
+  const rows = learner
+    .prepare(`SELECT ${EXAM_RESULT_COLUMNS} FROM exam_results ORDER BY submitted_at DESC, rowid DESC`)
+    .all() as Row[];
+  return rows.map(hydrateExamResult);
+}
+
+function hydrateExamResult(row: Row): ExamResult {
+  const skillsFilter = row["skills_filter_json"];
+  return {
+    examId: String(row["exam_id"]),
+    bankId: String(row["bank_id"]),
+    profileId: row["profile_id"] === null ? null : String(row["profile_id"]),
+    startedAt: String(row["started_at"]),
+    submittedAt: String(row["submitted_at"]),
+    minutes: Number(row["minutes"]),
+    n: Number(row["n"]),
+    skillsFilter: skillsFilter === null ? null : (JSON.parse(String(skillsFilter)) as string[]),
+    correct: Number(row["correct"]),
+    total: Number(row["total"]),
+    pending: Number(row["pending"]),
+    items: JSON.parse(String(row["items_json"])) as ExamResult["items"],
+    reportText: String(row["report_text"]),
+  };
+}
+
+interface RecurrenceScan {
+  closed: RecurrenceAttempt[];
+  /** The target stored with each attempt, so a pattern can name its materials. */
+  targetsByAttempt: Map<string, Target>;
+}
+
+export function filledSlots(learner: DatabaseSync | null): Map<string, SlotKind[]> {
+  const byTarget = new Map<string, SlotKind[]>();
+  if (learner === null) return byTarget;
+
+  const rows = learner
+    .prepare(
+      `SELECT exercises.target_json AS target_json, slots.slot AS slot
+         FROM exercises
+         JOIN slots ON slots.session_id = exercises.session_id
+        ORDER BY exercises.rowid, slots.rowid`,
+    )
+    .all() as Row[];
+
+  for (const row of rows) {
+    const target = JSON.parse(String(row["target_json"])) as Target;
+    const slots = byTarget.get(target.targetId) ?? [];
+    const slot = String(row["slot"]) as SlotKind;
+    if (!slots.includes(slot)) slots.push(slot);
+    byTarget.set(target.targetId, slots);
+  }
+  return byTarget;
+}
+
+function scanRecurrences(learner: DatabaseSync | null): RecurrenceScan {
+  if (learner === null) return { closed: [], targetsByAttempt: new Map() };
+
+  const rows = learner
+    .prepare(
+      `SELECT attempts.attempt_id, attempts.session_id, attempts.phase, attempts.item_id,
+              attempts.production, attempts.values_json, attempts.source_visibility,
+              attempts.hint_level, attempts.diagnosis, attempts.item_tainted_at_production,
+              attempts.created_at, exercises.target_json
+         FROM attempts
+         JOIN exercises ON exercises.session_id = attempts.session_id
+        ORDER BY attempts.session_id, attempts.rowid`,
+    )
+    .all() as Row[];
+
+  const upheld = new Set(
+    (learner.prepare("SELECT attempt_id FROM contests WHERE outcome = 'upheld'").all() as Row[]).map((row) =>
+      String(row["attempt_id"]),
+    ),
+  );
+
+  const buckets = new Map<string, { target: Target; attempts: Attempt[] }>();
+  for (const row of rows) {
+    const sessionId = String(row["session_id"]);
+    const target = JSON.parse(String(row["target_json"])) as Target;
+    const bucket = buckets.get(sessionId) ?? { target, attempts: [] };
+    bucket.attempts.push(hydrateAttempt(row, sessionId, target));
+    buckets.set(sessionId, bucket);
+  }
+
+  const closed: RecurrenceAttempt[] = [];
+  const targetsByAttempt = new Map<string, Target>();
+  for (const [sessionId, bucket] of buckets) {
+    bucket.attempts.forEach((attempt, index) => {
+      targetsByAttempt.set(attempt.attemptId, bucket.target);
+      if (attempt.phase !== "ClosedAttempt" && attempt.phase !== "Vary") return;
+      closed.push({
+        attemptId: attempt.attemptId,
+        sessionId,
+        targetId: bucket.target.targetId,
+        skills: bucket.target.skills ?? [],
+        diagnosis: attempt.diagnosis ?? null,
+        unaided: isUnaided(attempt.hintLevel) && !taintedAtProduction(bucket.attempts, index),
+        contestedUpheld: upheld.has(attempt.attemptId),
+        at: attempt.createdAt,
+      });
+    });
+  }
+  return { closed, targetsByAttempt };
+}
+
+export function recurrences(learner: DatabaseSync | null): Recurrence[] {
+  return recurring(scanRecurrences(learner).closed);
+}
+
+/** S-212 — the cross-material patterns built from one scan of the store. */
+export function patternsOf(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+): ProgressoPattern[] {
+  const scan = scanRecurrences(learner);
+  return progressoPatterns(evidence, recurring(scan.closed), scan.targetsByAttempt, catalog.targets);
+}
+
+/** Restores the fields `taintedAtProduction` and the recurrence view read. */
+function hydrateAttempt(row: Row, sessionId: string, target: Target): Attempt {
+  const tainted = row["item_tainted_at_production"];
+  const diagnosis = row["diagnosis"] === null ? undefined : (String(row["diagnosis"]) as Diagnosis);
+  return {
+    attemptId: String(row["attempt_id"]),
+    targetId: target.targetId,
+    sessionId,
+    phase: row["phase"] === null ? "ClosedAttempt" : (String(row["phase"]) as Phase),
+    itemId: row["item_id"] === null ? target.targetId : String(row["item_id"]),
+    production: String(row["production"]),
+    values: JSON.parse(String(row["values_json"])) as Readonly<Record<string, unknown>>,
+    sourceVisibility: String(row["source_visibility"]) as ExerciseState["sourceVisibility"],
+    hintLevel: String(row["hint_level"]) as HintLevel,
+    ...(diagnosis === undefined ? {} : { diagnosis }),
+    ...(tainted === null || tainted === undefined ? {} : { itemTaintedAtProduction: Number(tainted) !== 0 }),
+    createdAt: String(row["created_at"]),
+  };
+}
+
+export function gapEvents(learner: DatabaseSync | null): GapEvent[] {
+  if (learner === null) return [];
+  const rows = learner
+    .prepare("SELECT at, kind, skill, diagnosis, reason, attempt_ids_json FROM gap_events ORDER BY id")
+    .all() as Row[];
+  return rows.map(
+    (row): GapEvent => ({
+      at: String(row["at"]),
+      kind: String(row["kind"]) as GapEvent["kind"],
+      skill: String(row["skill"]),
+      diagnosis: String(row["diagnosis"]) as GapEvent["diagnosis"],
+      reason: String(row["reason"]) as GapEvent["reason"],
+      attemptIds: JSON.parse(String(row["attempt_ids_json"])) as string[],
+    }),
+  );
+}
+
+export function progressView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  catalog: CatalogSet,
+  timeZone: string,
+  now: Date,
+): ProgressView {
+  const scan = scanRecurrences(learner);
+  const recurrenceList = recurring(scan.closed);
+  const gapList = openGaps(recurrenceList, gapEvents(learner));
+  const summary = summarizeProgress(readExamResults(learner), recurrenceList);
+
+  return {
+    area: "progress",
+    recurrences: recurrenceList.map(
+      (entry): RecurrenceLine => ({
+        skill: entry.skill,
+        diagnosis: entry.diagnosis,
+        attempts: entry.attempts.length,
+        sessions: entry.sessions,
+        lastAt: entry.lastAt,
+      }),
+    ),
+    patterns: progressoPatterns(evidence, recurrenceList, scan.targetsByAttempt, catalog.targets),
+    gaps: gapList.map(
+      (entry): GapLine => ({
+        skill: entry.skill,
+        diagnosis: entry.diagnosis,
+        attempts: entry.attempts.length,
+        sessions: entry.sessions,
+        openedAt: entry.openedAt,
+      }),
+    ),
+    portfolio: portfolioView(learner),
+    usage: usageView(learner, timeZone, now),
+    estudo: progressoEstudo(evidence, learner, catalog.targets),
+    concursos: progressoConcursos(evidence, learner, catalog.targets),
+    provas: {
+      skills: summary.skills,
+      banks: summary.banks,
+      examCount: summary.examCount,
+      text: formatProgress(summary),
+    },
+    concepts: progressoConcepts(catalog.targets, filledSlots(learner), gapList),
+    relations: progressoRelations(evidence),
+    coverage: progressoCoverage(evidence, catalog),
+    rubrics: progressoRubricas(evidence),
+    mapCourses: catalog.courses.map((course) => ({
+      courseId: course.courseId,
+      title: course.title,
+      discipline: course.discipline,
+    })),
+    actions: [
+      { label: "progresso", command: "/progress" },
+      { label: "portfólio", command: "/portfolio" },
+      { label: "uso", command: "/usage" },
+    ],
+  };
+}
+
+function portfolioView(learner: DatabaseSync | null): PortfolioView {
+  if (learner === null) return { closed: [], counts: [] };
+
+  const investigationRows = learner
+    .prepare("SELECT id, question, outcome, created_at, closed_at FROM investigations ORDER BY created_at, id")
+    .all() as Row[];
+  const entryRows = learner
+    .prepare(
+      "SELECT investigation_id, kind, author, text, at FROM investigation_entries ORDER BY investigation_id, position",
+    )
+    .all() as Row[];
+
+  const entriesByInvestigation = new Map<string, { kind: string; author: string; text: string; at: string }[]>();
+  for (const row of entryRows) {
+    const investigationId = String(row["investigation_id"]);
+    const list = entriesByInvestigation.get(investigationId) ?? [];
+    list.push({
+      kind: String(row["kind"]),
+      author: String(row["author"]),
+      text: String(row["text"]),
+      at: String(row["at"]),
+    });
+    entriesByInvestigation.set(investigationId, list);
+  }
+
+  const investigations: PortfolioInvestigation[] = investigationRows.map((row) => {
+    const investigationId = String(row["id"]);
+    return {
+      investigationId,
+      question: String(row["question"]),
+      outcome: row["outcome"] === null ? null : (String(row["outcome"]) as PortfolioInvestigation["outcome"]),
+      createdAt: String(row["created_at"]),
+      closedAt: row["closed_at"] === null ? null : String(row["closed_at"]),
+      entries: (entriesByInvestigation.get(investigationId) ?? []).map(
+        (entry): PortfolioEntry => ({
+          kind: entry.kind as PortfolioEntry["kind"],
+          author: entry.author as PortfolioEntry["author"],
+          text: entry.text,
+          at: entry.at,
+        }),
+      ),
+    };
+  });
+
+  const attempts = (
+    learner
+      .prepare("SELECT attempt_id, diagnosis FROM attempts WHERE diagnosis IS NOT NULL ORDER BY rowid")
+      .all() as Row[]
+  ).map((row) => ({
+    attemptId: String(row["attempt_id"]),
+    diagnosis: String(row["diagnosis"]) as Diagnosis,
+  }));
+
+  const sessionContests = (
+    learner
+      .prepare("SELECT contest_id, outcome FROM contests WHERE attempt_id NOT LIKE 'portfolio:%' ORDER BY rowid")
+      .all() as Row[]
+  ).flatMap((row): PortfolioReviewContest[] => {
+    const outcome = contestOutcome(row["outcome"]);
+    return outcome === null ? [] : [{ contestId: String(row["contest_id"]), outcome }];
+  });
+
+  const countContests = (
+    learner
+      .prepare(
+        "SELECT contest_id, attempt_id, outcome FROM contests WHERE attempt_id LIKE 'portfolio:%' ORDER BY rowid",
+      )
+      .all() as Row[]
+  ).flatMap((row): PortfolioContest[] => {
+    const countId = portfolioCountIdFromContest({ attemptId: String(row["attempt_id"]) });
+    const outcome = contestOutcome(row["outcome"]);
+    return countId === null || outcome === null ? [] : [{ contestId: String(row["contest_id"]), countId, outcome }];
+  });
+
+  const counts = habitCounts({ investigations, attempts, contests: sessionContests });
+  const hidden = hiddenCountIds(countContests);
+
+  return {
+    closed: investigations
+      .filter((investigation) => investigation.closedAt !== null)
+      .map((investigation) => ({
+        investigationId: investigation.investigationId,
+        question: investigation.question,
+        outcome: investigation.outcome,
+        closedAt: investigation.closedAt ?? "",
+      })),
+    counts: counts.filter((count: HabitCount) => !hidden.has(count.countId)),
+  };
+}
+
+function contestOutcome(value: SQLOutputValue | undefined): PortfolioContest["outcome"] | null {
+  return value === "pending" || value === "upheld" || value === "rejected" ? value : null;
+}
+
+function usageView(learner: DatabaseSync | null, timeZone: string, now: Date): UsageView {
+  const rows = learner === null ? [] : (learner.prepare("SELECT * FROM model_usage ORDER BY id").all() as Row[]);
+  const latest = learner
+    ?.prepare("SELECT session_id FROM exercises ORDER BY updated_at DESC, session_id LIMIT 1")
+    .get() as Row | undefined;
+  const sessionId = latest === undefined || latest["session_id"] === null ? null : String(latest["session_id"]);
+
+  return {
+    timeZone,
+    sessionId,
+    session: totalsOf(rows, sessionId === null ? {} : { sessionId }, timeZone),
+    day: totalsOf(rows, { day: dayKey(now.toISOString(), timeZone) }, timeZone),
+    month: totalsOf(rows, { month: monthKey(now.toISOString(), timeZone) }, timeZone),
+  };
+}
+
+function totalsOf(
+  rows: readonly Row[],
+  query: { sessionId?: string; day?: string; month?: string },
+  timeZone: string,
+): UsageTotals {
+  const totals: UsageTotals = { requests: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, unpricedRequests: 0 };
+  for (const row of rows) {
+    const at = String(row["at"]);
+    const rowSessionId = row["session_id"] === null ? null : String(row["session_id"]);
+    if (query.sessionId !== undefined && rowSessionId !== query.sessionId) continue;
+    if (query.day !== undefined && dayKey(at, timeZone) !== query.day) continue;
+    if (query.month !== undefined && monthKey(at, timeZone) !== query.month) continue;
+
+    totals.requests += 1;
+    totals.inputTokens += Number(row["input_tokens"]);
+    totals.outputTokens += Number(row["output_tokens"]);
+    if (row["cost_usd"] === null || row["cost_usd"] === undefined) totals.unpricedRequests += 1;
+    else totals.costUsd += Number(row["cost_usd"]);
+  }
+  totals.costUsd = Math.round(totals.costUsd * 1e12) / 1e12;
+  return totals;
+}
+
+export const views: Record<string, ViewBuilder> = {
+  progress: ({ databases, options, timeZone, now, paths }) =>
+    progressView(
+      databases.learner,
+      databases.evidence,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      timeZone,
+      now,
+    ),
+  "progresso.estudo": ({ databases, options, paths }) =>
+    progressoEstudo(
+      databases.evidence,
+      databases.learner,
+      (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+    ),
+  "progresso.concursos": ({ databases, options, paths }) =>
+    progressoConcursos(
+      databases.evidence,
+      databases.learner,
+      (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+    ),
+};
