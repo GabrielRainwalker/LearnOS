@@ -213,7 +213,7 @@
 | S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | done | — | false |
 | S-218 | "Iniciar com o Windows" shows a check mark and a balloon; a Windows start stays in the tray without opening the browser | done | — | false |
 | S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | review | — | false |
-| S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | running | — | false |
+| S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | review | — | false |
 | S-221 | Split the web server: route modules, view registry, command map per area, learner filter | running | — | false |
 | S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | pending | S-220 | false |
 | S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | pending | S-220, S-221 | false |
