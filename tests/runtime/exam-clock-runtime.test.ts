@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import type { Harness } from "../../src/core/controller.ts";
 import type { Target } from "../../src/core/types.ts";
@@ -302,17 +302,27 @@ describe("S-141 runtime — the terminal simulation clock", () => {
       clock.stopExamClock();
 
       ui.notifications.length = 0;
-      clock.startExamClock(rt, ui.ctx, {
-        intervalMs: 5,
-        now: minuteWalker(examDeadline(rt) - 20 * 60_000),
-      });
-      await delay(250);
-      clock.stopExamClock();
+      let current = examDeadline(rt) - 20 * 60_000;
+      const now = () => {
+        current += 60_000;
+        return new Date(current);
+      };
+      // Deterministic ticks: fake timers advance the interval and `now` walks
+      // one simulated minute per read, so no real time is involved.
+      mock.timers.enable({ apis: ["setInterval"] });
+      try {
+        clock.startExamClock(rt, ui.ctx, { intervalMs: 1_000, now });
+        for (let tick = 0; tick < 25; tick++) mock.timers.tick(1_000);
+      } finally {
+        clock.stopExamClock();
+        mock.timers.reset();
+      }
 
       const warnings = ui.notifications.filter((notification) => notification.level === "warning");
       assert.deepEqual(
         warnings.map((notification) => notification.message),
         ["faltam 15 minutos", "faltam 5 minutos"],
+        "the 15- and 5-minute warnings fire once each",
       );
     });
   });
