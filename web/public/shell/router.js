@@ -1,0 +1,949 @@
+/**
+ * S-220 — the router and area views: `renderAreaView`, the session location
+ * helpers, the hash routing and the per-area stylesheet link. Moved from
+ * `app.js` with no behaviour change.
+ */
+
+const SESSION_TOKEN =
+  typeof window === "undefined" || typeof window.location?.href !== "string"
+    ? ""
+    : (new URL(window.location.href).searchParams.get("t") ?? "");
+const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
+
+const shell = await import(`../shell.js${MODULE_SUFFIX}`);
+const header = await import(`./header.js${MODULE_SUFFIX}`);
+const material = await import(`./material.js${MODULE_SUFFIX}`);
+const math = await import(`../math.js${MODULE_SUFFIX}`);
+const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+const estudar = await import(`../areas/estudar.js${MODULE_SUFFIX}`);
+const biblioteca = await import(`../areas/biblioteca.js${MODULE_SUFFIX}`);
+const aprofundar = await import(`../areas/aprofundar.js${MODULE_SUFFIX}`);
+const concursos = await import(`../areas/concursos.js${MODULE_SUFFIX}`);
+const idiomas = await import(`../areas/idiomas.js${MODULE_SUFFIX}`);
+const percursos = await import(`../areas/percursos.js${MODULE_SUFFIX}`);
+const revisoes = await import(`../areas/revisoes.js${MODULE_SUFFIX}`);
+const progresso = await import(`../areas/progresso.js${MODULE_SUFFIX}`);
+const caderno = await import(`../areas/caderno.js${MODULE_SUFFIX}`);
+const inicio = await import(`../areas/inicio.js${MODULE_SUFFIX}`);
+const config = await import(`../areas/config.js${MODULE_SUFFIX}`);
+
+// The area renderers, moved to one module per area.
+export const renderMapSvg = percursos.renderMapSvg;
+export const renderDisciplines = percursos.renderDisciplines;
+export const renderLibrary = biblioteca.renderLibrary;
+export const renderProgress = progresso.renderProgress;
+export const renderReviews = revisoes.renderReviews;
+export const PROVAS_TABS = concursos.PROVAS_TABS;
+
+// Concursos, the exam card and the configuration page.
+export const provasTabFor = concursos.provasTabFor;
+export const examCommand = concursos.examCommand;
+export const renderExamForm = concursos.renderExamForm;
+export const examRemainingMs = concursos.examRemainingMs;
+export const examClockText = concursos.examClockText;
+export const examHeaderText = concursos.examHeaderText;
+export const updateExamHeader = concursos.updateExamHeader;
+export const examLineCount = concursos.examLineCount;
+export const reviewPrompt = concursos.reviewPrompt;
+export const renderExamCard = concursos.renderExamCard;
+export const renderExamReport = concursos.renderExamReport;
+export const renderProvasView = concursos.renderProvasView;
+export const modelGroups = config.modelGroups;
+export const filterModelGroups = config.filterModelGroups;
+export const renderModelPicker = config.renderModelPicker;
+export const keyStatus = config.keyStatus;
+export const renderKeyRow = config.renderKeyRow;
+export const renderConfigArea = config.renderConfigArea;
+export const modelChipLabel = config.modelChipLabel;
+
+/**
+ * Areas with no screen yet: the router paints the module's "em breve"
+ * placeholder instead of asking the server for a view it does not have.
+ */
+const PLACEHOLDERS = {
+  inicio,
+  aprofundar,
+  idiomas,
+  caderno,
+};
+
+/** Menu ids whose payload comes from `GET /api/view/<area>`. */
+const AREA_VIEWS = {
+  // S-209 — the area opens on the bookshelf, not the old one-column list.
+  biblioteca: "materials",
+  percursos: "disciplines",
+  progresso: "progress",
+  revisoes: "reviews",
+};
+
+/** The area-level "construir" button goes to a plain `<button>`. */
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function appendActions(container, actions, onCommand) {
+  for (const action of actions ?? []) {
+    if (action !== null && typeof action === "object" && typeof action.command === "string") {
+      const button = ui.button(document, {
+        label: action.label,
+        className: "area-action",
+        onClick: () => onCommand(action.command),
+      });
+      container.append(button);
+    }
+  }
+}
+
+/** Draws one `/api/view/<area>` payload with `textContent` only. */
+export function renderAreaView(view, body, actions, onCommand, loadMap, options = {}) {
+  body.replaceChildren();
+  actions.replaceChildren();
+  if (view === null || typeof view !== "object") {
+    body.append(element("p", "area-note", "vista indisponível."));
+    return;
+  }
+
+  if (view.area === "disciplines") renderDisciplines(view, body, onCommand, loadMap);
+  else if (view.area === "library" || view.area === "materials") renderLibrary(view, body, onCommand, options);
+  else if (view.area === "progress") renderProgress(view, body, onCommand);
+  else if (view.area === "reviews") renderReviews(view, body, onCommand);
+  else body.append(element("p", "area-note", "vista desconhecida."));
+
+  appendActions(actions, view.actions, onCommand);
+}
+
+export const SESSION_HASH = "#/concursos/sessao";
+
+/** S-194 — "voltar para Concursos" leaves the session running and shows its overview. */
+export const CONCURSOS_HASH = "#/concursos";
+
+/** True while the page is showing the session pane rather than an area. */
+export function isSessionHash(hash) {
+  return typeof hash === "string" && hash.startsWith(SESSION_HASH);
+}
+
+/**
+ * S-194 — a diagnostic training and a simulated exam belong to Concursos, not
+ * to Estudar. The conversation pane stays the one place turns happen; only the
+ * menu highlight, the header and the hash change. A study session is Estudar.
+ */
+export function sessionLocation(view) {
+  const mode = view !== null && typeof view === "object" ? view.mode : null;
+  if (mode === "diagnostic") {
+    return { area: "concursos", header: "Concursos › Treino diagnóstico", hash: SESSION_HASH };
+  }
+  if (mode === "simulation") {
+    return { area: "concursos", header: "Concursos › Simulado", hash: SESSION_HASH };
+  }
+  return { area: "estudar", header: "Estudar", hash: "#/estudar" };
+}
+
+/** Inserts `node` immediately before `reference`, with or without `before()`. */
+function placeBefore(reference, node) {
+  if (typeof reference.before === "function") {
+    reference.before(node);
+    return;
+  }
+  const parent = reference.parentNode;
+  if (parent !== null && parent !== undefined) {
+    if (typeof parent.insertBefore === "function") parent.insertBefore(node, reference);
+    else if (typeof parent.appendChild === "function") parent.appendChild(node);
+  }
+}
+
+/** Creates the pinned-question host and the scan-card host before the form. */
+export function mountStudyHosts(runtime) {
+  const { document, form } = runtime;
+  // S-184 — the pinned question (and the Gate summary) live above the input.
+  const studyHost = document.createElement("section");
+  studyHost.id = "study-current";
+  studyHost.setAttribute("aria-label", "pergunta em aberto");
+  studyHost.hidden = true;
+  placeBefore(form, studyHost);
+
+  // S-203 — the scanned transcription card lives beside the pinned question, so
+  // the learner confirms, edits or discards it without typing a command.
+  const scanHost = document.createElement("section");
+  scanHost.id = "scan-pending";
+  scanHost.className = "scan-pending";
+  scanHost.setAttribute("aria-label", "transcrição digitalizada");
+  scanHost.hidden = true;
+  placeBefore(form, scanHost);
+
+  runtime.studyHost = studyHost;
+  runtime.scanHost = scanHost;
+  return { studyHost, scanHost };
+}
+
+/**
+ * Mounts the router: area panels, hash routing, session pane, exam card, study
+ * refresh and the terminal's scan card. Returns the controller, or null when
+ * the area skeleton is absent (as the old `boot()` did).
+ */
+export function createRouter(runtime) {
+  const { document, window, token } = runtime;
+  const form = runtime.form;
+
+  let lastExamId = null;
+  let examQuestionIndex = 0;
+  let examClockTimer = null;
+  let examRecord = null;
+  let examReportShown = false;
+
+  runtime.scanning = false;
+  runtime.awaitingScan = false;
+  runtime.scanAreaHost = null;
+
+  const showScanCard = (text) => {
+    const mount = runtime.currentArea === "caderno" ? document.createElement("section") : runtime.scanHost;
+    if (runtime.currentArea === "caderno") {
+      if (runtime.scanAreaHost !== null && typeof runtime.scanAreaHost.remove === "function") {
+        runtime.scanAreaHost.remove();
+      }
+      runtime.scanAreaHost = mount;
+      mount.className = "scan-pending caderno-scan-pending";
+      runtime.areaBody.prepend(mount);
+    }
+    caderno.renderScanCard(mount, { text }, document, (command) => {
+      mount.replaceChildren();
+      mount.hidden = true;
+      void runtime.send(command);
+    });
+    mount.hidden = false;
+  };
+  runtime.showScanCard = showScanCard;
+
+  const scan = async () => {
+    if (runtime.scanning) return;
+    runtime.scanning = true;
+    runtime.awaitingScan = true;
+    try {
+      const response = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) {
+        runtime.awaitingScan = false;
+        const body = await response.json().catch(() => null);
+        const detail =
+          body !== null && typeof body === "object" && typeof body.error === "string"
+            ? body.error
+            : `digitalização ${response.status}`;
+        if (response.status === 503) runtime.setConnection("Pi encerrou");
+        runtime.notifyLocally(detail, "error");
+        return;
+      }
+      runtime.notifyLocally("página digitalizada; confira a transcrição abaixo", "info");
+    } catch (error) {
+      runtime.awaitingScan = false;
+      runtime.notifyLocally(`falha ao digitalizar: ${String(error)}`, "error");
+    } finally {
+      runtime.scanning = false;
+    }
+  };
+
+  const composerExtras = estudar.renderComposerExtras(document, { onScan: () => void scan() });
+  const submitNode = typeof form.querySelector === "function" ? form.querySelector("button") : null;
+  if (submitNode !== null && typeof form.insertBefore === "function") {
+    form.insertBefore(composerExtras.element, submitNode);
+  } else {
+    form.append(composerExtras.element);
+  }
+
+  const loadScanner = async () => {
+    try {
+      const response = await fetch("/api/scan", { headers: { "X-Learning-OS-Token": token } });
+      composerExtras.setScanEnabled(response.ok);
+    } catch {
+      composerExtras.setScanEnabled(false);
+    }
+  };
+  runtime.loadScanner = loadScanner;
+
+  // S-142 — the menu and the area panel already exist in index.html; the
+  // router only paints them. The three columns are CSS, not DOM creation.
+  const menu = document.getElementById("menu");
+  const areaPanel = document.getElementById("area-view");
+  const areaHeading = document.getElementById("area-title");
+  const areaBody = document.getElementById("area-body");
+  const areaActions = document.getElementById("area-actions");
+  if (areaPanel === null || areaHeading === null || areaBody === null || areaActions === null) return null;
+  if (menu !== null) shell.renderMenu(menu, null);
+
+  runtime.menu = menu;
+  runtime.areaPanel = areaPanel;
+  runtime.areaHeading = areaHeading;
+  runtime.areaBody = areaBody;
+  runtime.areaActions = areaActions;
+
+  // S-220 — the area's optional stylesheet is a tokenised `<link>`; the link is
+  // removed when another area opens. Probing the URL keeps a missing file from
+  // leaving a broken stylesheet in the head.
+  let areaStyleRequest = 0;
+  let areaStyleArea = null;
+  let areaStyleLink = null;
+
+  const removeAreaStylesheet = () => {
+    if (areaStyleLink === null) return;
+    if (typeof areaStyleLink.remove === "function") areaStyleLink.remove();
+    else if (areaStyleLink.parentNode !== null && areaStyleLink.parentNode !== undefined) {
+      areaStyleLink.parentNode.removeChild?.(areaStyleLink);
+    }
+    areaStyleLink = null;
+  };
+
+  const setAreaStylesheet = (area) => {
+    if (area === areaStyleArea) return;
+    areaStyleArea = area;
+    const request = ++areaStyleRequest;
+    removeAreaStylesheet();
+    if (typeof area !== "string" || area.length === 0) return;
+    const href = `/areas/${encodeURIComponent(area)}.css?t=${encodeURIComponent(token)}`;
+    void (async () => {
+      try {
+        const response = await fetch(href);
+        if (!response.ok || request !== areaStyleRequest) return;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = href;
+        link.setAttribute("rel", "stylesheet");
+        link.setAttribute("href", href);
+        link.setAttribute("data-area", area);
+        if (typeof link.addEventListener === "function") {
+          link.addEventListener("error", () => {
+            if (areaStyleLink === link) removeAreaStylesheet();
+          });
+        }
+        const head = document.head ?? document.documentElement;
+        head.append(link);
+        areaStyleLink = link;
+      } catch {
+        // A missing stylesheet is optional: the area keeps the shared styles.
+      }
+    })();
+  };
+  runtime.setAreaStylesheet = setAreaStylesheet;
+
+  const showConversation = () => {
+    setAreaStylesheet("estudar");
+    areaPanel.hidden = true;
+    runtime.conversation.hidden = false;
+    form.hidden = runtime.conversation.classList.contains("exam-active");
+    if (runtime.footerElement !== null && runtime.footerElement !== undefined) runtime.footerElement.hidden = false;
+    runtime.commandToggle.hidden = true;
+    runtime.commandBar.close();
+    runtime.commandToggle.setAttribute("aria-expanded", "false");
+    if (menu !== null) shell.renderMenu(menu, "estudar");
+    runtime.currentArea = "estudar";
+    runtime.sessionCrumb.hidden = true;
+    runtime.backToConcursos.hidden = false;
+    // S-194 — a training keeps running under Concursos; Estudar offers the card.
+    if (runtime.activeSessionView !== null) showContinueTraining(runtime.activeSessionView);
+    runtime.renderWidget();
+    runtime.renderContext();
+    // S-211 — the picker when nothing is open, the side column when a material is.
+    if (runtime.studyMaterialId === null) {
+      runtime.materialSideHost.hidden = true;
+      runtime.materialSideHost.replaceChildren();
+      void runtime.refreshEstudarHome();
+    } else {
+      runtime.materialHomeHost.hidden = true;
+      void runtime.refreshMaterialSide();
+    }
+    runtime.setConnection("conectado");
+  };
+  runtime.showConversation = showConversation;
+
+  /**
+   * S-194 — the session pane: the same conversation column, but Concursos owns
+   * the menu highlight, the header and the hash. Turns still happen here.
+   */
+  const showSessionChrome = (view) => {
+    const location = sessionLocation(view);
+    setAreaStylesheet(location.area);
+    areaPanel.hidden = true;
+    runtime.conversation.hidden = false;
+    form.hidden = view.mode === "simulation" || runtime.conversation.classList.contains("exam-active");
+    if (runtime.footerElement !== null && runtime.footerElement !== undefined) runtime.footerElement.hidden = false;
+    runtime.commandToggle.hidden = true;
+    runtime.commandBar.close();
+    runtime.commandToggle.setAttribute("aria-expanded", "false");
+    if (menu !== null) shell.renderMenu(menu, location.area);
+    runtime.currentArea = location.area;
+    runtime.sessionCrumbLabel.textContent = location.header;
+    runtime.backToConcursos.hidden = false;
+    runtime.sessionCrumb.hidden = false;
+    runtime.renderWidget();
+    runtime.renderContext();
+    runtime.setConnection("conectado");
+    if (window.location.hash !== location.hash && !runtime.sessionDetached) window.location.hash = location.hash;
+  };
+  runtime.showSessionChrome = showSessionChrome;
+
+  /** S-194 — back to the session pane, keeping the session running. */
+  const resumeSession = (view) => {
+    runtime.sessionDetached = false;
+    window.location.hash = SESSION_HASH;
+    showSessionChrome(view);
+    void refreshStudy();
+    void refreshExam();
+  };
+
+  /** S-194 — the card that keeps the session reachable after it was left. */
+  const showContinueTraining = (view) => {
+    if (view === null || typeof view !== "object") return;
+    concursos.renderContinueTraining(view, runtime.studyHost, document, {
+      resume: () => resumeSession(view),
+    });
+    runtime.studyHost.hidden = false;
+  };
+
+  /**
+   * S-184 — the page reads `study.current` after every change. During a closed
+   * attempt (or `Vary`) the item is pinned with its options; at `Gate` the
+   * S-145 end screen replaces it. A reading error only hides the host: the
+   * chat keeps working with whatever Pi already sent.
+   */
+  const refreshStudy = async () => {
+    try {
+      // S-186: a diagnostic training is pinned here too, like an S-184 item.
+      const diagnosticResponse = await fetch("/api/view/exam.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (diagnosticResponse.ok) {
+        const diagnosticView = await diagnosticResponse.json();
+        if (
+          diagnosticView !== null &&
+          typeof diagnosticView === "object" &&
+          diagnosticView.mode === "diagnostic" &&
+          typeof diagnosticView.examId === "string"
+        ) {
+          runtime.session.observeSession(diagnosticView);
+          if (runtime.session.sessionIsIdle(diagnosticView)) {
+            // S-192 — a day-old training is not "being studied" on every area:
+            // the side panel offers retomar/encerrar instead of a pinned prompt.
+            runtime.idleSessionView = diagnosticView;
+            runtime.activeSessionView = null;
+            runtime.studyActive = false;
+            runtime.studyHost.hidden = true;
+            runtime.studyHost.replaceChildren();
+            runtime.render();
+            return;
+          }
+          if (runtime.idleSessionView !== null) {
+            runtime.idleSessionView = null;
+            runtime.renderContext();
+          }
+          // S-194 — a training belongs to Concursos. Estudar and the overview
+          // show the "continuar treino" card instead of the pinned question.
+          runtime.activeSessionView = diagnosticView;
+          if (runtime.sessionDetached) {
+            runtime.studyActive = false;
+            showContinueTraining(diagnosticView);
+            runtime.renderWidget();
+            return;
+          }
+          showSessionChrome(diagnosticView);
+          estudar.renderDiagnosticPinned(
+            diagnosticView,
+            runtime.studyHost,
+            document,
+            (command) => void runtime.send(command),
+            {
+              figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+              pageUrl: (sourceId, page) =>
+                runtime.sourceUrl(`/api/source/${encodeURIComponent(sourceId)}/page/${encodeURIComponent(page)}.png`),
+            },
+          );
+          runtime.studyHost.hidden = false;
+          runtime.studyActive = true;
+          runtime.renderWidget();
+          return;
+        }
+      }
+      if (runtime.activeSessionView !== null && runtime.activeSessionView.mode === "diagnostic") {
+        runtime.activeSessionView = null;
+        runtime.sessionDetached = false;
+      }
+      const response = await fetch("/api/view/study.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) {
+        runtime.studyActive = false;
+        runtime.studyHost.hidden = true;
+        runtime.studyHost.replaceChildren();
+        runtime.renderWidget();
+        return;
+      }
+      const view = await response.json();
+      if (runtime.idleSessionView !== null) {
+        runtime.idleSessionView = null;
+        runtime.renderContext();
+      }
+      if (view !== null && typeof view === "object" && view.phase === "Gate" && view.fim !== null) {
+        if (view.fim.visible === true) {
+          estudar.renderFim(view.fim, runtime.studyHost, document, (command) => void runtime.send(command));
+          runtime.studyHost.hidden = false;
+          runtime.studyActive = false;
+          runtime.renderWidget();
+          return;
+        }
+      }
+      if (view !== null && typeof view === "object" && (view.phase === "ClosedAttempt" || view.phase === "Vary")) {
+        estudar.renderPinnedItem(view, runtime.studyHost, document, (letter) => void runtime.send(letter));
+        runtime.studyActive = true;
+        runtime.renderWidget();
+        for (const node of runtime.studyHost.querySelectorAll(".study-pinned-prompt, .study-option")) {
+          const text = node.textContent;
+          if (typeof text === "string" && text.includes("$")) {
+            node.replaceChildren(math.renderMath(text, document));
+          }
+        }
+        return;
+      }
+      runtime.studyActive = false;
+      runtime.studyHost.hidden = true;
+      runtime.studyHost.replaceChildren();
+      runtime.renderWidget();
+    } catch {
+      runtime.studyActive = false;
+      runtime.studyHost.hidden = true;
+      runtime.studyHost.replaceChildren();
+      runtime.renderWidget();
+    }
+  };
+  runtime.refreshStudy = refreshStudy;
+
+  const loadMap = async (courseId, container, onCommand) => {
+    try {
+      const response = await fetch(`/api/view/map?course=${encodeURIComponent(courseId)}`, {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) throw new Error(`mapa ${response.status}`);
+      const payload = await response.json();
+      container.replaceChildren(renderMapSvg(payload.layout, document, onCommand));
+    } catch (error) {
+      container.replaceChildren(element("p", "area-note", `mapa indisponível: ${String(error)}`));
+    }
+  };
+
+  /** S-132: the Configuração area is client-side; `/api/view` has no `config`. */
+  const showConfigArea = async () => {
+    try {
+      const [catalogView, featuresView] = await Promise.all([
+        runtime.header.loadCatalog(),
+        runtime.header.loadFeatures(),
+      ]);
+      runtime.catalog = catalogView;
+      runtime.header.updateModelChip();
+      renderConfigArea(
+        {
+          ...catalogView,
+          features: Array.isArray(featuresView.features) ? featuresView.features : [],
+        },
+        runtime.areaBody,
+        document,
+        {
+          model: {
+            apply: async (choice) => {
+              const result = await runtime.header.configRequest("/api/config/model", "POST", choice);
+              await runtime.header.refreshCatalog();
+              return result;
+            },
+          },
+          key: {
+            save: (provider, value) =>
+              runtime.header.configRequest("/api/config/key", "POST", { provider, key: value }),
+            remove: (provider) => runtime.header.configRequest("/api/config/key", "DELETE", { provider }),
+          },
+          feature: {
+            set: (feature, enabled) =>
+              runtime.header.configRequest("/api/config/features", "POST", { key: feature, enabled }),
+          },
+        },
+      );
+    } catch (error) {
+      runtime.areaBody.replaceChildren(
+        areaError(`falha ao carregar a configuração: ${String(error)}`, () => void showArea("config")),
+      );
+    }
+  };
+
+  /** S-133: the tab bar and every payload come from `/api/view/provas.<tab>`. */
+  const showProvasArea = async (viewId, id) => {
+    setAreaStylesheet("concursos");
+    runtime.conversation.hidden = true;
+    runtime.areaPanel.hidden = false;
+    runtime.areaHeading.textContent = "Concursos";
+    runtime.areaBody.replaceChildren(loadingFor(() => void showProvasArea(viewId, id)));
+    runtime.areaActions.replaceChildren();
+    if (menu !== null) shell.renderMenu(menu, "concursos");
+    runtime.currentArea = "concursos";
+    runtime.renderContext();
+    const query = typeof id === "string" && id.length > 0 ? `?id=${encodeURIComponent(id)}` : "";
+    try {
+      const response = await fetch(`/api/view/${encodeURIComponent(viewId)}${query}`, {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (!response.ok) throw new Error(`vista ${response.status}`);
+      const view = await response.json();
+      renderProvasView(view, runtime.areaBody, runtime.areaActions, document, {
+        open: (nextView, nextId) => void showProvasArea(nextView, nextId),
+        onCommand: (command) => void runtime.send(command),
+        figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+      });
+      // S-194 — a running session stays reachable from the overview.
+      if (runtime.activeSessionView !== null) {
+        const cardHost = document.createElement("div");
+        cardHost.className = "continue-training-host";
+        concursos.renderContinueTraining(runtime.activeSessionView, cardHost, document, {
+          resume: () => resumeSession(runtime.activeSessionView),
+        });
+        runtime.areaBody.prepend(cardHost);
+      }
+    } catch (error) {
+      runtime.areaBody.replaceChildren(
+        areaError(`falha ao carregar a área: ${String(error)}`, () => void showProvasArea(viewId, id)),
+      );
+    }
+  };
+
+  /**
+   * S-134 — the conversation area follows the live exam. Every SSE update and
+   * the local clock refresh from `/api/view/exam.current`; after submission the
+   * route answers 409 and the same host shows the stored report.
+   */
+  const clearExamClock = () => {
+    if (examClockTimer !== null) clearInterval(examClockTimer);
+    examClockTimer = null;
+  };
+
+  const hideExamCard = () => {
+    clearExamClock();
+    examRecord = null;
+    runtime.examActive = false;
+    runtime.examHost.replaceChildren();
+    runtime.examHost.hidden = true;
+    runtime.conversation.classList.remove("exam-active");
+    form.hidden = runtime.currentArea !== "estudar";
+    runtime.renderWidget();
+  };
+
+  const showExamCard = (view) => {
+    // S-186 — a diagnostic training is pinned by Estudar, not drawn as a
+    // timed simulation card.
+    if (view.mode === "diagnostic") {
+      hideExamCard();
+      return;
+    }
+    // S-192 — an exam with no activity for 12 h is a leftover, not a running
+    // simulation; the side panel offers retomar/encerrar instead.
+    runtime.session.observeSession(view);
+    if (runtime.session.sessionIsIdle(view)) {
+      runtime.idleSessionView = view;
+      hideExamCard();
+      runtime.render();
+      return;
+    }
+    if (runtime.idleSessionView !== null) {
+      runtime.idleSessionView = null;
+      runtime.renderContext();
+    }
+    // A refresh for the same question must not replace the card: the learner
+    // may be halfway through a discursive answer.
+    if (examRecord !== null && lastExamId === view.examId && examQuestionIndex === view.index) {
+      updateExamHeader(examRecord, view);
+      return;
+    }
+    lastExamId = view.examId;
+    examQuestionIndex = view.index;
+    examReportShown = false;
+    runtime.examActive = true;
+    runtime.examHost.hidden = false;
+    runtime.conversation.classList.add("exam-active");
+    form.hidden = true;
+    runtime.renderWidget();
+    examRecord = renderExamCard(runtime.examHost, view, document, {
+      onInput: (text) => {
+        void runtime.send(text);
+        // The harness records the answer asynchronously; one delayed refresh
+        // moves the card to the next question even if no SSE frame arrives.
+        setTimeout(() => void refreshExam(), 400);
+      },
+      confirm: (text) => window.confirm(text),
+      figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+    });
+    clearExamClock();
+    const tick = () => updateExamHeader(examRecord, view);
+    examClockTimer = setInterval(tick, 1000);
+    tick();
+  };
+
+  const showExamReport = (report) => {
+    clearExamClock();
+    examRecord = null;
+    examReportShown = true;
+    runtime.examActive = false;
+    runtime.examHost.hidden = false;
+    runtime.conversation.classList.remove("exam-active");
+    form.hidden = runtime.currentArea !== "estudar";
+    renderExamReport(runtime.examHost, report, document, {
+      onInput: (text) => void runtime.send(text),
+      open: (viewId) => void showProvasArea(viewId),
+    });
+  };
+
+  const refreshExam = async () => {
+    try {
+      const response = await fetch("/api/view/exam.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (response.ok) {
+        const view = await response.json();
+        if (view !== null && typeof view === "object" && typeof view.examId === "string") {
+          // S-194 — a simulation lives under Concursos; the overview and Estudar
+          // offer "continuar treino" instead of the timed card.
+          if (view.mode === "simulation") {
+            runtime.activeSessionView = view;
+            if (runtime.sessionDetached) {
+              hideExamCard();
+              showContinueTraining(view);
+              return;
+            }
+            showSessionChrome(view);
+          }
+          showExamCard(view);
+          return;
+        }
+        if (runtime.activeSessionView !== null && runtime.activeSessionView.mode === "simulation") {
+          runtime.activeSessionView = null;
+          runtime.sessionDetached = false;
+        }
+        hideExamCard();
+        return;
+      }
+      if (response.status === 409 && lastExamId !== null) {
+        if (examReportShown) return;
+        const stored = await fetch(`/api/view/provas.simulado?id=${encodeURIComponent(lastExamId)}`, {
+          headers: { "X-Learning-OS-Token": token },
+        });
+        if (stored.ok) {
+          const payload = await stored.json();
+          if (
+            payload !== null &&
+            typeof payload === "object" &&
+            payload.result !== null &&
+            payload.result !== undefined
+          ) {
+            showExamReport(payload.result);
+            return;
+          }
+        }
+      }
+      hideExamCard();
+    } catch {
+      hideExamCard();
+    }
+  };
+  runtime.refreshExam = refreshExam;
+
+  /** The loading row every area starts with; it becomes an error with retry. */
+  const loadingFor = (retry) => ui.loading(document, { onRetry: retry });
+
+  /** A failed area keeps a retry button instead of only an error string. */
+  const areaError = (message, retry) => {
+    const again = ui.button(document, { label: "tentar de novo", kind: "primary", onClick: retry });
+    return ui.notice(document, {
+      kind: "warning",
+      title: "falha ao carregar a área",
+      text: message,
+      action: again,
+    });
+  };
+
+  /**
+   * S-209 — `#/biblioteca` asks for the `materials` shelf. A server built before
+   * that view only knows `library`, so the fallback keeps the area usable.
+   */
+  const fetchView = async (viewArea) => {
+    const response = await fetch(`/api/view/${encodeURIComponent(viewArea)}`, {
+      headers: { "X-Learning-OS-Token": token },
+    });
+    if (response.status !== 404 || viewArea !== "materials") return response;
+    return fetch("/api/view/library", { headers: { "X-Learning-OS-Token": token } });
+  };
+
+  const showArea = async (area) => {
+    // S-203 — the scanned transcription card belongs to the area that asked for
+    // it; leaving that area drops it.
+    if (area !== "caderno" && runtime.scanAreaHost !== null) {
+      if (typeof runtime.scanAreaHost.remove === "function") runtime.scanAreaHost.remove();
+      runtime.scanAreaHost = null;
+    }
+    // S-211 — the home cards, the material side column and its header crumb are
+    // Estudar's.
+    if (area !== "estudar") {
+      runtime.materialHomeHost.hidden = true;
+      runtime.materialSideHost.hidden = true;
+      runtime.sessionCrumb.hidden = true;
+      runtime.backToConcursos.hidden = false;
+    }
+    // S-194 — leaving the session pane for an area keeps the session running
+    // behind the "continuar treino" card.
+    if (runtime.activeSessionView !== null && !isSessionHash(window.location.hash)) runtime.sessionDetached = true;
+    if (area === "estudar") {
+      showConversation();
+      return;
+    }
+    setAreaStylesheet(area);
+    const label = shell.MENU.find((entry) => entry.id === area)?.label ?? area;
+    runtime.areaView = null;
+    runtime.conversation.hidden = true;
+    runtime.areaPanel.hidden = false;
+    // S-187 — the composer is Estudar's; other areas ask for a command only
+    // through the header's "/" button.
+    form.hidden = true;
+    if (runtime.footerElement !== null && runtime.footerElement !== undefined) runtime.footerElement.hidden = true;
+    runtime.commandToggle.hidden = false;
+    runtime.commandBar.close();
+    runtime.commandToggle.setAttribute("aria-expanded", "false");
+    runtime.areaHeading.textContent = label;
+    runtime.areaBody.replaceChildren(loadingFor(() => void showArea(area)));
+    runtime.areaActions.replaceChildren();
+    if (menu !== null) shell.renderMenu(menu, area);
+    runtime.currentArea = area;
+    runtime.renderWidget();
+    runtime.renderContext();
+    if (area === "config") {
+      await showConfigArea();
+      return;
+    }
+    if (area === "concursos") {
+      await showProvasArea("provas.perfis");
+      return;
+    }
+    if (area === "caderno") {
+      // S-203 — the page's scan button uses the same card and transcript flow as
+      // the Estudar composer, so the area cannot end in a command hint.
+      caderno.render(runtime.areaBody, document, { onScan: () => void scan() });
+      return;
+    }
+    const placeholder = PLACEHOLDERS[area];
+    if (placeholder !== undefined) {
+      placeholder.render(runtime.areaBody, document);
+      return;
+    }
+    const viewArea = AREA_VIEWS[area] ?? area;
+    try {
+      const response = await fetchView(viewArea);
+      if (!response.ok) throw new Error(`vista ${response.status}`);
+      const view = await response.json();
+      runtime.areaView = view;
+      renderAreaView(view, runtime.areaBody, runtime.areaActions, (command) => void runtime.send(command), loadMap, {
+        status: runtime.state.status,
+        onCancel: () => void runtime.abortRun(),
+        // S-209 — `#/biblioteca/<sourceId>` opens that material's page.
+        materialId: biblioteca.materialIdFromHash(window.location.hash),
+        figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+      });
+    } catch (error) {
+      runtime.areaBody.replaceChildren(areaError(String(error), () => void showArea(area)));
+    }
+  };
+  runtime.showArea = showArea;
+
+  /** `#/provas/...` is the old hash; it now lives under Concursos. */
+  const canonicalHash = (hash) =>
+    hash.startsWith("#/provas") ? `#/concursos/provas${hash.slice("#/provas".length)}` : hash;
+
+  const sessionKeyOf = (view) => `${view?.mode ?? "simulation"}:${view?.examId ?? ""}`;
+
+  const route = () => {
+    // S-187 — the stored theme is display state, not a one-time first paint:
+    // navigating back to a screen keeps "claro" even when the system is dark.
+    header.applyInitialTheme(document);
+    const hash = window.location.hash;
+    const canonical = canonicalHash(hash);
+    if (canonical !== hash) {
+      window.location.replace(canonical);
+      void showArea("concursos");
+      return;
+    }
+    // The discipline filter appends `?d=…` to the hash; the query is display
+    // state, not a route segment.
+    const queryIndex = hash.indexOf("?");
+    const routeHash = queryIndex === -1 ? hash : hash.slice(0, queryIndex);
+    const next = shell.routeFor(routeHash);
+    // S-194 — `#/concursos/sessao` is the live training/simulation pane.
+    if (isSessionHash(hash) && runtime.activeSessionView !== null) {
+      const sessionKey = `sessao/${sessionKeyOf(runtime.activeSessionView)}`;
+      if (sessionKey === runtime.routed) return;
+      runtime.routed = sessionKey;
+      resumeSession(runtime.activeSessionView);
+      return;
+    }
+    // S-209 — `#/biblioteca/<sourceId>` is a page of the Biblioteca area; the
+    // source id is part of the route, so going from one material to another
+    // repaints the page instead of keeping the first one on screen.
+    // S-211 — `#/estudar/<sourceId>` is the same idea for the study screen.
+    const materialId = next.area === "biblioteca" ? biblioteca.materialIdFromHash(routeHash) : null;
+    const studiedId = next.area === "estudar" ? material.estudarMaterialId(routeHash) : null;
+    const key =
+      next.area === "biblioteca"
+        ? `biblioteca/${materialId ?? ""}`
+        : next.area === "estudar"
+          ? `estudar/${studiedId ?? ""}`
+          : `${next.area}/${next.tab ?? ""}`;
+    if (key === runtime.routed) return;
+    runtime.routed = key;
+    if (next.area === "estudar") {
+      if (studiedId === null) {
+        // The picker: no material is open, but no stored exercise ends either.
+        runtime.studyMaterialId = null;
+        void showArea("estudar");
+      } else {
+        void runtime.openMaterialId(studiedId);
+      }
+      return;
+    }
+    void showArea(next.area);
+  };
+  runtime.route = route;
+  window.addEventListener("hashchange", route);
+  window.addEventListener("pageshow", () => header.applyInitialTheme(document));
+
+  runtime.repaintArea = () => {
+    if (runtime.currentArea === "biblioteca" && runtime.areaView !== null) {
+      renderAreaView(
+        runtime.areaView,
+        runtime.areaBody,
+        runtime.areaActions,
+        (command) => void runtime.send(command),
+        loadMap,
+        {
+          status: runtime.state.status,
+          onCancel: () => void runtime.abortRun(),
+        },
+      );
+    }
+  };
+
+  return {
+    showArea,
+    showConversation,
+    showSessionChrome,
+    resumeSession,
+    showContinueTraining,
+    refreshStudy,
+    refreshExam,
+    route,
+    scan,
+    showScanCard,
+    loadScanner,
+    showProvasArea,
+    showConfigArea,
+  };
+}

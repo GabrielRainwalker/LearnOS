@@ -283,7 +283,7 @@ describe("S-200 — study areas without commands", () => {
 
   it("progresso sections render usage, coverage, portfolio and rubrics in place", () => {
     const tabs = [
-      ["uso", /US\$ 0\.50/u],
+      ["uso", /US\$ 0,50/u],
       ["cobertura", /bragg-2theta/u],
       ["portfolio", /investigações encerradas/u],
       ["rubricas", /writing-basic/u],
