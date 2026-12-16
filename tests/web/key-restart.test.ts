@@ -492,6 +492,53 @@ describe("S-174 — a saved key restarts Pi", () => {
     }
   });
 
+  it("a refused set_model on <path> leaves the model pending with a notice instead of throwing", async () => {
+    // S-252 — suspect 2: a refused `set_model` must never reach the test as a
+    // thrown error. `<path>` is POST /api/config/model, the only route these
+    // tests use to refuse a model directly. The refusal is answered with a 502
+    // and the requested default stays pending; a restart that still cannot
+    // authenticate the provider raises the pt-BR notice instead of rejecting.
+    const fixture = makeFixture(false);
+    const running = await start(fixture, 400);
+    const stream = await openRawStream(originOf(running), running.token);
+    try {
+      const refused = await jsonRequest(originOf(running), "/api/config/model", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "moonshot", modelId: "kimi-k3", makeDefault: true },
+      });
+      assert.equal(refused.status, 502, refused.text);
+      assert.equal(refused.body["error"], "Model not found: moonshot/kimi-k3");
+
+      // The refusal is pending, never applied: the default is not written yet.
+      let settings = JSON.parse(readFileSync(fixture.settingsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(settings["defaultModel"], undefined);
+
+      // A restart that still cannot list the provider keeps the model pending
+      // and raises the notice; the refused model is never an error.
+      const saved = await jsonRequest(originOf(running), "/api/config/key", {
+        method: "POST",
+        token: running.token,
+        body: { provider: "deepseek", key: SENTINELA_FICTICIA },
+      });
+      assert.equal(saved.status, 200, saved.text);
+
+      const notice = await waitForEvent(
+        stream,
+        "model_notice",
+        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+      );
+      assert.match(String(notice["message"]), /ainda não está disponível/);
+
+      settings = JSON.parse(readFileSync(fixture.settingsPath, "utf8")) as Record<string, unknown>;
+      assert.equal(settings["defaultModel"], undefined, "the refused default is never written");
+    } finally {
+      stream.close();
+      await running.close();
+      fixture.cleanup();
+    }
+  });
+
   it("saving a key restarts the Pi child and refreshes the model list", async () => {
     const fixture = makeFixture(false);
     const running = await start(fixture);
