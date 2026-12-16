@@ -26,20 +26,29 @@ import type { LearningOsRuntime } from "../../runtime.ts";
 const MAX_MINUTE = 23 * 60 + 59;
 const USAGE = "Uso: /hoje — plano de hoje; /hoje 30min — tempo só para hoje; /hoje off — hoje não vou estudar.";
 
-export function register(rt: LearningOsRuntime): void {
+type RuntimeClock = (() => Date) | { now(): Date };
+type TodayRuntime = LearningOsRuntime & { clock?: RuntimeClock };
+
+export interface TodayCommandOptions {
+  now?: () => Date;
+}
+
+export function register(rt: TodayRuntime, options: TodayCommandOptions = {}): void {
+  const now = clockFor(rt, options);
   rt.pi.registerCommand("hoje", {
     description:
       "Plano de hoje (revisões, objeto mais fraco do concurso, continuar de onde parou) e o tempo disponível " +
       "só para hoje: /hoje [<min>min | off].",
     handler: async (args, ctx) => {
       const text = (args ?? "").trim();
+      const at = now();
       try {
         if (text === "") {
-          showPlan(rt, ctx);
+          showPlan(rt, ctx, at);
           return;
         }
         if (text.toLowerCase() === "off") {
-          writeException(rt, ctx, []);
+          writeException(rt, ctx, at, []);
           return;
         }
 
@@ -48,7 +57,7 @@ export function register(rt: LearningOsRuntime): void {
           ctx.ui.notify(USAGE, "error");
           return;
         }
-        writeException(rt, ctx, [slotFromNow(new Date(), learnerTimeZone(), minutes)]);
+        writeException(rt, ctx, at, [slotFromNow(at, learnerTimeZone(), minutes)]);
       } catch (error) {
         ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
       }
@@ -56,9 +65,16 @@ export function register(rt: LearningOsRuntime): void {
   });
 }
 
+function clockFor(rt: TodayRuntime, options: TodayCommandOptions): () => Date {
+  const runtimeClock = rt.clock;
+  if (runtimeClock !== undefined) {
+    return typeof runtimeClock === "function" ? runtimeClock : () => runtimeClock.now();
+  }
+  return options.now ?? (() => new Date());
+}
+
 /** Records one exception for today only; an empty slot list means no study. */
-function writeException(rt: LearningOsRuntime, ctx: ExtensionContext, slots: Slot[]): void {
-  const now = new Date();
+function writeException(rt: LearningOsRuntime, ctx: ExtensionContext, now: Date, slots: Slot[]): void {
   const timeZone = learnerTimeZone();
   const date = dayKey(now.toISOString(), timeZone);
   const routine: Routine = rt.store.getRoutine() ?? { week: {}, timeZone };
@@ -79,8 +95,7 @@ function writeException(rt: LearningOsRuntime, ctx: ExtensionContext, slots: Slo
 }
 
 /** The same plan the Início area draws, in text. Reads only; writes nothing. */
-function showPlan(rt: LearningOsRuntime, ctx: ExtensionContext): void {
-  const now = new Date();
+function showPlan(rt: LearningOsRuntime, ctx: ExtensionContext, now: Date): void {
   const routine = rt.store.getRoutine();
   const timeZone = routine?.timeZone ?? learnerTimeZone();
   const date = dayKey(now.toISOString(), timeZone);
