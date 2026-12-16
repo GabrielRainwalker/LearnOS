@@ -75,6 +75,8 @@ export class MemoryStore implements LearnerStore {
   private readonly helps = new Map<string, HelpEvent[]>();
   private readonly suspended = new Map<string, string>();
   private readonly updated = new Map<string, string>();
+
+  constructor(private readonly clock: Clock = systemClock) {}
   load(sessionId: string): ExerciseState | null {
     const s = this.states.get(sessionId);
     if (!s) return null;
@@ -89,7 +91,7 @@ export class MemoryStore implements LearnerStore {
       if (suspendedAt === null) this.suspended.delete(state.sessionId);
       else this.suspended.set(state.sessionId, suspendedAt);
     }
-    this.updated.set(state.sessionId, new Date().toISOString());
+    this.updated.set(state.sessionId, this.clock.now().toISOString());
   }
   appendHelpEvent(event: HelpEvent): void {
     const events = this.helps.get(event.sessionId) ?? [];
@@ -239,8 +241,9 @@ export class Harness {
     ) {
       const updatedAt = store.exerciseUpdatedAt(sessionId);
       const updated = updatedAt === null ? Number.NaN : Date.parse(updatedAt);
-      if (Number.isFinite(updated) && Date.now() - updated > SESSION_IDLE_MS) {
-        suspendedAt = new Date().toISOString();
+      const now = clock.now();
+      if (Number.isFinite(updated) && now.getTime() - updated > SESSION_IDLE_MS) {
+        suspendedAt = now.toISOString();
         store.setSuspendedAt(sessionId, suspendedAt);
       }
     }
@@ -508,7 +511,7 @@ export class Harness {
       ...(openRetrievalSessionId === null ? {} : { retrievalSessionId: openRetrievalSessionId }),
       ...(resumedAfterPause ? { resumedAfterPause: true } : {}),
       createdAt: this.clock.now().toISOString(),
-    } as Attempt & { resumedAfterPause?: boolean };
+    } satisfies Attempt;
     const attemptIndex = this.state.attempts.length;
     this.state.attempts.push(attempt);
 

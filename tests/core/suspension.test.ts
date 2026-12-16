@@ -42,8 +42,8 @@ function answerFor(parameters: Readonly<Record<string, unknown>>): string {
   return `d = ${expected.dhkl_nm.toFixed(4)} nm; theta = ${expected.theta_deg.toFixed(3)}; 2theta = ${expected.two_theta_deg.toFixed(3)}`;
 }
 
-function closedAttemptIn(store: LearnerStore, sessionId: string): Harness {
-  const harness = Harness.begin(crystallographyPack, store, sessionId, target, clock);
+function closedAttemptIn(store: LearnerStore, sessionId: string, time: Clock = clock): Harness {
+  const harness = Harness.begin(crystallographyPack, store, sessionId, target, time);
   const decision = harness.acceptTurn({
     phase: "Target",
     actionKind: "attempt",
@@ -110,6 +110,43 @@ describe("S-231 — suspension", () => {
     assert.equal(outcome.attempt.hintLevel, "none", "the attempt is unaided");
     assert.equal(outcome.slotFilled, null, "the suspended item cannot fill a slot");
     assert.deepEqual(resumed.snapshot().slots, []);
+  });
+
+  it("resume decides the idle rule with the injected clock, not the wall clock", () => {
+    const hour = 60 * 60 * 1000;
+    const base = Date.now();
+
+    const makeClock = (start: number): { clock: Clock; set(ms: number): void } => {
+      let now = start;
+      let sequence = 0;
+      return {
+        clock: {
+          now: () => new Date(now),
+          id: () => `clock-${sequence++}`,
+        },
+        set: (ms) => {
+          now = ms;
+        },
+      };
+    };
+
+    // 13 h on the injected clock: the save sits 30 days ahead of the wall clock,
+    // so a resume that reads Date.now() would not see the exercise as idle.
+    const future = makeClock(base + 30 * 24 * hour);
+    const futureStore = new MemoryStore(future.clock);
+    closedAttemptIn(futureStore, "s-clock-idle", future.clock);
+    future.set(base + 30 * 24 * hour + 13 * hour);
+    const idle = Harness.resume(crystallographyPack, futureStore, "s-clock-idle", future.clock);
+    assert.equal(idle.snapshot().itemTainted, true, "13 h on the injected clock suspends and taints the item");
+
+    // 1 h on the injected clock: the save sits 30 days behind the wall clock, so
+    // a resume that reads Date.now() would wrongly suspend and taint the item.
+    const past = makeClock(base - 30 * 24 * hour);
+    const pastStore = new MemoryStore(past.clock);
+    closedAttemptIn(pastStore, "s-clock-fresh", past.clock);
+    past.set(base - 30 * 24 * hour + hour);
+    const fresh = Harness.resume(crystallographyPack, pastStore, "s-clock-fresh", past.clock);
+    assert.equal(fresh.snapshot().itemTainted, false, "1 h on the injected clock does not suspend");
   });
 
   it("the taint from a suspension survives Harness.resume", () => {

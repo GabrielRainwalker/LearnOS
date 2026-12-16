@@ -1,13 +1,14 @@
 /** `/retrieve`: open the due retrieval with the source closed. */
 import { Harness } from "../../../src/core/controller.ts";
 import { getPack } from "../../../src/packs/registry.ts";
-import type { LearningOsRuntime } from "../runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "../runtime.ts";
 import { COMMANDS } from "./names.ts";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand(COMMANDS.retrieve, {
     description: "Abrir a recuperação vencida da agenda (fonte fechada; a próxima mensagem é a tentativa).",
     handler: async (_args, ctx) => {
+      suspendIdleExercise(rt, ctx);
       const now = new Date();
       const due = rt.store.due(now);
       if (due.length === 0) {

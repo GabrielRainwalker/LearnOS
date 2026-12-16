@@ -26,7 +26,7 @@ import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sour
 import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
 import { applyPhaseRoute } from "./routing.ts";
-import { installSuspensionBeforeLoad, type LearningOsRuntime, suspendIdleExercise } from "./runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "./runtime.ts";
 import { checkSyncAtStart, exportSyncAtShutdown } from "./sync-notice.ts";
 import { refreshUi } from "./widget.ts";
 
@@ -299,8 +299,6 @@ function showOpeningReminder(rt: LearningOsRuntime, ctx: ExtensionContext): void
 export function register(rt: LearningOsRuntime): void {
   // S-82: exploration is memory-only; a fresh runtime starts outside it.
   if (rt.exploring === undefined) rt.exploring = null;
-  // S-231: any command that loads an exercise suspends an idle one first.
-  installSuspensionBeforeLoad(rt);
 
   // S-61: every UI refresh first drops temporary exports if the source is
   // hidden (after /close) or the profile changed (/profile).

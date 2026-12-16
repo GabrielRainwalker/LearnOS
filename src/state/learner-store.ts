@@ -402,7 +402,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const attempt of state.attempts) {
-        const resumedAfterPause = (attempt as Attempt & { resumedAfterPause?: boolean }).resumedAfterPause;
+        const resumedAfterPause = attempt.resumedAfterPause;
         insertAttempt.run(
           attempt.attemptId,
           state.sessionId,
@@ -1824,7 +1824,7 @@ function hydrateAttempt(row: Row, sessionId: string, targetId: string): Attempt 
       ? {}
       : { resumedAfterPause: true }),
     createdAt: String(row["created_at"]),
-  } as Attempt & { resumedAfterPause?: boolean };
+  } satisfies Attempt;
 }
 
 /**

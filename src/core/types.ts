@@ -137,6 +137,8 @@ export interface Attempt {
   /** `state.retrievalSessionId` at the moment of production; set only on the attempt that answers a
    *  `/retrieve` sitting. Absent otherwise and on attempts written before migration 4. */
   retrievalSessionId?: string;
+  /** Set on the first diagnostic-training attempt after resuming a suspended session (S-231). */
+  resumedAfterPause?: boolean;
   createdAt: string;
 }
 

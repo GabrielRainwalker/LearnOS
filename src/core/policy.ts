@@ -131,13 +131,9 @@ export function isProductionPhase(phase: Phase): boolean {
  * visible-source phase resumes clean.
  */
 export function suspensionTaint(
-  state: Pick<ExerciseState, "phase" | "sourceVisibility"> & {
-    suspendedAt?: string | null;
-    suspended_at?: string | null;
-  },
+  state: Pick<ExerciseState, "phase" | "sourceVisibility"> & { suspendedAt?: string | null },
 ): boolean {
-  const suspended = state.suspendedAt ?? state.suspended_at ?? null;
-  if (suspended === null) return false;
+  if (state.suspendedAt === undefined || state.suspendedAt === null) return false;
   return state.sourceVisibility === "hidden" && isProductionPhase(state.phase);
 }
 
