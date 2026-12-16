@@ -212,21 +212,21 @@
 | S-216 | Bookshelf polish: compact cards, one chapter number, sentence-case titles, gaps folded | done | S-210 | false |
 | S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | done | — | false |
 | S-218 | "Iniciar com o Windows" shows a check mark and a balloon; a Windows start stays in the tray without opening the browser | done | — | false |
-| S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | review | — | false |
-| S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | review | — | false |
-| S-221 | Split the web server: route modules, view registry, command map per area, learner filter | review | — | false |
-| S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | pending | S-220 | false |
-| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | pending | S-220, S-221 | false |
-| S-225 | Revisões: titles and dates people read, clear actions, no demo content | pending | S-220, S-221 | false |
-| S-226 | Percursos: course cards with progress and the next step | pending | S-220, S-221 | false |
-| S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | pending | S-220, S-221 | false |
-| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | pending | S-220, S-221 | false |
-| S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | pending | S-220, S-221 | false |
-| S-230 | Idiomas without file paths; Caderno explains itself when closed | pending | S-220, S-221 | false |
-| S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | review | — | false |
+| S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | done | — | false |
+| S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | done | — | false |
+| S-221 | Split the web server: route modules, view registry, command map per area, learner filter | done | — | false |
+| S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | pending | S-220, S-253 | false |
+| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | pending | S-220, S-221, S-222, S-253 | false |
+| S-225 | Revisões: titles and dates people read, clear actions, no demo content | pending | S-220, S-221, S-222, S-253 | false |
+| S-226 | Percursos: course cards with progress and the next step | pending | S-220, S-221, S-222, S-253 | false |
+| S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | pending | S-220, S-221, S-222, S-253 | false |
+| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | pending | S-220, S-221, S-222, S-253 | false |
+| S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | pending | S-220, S-221, S-222, S-253 | false |
+| S-230 | Idiomas without file paths; Caderno explains itself when closed | pending | S-220, S-221, S-222, S-253 | false |
+| S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | done | — | false |
 | S-232 | One Pi conversation per material (RPC new_session) | pending | S-220, S-221 | false |
 | S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | pending | S-221 | false |
-| S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | review | — | false |
+| S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | done | — | false |
 | S-235 | UAT V3.6: section 26 and H17 | pending | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
 | S-236 | Voice foundation: notice helpers, action/detail lines in the web, copy lint with per-group allowlists | pending | S-222 | false |
 | S-237 | Plain pt-BR in adaptive commands (exams, map, investigation, budget) | pending | S-236, S-234 | true |
@@ -245,6 +245,7 @@
 | S-250 | Conversation without machinery: button commands as labels, hidden kickoff, plain provider errors, one poll per change | pending | S-236, S-244 | false |
 | S-251 | /hoje test pinned to a clock: no failure between 23:55 and midnight (Windows job becomes required) | done |  | true |
 | S-252 | key-restart tests flaky on Windows (fake catalog answers early, or an unhandled set_model refusal) | done |  | true |
+| S-253 | Editorial look (V3.7): Newsreader + Instrument Sans, warm paper, hairlines; tokens and components only | pending | S-220 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -289,3 +290,5 @@ V3.6 additions (2026-12-14, Gabriel on the V3.7 canvas): S-242 (covers from page
 Method pass (2026-12-14, Gabriel: "blocos pelo PDF, fechar leitura, perguntas, voltar a ler até acabar o livro; a IA define blocos e o que revisar; não quero um Anki"): ADR-022 revised (tutor-proposed blocks, validated; whole-book loop; questions at import) and ADR-023 (selective retention). S-244 → S-246; S-247 → S-248. Learner migrations reserved: 0020 = S-244, 0021 = S-248.
 
 Browser test of the method (2026-12-14, Gabriel's machine, Callister ch. 1): the chapter pages never render (S-249); button commands, the tutor kickoff and a raw provider 429 fill the conversation (S-250); Biblioteca "Estudar" does not navigate (S-243 §5); reading waits for the model (S-244 §7); all-caps chapter titles keep 4-letter words in caps (S-242 §5). The Moonshot account had no balance, so no tutor turn ran.
+
+V3.7 visual (2026-12-16, Gabriel approved the editorial canvas): S-253 sets the tokens and fonts; S-222 and the area specs S-224…S-230 follow the boards in `docs/design/v3.7/` and wait for S-253.

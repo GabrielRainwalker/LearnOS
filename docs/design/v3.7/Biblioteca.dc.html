@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Learning_OS — Biblioteca</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F3EA}
+a{color:#2A4A73;text-decoration:none}a:hover{color:#1B3352}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 1180px; display: flex; flex-wrap: wrap; font-family: 'Instrument Sans', system-ui, sans-serif; font-size: 15px; line-height: 1.5; color: #1D2024; background: #F7F3EA">
+  <nav aria-label="Menu principal" style="flex: 0 0 220px; box-sizing: border-box; padding: 28px 16px; border-right: 1px solid #E0D8C8; display: flex; flex-direction: column; gap: 2px">
+    <div style="padding: 0 12px 18px; font-family: Newsreader, Georgia, serif; font-size: 23px; font-weight: 500; letter-spacing: -0.01em">Learning<span style="color: #2A4A73">_</span>OS</div>
+    <div style="padding: 12px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #6B6E74">Estudo</div>
+    <a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Início</a>
+    <a href="Estudar.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Estudar</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Revisões <span style="font-size: 12px; font-weight: 600; color: #8A4B0F; background: #F5E7D0; padding: 1px 8px; border-radius: 10px">2</span></a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Aprofundar</a>
+    <div style="padding: 16px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #6B6E74">Materiais</div>
+    <a href="Biblioteca.dc.html" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; background: #ECE5D7; color: #1D2024; font-weight: 600">Biblioteca</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Caderno</a>
+    <div style="padding: 16px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #6B6E74">Metas</div>
+    <a href="Concursos.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Concursos</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Idiomas</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Percursos</a>
+    <a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Progresso</a>
+    <div style="flex: 1 1 auto; min-height: 24px"></div>
+    <a href="Config.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #3A3D42">Configurações</a>
+    <div style="padding: 6px 12px 0; font-size: 12px; color: #6B6E74">Tutor: Kimi K3</div>
+  </nav>
+  <main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column">
+    <header style="padding: 26px 48px 0; border-bottom: 1px solid #E0D8C8">
+      <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px">
+        <h1 style="margin: 0; font-family: Newsreader, Georgia, serif; font-size: 34px; font-weight: 500; letter-spacing: -0.015em">Biblioteca</h1>
+        <span style="color: #5E6168">6 materiais</span>
+        <span style="flex: 1 1 auto"></span>
+        <button type="button" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: #2A4A73; color: #FFFFFF; font-weight: 600">Adicionar material</button>
+      </div>
+      <div role="tablist" aria-label="Disciplina" style="margin-top: 18px; display: flex; flex-wrap: wrap; gap: 24px">
+        <button type="button" role="tab" aria-selected="true" style="min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid #1D2024; background: none; color: #1D2024; font-weight: 600">Todas</button>
+        <button type="button" role="tab" aria-selected="false" style="min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: #5E6168">Pesquisa Operacional</button>
+        <button type="button" role="tab" aria-selected="false" style="min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: #5E6168">Cristalografia</button>
+        <button type="button" role="tab" aria-selected="false" style="min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: #5E6168">ENADE</button>
+        <button type="button" role="tab" aria-selected="false" style="min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: #5E6168">Computação em Nuvem</button>
+      </div>
+    </header>
+    <div style="padding: 36px 48px 48px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 40px 32px">
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="position: relative">
+          <a href="Livro.dc.html" aria-label="Abrir Introdução à Pesquisa Operacional" style="display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 4px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(40,30,10,.12), 0 8px 24px rgba(40,30,10,.10)">
+            <div style="height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: #FBFAF7">
+              <div style="height: 58%; background: #B3322A; display: flex; align-items: flex-end; padding: 16px; box-sizing: border-box"><span style="font-family: Arial, Helvetica, sans-serif; font-size: 21px; line-height: 1.1; font-weight: 700; color: #FFFFFF">Introdução à Pesquisa Operacional</span></div>
+              <div style="padding: 12px 16px; font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #333">9ª edição</div>
+              <div style="margin-top: auto; padding: 12px 16px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; font-weight: 700; color: #222">HILLIER · LIEBERMAN</div>
+            </div>
+          </a>
+          <button type="button" aria-label="Opções da capa" style="position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: rgba(255,253,248,.92); color: #1D2024; font-size: 18px; line-height: 1">⋯</button>
+        </div>
+        <div>
+          <div style="font-weight: 600">Introdução à Pesquisa Operacional</div>
+          <div style="font-size: 14px; color: #5E6168">4 de 17 capítulos estudados · ontem</div>
+          <div role="img" aria-label="4 de 17 capítulos" style="margin-top: 8px; height: 4px; background: #E6DECF; border-radius: 2px"><div style="width: 24%; height: 4px; background: #2A4A73; border-radius: 2px"></div></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="position: relative">
+          <a href="Livro.dc.html" aria-label="Abrir Elements of X-Ray Diffraction" style="display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 4px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(40,30,10,.12), 0 8px 24px rgba(40,30,10,.10)">
+            <div style="height: 100%; box-sizing: border-box; padding: 34px 20px; display: flex; flex-direction: column; align-items: center; text-align: center; background: #F4F0E6; font-family: 'Times New Roman', Times, serif; color: #2A2A2A">
+              <span style="font-size: 12px; letter-spacing: .2em">THIRD EDITION</span>
+              <span style="margin-top: 26px; font-size: 22px; line-height: 1.2">ELEMENTS OF<br>X-RAY DIFFRACTION</span>
+              <span style="margin-top: 18px; width: 40px; height: 1px; background: #2A2A2A"></span>
+              <span style="margin-top: 18px; font-size: 13px">B. D. Cullity<br>S. R. Stock</span>
+            </div>
+          </a>
+          <button type="button" aria-label="Opções da capa" aria-expanded="true" style="position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: #FFFDF8; color: #1D2024; font-size: 18px; line-height: 1; box-shadow: 0 0 0 2px #2A4A73">⋯</button>
+          <div role="menu" aria-label="Capa" style="position: absolute; top: 50px; right: 8px; z-index: 2; width: 210px; padding: 6px; border: 1px solid #E0D8C8; border-radius: 10px; background: #FFFDF8; box-shadow: 0 12px 32px rgba(40,30,10,.18); font-size: 14px">
+            <div style="padding: 6px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #6B6E74">Capa</div>
+            <button type="button" role="menuitemradio" aria-checked="true" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: #ECE5D7; color: #1D2024; text-align: left; font-weight: 600"><span aria-hidden="true">●</span>Página 1 do PDF</button>
+            <button type="button" role="menuitemradio" aria-checked="false" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: #3A3D42; text-align: left"><span aria-hidden="true" style="color: #9AA3AE">○</span>Capa simples</button>
+            <button type="button" role="menuitem" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-top: 1px solid #ECE6DA; background: none; color: #3A3D42; text-align: left"><span aria-hidden="true" style="width: 12px"></span>Usar outra página…</button>
+          </div>
+        </div>
+        <div>
+          <div style="font-weight: 600">Elements of X-Ray Diffraction</div>
+          <div style="font-size: 14px; color: #5E6168">2 de 18 capítulos · 1 revisão hoje</div>
+          <div role="img" aria-label="2 de 18 capítulos" style="margin-top: 8px; height: 4px; background: #E6DECF; border-radius: 2px"><div style="width: 11%; height: 4px; background: #2A4A73; border-radius: 2px"></div></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="position: relative">
+          <a href="Livro.dc.html" aria-label="Abrir Algoritmos: teoria e prática" style="display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 3 / 4; box-sizing: border-box; padding: 22px 20px; border-radius: 4px 10px 10px 4px; background: #2F5B4F; color: #F7F3EA; box-shadow: inset 6px 0 0 rgba(0,0,0,.14)">
+            <span style="font-family: Newsreader, Georgia, serif; font-size: 23px; line-height: 1.2; font-weight: 500">Algoritmos: teoria e prática</span>
+            <span style="font-size: 13px; opacity: .85">Cormen, Leiserson, Rivest e Stein</span>
+          </a>
+          <button type="button" aria-label="Opções da capa" style="position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: rgba(255,253,248,.92); color: #1D2024; font-size: 18px; line-height: 1">⋯</button>
+        </div>
+        <div>
+          <div style="font-weight: 600">Algoritmos: teoria e prática</div>
+          <div style="font-size: 14px; color: #5E6168">Ainda não começado · capa simples, escolhida por você</div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="position: relative">
+          <a href="Livro.dc.html" aria-label="Abrir ENADE 2023" style="display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 4px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(40,30,10,.12), 0 8px 24px rgba(40,30,10,.10)">
+            <div style="height: 100%; box-sizing: border-box; padding: 18px 16px; display: flex; flex-direction: column; gap: 7px; font-family: Arial, Helvetica, sans-serif; color: #222">
+              <span style="font-size: 10px; font-weight: 700; letter-spacing: .06em">ENADE 2023</span>
+              <span style="font-size: 15px; font-weight: 700; line-height: 1.2">ENGENHARIA DE COMPUTAÇÃO</span>
+              <span style="margin-top: 6px; height: 1px; background: #999"></span>
+              <span style="font-size: 9px; font-weight: 700">LEIA COM ATENÇÃO AS INSTRUÇÕES ABAIXO</span>
+              <span style="height: 4px; width: 92%; background: #D6D6D6"></span><span style="height: 4px; width: 86%; background: #D6D6D6"></span><span style="height: 4px; width: 95%; background: #D6D6D6"></span><span style="height: 4px; width: 70%; background: #D6D6D6"></span><span style="height: 4px; width: 90%; background: #D6D6D6"></span><span style="height: 4px; width: 82%; background: #D6D6D6"></span><span style="height: 4px; width: 60%; background: #D6D6D6"></span>
+            </div>
+          </a>
+          <button type="button" aria-label="Opções da capa" style="position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: rgba(255,253,248,.92); color: #1D2024; font-size: 18px; line-height: 1">⋯</button>
+        </div>
+        <div>
+          <div style="font-weight: 600">ENADE 2023 · prova</div>
+          <div style="font-size: 14px; color: #5E6168">35 questões · 12 treinadas</div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="position: relative">
+          <a href="Livro.dc.html" aria-label="Abrir Computação em Nuvem, notas de aula" style="display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 3 / 4; box-sizing: border-box; padding: 22px 20px; border-radius: 4px 10px 10px 4px; background: #474B53; color: #F7F3EA; box-shadow: inset 6px 0 0 rgba(0,0,0,.14)">
+            <span style="font-family: Newsreader, Georgia, serif; font-size: 23px; line-height: 1.2; font-weight: 500">Computação em Nuvem · notas de aula</span>
+            <span style="font-size: 13px; opacity: .85">Slides do professor</span>
+          </a>
+          <button type="button" aria-label="Opções da capa" style="position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border: 0; border-radius: 18px; background: rgba(255,253,248,.92); color: #1D2024; font-size: 18px; line-height: 1">⋯</button>
+        </div>
+        <div>
+          <div style="font-weight: 600">Computação em Nuvem · notas</div>
+          <div style="font-size: 14px; color: #5E6168">Não consegui ler a página 1, então usei a capa simples.</div>
+          <div role="img" aria-label="8 de 8 aulas" style="margin-top: 8px; height: 4px; background: #E6DECF; border-radius: 2px"><div style="width: 100%; height: 4px; background: #2F6B4F; border-radius: 2px"></div></div>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="aspect-ratio: 3 / 4; box-sizing: border-box; padding: 22px 20px; border: 1.5px dashed #CFC5B2; border-radius: 4px 10px 10px 4px; color: #5E6168; display: flex; flex-direction: column; justify-content: space-between">
+          <span style="font-family: Newsreader, Georgia, serif; font-size: 23px; line-height: 1.2; color: #3A3D42">Teoria das Filas · apostila</span>
+          <span style="font-size: 13px">Preparando…</span>
+        </div>
+        <div>
+          <div style="font-weight: 600">Teoria das Filas · apostila</div>
+          <div style="font-size: 14px; color: #5E6168">Lendo as páginas: 31 de 84. Você pode continuar usando o site.</div>
+          <div role="img" aria-label="31 de 84 páginas" style="margin-top: 8px; height: 4px; background: #E6DECF; border-radius: 2px"><div style="width: 37%; height: 4px; background: #8A6A2B; border-radius: 2px"></div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
