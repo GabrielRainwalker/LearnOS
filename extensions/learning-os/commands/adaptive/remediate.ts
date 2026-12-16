@@ -8,7 +8,7 @@ import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import { getPack } from "../../../../src/packs/registry.ts";
 import { syncGaps } from "../../gaps-sync.ts";
-import type { LearningOsRuntime } from "../../runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "../../runtime.ts";
 import { type MissedQuestionResolution, missedQuestionResolution, TUTOR_EXPLANATION_LABEL } from "./exam.ts";
 
 export const REMEDIATE_COMMAND = "remediate";
@@ -18,6 +18,7 @@ export function register(rt: LearningOsRuntime): void {
     description:
       "Abrir uma remediação derivada de uma lacuna aberta: /remediate [skill]. O reteste é fechado e sem ajuda.",
     handler: async (args, ctx) => {
+      suspendIdleExercise(rt, ctx);
       // Like /next: leaving a closed attempt is not a shortcut around closure.
       if (rt.session?.harness.phase === "ClosedAttempt") {
         ctx.ui.notify("Learning_OS: termine ou feche a tentativa antes de seguir para outro alvo.", "error");

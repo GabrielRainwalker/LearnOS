@@ -32,11 +32,12 @@ import type {
   Target,
   VerifyResult,
 } from "../../src/core/types.ts";
-import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 
 import type { MaterialSourceLine, MaterialsView } from "./biblioteca.ts";
 import type { HarnessState } from "./index.ts";
 import type { ProgressoPattern } from "./progresso.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -723,3 +724,20 @@ export function withMaterialPatterns(
     ),
   };
 }
+
+export const views: Record<string, ViewBuilder> = {
+  "material.history": ({ databases, harness, options, paths }) =>
+    materialHistoryView(
+      databases.evidence,
+      databases.learner,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      harness,
+      {
+        ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }),
+        ...(options.chapter === undefined ? {} : { chapter: options.chapter }),
+        ...(options.before === undefined ? {} : { before: options.before }),
+        ...(options.limit === undefined ? {} : { limit: options.limit }),
+        ...(options.query === undefined ? {} : { query: options.query }),
+      },
+    ),
+};

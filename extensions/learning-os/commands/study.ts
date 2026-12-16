@@ -10,7 +10,7 @@ import { type CatalogSet, loadCatalogSet } from "../../../src/packs/catalog.ts";
 import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../../src/packs/reading/index.ts";
 import { getPack } from "../../../src/packs/registry.ts";
 import { blockedReason, syncGaps } from "../gaps-sync.ts";
-import type { LearningOsRuntime } from "../runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "../runtime.ts";
 import { COMMANDS } from "./names.ts";
 
 const DEFAULT_PACK_ID = "crystallography.cubic-bragg";
@@ -21,6 +21,8 @@ export function register(rt: LearningOsRuntime): void {
       "Start a catalog target or a chapter: /study [targetId] | /study <fonte> --chapter <n> " +
       "[--pack id] [--retention fluente|consultar|descartar]",
     handler: async (args, ctx) => {
+      // S-231: loading an exercise suspends the previous one first if it was idle.
+      if ((args ?? "").trim() !== "") suspendIdleExercise(rt, ctx);
       const { targetId, packId, retention, chapterOrd, invalidChapter } = parseStudyArgs(args ?? "");
       try {
         if (invalidChapter) {

@@ -13,10 +13,12 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
 import type { Target } from "../../src/core/types.ts";
-import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import { readNotes, type StoredNote } from "../../src/state/notebook.ts";
 
+import { simulationState } from "./concursos.ts";
 import type { HarnessState } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -175,3 +177,20 @@ function readChapterTitle(evidence: DatabaseSync | null, sourceId: string, ord: 
     .get(sourceId, ord) as Row | undefined;
   return typeof row?.["title"] === "string" ? String(row["title"]) : null;
 }
+
+export const views: Record<string, ViewBuilder> = {
+  caderno: ({ databases, harness, options, paths }) => {
+    const catalog = options.catalog ?? loadCatalogSet(paths.catalogDir);
+    return caderno(
+      paths.notesDir,
+      databases.evidence,
+      catalog,
+      harness,
+      simulationState(databases.learner, databases.evidence, harness.sessionId).active,
+      {
+        ...(options.query === undefined ? {} : { query: options.query }),
+        ...(options.targetId === undefined ? {} : { targetId: options.targetId }),
+      },
+    );
+  },
+};

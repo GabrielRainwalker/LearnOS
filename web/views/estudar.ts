@@ -22,9 +22,12 @@ import {
 import { objectiveMet } from "../../src/core/policy.ts";
 import type { Phase, SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey, learnerTimeZone } from "../../src/core/usage.ts";
+import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 
 import { materialTitle } from "./biblioteca.ts";
-import type { HarnessState, ViewAction } from "./index.ts";
+import type { HarnessState, StudyCurrentView, ViewAction } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
+import { reviewsView } from "./revisoes.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -1049,3 +1052,157 @@ function filledSlots(learner: DatabaseSync | null): Map<string, SlotKind[]> {
   }
   return byTarget;
 }
+
+/** Raised by `loadView("study.current")` when the harness names no session. */
+export class StudyNotActiveError extends Error {
+  readonly status = 409;
+
+  constructor(message = "nenhuma sessão de estudo ativa") {
+    super(message);
+    this.name = "StudyNotActiveError";
+  }
+}
+
+function readSourceRef(evidence: DatabaseSync | null, sourceId: string): { sourceId: string; title: string } {
+  const row =
+    evidence === null
+      ? undefined
+      : (evidence.prepare("SELECT title FROM sources WHERE source_id = ?").get(sourceId) as Row | undefined);
+  const title = row?.["title"];
+  return { sourceId, title: typeof title === "string" ? title : sourceId };
+}
+
+function readChapterRef(
+  evidence: DatabaseSync | null,
+  sourceId: string,
+  ord: number,
+): { ord: number; title: string; startPage: number; endPage: number } | null {
+  if (evidence === null) return null;
+  const row = evidence
+    .prepare("SELECT title, start_page, end_page FROM source_chapters WHERE source_id = ? AND ord = ?")
+    .get(sourceId, ord) as Row | undefined;
+  if (row === undefined) return null;
+  return {
+    ord,
+    title: String(row["title"]),
+    startPage: Number(row["start_page"]),
+    endPage: Number(row["end_page"]),
+  };
+}
+
+/**
+ * The item in front of the learner while the attempt is closed. Only the
+ * prompt and the options are read from `reading_items` — never `key_json`.
+ */
+function readCurrentItem(
+  evidence: DatabaseSync | null,
+  row: Row | undefined,
+  target: Target | null,
+): { prompt: string; options?: string[] } | null {
+  if (evidence === null) return null;
+  const itemId = currentItemId(row, target);
+  if (itemId === null) return null;
+
+  const stored = evidence
+    .prepare("SELECT prompt, options_json FROM reading_items WHERE item_id = ? AND status = 'active'")
+    .get(itemId) as Row | undefined;
+  if (stored === undefined) return null;
+
+  const options = stored["options_json"];
+  return {
+    prompt: String(stored["prompt"]),
+    ...(options === null || options === undefined ? {} : { options: JSON.parse(String(options)) as string[] }),
+  };
+}
+
+/** The bound item id: the exercise's current item, else the target's original. */
+function currentItemId(row: Row | undefined, target: Target | null): string | null {
+  if (row !== undefined) {
+    const raw = row["current_item_json"];
+    if (raw !== null && raw !== undefined) {
+      const item = JSON.parse(String(raw)) as { publicParameters?: Record<string, unknown> };
+      const itemId = item.publicParameters?.["itemId"];
+      if (typeof itemId === "string" && itemId.length > 0) return itemId;
+    }
+  }
+  const itemId = target?.publicParameters["itemId"];
+  return typeof itemId === "string" && itemId.length > 0 ? itemId : null;
+}
+
+function positiveChapterOrd(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
+}
+
+/**
+ * S-140 — the study flow's current state. The harness state file is the
+ * authoritative phase/visibility snapshot (the same one the source routes use);
+ * the exercise row only adds what the target is and which item is bound.
+ *
+ * A state file that names a session with no stored row is still shown with the
+ * catalog target, so a fresh page opens quietly; only a file with no session at
+ * all (or no file) is `StudyNotActiveError`.
+ */
+function studyCurrentView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  harness: HarnessState,
+  catalog: CatalogSet,
+): StudyCurrentView {
+  if (harness.sessionId === null) throw new StudyNotActiveError();
+
+  const row =
+    learner === null
+      ? undefined
+      : (learner
+          .prepare("SELECT phase, target_json, current_item_json FROM exercises WHERE session_id = ?")
+          .get(harness.sessionId) as Row | undefined);
+
+  const storedTarget = row === undefined ? null : (JSON.parse(String(row["target_json"])) as Target);
+  const target = storedTarget ?? catalog.targets.find((candidate) => candidate.targetId === harness.targetId) ?? null;
+  const targetId = target?.targetId ?? harness.targetId ?? "";
+  const phase = (harness.phase ?? (row === undefined ? "Gate" : String(row["phase"]))) as Phase;
+  const sourceVisible = harness.sourceVisibility === "visible";
+
+  const sourceId =
+    typeof target?.publicParameters["sourceId"] === "string" ? target.publicParameters["sourceId"] : null;
+  const source = sourceId === null ? null : readSourceRef(evidence, sourceId);
+  const chapterOrd = positiveChapterOrd(target?.publicParameters["chapterOrd"]);
+  const chapter = sourceId === null || chapterOrd === null ? null : readChapterRef(evidence, sourceId, chapterOrd);
+  const filled = filledSlots(learner).get(targetId) ?? [];
+
+  return {
+    area: "study.current",
+    target: {
+      targetId,
+      statement: target?.statement ?? targetId,
+      category: typeof target?.publicParameters["category"] === "string" ? target.publicParameters["category"] : null,
+    },
+    source,
+    chapter,
+    phase,
+    sourceVisible,
+    item: sourceVisible ? null : readCurrentItem(evidence, row, target),
+    slots: (target?.requiredSlots ?? []).map((slot) => ({ slot, filled: filled.includes(slot) })),
+    fim:
+      phase === "Gate" && harness.sessionId !== null ? estudarFim(evidence, learner, catalog.targets, harness) : null,
+  };
+}
+
+export const views: Record<string, ViewBuilder> = {
+  "estudar.capitulos": ({ databases, options, paths }) =>
+    estudarCapitulos(
+      databases.evidence,
+      databases.learner,
+      (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+    ),
+  "estudar.revisar": ({ databases, options, now, paths }) =>
+    reviewsView(databases.learner, databases.evidence, options.catalog ?? loadCatalogSet(paths.catalogDir), now),
+  "estudar.investigar": ({ databases, harness }) => estudarInvestigar(databases.learner, harness),
+  "study.current": ({ databases, harness, options, paths }) =>
+    studyCurrentView(
+      databases.learner,
+      databases.evidence,
+      harness,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+    ),
+};

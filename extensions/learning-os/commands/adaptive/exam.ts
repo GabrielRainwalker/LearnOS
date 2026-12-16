@@ -49,7 +49,7 @@ import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../..
 import { captureExamPanel, startExamClock, stopExamClock } from "../../exam-clock.ts";
 import { cleanupExports } from "../../figure-exports.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
-import type { LearningOsRuntime } from "../../runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "../../runtime.ts";
 
 export const EXAM_COMMAND = "exam";
 
@@ -111,6 +111,7 @@ export function register(rt: LearningOsRuntime): void {
       "Inicia um simulado cronometrado a partir de um banco de questões (sem dica nem diagnóstico até a entrega) " +
       "e mostra o relatório depois de /exam submit.",
     handler: async (args, ctx) => {
+      suspendIdleExercise(rt, ctx);
       const raw = (args ?? "").trim();
       try {
         if (raw === "submit") {

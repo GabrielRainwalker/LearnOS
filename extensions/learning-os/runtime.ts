@@ -9,6 +9,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import type { Harness } from "../../src/core/controller.ts";
+import { SESSION_IDLE_MS } from "../../src/core/policy.ts";
 import type { Target } from "../../src/core/types.ts";
 import {
   type ReadingCategory,
@@ -73,4 +74,59 @@ export function readingResolverFor(source: Pick<LearningOsRuntime, "evidence">):
  */
 export function installReadingResolver(runtime: Pick<LearningOsRuntime, "evidence">): void {
   setReadingResolver(readingResolverFor(runtime));
+}
+
+/** The suspension metadata a loaded exercise may carry from its row. */
+export type SuspendedExerciseState = { suspendedAt?: string | null };
+
+export interface SuspendedExercise {
+  sessionId: string;
+  title: string;
+  suspendedAt: string;
+  /** True when the row was already suspended before this check. */
+  already: boolean;
+}
+
+/**
+ * S-231 — suspends the active (newest) exercise when it has had no activity for
+ * more than 12 h. Detection is made from the stored row, the mark is written
+ * (suspended_at), the loaded session is detached the way `/explore` does, and
+ * the web state is republished as having no active exercise. A simulation is
+ * never suspended: its deadline rules stay (S-104).
+ */
+export function suspendIdleExercise(
+  rt: LearningOsRuntime,
+  ctx?: ExtensionContext,
+  now: Date = new Date(),
+): SuspendedExercise | null {
+  const latest = rt.store.listExercises(1)[0];
+  if (!latest || latest.phase === "Advance") return null;
+  const stored = rt.store.load(latest.sessionId) as
+    | (ReturnType<LearningOsRuntime["store"]["load"]> & SuspendedExerciseState)
+    | null;
+  if (stored === null) return null;
+  if ((stored.mode ?? "study") === "exam_simulation") return null;
+  const title = stored.target.statement.trim() || stored.target.targetId;
+  const existing = stored.suspendedAt ?? null;
+  if (existing !== null) {
+    detachSession(rt, latest.sessionId);
+    return { sessionId: latest.sessionId, title, suspendedAt: existing, already: true };
+  }
+  const updated = Date.parse(latest.updatedAt);
+  if (!Number.isFinite(updated) || now.getTime() - updated <= SESSION_IDLE_MS) return null;
+  const suspendedAt = now.toISOString();
+  rt.store.setSuspendedAt?.(latest.sessionId, suspendedAt);
+  detachSession(rt, latest.sessionId);
+  if (ctx !== undefined) {
+    rt.refreshUi(ctx);
+    ctx.ui.notify(
+      `Learning_OS: a sessão de ${title} estava parada há mais de 12 h e foi suspensa; retome quando quiser.`,
+      "info",
+    );
+  }
+  return { sessionId: latest.sessionId, title, suspendedAt, already: false };
+}
+
+function detachSession(rt: LearningOsRuntime, sessionId: string): void {
+  if (rt.session?.harness.snapshot().sessionId === sessionId) rt.session = null;
 }

@@ -21,9 +21,11 @@ import {
   itemSpent,
   mayCreateSchedule,
   phaseAfterAction,
+  SESSION_IDLE_MS,
   slotForAttempt,
   slotsRemaining,
   solvedBefore,
+  suspensionTaint,
   taintedAtProduction,
   variationCanCredit,
   visibilityForPhase,
@@ -62,17 +64,34 @@ export interface LearnerStore {
   save(state: ExerciseState): void;
   /** Appends one help record (S-102): every help in diagnostic training is recorded. */
   appendHelpEvent(event: HelpEvent): void;
+  /** S-231: records or clears when an exercise was suspended. */
+  setSuspendedAt?(sessionId: string, suspendedAt: string | null): void;
+  /** S-231: the stored last-activity timestamp, for the idle rule. */
+  exerciseUpdatedAt?(sessionId: string): string | null;
 }
 
 export class MemoryStore implements LearnerStore {
   private readonly states = new Map<string, ExerciseState>();
   private readonly helps = new Map<string, HelpEvent[]>();
+  private readonly suspended = new Map<string, string>();
+  private readonly updated = new Map<string, string>();
+
+  constructor(private readonly clock: Clock = systemClock) {}
   load(sessionId: string): ExerciseState | null {
     const s = this.states.get(sessionId);
-    return s ? structuredClone(s) : null;
+    if (!s) return null;
+    const copy = structuredClone(s);
+    const suspendedAt = this.suspended.get(sessionId);
+    return (suspendedAt === undefined ? copy : { ...copy, suspendedAt }) as ExerciseState;
   }
   save(state: ExerciseState): void {
-    this.states.set(state.sessionId, structuredClone(state));
+    const { suspendedAt, ...rest } = state as ExerciseState & { suspendedAt?: string | null };
+    this.states.set(state.sessionId, structuredClone(rest) as ExerciseState);
+    if (suspendedAt !== undefined) {
+      if (suspendedAt === null) this.suspended.delete(state.sessionId);
+      else this.suspended.set(state.sessionId, suspendedAt);
+    }
+    this.updated.set(state.sessionId, this.clock.now().toISOString());
   }
   appendHelpEvent(event: HelpEvent): void {
     const events = this.helps.get(event.sessionId) ?? [];
@@ -81,6 +100,13 @@ export class MemoryStore implements LearnerStore {
   }
   listHelpEvents(sessionId: string): readonly HelpEvent[] {
     return (this.helps.get(sessionId) ?? []).map((event) => ({ ...event }));
+  }
+  setSuspendedAt(sessionId: string, suspendedAt: string | null): void {
+    if (suspendedAt === null) this.suspended.delete(sessionId);
+    else this.suspended.set(sessionId, suspendedAt);
+  }
+  exerciseUpdatedAt(sessionId: string): string | null {
+    return this.updated.get(sessionId) ?? null;
   }
 }
 
@@ -129,6 +155,8 @@ export interface BeginOptions {
 
 export class Harness {
   private state: ExerciseState;
+  /** S-231: the next diagnostic attempt after a suspension is marked resumed. */
+  private pendingResumedAfterPause = false;
 
   constructor(
     private readonly pack: DomainPack,
@@ -137,11 +165,15 @@ export class Harness {
     initial?: ExerciseState,
   ) {
     if (!initial) throw new HarnessError("no_state", "use Harness.begin or Harness.resume");
+    // S-231 metadata is per-row, not part of the exercise snapshot.
+    const { suspendedAt: _suspendedAt, ...state } = initial as ExerciseState & {
+      suspendedAt?: string | null;
+    };
     // A state written before S-14 lacks these fields: no item is tainted and no
     // retrieval sitting is open. One written before S-102 is a study session
     // with no deadline and no submission.
     this.state = {
-      ...initial,
+      ...state,
       itemTainted: initial.itemTainted === true,
       retrievalSessionId: initial.retrievalSessionId ?? null,
       currentItem: initial.currentItem ?? {
@@ -196,7 +228,38 @@ export class Harness {
   static resume(pack: DomainPack, store: LearnerStore, sessionId: string, clock: Clock = systemClock): Harness {
     const existing = store.load(sessionId);
     if (!existing) throw new HarnessError("unknown_session");
-    return new Harness(pack, store, clock, existing);
+    const persisted = existing as ExerciseState & { suspendedAt?: string | null };
+    let suspendedAt = persisted.suspendedAt ?? null;
+    // S-231: before a command loads an idle exercise it is suspended, then the
+    // resume below clears the mark and applies the suspension taint. A
+    // simulation is never suspended: its deadline rules stay untouched.
+    if (
+      suspendedAt === null &&
+      (existing.mode ?? "study") !== "exam_simulation" &&
+      store.exerciseUpdatedAt !== undefined &&
+      store.setSuspendedAt !== undefined
+    ) {
+      const updatedAt = store.exerciseUpdatedAt(sessionId);
+      const updated = updatedAt === null ? Number.NaN : Date.parse(updatedAt);
+      const now = clock.now();
+      if (Number.isFinite(updated) && now.getTime() - updated > SESSION_IDLE_MS) {
+        suspendedAt = now.toISOString();
+        store.setSuspendedAt(sessionId, suspendedAt);
+      }
+    }
+    const harness = new Harness(pack, store, clock, existing);
+    if (suspendedAt !== null) {
+      const taints = suspensionTaint({
+        phase: harness.state.phase,
+        sourceVisibility: harness.state.sourceVisibility,
+        suspendedAt,
+      });
+      if (taints) harness.state.itemTainted = true;
+      harness.pendingResumedAfterPause = harness.state.mode === "diagnostic_training";
+      store.setSuspendedAt?.(sessionId, null);
+      harness.persist();
+    }
+    return harness;
   }
 
   snapshot(): ExerciseState {
@@ -431,7 +494,9 @@ export class Harness {
     const examReview = this.state.mode === "exam_simulation" && this.state.submittedAt !== null;
     const taintAtProduction = this.state.itemTainted || examReview;
     const openRetrievalSessionId = this.state.retrievalSessionId;
-    const attempt: Attempt = {
+    const resumedAfterPause = this.pendingResumedAfterPause && (this.state.mode ?? "study") === "diagnostic_training";
+    this.pendingResumedAfterPause = false;
+    const attempt = {
       attemptId: this.clock.id(),
       targetId: this.state.target.targetId,
       sessionId: this.state.sessionId,
@@ -444,8 +509,9 @@ export class Harness {
       verification,
       itemTaintedAtProduction: taintAtProduction,
       ...(openRetrievalSessionId === null ? {} : { retrievalSessionId: openRetrievalSessionId }),
+      ...(resumedAfterPause ? { resumedAfterPause: true } : {}),
       createdAt: this.clock.now().toISOString(),
-    };
+    } satisfies Attempt;
     const attemptIndex = this.state.attempts.length;
     this.state.attempts.push(attempt);
 

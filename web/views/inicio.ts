@@ -28,13 +28,14 @@ import type { SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey } from "../../src/core/usage.ts";
 import { popplerStatus } from "../../src/ingestion/poppler.ts";
 import type { CatalogSet } from "../../src/packs/catalog.ts";
+import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import { readClock } from "../../src/state/change-clock.ts";
 import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { activeProfile } from "../../src/state/profiles.ts";
 import { decideImport, newestBundle, type SyncManifest } from "../../src/state/sync.ts";
-
 import { authFilePath, providerEnv, readSyncSettings, readSyncStateIfPresent, settingsFilePath } from "../config.ts";
 import type { ViewAction } from "./index.ts";
+import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -556,6 +557,17 @@ function greeting(now: Date, timeZone: string): string {
   if (hour < 18) return "Boa tarde";
   return "Boa noite";
 }
+
+export const views: Record<string, ViewBuilder> = {
+  inicio: ({ databases, options, now, timeZone, paths }) =>
+    inicioView(
+      databases.learner,
+      databases.evidence,
+      options.catalog ?? loadCatalogSet(paths.catalogDir),
+      now,
+      timeZone,
+    ),
+};
 
 function formatSlots(slots: readonly Slot[]): string {
   if (slots.length === 0) return "—";
