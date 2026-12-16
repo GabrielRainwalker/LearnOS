@@ -17,6 +17,9 @@ import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 import { ensureProfile, type ProfilePaths, profilePaths } from "../../src/state/profiles.ts";
 
 const TZ = "America/Sao_Paulo";
+// 2026-12-16 14:03:20 and 23:57:00 in São Paulo (UTC-3, no DST).
+const PINNED_AFTERNOON = new Date("2026-12-16T17:03:20.000Z");
+const PINNED_NEAR_MIDNIGHT = new Date("2026-12-17T02:57:00.000Z");
 
 interface CommandDefinition {
   description?: string;
@@ -35,7 +38,7 @@ interface FakeRuntime {
 }
 
 interface TodayModule {
-  register(rt: FakeRuntime): void;
+  register(rt: FakeRuntime, options?: { now?: () => Date }): void;
 }
 
 interface CapturedUi {
@@ -101,21 +104,6 @@ function clockMinutes(clock: string): number {
   return (hour ?? 0) * 60 + (minute ?? 0);
 }
 
-/** The local minutes-of-day of an instant in the test time zone. */
-function localMinute(now: Date): number {
-  const parts = new Map(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: TZ,
-      hourCycle: "h23",
-      hour: "2-digit",
-      minute: "2-digit",
-    })
-      .formatToParts(now)
-      .map((part) => [part.type, part.value]),
-  );
-  return Number(parts.get("hour")) * 60 + Number(parts.get("minute"));
-}
-
 function addDays(from: string, days: number): string {
   const [year, month, day] = from.split("-").map(Number);
   const shifted = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1) + days * 24 * 60 * 60 * 1000);
@@ -153,14 +141,12 @@ describe("S-147 runtime — /hoje", () => {
       const store = new SqliteLearnerStore(join(dir, "learner.sqlite"));
       try {
         const { rt, commands } = fakeRuntime(store, dir);
-        (await loadTodayCommand()).register(rt);
+        (await loadTodayCommand()).register(rt, { now: () => PINNED_AFTERNOON });
         const hoje = commands.get("hoje");
         assert.ok(hoje, "/hoje is registered in the data lane");
 
         const ui = captureUi();
-        const before = new Date();
-        const today = dayKey(before.toISOString(), TZ);
-        const nowMinute = localMinute(before);
+        const today = dayKey(PINNED_AFTERNOON.toISOString(), TZ);
 
         await hoje.handler("30min", ui.ctx);
 
@@ -172,13 +158,9 @@ describe("S-147 runtime — /hoje", () => {
         assert.equal(entry.slots.length, 1);
         const slot = entry.slots[0];
         assert.ok(slot);
-
-        const start = clockMinutes(slot.start);
-        const end = clockMinutes(slot.end);
-        assert.equal(start % 5, 0, "the start is rounded to the next five minutes");
-        assert.ok(start >= nowMinute - 1, "the slot starts now or in the next five minutes");
-        assert.ok(start - nowMinute <= 5);
-        assert.equal(end - start, Math.min(30, 23 * 60 + 59 - start), "the slot lasts 30 minutes (clamped to today)");
+        assert.equal(slot.start, "14:05", "14:03:20 rounds up to 14:05");
+        assert.equal(slot.end, "14:35", "the slot lasts 30 minutes");
+        assert.equal(clockMinutes(slot.end) - clockMinutes(slot.start), 30);
         assert.match(ui.notifications.at(-1) ?? "", /Hoje/);
 
         // With no argument the command shows the plan; it writes nothing new.
@@ -192,16 +174,44 @@ describe("S-147 runtime — /hoje", () => {
     });
   });
 
+  it("/hoje 30min near midnight clamps the slot to today", async () => {
+    await withTempDir(async (dir) => {
+      const store = new SqliteLearnerStore(join(dir, "learner.sqlite"));
+      try {
+        const { rt, commands } = fakeRuntime(store, dir);
+        (await loadTodayCommand()).register(rt, { now: () => PINNED_NEAR_MIDNIGHT });
+        const hoje = commands.get("hoje");
+        assert.ok(hoje, "/hoje is registered in the data lane");
+
+        const ui = captureUi();
+        await hoje.handler("30min", ui.ctx);
+
+        const exceptions = store.routineExceptions();
+        assert.equal(exceptions.length, 1, "one exception, for today only");
+        const entry = exceptions[0];
+        assert.ok(entry);
+        assert.equal(entry.date, dayKey(PINNED_NEAR_MIDNIGHT.toISOString(), TZ));
+        assert.equal(entry.slots.length, 1);
+        const slot = entry.slots[0];
+        assert.ok(slot);
+        assert.equal(slot.start, "23:58", "the rounded start is clamped to the last same-day minute");
+        assert.equal(slot.end, "23:59", "the end is clamped to the end of today");
+      } finally {
+        store.close();
+      }
+    });
+  });
+
   it("/hoje off writes a none exception for today only", async () => {
     await withTempDir(async (dir) => {
       const store = new SqliteLearnerStore(join(dir, "learner.sqlite"));
       try {
         const { rt, commands } = fakeRuntime(store, dir);
-        (await loadTodayCommand()).register(rt);
+        (await loadTodayCommand()).register(rt, { now: () => PINNED_AFTERNOON });
         const hoje = commands.get("hoje");
         assert.ok(hoje);
 
-        const today = dayKey(new Date().toISOString(), TZ);
+        const today = dayKey(PINNED_AFTERNOON.toISOString(), TZ);
         const tomorrow = addDays(today, 1);
         const routine = routineWithTomorrow(today, tomorrow);
         store.setRoutine(routine);
@@ -226,11 +236,11 @@ describe("S-147 runtime — /hoje", () => {
       const store = new SqliteLearnerStore(join(dir, "learner.sqlite"));
       try {
         const { rt, commands } = fakeRuntime(store, dir);
-        (await loadTodayCommand()).register(rt);
+        (await loadTodayCommand()).register(rt, { now: () => PINNED_AFTERNOON });
         const hoje = commands.get("hoje");
         assert.ok(hoje);
 
-        const today = dayKey(new Date().toISOString(), TZ);
+        const today = dayKey(PINNED_AFTERNOON.toISOString(), TZ);
         const tomorrow = addDays(today, 1);
         const routine = routineWithTomorrow(today, tomorrow);
         store.setRoutine(routine);
