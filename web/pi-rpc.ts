@@ -411,6 +411,8 @@ export class PiRpc {
     const accepted = new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
     });
+    // Pi may answer before the write callback fires (Windows pipes): keep an early refusal handled until it is awaited below.
+    accepted.catch(() => undefined);
     return this.#write(`${JSON.stringify({ id, ...payload })}\n`)
       .then(() => accepted)
       .catch((error: unknown) => {
