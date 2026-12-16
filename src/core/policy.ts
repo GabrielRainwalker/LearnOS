@@ -7,6 +7,7 @@
 import type {
   ActionKind,
   Attempt,
+  ExerciseState,
   HintLevel,
   Phase,
   SessionMode,
@@ -15,6 +16,9 @@ import type {
   Target,
   TutorTurn,
 } from "./types.ts";
+
+/** An exercise with no activity for longer than this is suspended (ADR-021 §2). */
+export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
 
 /** Phases in which the source view is visible to the learner (and to the model). */
 export function visibilityForPhase(phase: Phase): SourceVisibility {
@@ -118,6 +122,19 @@ export const PRODUCTION_PHASES: readonly Phase[] = ["ClosedAttempt", "Intervene"
 
 export function isProductionPhase(phase: Phase): boolean {
   return PRODUCTION_PHASES.includes(phase);
+}
+
+/**
+ * S-231 — resuming a suspended exercise while an attempt is open taints the
+ * current item: the learner could have read the source while the exercise was
+ * detached, so that item can no longer fill a slot (invariant 1). An open or
+ * visible-source phase resumes clean.
+ */
+export function suspensionTaint(
+  state: Pick<ExerciseState, "phase" | "sourceVisibility"> & { suspendedAt?: string | null },
+): boolean {
+  if (state.suspendedAt === undefined || state.suspendedAt === null) return false;
+  return state.sourceVisibility === "hidden" && isProductionPhase(state.phase);
 }
 
 /** Phase the harness enters when it accepts a turn with this action. */

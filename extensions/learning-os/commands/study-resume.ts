@@ -1,13 +1,14 @@
 /** `/study-resume`: reattach the exercise after a restart, from SQLite only. */
 import { Harness } from "../../../src/core/controller.ts";
 import { getPack } from "../../../src/packs/registry.ts";
-import type { LearningOsRuntime } from "../runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "../runtime.ts";
 import { COMMANDS } from "./names.ts";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand(COMMANDS.resume, {
     description: "Retomar um exercício após reinício: /study-resume [sessionId].",
     handler: async (args, ctx) => {
+      suspendIdleExercise(rt, ctx);
       const requested = (args ?? "").trim();
       const sessionId = requested || rt.store.listExercises(1)[0]?.sessionId;
       if (!sessionId) {

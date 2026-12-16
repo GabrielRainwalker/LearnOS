@@ -4,7 +4,7 @@ import { blockingGaps, type Gap } from "../../../../src/core/gaps.ts";
 import type { Course } from "../../../../src/core/types.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import { blockedReason, syncGaps } from "../../gaps-sync.ts";
-import type { LearningOsRuntime } from "../../runtime.ts";
+import { type LearningOsRuntime, suspendIdleExercise } from "../../runtime.ts";
 import { startTarget } from "../study.ts";
 
 export const NEXT_COMMAND = "next";
@@ -13,6 +13,7 @@ export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("next", {
     description: "Iniciar o próximo alvo elegível do percurso escolhido: /next [--course <id>]",
     handler: async (args, ctx) => {
+      suspendIdleExercise(rt, ctx);
       const requested = parseCourseArg(args ?? "");
 
       // Leaving a closed attempt is not a shortcut around closure: closure is
