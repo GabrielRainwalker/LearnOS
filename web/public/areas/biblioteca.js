@@ -498,6 +498,21 @@ function sourceMenu(source, onCommand, onShowFigures, onShowReview) {
       "library review",
     ),
   );
+  // S-233 — only sources that still have contents/index-like chapters offer
+  // the cleanup; the command itself asks for confirmation.
+  const hasMatter = (Array.isArray(source?.chapters) ? source.chapters : []).some((chapter) => chapterMatter(chapter));
+  if (hasMatter) {
+    panel.append(
+      markCommand(
+        ui.button(document, {
+          label: "Limpar seções de sumário e índice",
+          className: "area-action",
+          onClick: () => onCommand(`/library chapters ${source.sourceId} --prune`),
+        }),
+        "library chapters",
+      ),
+    );
+  }
 
   wrapper.append(toggle, panel);
   return wrapper;
