@@ -358,7 +358,18 @@ export class PiRpc {
     }
   }
 
-  /** S-131: the model the session is actually using, when Pi reports one. */
+  /**
+   * S-232 — starts a fresh Pi conversation (docs/rpc-commands.md, `new_session`).
+   * It waits for the current agent run to settle first; abort is not used.
+   * Pi answers `data.cancelled: true` when a `session_before_switch` handler
+   * refuses the switch.
+   */
+  async newSession(): Promise<Record<string, unknown> | undefined> {
+    await this.#waitForSettle();
+    return this.#command({ type: "new_session" });
+  }
+
+  /** S-131/S-232: the session state Pi reports (`sessionFile`, `sessionId`, model…). */
   async getState(): Promise<Record<string, unknown> | undefined> {
     return this.#command({ type: "get_state" });
   }

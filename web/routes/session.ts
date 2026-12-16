@@ -387,6 +387,79 @@ async function handleInput(ctx: RouteContext): Promise<void> {
   }
 }
 
+/** S-232 — the material each Pi conversation currently belongs to (per bridge). */
+const sessionMaterials = new WeakMap<PiRpc, string>();
+const SWITCH_CANCELLED_NOTICE = "termine ou encerre a tentativa antes de trocar de material";
+
+function requestedSourceId(body: unknown): string | null {
+  if (!isRecord(body)) return null;
+  const raw = typeof body["sourceId"] === "string" ? body["sourceId"] : body["materialId"];
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * S-232 — guarantees the Pi conversation belongs to the requested material.
+ * The current material lives here, never in a client claim. The first material
+ * adopts the empty conversation; a different material waits for Pi to settle
+ * and asks for a fresh session. A `session_before_switch` cancellation keeps
+ * the current material and turns into a conflict the page shows as a notice.
+ */
+async function handleSessionNew(ctx: RouteContext): Promise<void> {
+  const { req, res, pi } = ctx;
+  if (pi.exited) {
+    await refuse(req, res, 503, { error: "pi process has exited" });
+    return;
+  }
+  let body: unknown;
+  try {
+    body = await readJsonBody(req);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid JSON body";
+    sendJson(res, 400, { error: message });
+    return;
+  }
+  const sourceId = requestedSourceId(body);
+  if (sourceId === null) {
+    sendJson(res, 400, { error: "sourceId must be a non-empty string" });
+    return;
+  }
+  const current = sessionMaterials.get(pi);
+  if (current === sourceId) {
+    sendJson(res, 200, { ok: true, cancelled: false, newSession: false, sourceId });
+    return;
+  }
+  if (current === undefined) {
+    sessionMaterials.set(pi, sourceId);
+    sendJson(res, 200, { ok: true, cancelled: false, newSession: false, sourceId });
+    return;
+  }
+  try {
+    const result = await pi.newSession();
+    if (result?.["cancelled"] === true) {
+      sendJson(res, 409, {
+        ok: false,
+        cancelled: true,
+        newSession: false,
+        error: SWITCH_CANCELLED_NOTICE,
+        sourceId,
+        currentSourceId: current,
+      });
+      return;
+    }
+    sessionMaterials.set(pi, sourceId);
+    sendJson(res, 200, { ok: true, cancelled: false, newSession: true, sourceId });
+  } catch (error) {
+    if (error instanceof PiProcessExitedError || pi.exited) {
+      sendJson(res, 503, { error: "pi process has exited" });
+      return;
+    }
+    const message = error instanceof Error ? error.message : "pi rejected new_session";
+    sendJson(res, 502, { error: message });
+  }
+}
+
 async function handleAbort(ctx: RouteContext): Promise<void> {
   const { res, pi } = ctx;
   if (pi.exited) {
@@ -444,6 +517,12 @@ export const routes: readonly RouteEntry[] = [
     method: "POST",
     match: "/api/input",
     handler: handleInput,
+    classification: { access: "pi", closure: "none" },
+  },
+  {
+    method: "POST",
+    match: "/api/session/new",
+    handler: handleSessionNew,
     classification: { access: "pi", closure: "none" },
   },
   {

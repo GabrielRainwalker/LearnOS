@@ -190,10 +190,65 @@ export function createMaterialController(runtime) {
     runtime.materialHomeHost.hidden = false;
   };
 
-  /** S-211 — opening a material resumes its stored session or starts a fresh one. */
+  /** S-232 — the brace shown when a Pi session switch is cancelled. */
+  const SWITCH_CANCELLED_NOTICE = "termine ou encerre a tentativa antes de trocar de material";
+
+  /**
+   * S-232 — asks the server to bind the Pi conversation to this material.
+   * The server tracks the current material; the client only names the target.
+   */
+  const requestMaterialSession = async (sourceId) => {
+    const request = typeof runtime.fetch === "function" ? runtime.fetch : fetch;
+    try {
+      const response = await request("/api/session/new", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Learning-OS-Token": token,
+        },
+        body: JSON.stringify({ sourceId }),
+      });
+      const body = await response.json().catch(() => null);
+      if (response.status === 503) runtime.setConnection?.("Pi encerrou");
+      if (body !== null && typeof body === "object" && body.cancelled === true) {
+        return {
+          cancelled: true,
+          notice: typeof body.error === "string" ? body.error : SWITCH_CANCELLED_NOTICE,
+        };
+      }
+      if (!response.ok) {
+        return {
+          cancelled: false,
+          notice:
+            body !== null && typeof body === "object" && typeof body.error === "string"
+              ? body.error
+              : `não foi possível trocar de material (${response.status})`,
+        };
+      }
+      return { cancelled: false, notice: null };
+    } catch (error) {
+      return { cancelled: false, notice: `falha ao trocar de material: ${String(error)}` };
+    }
+  };
+
+  /** S-211/S-232 — opening a material resumes its stored session or starts a fresh one. */
   const openMaterial = async (source) => {
     const plan = materialOpeningPlan(source);
     if (plan.sourceId.length === 0) return;
+    const previousMaterialId = runtime.studyMaterialId;
+    const session = await requestMaterialSession(plan.sourceId);
+    if (session.cancelled || session.notice !== null) {
+      const notice = session.notice ?? SWITCH_CANCELLED_NOTICE;
+      if (typeof runtime.notifyLocally === "function") runtime.notifyLocally(notice, "error");
+      // S-232 — the cancelled switch stays on the current material's screen.
+      if (session.cancelled && previousMaterialId !== null) {
+        const previousHash = estudarMaterialHash(previousMaterialId);
+        runtime.routed = `estudar/${previousMaterialId}`;
+        if (window.location.hash !== previousHash) window.location.hash = previousHash;
+      }
+      if (typeof runtime.render === "function") runtime.render();
+      return;
+    }
     runtime.studyMaterialId = plan.sourceId;
     runtime.materialIndex = null;
     if (plan.clearStream || materialStream(runtime.materialStreams, plan.sourceId) === null) {
