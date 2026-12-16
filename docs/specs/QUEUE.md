@@ -223,7 +223,7 @@
 | S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | pending | S-220, S-221 | false |
 | S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | pending | S-220, S-221 | false |
 | S-230 | Idiomas without file paths; Caderno explains itself when closed | pending | S-220, S-221 | false |
-| S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | pending | — | false |
+| S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | running | — | false |
 | S-232 | One Pi conversation per material (RPC new_session) | pending | S-220, S-221 | false |
 | S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | pending | S-221 | false |
 | S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | pending | — | false |
