@@ -212,7 +212,7 @@
 | S-216 | Bookshelf polish: compact cards, one chapter number, sentence-case titles, gaps folded | done | S-210 | false |
 | S-217 | The site notices stale code after git pull and restarts through the launcher (exit 75) | done | — | false |
 | S-218 | "Iniciar com o Windows" shows a check mark and a balloon; a Windows start stays in the tray without opening the browser | done | — | false |
-| S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | pending | — | false |
+| S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | running | — | false |
 | S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | pending | — | false |
 | S-221 | Split the web server: route modules, view registry, command map per area, learner filter | pending | — | false |
 | S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | pending | S-220 | false |
