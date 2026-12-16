@@ -71,6 +71,18 @@ export interface ReadingParameters {
   readonly chapterOrd: number;
   readonly category: ReadingCategory;
   readonly itemId: string;
+  readonly block?: ReadingBlockParameters;
+}
+
+/** S-244 — the reading block a bound target belongs to. */
+export interface ReadingBlockParameters {
+  readonly sourceId: string;
+  readonly chapterOrd: number;
+  readonly index: number;
+  readonly startPage: number;
+  readonly endPage: number;
+  readonly itemIds: readonly string[];
+  readonly readOnly: boolean;
 }
 
 function requiredString(record: Record<string, unknown>, key: string): string {
@@ -79,6 +91,52 @@ function requiredString(record: Record<string, unknown>, key: string): string {
     throw new Error(`reading.generic: publicParameters need '${key}' as a non-empty string`);
   }
   return value;
+}
+
+function readBlock(raw: unknown): ReadingBlockParameters | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("reading.generic: publicParameters.block must be an object");
+  }
+  const record = raw as Record<string, unknown>;
+  const sourceId = requiredString(record, "sourceId");
+  const chapterOrd = record["chapterOrd"];
+  const index = record["index"];
+  const startPage = record["startPage"];
+  const endPage = record["endPage"];
+  if (typeof chapterOrd !== "number" || !Number.isInteger(chapterOrd) || chapterOrd < 1) {
+    throw new Error("reading.generic: block.chapterOrd must be a positive integer");
+  }
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+    throw new Error("reading.generic: block.index must be a non-negative integer");
+  }
+  if (
+    typeof startPage !== "number" ||
+    !Number.isInteger(startPage) ||
+    startPage < 1 ||
+    typeof endPage !== "number" ||
+    !Number.isInteger(endPage) ||
+    endPage < startPage
+  ) {
+    throw new Error("reading.generic: block needs a valid startPage/endPage range");
+  }
+  const itemIds = record["itemIds"];
+  if (!Array.isArray(itemIds) || itemIds.some((id) => typeof id !== "string" || id.trim() === "")) {
+    throw new Error("reading.generic: block.itemIds must be an array of non-empty strings");
+  }
+  const readOnly = record["readOnly"];
+  if (typeof readOnly !== "boolean") {
+    throw new Error("reading.generic: block.readOnly must be a boolean");
+  }
+  return {
+    sourceId,
+    chapterOrd,
+    index,
+    startPage,
+    endPage,
+    itemIds: [...(itemIds as string[])],
+    readOnly,
+  };
 }
 
 function isCategory(value: unknown): value is ReadingCategory {
@@ -97,7 +155,14 @@ export function readParameters(publicParameters: Readonly<Record<string, unknown
   if (!isCategory(category)) {
     throw new Error(`reading.generic: publicParameters need category one of ${READING_CATEGORIES.join(", ")}`);
   }
-  return { sourceId, chapterOrd, category, itemId };
+  const block = readBlock(publicParameters["block"]);
+  return {
+    sourceId,
+    chapterOrd,
+    category,
+    itemId,
+    ...(block === undefined ? {} : { block }),
+  };
 }
 
 /**
@@ -239,7 +304,15 @@ const HINT_TEMPLATES: Record<HintLevel, string> = {
   reveal: "Resposta revelada.",
 };
 
-export function canonicalInstruction(action: ActionKind, hint: HintLevel): string {
+export function canonicalInstruction(
+  action: ActionKind,
+  hint: HintLevel,
+  context?: Readonly<Record<string, unknown>> | Target,
+): string {
+  if (action === "read") {
+    const block = blockFromContext(context);
+    if (block !== undefined) return `Leia as páginas ${block.startPage} a ${block.endPage}.`;
+  }
   switch (action) {
     case "hint":
       return HINT_TEMPLATES[hint];
@@ -262,6 +335,23 @@ export function canonicalInstruction(action: ActionKind, hint: HintLevel): strin
   }
 }
 
+function blockFromContext(
+  context: Readonly<Record<string, unknown>> | Target | undefined,
+): ReadingBlockParameters | undefined {
+  if (context === undefined || context === null || typeof context !== "object") return undefined;
+  const parameters =
+    "publicParameters" in context
+      ? ((context as Target).publicParameters as Readonly<Record<string, unknown>>)
+      : (context as Readonly<Record<string, unknown>>);
+  const raw = parameters["block"];
+  if (raw === undefined || raw === null) return undefined;
+  try {
+    return readBlock(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The next active item of the same `(sourceId, chapterOrd, category)` pool, by
  * seed. S-184: the isomorph must have a different verified key from the item
@@ -275,7 +365,9 @@ export function varyItem(
   seed: number,
 ): { publicParameters: Record<string, unknown>; summary: string } {
   const parameters = readParameters(base);
-  const pool = activeResolver?.pool(parameters.sourceId, parameters.chapterOrd, parameters.category) ?? [];
+  const wholePool = activeResolver?.pool(parameters.sourceId, parameters.chapterOrd, parameters.category) ?? [];
+  const allowed = parameters.block === undefined ? null : new Set(parameters.block.itemIds);
+  const pool = allowed === null ? wholePool : wholePool.filter((itemId) => allowed.has(itemId));
   const baseKey = activeResolver?.key(parameters.itemId) ?? null;
   const baseSignature = baseKey === null ? null : keySignature(baseKey);
   const others = pool.filter((itemId) => {

@@ -261,7 +261,8 @@ describe("S-140 runtime — /study by chapter", () => {
       assert.ok(rt.session, "the command starts a session");
       assert.equal(rt.session.target.targetId, "livro-cap2-aplicar", "the met category is skipped");
       assert.equal(rt.session.target.publicParameters["chapterOrd"], 2);
-      assert.match(stub.sent.at(-1) ?? "", /livro-cap2-aplicar/);
+      assert.match(stub.sent.at(-1) ?? "", /Bloco 1 de 2 · páginas 11–16/);
+      assert.equal((stub.sent.at(-1) ?? "").includes("livro-cap2-aplicar"), false, "no target id in the kickoff");
     });
   });
 

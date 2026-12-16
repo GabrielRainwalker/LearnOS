@@ -22,10 +22,25 @@ import {
 import { objectiveMet } from "../../src/core/policy.ts";
 import type { Phase, SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey, learnerTimeZone } from "../../src/core/usage.ts";
+import {
+  assignItems,
+  autoPlan,
+  type PlanItem,
+  type PlannedBlock,
+  type ReadingPlan,
+} from "../../src/ingestion/reading-blocks.ts";
+import { normalizeReadingKey } from "../../src/ingestion/reading-items.ts";
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 
 import { materialTitle } from "./biblioteca.ts";
-import type { HarnessState, StudyCurrentView, ViewAction } from "./index.ts";
+import type {
+  HarnessState,
+  StudyBlockLine,
+  StudyBlockView,
+  StudyCurrentView,
+  StudyPlanInfo,
+  ViewAction,
+} from "./index.ts";
 import type { ViewBuilder } from "./registry.ts";
 import { reviewsView } from "./revisoes.ts";
 
@@ -1133,10 +1148,220 @@ function positiveChapterOrd(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
 }
 
+interface StudyBoundBlock {
+  sourceId: string;
+  chapterOrd: number;
+  index: number;
+  startPage: number;
+  endPage: number;
+  itemIds: string[];
+  readOnly: boolean;
+}
+
+interface StudyPlanRow {
+  origin: "auto" | "tutor";
+  reason: string | null;
+  blocks: PlannedBlock[];
+}
+
+interface StudyItemRow {
+  itemId: string;
+  category: PlanItem["category"];
+  citations: { blockId: string }[];
+  keySignature: string | null;
+}
+
+interface ItemProgress {
+  attempted: number;
+  correct: boolean;
+}
+
+function readBoundBlock(target: Target | null): StudyBoundBlock | null {
+  const raw = target?.publicParameters["block"];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const sourceId = record["sourceId"];
+  const chapterOrd = record["chapterOrd"];
+  const index = record["index"];
+  const startPage = record["startPage"];
+  const endPage = record["endPage"];
+  const itemIds = record["itemIds"];
+  const readOnly = record["readOnly"];
+  if (
+    typeof sourceId !== "string" ||
+    typeof chapterOrd !== "number" ||
+    !Number.isInteger(chapterOrd) ||
+    typeof index !== "number" ||
+    !Number.isInteger(index) ||
+    typeof startPage !== "number" ||
+    !Number.isInteger(startPage) ||
+    typeof endPage !== "number" ||
+    !Number.isInteger(endPage) ||
+    !Array.isArray(itemIds) ||
+    itemIds.some((id) => typeof id !== "string") ||
+    typeof readOnly !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    sourceId,
+    chapterOrd,
+    index,
+    startPage,
+    endPage,
+    itemIds: itemIds as string[],
+    readOnly,
+  };
+}
+
+function readStudyPlanRow(learner: DatabaseSync | null, sourceId: string, chapterOrd: number): StudyPlanRow | null {
+  if (learner === null) return null;
+  const row = learner
+    .prepare(
+      `SELECT origin, reason, blocks_json
+         FROM reading_plans
+        WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
+        ORDER BY version DESC
+        LIMIT 1`,
+    )
+    .get(sourceId, chapterOrd) as Row | undefined;
+  if (row === undefined) return null;
+  let blocks: PlannedBlock[] = [];
+  try {
+    const parsed = JSON.parse(String(row["blocks_json"])) as PlannedBlock[];
+    blocks = parsed.map((block) => ({
+      startPage: Number(block.startPage),
+      endPage: Number(block.endPage),
+      title: block.title === null || block.title === undefined ? null : String(block.title),
+      readOnly: block.readOnly === true,
+    }));
+  } catch {
+    blocks = [];
+  }
+  return {
+    origin: String(row["origin"]) === "tutor" ? "tutor" : "auto",
+    reason: row["reason"] === null ? null : String(row["reason"]),
+    blocks,
+  };
+}
+
+function readStudyItems(evidence: DatabaseSync | null, sourceId: string, chapterOrd: number): StudyItemRow[] {
+  if (evidence === null) return [];
+  const rows = evidence
+    .prepare(
+      `SELECT item_id, category, citations_json, key_json
+         FROM reading_items
+        WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
+        ORDER BY created_at, item_id`,
+    )
+    .all(sourceId, chapterOrd) as Row[];
+  return rows.map((row) => {
+    let citations: { blockId: string }[] = [];
+    try {
+      const parsed = JSON.parse(String(row["citations_json"])) as Array<{ blockId?: unknown }>;
+      citations = parsed
+        .filter((entry) => typeof entry.blockId === "string")
+        .map((entry) => ({ blockId: String(entry.blockId) }));
+    } catch {
+      citations = [];
+    }
+    let keySignature: string | null = null;
+    try {
+      const key = JSON.parse(String(row["key_json"])) as {
+        kind: "multiple_choice" | "true_false" | "short" | "numeric";
+        answer: string | number | boolean;
+      };
+      keySignature = normalizeReadingKey({ kind: key.kind, answer: key.answer });
+    } catch {
+      keySignature = null;
+    }
+    const category = String(row["category"]);
+    return {
+      itemId: String(row["item_id"]),
+      category: (category === "aplicar" || category === "relacionar" ? category : "reconhecer") as PlanItem["category"],
+      citations,
+      keySignature,
+    };
+  });
+}
+
+function readAttemptProgress(learner: DatabaseSync | null): Map<string, ItemProgress> {
+  const byItem = new Map<string, ItemProgress>();
+  if (learner === null) return byItem;
+  const rows = learner.prepare("SELECT item_id, verification_json FROM attempts").all() as Row[];
+  for (const row of rows) {
+    const itemId = String(row["item_id"] ?? "");
+    if (itemId === "") continue;
+    const progress = byItem.get(itemId) ?? { attempted: 0, correct: false };
+    progress.attempted += 1;
+    const verificationJson = row["verification_json"];
+    if (verificationJson !== null && verificationJson !== undefined) {
+      try {
+        const parsed = JSON.parse(String(verificationJson)) as { ok?: unknown };
+        if (parsed.ok === true) progress.correct = true;
+      } catch {
+        // An unreadable verification is not a correct answer.
+      }
+    }
+    byItem.set(itemId, progress);
+  }
+  return byItem;
+}
+
+function readBlockFirstLines(
+  evidence: DatabaseSync | null,
+  sourceId: string,
+  chapter: { startPage: number; endPage: number },
+): Map<number, string> {
+  const lines = new Map<number, string>();
+  if (evidence === null) return lines;
+  const rows = evidence
+    .prepare("SELECT block_id, locator, verbatim FROM evidence WHERE source_id = ? ORDER BY rowid")
+    .all(sourceId) as Row[];
+  for (const row of rows) {
+    const locator = String(row["locator"] ?? "");
+    const blockId = String(row["block_id"] ?? "");
+    const locatorPage = /^p\.?\s*(\d+)/iu.exec(locator.trim());
+    const idPage = /^p(\d+)(?:[-_.]|$)/iu.exec(blockId.trim());
+    const page = Number(locatorPage?.[1] ?? idPage?.[1] ?? Number.NaN);
+    if (!Number.isInteger(page) || page < chapter.startPage || page > chapter.endPage || lines.has(page)) continue;
+    const first = String(row["verbatim"] ?? "")
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .find((line) => line !== "");
+    if (first !== undefined) lines.set(page, first);
+  }
+  return lines;
+}
+
+function blockIsDone(
+  itemIds: readonly string[],
+  itemsById: ReadonlyMap<string, StudyItemRow>,
+  progress: ReadonlyMap<string, ItemProgress>,
+): boolean {
+  if (itemIds.length === 0) return false;
+  const attempted = itemIds.filter((itemId) => (progress.get(itemId)?.attempted ?? 0) > 0);
+  if (attempted.length === 0) return false;
+  if (attempted.length === itemIds.length) return true;
+  const attemptedKeys = new Set(
+    attempted.map((itemId) => itemsById.get(itemId)?.keySignature ?? null).filter((key): key is string => key !== null),
+  );
+  return itemIds.every((itemId) => {
+    if (attempted.includes(itemId)) return true;
+    const key = itemsById.get(itemId)?.keySignature ?? null;
+    return key !== null && attemptedKeys.has(key);
+  });
+}
+
 /**
  * S-140 — the study flow's current state. The harness state file is the
  * authoritative phase/visibility snapshot (the same one the source routes use);
  * the exercise row only adds what the target is and which item is bound.
+ *
+ * S-244 adds the bound reading block, the chapter's block progress and the
+ * active plan origin, all derived read-only from attempts and the stored plan.
+ * While a block is bound, `chapter` carries the block's page range so the
+ * existing source column (and `sourcePages`) draws only those pages.
  *
  * A state file that names a session with no stored row is still shown with the
  * catalog target, so a fresh page opens quietly; only a file with no session at
@@ -1170,6 +1395,90 @@ function studyCurrentView(
   const chapter = sourceId === null || chapterOrd === null ? null : readChapterRef(evidence, sourceId, chapterOrd);
   const filled = filledSlots(learner).get(targetId) ?? [];
 
+  const bound = readBoundBlock(target);
+  const boundMatches =
+    bound !== null && sourceId !== null && bound.sourceId === sourceId && bound.chapterOrd === chapterOrd;
+  const boundBlock = boundMatches ? bound : null;
+
+  let planInfo: StudyPlanInfo | null = null;
+  let blockLines: StudyBlockLine[] = [];
+  let blockView: StudyBlockView | null = null;
+  let viewChapter = chapter;
+
+  if (sourceId !== null && chapterOrd !== null && chapter !== null) {
+    const items = readStudyItems(evidence, sourceId, chapterOrd);
+    const planItems: PlanItem[] = items.map((item) => ({
+      itemId: item.itemId,
+      category: item.category,
+      citations: item.citations,
+    }));
+    const storedPlan = readStudyPlanRow(learner, sourceId, chapterOrd);
+    const plan: StudyPlanRow = storedPlan ?? {
+      origin: "auto",
+      reason: null,
+      blocks: autoPlan(chapter, planItems, readBlockFirstLines(evidence, sourceId, chapter)).blocks,
+    };
+    planInfo = { origin: plan.origin, reason: plan.reason };
+
+    const assignment = assignItems({ blocks: plan.blocks }, planItems);
+    const itemsById = new Map(items.map((item) => [item.itemId, item] as const));
+    const progress = readAttemptProgress(learner);
+    const done = assignment.blocks.map((block) => blockIsDone(block.itemIds, itemsById, progress));
+    const currentIndex =
+      boundBlock !== null ? boundBlock.index : assignment.blocks.findIndex((_block, index) => done[index] !== true);
+
+    if (boundBlock !== null) {
+      for (let index = 0; index < boundBlock.index && index < assignment.blocks.length; index++) {
+        if (assignment.blocks[index]?.itemIds.length === 0 && plan.blocks[index]?.readOnly === true) {
+          done[index] = true;
+        }
+      }
+    }
+
+    blockLines = assignment.blocks.map((block, index) => {
+      const itemIds = block.itemIds;
+      let answered = 0;
+      let correct = 0;
+      for (const itemId of itemIds) {
+        const itemProgress = progress.get(itemId);
+        if ((itemProgress?.attempted ?? 0) > 0) answered += 1;
+        if (itemProgress?.correct === true) correct += 1;
+      }
+      const state: StudyBlockLine["state"] =
+        done[index] === true ? "done" : index === currentIndex ? "current" : "next";
+      const planned = plan.blocks[index];
+      return {
+        index,
+        startPage: block.startPage,
+        endPage: block.endPage,
+        title: planned?.title ?? block.title,
+        questions: itemIds.length,
+        answered,
+        correct,
+        state,
+      };
+    });
+
+    if (boundBlock !== null) {
+      const closing = boundBlock.index >= plan.blocks.length;
+      const planned = plan.blocks[boundBlock.index];
+      blockView = {
+        index: boundBlock.index,
+        count: plan.blocks.length,
+        startPage: boundBlock.startPage,
+        endPage: boundBlock.endPage,
+        title: closing ? null : (planned?.title ?? null),
+        readOnly: boundBlock.readOnly,
+        closing,
+      };
+      viewChapter = {
+        ...chapter,
+        startPage: boundBlock.startPage,
+        endPage: boundBlock.endPage,
+      };
+    }
+  }
+
   return {
     area: "study.current",
     target: {
@@ -1178,13 +1487,16 @@ function studyCurrentView(
       category: typeof target?.publicParameters["category"] === "string" ? target.publicParameters["category"] : null,
     },
     source,
-    chapter,
+    chapter: viewChapter,
     phase,
     sourceVisible,
     item: sourceVisible ? null : readCurrentItem(evidence, row, target),
     slots: (target?.requiredSlots ?? []).map((slot) => ({ slot, filled: filled.includes(slot) })),
     fim:
       phase === "Gate" && harness.sessionId !== null ? estudarFim(evidence, learner, catalog.targets, harness) : null,
+    block: blockView,
+    blocks: blockLines,
+    plan: planInfo,
   };
 }
 
