@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
-import type { ExamProfile } from "../../src/core/exam.ts";
+import { type ExamProfile, readExamParameters } from "../../src/core/exam.ts";
 import { objectiveMet } from "../../src/core/policy.ts";
 import { type Routine, type RoutineException, type Slot, slotsOn, type Weekday } from "../../src/core/routine.ts";
 import {
@@ -22,7 +22,6 @@ import {
   slotsMinutes,
   type TodayBlock,
   type WeekDay,
-  weekStrip,
 } from "../../src/core/today.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
 import { dayKey } from "../../src/core/usage.ts";
@@ -34,7 +33,9 @@ import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { activeProfile } from "../../src/state/profiles.ts";
 import { decideImport, newestBundle, type SyncManifest } from "../../src/state/sync.ts";
 import { authFilePath, providerEnv, readSyncSettings, readSyncStateIfPresent, settingsFilePath } from "../config.ts";
+import { estudarCapitulos } from "./estudar.ts";
 import type { ViewAction } from "./index.ts";
+import { isDemoTarget, learnerTargets } from "./learner-filter.ts";
 import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -51,6 +52,8 @@ export interface InicioWeakestLine {
   label: string;
   targetId: string | null;
   percent: number;
+  /** S-224 — the edital object's skill, for the diagnostic training command. */
+  skill?: string | null;
 }
 
 export interface InicioConcursoLine {
@@ -73,6 +76,23 @@ export interface InicioResumeLine {
 export interface InicioWeekLine extends WeekDay {
   label: string;
   note: string | null;
+  /** S-224 — attempts made on the local day, from the learner store. */
+  attempts?: number;
+  /** S-224 — true when at least one retrieval was done on the local day. */
+  reviewsDone?: boolean;
+  /** S-224 — the local "today" cell is outlined. */
+  isToday?: boolean;
+}
+
+/** S-224 — the most recently studied material that still has work left. */
+export interface InicioLastMaterialLine {
+  sourceId: string;
+  title: string;
+  chapter: { ord: number; title: string } | null;
+  progress: { met: number; total: number };
+  sessionId: string | null;
+  reviewsToday: number;
+  lastStudiedAt: string;
 }
 
 /** S-149 — the four steps of the guided first use, in design order. */
@@ -111,18 +131,29 @@ export interface InicioPopplerNotice {
   message: string;
 }
 
+/** S-224 — a legacy plan row, marked when it came from a demo fixture. */
+export interface InicioPlanBlock extends TodayBlock {
+  demo?: boolean;
+}
+
 export interface InicioView {
   area: "inicio";
   date: string;
   dateLabel: string;
   greeting: string;
   routine: InicioRoutineLine | null;
-  plan: TodayBlock[];
+  plan: InicioPlanBlock[];
   plannedMinutes: number;
   minutesAvailable: number;
   concurso: InicioConcursoLine | null;
   resume: InicioResumeLine | null;
   week: InicioWeekLine[];
+  /** S-224 — a diagnostic training or simulation is still open. */
+  trainingInProgress?: boolean;
+  /** S-224 — due retrievals that are not demo fixtures. */
+  dueCount?: number;
+  /** S-224 — the last studied material with work left, or null. */
+  lastMaterial?: InicioLastMaterialLine | null;
   /**
    * S-149 — the guide payload, present while the profile is still in first use
    * (before any saved exercise). Once the learner has studied, Início keeps the
@@ -183,7 +214,17 @@ export function inicioView(
 
   const profile = evidence === null ? null : (readProfiles(evidence)[0] ?? null);
   const progress = profile === null ? null : knowledgeProgress(profile.knowledge, knowledgeTargets);
-  const resumeTarget = continueTarget(catalog.targets, filled, recentTargetIds(learner));
+  const recent = recentTargetIds(learner);
+  // S-224 — every learner list on Início drops the demo fixtures (S-221).
+  const resumeTarget = continueTarget(learnerTargets(catalog.targets), filled, recent);
+  const legacyResumeTarget = continueTarget(catalog.targets, filled, recent);
+  const weakest = progress?.weakest ?? null;
+  const rawWeakestTargetId = weakest?.targetId ?? null;
+  const weakestTargetId = rawWeakestTargetId !== null && !isDemoTarget(rawWeakestTargetId) ? rawWeakestTargetId : null;
+  const weakestSkill =
+    profile === null || weakest === null
+      ? null
+      : (profile.knowledge.find((object) => object.label === weakest.label)?.skill ?? null);
 
   const concurso: InicioConcursoLine | null =
     profile === null
@@ -195,16 +236,12 @@ export function inicioView(
           total: progress?.total ?? profile.knowledge.length,
           percent: progress?.percent ?? 0,
           weakest: {
-            label: progress?.weakest?.label ?? profile.title,
-            targetId: progress?.weakest?.targetId ?? null,
-            percent: progress?.weakest?.accuracy ?? 0,
+            label: weakest?.label ?? profile.title,
+            targetId: weakestTargetId,
+            percent: weakest?.accuracy ?? 0,
+            skill: weakestSkill,
           },
-          actions: [
-            ...(progress?.weakest?.targetId === null || progress?.weakest?.targetId === undefined
-              ? []
-              : [{ label: "estudar o mais fraco", command: `/study ${progress.weakest.targetId}` }]),
-            { label: "edital", command: `/concurso show ${profile.profileId}` },
-          ],
+          actions: concursoActions(profile.profileId, weakestTargetId, weakestSkill),
         };
 
   const resume: InicioResumeLine | null =
@@ -219,7 +256,7 @@ export function inicioView(
           command: `/study ${resumeTarget.targetId}`,
         };
 
-  const plan = planToday({
+  const legacyPlan = planToday({
     date,
     minutesAvailable,
     due: dueRetrievals(learner, now),
@@ -229,20 +266,46 @@ export function inicioView(
         : {
             profileId: profile.profileId,
             weakest: {
-              label: progress?.weakest?.label ?? profile.title,
-              targetId: progress?.weakest?.targetId ?? null,
+              label: weakest?.label ?? profile.title,
+              targetId: weakestTargetId,
             },
           },
-    resume: resumeTarget === null ? null : { targetId: resumeTarget.targetId, label: resumeTarget.statement },
+    resume:
+      legacyResumeTarget === null
+        ? null
+        : { targetId: legacyResumeTarget.targetId, label: legacyResumeTarget.statement },
+  });
+  const plan = legacyPlan.map((block): InicioPlanBlock => {
+    if (block.kind === "review") return { ...block, label: "Revisão" };
+    if (block.kind === "continue" && legacyResumeTarget !== null) {
+      const demo = learnerTargets([legacyResumeTarget]).length === 0;
+      return {
+        ...block,
+        label: demo ? "Continuar" : `Continuar · ${legacyResumeTarget.statement}`,
+        ...(demo ? { demo: true } : {}),
+      };
+    }
+    return block;
   });
 
-  const week = weekStrip(routine ?? emptyRoutine, exceptions, date, 7).map(
-    (day): InicioWeekLine => ({
-      ...day,
+  const due = dueRetrievals(learner, now).filter((entry) => !isDemoTarget(entry.targetId));
+  const activityByDay = readDayActivity(learner, zone);
+  const week = currentWeek(date).map((day): InicioWeekLine => {
+    const exception = exceptions.some((entry) => entry.date === day.date);
+    const activity = activityByDay.get(day.date) ?? { minutes: 0, attempts: 0, reviewsDone: false };
+    return {
+      date: day.date,
+      weekday: day.weekday,
+      minutes: activity.minutes,
+      exception,
       label: WEEK_SHORT[day.weekday],
-      note: day.exception ? (day.minutes === 0 ? "sem estudo" : "exceção") : null,
-    }),
-  );
+      note: exception ? (activity.minutes === 0 ? "sem estudo" : "exceção") : null,
+      attempts: activity.attempts,
+      reviewsDone: activity.reviewsDone,
+      isToday: day.date === date,
+    };
+  });
+  const lastMaterial = lastMaterialWithWork(evidence, learner, catalog, now, zone);
 
   const sources = sourceState(evidence);
   // S-179: the same resolver `importPdf` uses, checked without running a tool.
@@ -275,6 +338,9 @@ export function inicioView(
     concurso,
     resume,
     week,
+    trainingInProgress: activeTrainingInProgress(learner),
+    dueCount: due.length,
+    lastMaterial,
     ...(firstUse
       ? {
           onboarding: {
@@ -568,6 +634,170 @@ export const views: Record<string, ViewBuilder> = {
       timeZone,
     ),
 };
+
+/** S-224 — the concurso card keeps its study action plus the S-156 diagnostic. */
+function concursoActions(profileId: string, targetId: string | null, skill: string | null): ViewAction[] {
+  const actions: ViewAction[] = [];
+  if (targetId !== null && !isDemoTarget(targetId)) {
+    actions.push({ label: "estudar o mais fraco", command: `/study ${targetId}` });
+  } else if (skill !== null) {
+    actions.push({ label: "estudar o mais fraco", command: `/concurso study ${profileId} ${skill}` });
+  }
+  if (skill !== null) {
+    actions.push({
+      label: "treinar o mais fraco",
+      command: `/exam --profile ${profileId} --skills ${skill} --n 10 --diagnostic`,
+    });
+  }
+  actions.push({ label: "edital", command: `/concurso show ${profileId}` });
+  return actions;
+}
+
+/** S-224 — the seven local days of the week containing `date`, Monday first. */
+function currentWeek(date: string): { date: string; weekday: Weekday }[] {
+  const [year, month, day] = date.split("-").map(Number);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return [];
+  const base = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
+  if (!Number.isFinite(base.getTime())) return [];
+  const weekday = base.getUTCDay() as Weekday;
+  const offset = weekday === 0 ? -6 : 1 - weekday;
+  return Array.from({ length: 7 }, (_, index) => {
+    const shifted = new Date(base.getTime() + (offset + index) * 86_400_000);
+    return { date: shifted.toISOString().slice(0, 10), weekday: shifted.getUTCDay() as Weekday };
+  });
+}
+
+interface DayActivity {
+  minutes: number;
+  attempts: number;
+  reviewsDone: boolean;
+}
+
+/**
+ * S-224 — the learner store's per-day activity. Attempts count directly; the
+ * minutes are the span between the first and last attempt of each sitting on
+ * that local day (at least one minute), since the store keeps no clock of its
+ * own. Retrieval attempts (or `later_retrieval` slots) mark reviews done.
+ */
+function readDayActivity(learner: DatabaseSync | null, timeZone: string): Map<string, DayActivity> {
+  const result = new Map<string, DayActivity>();
+  if (learner === null) return result;
+
+  const spans = new Map<string, { day: string; first: number; last: number }>();
+  try {
+    const rows = learner
+      .prepare(
+        "SELECT session_id, retrieval_session_id, created_at FROM attempts ORDER BY session_id, created_at, rowid",
+      )
+      .all() as Row[];
+    for (const row of rows) {
+      const createdAt = String(row["created_at"]);
+      const at = Date.parse(createdAt);
+      if (!Number.isFinite(at)) continue;
+      let day: string;
+      try {
+        day = dayKey(createdAt, timeZone);
+      } catch {
+        continue;
+      }
+      const entry = result.get(day) ?? { minutes: 0, attempts: 0, reviewsDone: false };
+      entry.attempts += 1;
+      if (row["retrieval_session_id"] !== null && row["retrieval_session_id"] !== undefined) {
+        entry.reviewsDone = true;
+      }
+      result.set(day, entry);
+      const sessionId = row["session_id"] === null ? "" : String(row["session_id"]);
+      const key = `${sessionId}\u0000${day}`;
+      const span = spans.get(key);
+      if (span === undefined) spans.set(key, { day, first: at, last: at });
+      else {
+        span.first = Math.min(span.first, at);
+        span.last = Math.max(span.last, at);
+      }
+    }
+    const slotRows = learner.prepare("SELECT filled_at FROM slots WHERE slot = 'later_retrieval'").all() as Row[];
+    for (const row of slotRows) {
+      const filledAt = String(row["filled_at"]);
+      const at = Date.parse(filledAt);
+      if (!Number.isFinite(at)) continue;
+      let day: string;
+      try {
+        day = dayKey(filledAt, timeZone);
+      } catch {
+        continue;
+      }
+      const entry = result.get(day) ?? { minutes: 0, attempts: 0, reviewsDone: false };
+      entry.reviewsDone = true;
+      result.set(day, entry);
+    }
+  } catch {
+    return result;
+  }
+
+  for (const span of spans.values()) {
+    const entry = result.get(span.day) ?? { minutes: 0, attempts: 0, reviewsDone: false };
+    entry.minutes += Math.max(1, Math.ceil(Math.max(0, span.last - span.first) / 60_000));
+    result.set(span.day, entry);
+  }
+  return result;
+}
+
+/** S-224 — a running diagnostic training or simulation, read from the store. */
+function activeTrainingInProgress(learner: DatabaseSync | null): boolean {
+  if (learner === null) return false;
+  try {
+    const rows = learner
+      .prepare(
+        "SELECT target_json, mode, submitted_at FROM exercises WHERE mode IN ('exam_simulation','diagnostic_training') ORDER BY updated_at DESC",
+      )
+      .all() as Row[];
+    for (const row of rows) {
+      const mode = String(row["mode"] ?? "");
+      if (mode === "exam_simulation") {
+        if (row["submitted_at"] === null || row["submitted_at"] === undefined) return true;
+        continue;
+      }
+      if (mode !== "diagnostic_training") continue;
+      try {
+        const target = JSON.parse(String(row["target_json"])) as Target;
+        const parameters = readExamParameters(target.publicParameters);
+        if (parameters?.diagnostic !== undefined && parameters.diagnostic.done !== true) return true;
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** S-224 — the newest material with unfinished work (S-211 cards). */
+function lastMaterialWithWork(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  catalog: CatalogSet,
+  now: Date,
+  timeZone: string,
+): InicioLastMaterialLine | null {
+  try {
+    const view = estudarCapitulos(evidence, learner, catalog.targets, { now, timeZone });
+    const card =
+      view.continueCards.find((entry) => entry.sessionId !== null || entry.progress.met < entry.progress.total) ?? null;
+    if (card === null) return null;
+    return {
+      sourceId: card.sourceId,
+      title: card.title,
+      chapter: card.chapter,
+      progress: card.progress,
+      sessionId: card.sessionId,
+      reviewsToday: card.reviewsToday,
+      lastStudiedAt: card.lastStudiedAt,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function formatSlots(slots: readonly Slot[]): string {
   if (slots.length === 0) return "—";
