@@ -1,0 +1,146 @@
+/*
+ * S-225 — Revisões layout. Colours, type and rules come from the S-253 tokens
+ * in app.css; this file only places the filter, the collapsible material lists
+ * and the hairline rows (the Livro.dc.html list style).
+ */
+
+.reviews-due {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reviews-group {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: var(--space-2);
+}
+
+.reviews-group-header {
+  align-items: baseline;
+  cursor: pointer;
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: var(--space-3) 0;
+}
+
+.reviews-group-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.reviews-group-count {
+  color: var(--label);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.reviews-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reviews-row {
+  align-items: baseline;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: 7rem minmax(0, 1fr) auto;
+  padding: var(--space-4) 0;
+}
+
+.reviews-date {
+  color: var(--label);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.reviews-date.overdue {
+  color: var(--warning);
+}
+
+.reviews-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.reviews-material {
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-small);
+  gap: var(--space-1) var(--space-2);
+  text-decoration: none;
+}
+
+.reviews-material-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+a.reviews-material:hover .reviews-material-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.reviews-chapter {
+  color: var(--text-muted);
+}
+
+.reviews-statement {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.reviews-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.reviews-empty {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+}
+
+.reviews-empty-text {
+  margin: 0;
+}
+
+.reviews-routine,
+.reviews-reminders {
+  border-top: 1px solid var(--rule);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+}
+
+.reviews-section-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-section);
+  font-weight: 500;
+  margin: 0 0 var(--space-2);
+}
+
+.reviews-filter {
+  max-width: 22rem;
+}
