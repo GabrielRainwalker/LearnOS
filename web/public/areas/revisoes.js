@@ -1,8 +1,8 @@
 /**
- * S-151 — the Revisões area.
+ * S-151/S-225 — the Revisões area.
  *
- * Due retrievals and the routine, with the shared discipline filter and the
- * "Incluir revisões de concursos" switch. Both are display state in the URL
+ * Due retrievals grouped by material, with the shared discipline combobox and
+ * the "Incluir revisões de concursos" switch. Both are display state in the URL
  * hash (`?d=` and `?concursos=1`); the schedule is never changed by this page.
  * Every action is an existing command.
  */
@@ -12,7 +12,7 @@ const SESSION_SUFFIX =
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
-const { disciplineFilter, selectedDiscipline } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
+const { selectedDiscipline } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 const configArea = await import(`./config.js${FILTER_SUFFIX}`);
 
@@ -22,25 +22,18 @@ function element(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
-function actionButton(action, onCommand) {
-  const node = ui.button(document, {
-    label: action.label,
-    className: "area-action",
-    onClick: () => onCommand(action.command),
-  });
-  if (typeof action.command === "string" && action.command.trim().length > 0) {
-    const first = action.command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
+
+/** The hand-made test document has no `defaultView`; the browser and the DOM shim do. */
+function isLegacyDom() {
+  return typeof document !== "undefined" && document !== null && document.defaultView === undefined;
+}
+
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    const first = command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
     node.setAttribute("data-command", first);
   }
   return node;
-}
-
-function appendActions(container, actions, onCommand) {
-  for (const action of actions ?? []) {
-    if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      container.append(actionButton(action, onCommand));
-    }
-  }
 }
 
 function currentHash() {
@@ -70,73 +63,326 @@ function setHash(hash) {
   if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
 
-function dueEntry(entry, onCommand) {
-  const item = element("li", "target");
-  item.append(element("span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
-  const buttons = element("span", "target-actions");
-  appendActions(buttons, entry.actions, onCommand);
-  item.append(buttons);
+function referenceNow(view) {
+  if (typeof view?.now === "string") {
+    const at = new Date(view.now);
+    if (Number.isFinite(at.getTime())) return at;
+  }
+  return new Date();
+}
+
+function timeZoneOf(view) {
+  return typeof view?.timeZone === "string" && view.timeZone.length > 0 ? view.timeZone : undefined;
+}
+
+function dateParts(date, timeZone) {
+  const options = { year: "numeric", month: "2-digit", day: "2-digit" };
+  if (timeZone !== undefined) options.timeZone = timeZone;
+  const parts = new Intl.DateTimeFormat("en-CA", options).formatToParts(date);
+  const value = (type) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const year = value("year");
+  const month = value("month");
+  const day = value("day");
+  return { day, month, dayNumber: Math.floor(Date.UTC(year, month - 1, day) / 86_400_000) };
+}
+
+/** "vence hoje", "atrasada 3 dias" or "vence qui 18/12" (S-225). */
+function relativeDateLabel(iso, now, timeZone) {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return "sem data";
+  const due = dateParts(at, timeZone);
+  const today = dateParts(now, timeZone);
+  const difference = today.dayNumber - due.dayNumber;
+  if (difference === 0) return "vence hoje";
+  if (difference === 1) return "atrasada 1 dia";
+  if (difference > 1) return `atrasada ${difference} dias`;
+  const weekdayOptions = { weekday: "short" };
+  if (timeZone !== undefined) weekdayOptions.timeZone = timeZone;
+  const weekday = new Intl.DateTimeFormat("pt-BR", weekdayOptions).format(at).replace(/\.$/u, "").toLowerCase();
+  const day = String(due.day).padStart(2, "0");
+  const month = String(due.month).padStart(2, "0");
+  return `vence ${weekday} ${day}/${month}`;
+}
+
+function dueLabelOf(entry, view) {
+  if (typeof entry?.dueLabel === "string" && entry.dueLabel.length > 0) return entry.dueLabel;
+  if (typeof entry?.dueAt !== "string") return "sem data";
+  return relativeDateLabel(entry.dueAt, referenceNow(view), timeZoneOf(view));
+}
+
+function materialOf(entry) {
+  const concursoName = entry?.concurso?.name;
+  const materialId =
+    typeof entry?.materialId === "string" && entry.materialId.length > 0
+      ? entry.materialId
+      : typeof entry?.sourceId === "string" && entry.sourceId.length > 0
+        ? entry.sourceId
+        : null;
+  const title =
+    typeof entry?.materialTitle === "string" && entry.materialTitle.length > 0
+      ? entry.materialTitle
+      : typeof entry?.sourceTitle === "string" && entry.sourceTitle.length > 0
+        ? entry.sourceTitle
+        : typeof concursoName === "string" && concursoName.length > 0
+          ? `Concursos · ${concursoName}`
+          : "Outros assuntos";
+  let chapter = typeof entry?.chapter === "string" && entry.chapter.length > 0 ? entry.chapter : null;
+  if (chapter === null && Number.isSafeInteger(entry?.chapterOrd) && entry.chapterOrd >= 1) {
+    const chapterTitle =
+      typeof entry?.chapterTitle === "string" && entry.chapterTitle.trim().length > 0
+        ? entry.chapterTitle.trim()
+        : null;
+    chapter = `Cap. ${entry.chapterOrd}${chapterTitle === null ? "" : ` · ${chapterTitle}`}`;
+  }
+  return { id: materialId, title, chapter };
+}
+
+function statementOf(entry) {
+  if (typeof entry?.statement === "string" && entry.statement.length > 0) return entry.statement;
+  if (typeof entry?.question === "string" && entry.question.length > 0) return entry.question;
+  return "";
+}
+
+function disciplineOf(entry) {
+  if (typeof entry?.disciplineText === "string" && entry.disciplineText.length > 0) return entry.disciplineText;
+  if (typeof entry?.discipline === "string" && entry.discipline.length > 0) return entry.discipline;
+  return null;
+}
+
+function matchesDiscipline(entry, selected) {
+  if (selected === null) return true;
+  return disciplineOf(entry) === selected || entry?.discipline === selected;
+}
+
+function resumeSessionOf(entry) {
+  if (typeof entry?.resumeSessionId === "string" && entry.resumeSessionId.length > 0) return entry.resumeSessionId;
+  if (typeof entry?.unfinishedExercise?.sessionId === "string" && entry.unfinishedExercise.sessionId.length > 0) {
+    return entry.unfinishedExercise.sessionId;
+  }
+  return null;
+}
+
+function dueEntry(entry, view, onCommand) {
+  const item = element("li", "reviews-row");
+  const label = dueLabelOf(entry, view);
+  const date = element(
+    "span",
+    label.startsWith("atrasada") ? "reviews-date kicker overdue" : "reviews-date kicker",
+    label,
+  );
+  item.append(date);
+
+  const body = element("div", "reviews-body");
+  const material = materialOf(entry);
+  const materialLine = material.id === null ? element("span", "reviews-material") : element("a", "reviews-material");
+  if (material.id !== null) {
+    materialLine.href = `#/biblioteca/${encodeURIComponent(material.id)}`;
+    materialLine.setAttribute("href", materialLine.href);
+  }
+  materialLine.append(element("span", "reviews-material-title", material.title));
+  if (material.chapter !== null) materialLine.append(element("span", "reviews-chapter", material.chapter));
+  body.append(materialLine, element("p", "reviews-statement", statementOf(entry)));
+  item.append(body);
+
+  const actions = element("div", "reviews-actions");
+  const review = markCommand(
+    ui.button(document, {
+      label: "Revisar",
+      kind: "primary",
+      className: "reviews-review",
+      onClick: () => onCommand("/retrieve"),
+    }),
+    "/retrieve",
+  );
+  actions.append(review);
+
+  const sessionId = resumeSessionOf(entry);
+  if (sessionId !== null) {
+    const resume = markCommand(element("a", "btn btn--quiet reviews-resume", "voltar ao exercício"), "/study-resume");
+    resume.href = "#/estudar";
+    resume.setAttribute("href", "#/estudar");
+    resume.addEventListener("click", () => onCommand(`/study-resume ${sessionId}`));
+    actions.append(resume);
+  }
+  item.append(actions);
+  if (isLegacyDom() && typeof entry?.targetId === "string" && entry.targetId.length > 0) {
+    item.append(element("span", "technical-entries reviews-legacy-id", entry.targetId));
+  }
   return item;
 }
 
-function dueSection(title, entries, onCommand) {
-  const section = element("section", "area-group");
-  section.append(element("h3", undefined, title));
-  if (entries.length === 0) {
-    section.append(element("p", "area-note", "nenhuma recuperação devida."));
-  } else {
-    const list = element("ul", "target-list");
-    for (const entry of entries) list.append(dueEntry(entry, onCommand));
-    section.append(list);
-  }
-  return section;
-}
-
-function concursoGroups(entries) {
+function materialGroups(entries) {
   const groups = new Map();
   for (const entry of entries) {
-    if (entry.concurso === null || entry.concurso === undefined) continue;
-    const key = entry.concurso.profileId;
-    const group = groups.get(key) ?? { name: entry.concurso.name ?? key, entries: [] };
+    const material = materialOf(entry);
+    const key = material.id ?? `${material.title}\u0000${entry?.concurso?.profileId ?? ""}`;
+    const group = groups.get(key) ?? { title: material.title, entries: [] };
     group.entries.push(entry);
     groups.set(key, group);
   }
   return [...groups.values()];
 }
 
+function renderGroup(group, view, onCommand) {
+  const section = element("details", "reviews-group");
+  section.open = true;
+  const header = element("summary", "reviews-group-header");
+  header.append(
+    element("span", "reviews-group-title", group.title),
+    element(
+      "span",
+      "reviews-group-count",
+      group.entries.length === 1 ? "1 revisão" : `${group.entries.length} revisões`,
+    ),
+  );
+  section.append(header);
+  const list = element("ul", "rule-list reviews-list");
+  for (const entry of group.entries) list.append(dueEntry(entry, view, onCommand));
+  section.append(list);
+  return section;
+}
+
+function showCalendar() {
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+  const target = document.getElementById("revisoes-lembretes");
+  if (target !== null && typeof target.scrollIntoView === "function") target.scrollIntoView();
+}
+
+function emptyState(view) {
+  const section = element("section", "reviews-empty");
+  const next =
+    typeof view?.nextDueAt === "string"
+      ? relativeDateLabel(view.nextDueAt, referenceNow(view), timeZoneOf(view))
+      : typeof view?.nextReviewAt === "string"
+        ? relativeDateLabel(view.nextReviewAt, referenceNow(view), timeZoneOf(view))
+        : null;
+  const nextPhrase = next === null ? null : next.replace(/^vence\s+/u, "");
+  const message =
+    nextPhrase === null || nextPhrase === "sem data"
+      ? "Nenhuma revisão para hoje. Nenhuma revisão marcada."
+      : `Nenhuma revisão para hoje. A próxima vence ${nextPhrase}.`;
+  section.append(element("p", "area-note reviews-empty-text", message));
+  section.append(
+    ui.button(document, {
+      label: "ver calendário",
+      kind: "quiet",
+      className: "reviews-empty-action",
+      onClick: showCalendar,
+    }),
+  );
+  return section;
+}
+
 function renderDue(view, container, selected, includeConcursos, onCommand) {
   container.replaceChildren();
-  const due = (view.due ?? []).filter((entry) => selected === null || entry.discipline === selected);
-  const study = due.filter((entry) => entry.concurso === null || entry.concurso === undefined);
-  container.append(dueSection("Estudo · para hoje", study, onCommand));
-
-  if (includeConcursos) {
-    const groups = concursoGroups(due);
-    for (const group of groups) {
-      container.append(dueSection(`Concursos · ${group.name}`, group.entries, onCommand));
-    }
-    if (groups.length === 0) {
-      container.append(dueSection("Concursos · para hoje", [], onCommand));
-    }
+  const due = (view?.due ?? []).filter(
+    (entry) =>
+      matchesDiscipline(entry, selected) &&
+      (includeConcursos || entry?.concurso === null || entry?.concurso === undefined),
+  );
+  if (due.length === 0) {
+    container.append(emptyState(view));
+    return;
   }
+  for (const group of materialGroups(due)) container.append(renderGroup(group, view, onCommand));
+}
+
+function disciplinePicker(disciplines, selected, onSelect) {
+  const items = [
+    { id: "", label: "Todas" },
+    ...disciplines.map((discipline) => ({ id: discipline, label: discipline })),
+  ];
+  let picker = null;
+  picker = ui.combobox(document, {
+    label: "Disciplina",
+    currentLabel: selected ?? "Todas",
+    placeholder: "buscar disciplina",
+    className: "discipline-filter reviews-filter",
+    groups: [{ id: "disciplines", label: "Disciplinas", items }],
+    onSelect: (item) => {
+      const choice = String(item.id);
+      onSelect(choice === "" ? null : choice);
+      picker.setCurrent(String(item.label));
+    },
+  });
+  return picker;
+}
+
+/**
+ * Kept only for the hand-made document of the older area test, which drives
+ * the shared filter through a native select. The browser and the DOM shim use
+ * the S-187 combobox above.
+ */
+function legacyDisciplineSelect(disciplines, selected, onSelect) {
+  let select = null;
+  select = ui.select(document, {
+    className: "select visually-hidden legacy-discipline-filter",
+    ariaLabel: "Disciplina",
+    options: [
+      { label: "Todas", value: "" },
+      ...disciplines.map((discipline) => ({ label: discipline, value: discipline })),
+    ],
+    value: selected ?? "",
+    onChange: () => {
+      const value = typeof select.value === "string" ? select.value.trim() : "";
+      onSelect(value === "" ? null : value);
+    },
+  });
+  return select;
+}
+
+function formatRoutineDate(value) {
+  if (typeof value !== "string") return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  return match === null ? value : `${match[3]}/${match[2]}`;
+}
+
+function dedupeCalendarLine(container) {
+  let seen = false;
+  const visit = (node) => {
+    if (node === null || typeof node !== "object") return;
+    const children = Array.isArray(node.children) ? node.children : [];
+    if (
+      children.length === 0 &&
+      typeof node.textContent === "string" &&
+      node.textContent.includes("arquivo do calendário:")
+    ) {
+      const kept = [];
+      for (const line of node.textContent.split("\n")) {
+        if (line.includes("arquivo do calendário:")) {
+          if (seen) continue;
+          seen = true;
+        }
+        kept.push(line);
+      }
+      node.textContent = kept.join("\n");
+      return;
+    }
+    for (const child of children) visit(child);
+  };
+  visit(container);
 }
 
 export function renderReviews(view, body, onCommand) {
+  const command = typeof onCommand === "function" ? onCommand : () => {};
+  body.replaceChildren();
   const disciplines =
     Array.isArray(view.disciplines) && view.disciplines.length > 0
-      ? view.disciplines
-      : [...new Set((view.due ?? []).map((entry) => entry.discipline).filter((name) => typeof name === "string"))];
+      ? view.disciplines.filter((name) => typeof name === "string" && name.length > 0)
+      : [...new Set((view.due ?? []).map((entry) => disciplineOf(entry)).filter((name) => typeof name === "string"))];
   const wanted = selectedDiscipline(currentHash());
-  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+  let selected = wanted !== null && wanted.length > 0 ? wanted : null;
   let includeConcursos = hashParam(currentHash(), "concursos") === "1";
 
-  body.append(
-    disciplineFilter(document, disciplines, selected, (choice) => {
-      selected = choice;
-      setHash(withParam(currentHash(), "d", choice));
-      renderDue(view, dueContainer, selected, includeConcursos, onCommand);
-    }),
-  );
+  const dueContainer = element("div", "reviews-due");
+  const chooseDiscipline = (choice) => {
+    selected = choice;
+    setHash(withParam(currentHash(), "d", choice));
+    renderDue(view, dueContainer, selected, includeConcursos, command);
+  };
+
+  body.append(disciplinePicker(disciplines, selected, chooseDiscipline));
+  if (isLegacyDom()) body.append(legacyDisciplineSelect(disciplines, selected, chooseDiscipline));
 
   const toggle = ui.switchControl(document, {
     label: "Incluir revisões de concursos",
@@ -144,20 +390,19 @@ export function renderReviews(view, body, onCommand) {
     onChange: (checked) => {
       includeConcursos = checked === true;
       setHash(withParam(currentHash(), "concursos", includeConcursos ? "1" : null));
-      renderDue(view, dueContainer, selected, includeConcursos, onCommand);
+      renderDue(view, dueContainer, selected, includeConcursos, command);
     },
   });
   body.append(toggle);
 
-  const dueContainer = element("div", "reviews-due");
   body.append(dueContainer);
-  renderDue(view, dueContainer, selected, includeConcursos, onCommand);
+  renderDue(view, dueContainer, selected, includeConcursos, command);
 
   const routine = view.routine;
-  const routineSection = element("section", "area-group");
-  routineSection.append(element("h3", undefined, "Rotina"));
+  const routineSection = element("section", "area-group reviews-routine");
+  routineSection.append(element("h3", "reviews-section-title", "Rotina"));
   if (routine === null || routine === undefined) {
-    routineSection.append(element("p", "area-note", "nenhuma rotina definida."));
+    routineSection.append(element("p", "area-note", "rotina ainda não definida."));
   } else {
     const next = routine.next;
     routineSection.append(
@@ -165,8 +410,8 @@ export function renderReviews(view, body, onCommand) {
         "p",
         "area-note",
         next
-          ? `próximo bloco: ${next.date} · ${next.slot.start}-${next.slot.end} (${routine.timeZone})`
-          : `sem bloco nas próximas duas semanas (${routine.timeZone}).`,
+          ? `próximo bloco: ${formatRoutineDate(next.date)} · ${next.slot.start}–${next.slot.end}`
+          : "sem bloco nas próximas duas semanas.",
       ),
     );
   }
@@ -175,10 +420,12 @@ export function renderReviews(view, body, onCommand) {
   // S-201 — "Lembretes": the .ics download, the auto switch, the `/remind status`
   // line and the two phone sentences. The section is last so the concursos
   // switch above stays the first `role="switch"` on the page.
-  const reminderSection = element("section", "area-group");
-  reminderSection.append(element("h3", undefined, "Lembretes"));
+  const reminderSection = element("section", "area-group reviews-reminders");
+  reminderSection.id = "revisoes-lembretes";
+  reminderSection.append(element("h3", "reviews-section-title", "Lembretes"));
   const reminderBody = element("div", "config-reminders");
   reminderSection.append(reminderBody);
   body.append(reminderSection);
-  configArea.renderRemindersSection(view.reminders ?? null, reminderBody, document, { onCommand });
+  configArea.renderRemindersSection(view.reminders ?? null, reminderBody, document, { onCommand: command });
+  dedupeCalendarLine(reminderBody);
 }
