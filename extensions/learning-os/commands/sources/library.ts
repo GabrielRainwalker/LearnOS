@@ -53,7 +53,12 @@ import { loadSourceCorpus } from "../../../../src/ingestion/source-pages.ts";
 import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
 import { proposeChapters } from "../../chapters-helper.ts";
 import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
-import { READING_ITEMS_USAGE, runReadingItems } from "../../reading-generate.ts";
+import {
+  READING_ITEMS_USAGE,
+  READING_PREPARE_USAGE,
+  runLibraryPrepare,
+  runReadingItems,
+} from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatFigureLines } from "./figure.ts";
 import { handleReview, REVIEW_USAGE } from "./review.ts";
@@ -225,12 +230,13 @@ export function register(rt: LearningOsRuntime): void {
       "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
       "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes, " +
       "revê essas propostas uma a uma, define os capítulos de uma fonte, gera os itens " +
-      "de um capítulo ou reextrai o texto de uma fonte já importada: " +
+      "de um capítulo, prepara o livro inteiro ou reextrai o texto de uma fonte já importada: " +
       '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
       "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
       "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
       '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
       "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
+      "/library prepare <fonte> [--chapters 3-7] [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
       "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
@@ -255,6 +261,10 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (subcommand === "items") {
         await runReadingItems(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "prepare") {
+        await runLibraryPrepare(rt, ctx, rest);
         return;
       }
       if (subcommand === "reextract") {
@@ -324,10 +334,11 @@ const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
   "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
   '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
+  "/library prepare <fonte> [--chapters 3-7] | " +
   "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple — " +
   "ou /library para listar as fontes.\n" +
   REVIEW_USAGE +
-  `\n${READING_ITEMS_USAGE}`;
+  `\n${READING_ITEMS_USAGE}\n${READING_PREPARE_USAGE}`;
 
 /**
  * S-242 — `/library cover <fonte> page <n>` or `simple`. The page is checked

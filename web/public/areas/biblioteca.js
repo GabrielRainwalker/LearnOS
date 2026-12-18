@@ -119,7 +119,88 @@ function commandFamily(command, subcommands) {
   return subcommands.includes(second) ? `${first} ${second}` : first;
 }
 
-const LIBRARY_SUBCOMMANDS = ["import", "figures", "classify", "review", "chapters", "items", "reextract", "cover"];
+const LIBRARY_SUBCOMMANDS = [
+  "import",
+  "figures",
+  "classify",
+  "review",
+  "chapters",
+  "items",
+  "prepare",
+  "reextract",
+  "cover",
+];
+
+/** S-247 — the prepare status line, read as chapter progress. */
+export function prepareStatus(statusText) {
+  if (typeof statusText !== "string" || !/Preparando o livro/iu.test(statusText)) return null;
+  const chapter = /Preparando o livro:\s*capítulo\s+(\d+)\s+de\s+(\d+)/iu.exec(statusText);
+  if (chapter === null) return null;
+  const n = Number(chapter[1]);
+  const of = Number(chapter[2]);
+  if (!Number.isInteger(n) || !Number.isInteger(of) || n < 1 || of < 1) return null;
+  const sourceMatch = /Preparando o livro:\s*capítulo\s+\d+\s+de\s+\d+\s*·\s*([^\s·]+)/u.exec(statusText);
+  const candidate = sourceMatch?.[1] ?? null;
+  const sourceId = candidate === null || candidate === "chamada" || candidate === "trecho" ? null : candidate;
+  return { sourceId, chapter: n, total: of };
+}
+
+function formatUsdText(value) {
+  return Number(value).toFixed(2).replace(".", ",");
+}
+
+function prepareEstimateText(prepare) {
+  const chapters = Number(prepare?.chapters ?? 0);
+  const calls = Number(prepare?.calls ?? 0);
+  const cost =
+    typeof prepare?.estimateUsd === "number" && Number.isFinite(prepare.estimateUsd)
+      ? ` · cerca de US$ ${formatUsdText(prepare.estimateUsd)}`
+      : "";
+  return `${chapters} ${chapters === 1 ? "capítulo" : "capítulos"} · ~${calls} chamadas ao modelo${cost}`;
+}
+
+function preparingFor(source, statusText) {
+  const progress = prepareStatus(statusText);
+  if (progress === null) return null;
+  if (progress.sourceId !== null && progress.sourceId !== source?.sourceId) return null;
+  return progress;
+}
+
+function prepareStateOf(source) {
+  if (source?.prepare === null) return null;
+  if (source?.prepare !== undefined && typeof source.prepare === "object") return source.prepare;
+  if (Number(source?.itemCount ?? 0) !== 0) return null;
+  const main = (Array.isArray(source?.chapters) ? source.chapters : []).filter((chapter) => !chapterMatter(chapter));
+  if (main.length === 0) return null;
+  return { chapters: main.length, calls: main.length * 11, estimateUsd: null };
+}
+
+function prepareControl(source, onCommand, options) {
+  const preparing = preparingFor(source, options?.status);
+  if (preparing !== null) {
+    const wrapper = element("div", "library-prepare library-prepare-progress");
+    const busy = ui.button(document, {
+      label: "Preparando…",
+      className: "area-action library-preparing-button",
+      onClick: () => {},
+    });
+    busy.disabled = true;
+    busy.setAttribute("aria-disabled", "true");
+    wrapper.append(
+      busy,
+      element("span", "area-note library-prepare-chapters", `capítulo ${preparing.chapter} de ${preparing.total}`),
+    );
+    return wrapper;
+  }
+  const prepare = prepareStateOf(source);
+  if (prepare === null) return null;
+  const wrapper = element("div", "library-prepare");
+  wrapper.append(
+    actionButton({ label: "Preparar o livro", command: `/library prepare ${source.sourceId}` }, onCommand),
+    element("span", "area-note library-prepare-estimate", prepareEstimateText(prepare)),
+  );
+  return wrapper;
+}
 
 function actionButton(action, onCommand, primary = false) {
   return markCommand(
@@ -483,6 +564,14 @@ function sourceMenu(source, onCommand, onShowFigures, onShowReview) {
         onClick: () => onCommand(`/library classify ${source.sourceId}`),
       }),
       "library classify",
+    ),
+    markCommand(
+      ui.button(document, {
+        label: "Preparar o livro",
+        className: "area-action",
+        onClick: () => onCommand(`/library prepare ${source.sourceId}`),
+      }),
+      "library prepare",
     ),
   );
   panel.append(
@@ -1091,7 +1180,7 @@ function materialProgress(source) {
 }
 
 /** S-209 — one shelf card: cover, title, kind, progress, last study and "⋯". */
-function materialCard(source, onCommand) {
+function materialCard(source, onCommand, options = {}) {
   const card = element("article", "library-card");
   const head = element("div", "library-card-head");
   const title = element("a", "library-card-title", String(source?.title ?? source?.sourceId ?? "material"));
@@ -1122,6 +1211,8 @@ function materialCard(source, onCommand) {
     materialProgress(source),
     element("p", "area-note library-card-last", studied === null ? "nunca estudado" : `último estudo ${studied}`),
   );
+  const prepare = prepareControl(source, onCommand, options);
+  if (prepare !== null) card.append(prepare);
   return card;
 }
 
@@ -1240,7 +1331,7 @@ function renderShelf(view, body, onCommand, options) {
     grid.replaceChildren();
     for (const source of sortMaterials(view.sources)) {
       if (selected !== null && source.discipline !== selected) continue;
-      grid.append(materialCard(source, onCommand));
+      grid.append(materialCard(source, onCommand, options));
     }
     if (grid.children.length === 0) grid.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };
@@ -1675,7 +1766,10 @@ function renderMaterialPage(source, body, onCommand, options) {
       () => select("perguntas"),
     ),
   );
+  const prepare = prepareControl(source, onCommand, options);
+  if (prepare !== null && !prepare.classList.contains("library-prepare-progress")) actions.append(prepare);
   header.append(back, heading, meta, actions);
+  if (prepare !== null && prepare.classList.contains("library-prepare-progress")) header.append(prepare);
 
   const tabsHost = element("div", "library-material-tabs-host");
   const content = element("div", "library-material-tab-body");

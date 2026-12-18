@@ -15,6 +15,7 @@
 import { normalizeChoice } from "../core/exam.ts";
 import type { Target } from "../core/types.ts";
 import type { Chapter } from "./chapters.ts";
+import { citationPage } from "./reading-blocks.ts";
 
 /**
  * Structural copies of the `reading.generic` shapes. `src/ingestion` may import
@@ -73,6 +74,53 @@ export interface GeneratedItem {
   options?: string[];
   key: ReadingKey;
   citations: { blockId: string; quote: string }[];
+}
+
+/** S-247 — every span of up to this many pages with text must have a question. */
+export const COVERAGE_SPAN_PAGES = 6;
+
+/** One page span of a chapter that still has no kept item. */
+export interface UncoveredSpan {
+  startPage: number;
+  endPage: number;
+}
+
+/**
+ * S-247 — the chapter spans of up to 6 consecutive pages that have text but no
+ * kept item citing a page in the span. Spans are the chapter's consecutive
+ * 6-page chunks; pages without text never make a span uncovered.
+ */
+export function uncoveredSpans(
+  chapter: Pick<Chapter, "startPage" | "endPage">,
+  items: readonly { citations: readonly { blockId: string }[] }[],
+  textPages: ReadonlySet<number> | readonly number[],
+): UncoveredSpan[] {
+  const pagesWithText = new Set<number>();
+  for (const page of textPages) {
+    if (Number.isInteger(page) && page >= chapter.startPage && page <= chapter.endPage) pagesWithText.add(page);
+  }
+  if (pagesWithText.size === 0) return [];
+
+  const citedPages = new Set<number>();
+  for (const item of items) {
+    for (const citation of item.citations) {
+      const page = citationPage(citation.blockId);
+      if (page !== null) citedPages.add(page);
+    }
+  }
+
+  const spans: UncoveredSpan[] = [];
+  for (let start = chapter.startPage; start <= chapter.endPage; start += COVERAGE_SPAN_PAGES) {
+    const end = Math.min(chapter.endPage, start + COVERAGE_SPAN_PAGES - 1);
+    let hasText = false;
+    let covered = false;
+    for (let page = start; page <= end; page += 1) {
+      if (pagesWithText.has(page)) hasText = true;
+      if (citedPages.has(page)) covered = true;
+    }
+    if (hasText && !covered) spans.push({ startPage: start, endPage: end });
+  }
+  return spans;
 }
 
 /** The default number of items one `/library items` run asks for: 3 per category. */

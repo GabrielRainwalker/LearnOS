@@ -146,6 +146,7 @@ const ORDER: readonly string[] = [
   "library review",
   "library chapters",
   "library items",
+  "library prepare",
   "library reextract",
   "library cover",
   "synthesize",

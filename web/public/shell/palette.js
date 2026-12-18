@@ -67,6 +67,7 @@ export const PALETTE_COMMANDS = [
   { command: "library", sub: "review", label: "Revisar os itens", area: "biblioteca", status: "web" },
   { command: "library", sub: "chapters", label: "Dividir em capítulos", area: "biblioteca", status: "web" },
   { command: "library", sub: "items", label: "Gerar perguntas", area: "biblioteca", status: "web" },
+  { command: "library", sub: "prepare", label: "Preparar o livro", area: "biblioteca", status: "web" },
   { command: "library", sub: "reextract", label: "Reprocessar o texto", area: "biblioteca", status: "web" },
   { command: "library", sub: "cover", label: "Escolher a capa", area: "biblioteca", status: "web" },
   { command: "synthesize", sub: "", label: "Gerar a síntese", area: "aprofundar", status: "web" },
