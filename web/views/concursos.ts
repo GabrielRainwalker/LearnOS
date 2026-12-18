@@ -73,6 +73,16 @@ export interface ConcursoSelectorLine {
   title: string;
 }
 
+/**
+ * S-229 — the learner profile as the screen names it. The stored folder name
+ * `default` is the unnamed profile and reaches the screen as "Perfil padrão".
+ */
+export function learnerProfileLabel(name: string | null | undefined): string {
+  const value = typeof name === "string" ? name.trim() : "";
+  if (value.length === 0 || value === "default") return "Perfil padrão";
+  return value;
+}
+
 /** One rule as the Visão geral shows it: key, value, origin and status. */
 export interface ConcursoRuleLine {
   key: ExamRuleKey;
@@ -87,6 +97,19 @@ export interface ConcursosVisaoView {
   profile: ExamProfile | null;
   profiles: ConcursoSelectorLine[];
   rules: ConcursoRuleLine[];
+  /** S-229 — the learner profile combobox of the "perfil do edital" card. */
+  learnerProfiles: string[];
+  activeLearnerProfile: string | null;
+  shippedProfiles: ShippedProfileLine[];
+  buildEstimate: BankBuildEstimate;
+  actions: ViewAction[];
+}
+
+/** S-229 — Concursos → Treinar: the new simulation or diagnostic form. */
+export interface ConcursosTreinarView {
+  area: "concursos.treinar";
+  profile: ExamProfile | null;
+  profiles: ConcursoSelectorLine[];
   actions: ViewAction[];
 }
 
@@ -152,6 +175,8 @@ export interface ProvasViewContext {
   /** Test/worker override; defaults to the repository the module lives in. */
   shippedProfileRoot?: string;
   estimate?: BankBuildEstimate;
+  /** S-229 — the concurso the selector at the top chose. */
+  selectedProfileId?: string | null;
 }
 
 /**
@@ -483,7 +508,11 @@ function selectedId(profiles: readonly ExamProfile[], chosen: string | undefined
  * objects, and every rule with its origin and status. Drafts and confirmed
  * rules are both listed; only the confirmed ones reach scoring (S-152).
  */
-export function concursosVisao(evidence: DatabaseSync | null, profileId?: string): ConcursosVisaoView {
+export function concursosVisao(
+  evidence: DatabaseSync | null,
+  profileId?: string,
+  context: ProvasViewContext = {},
+): ConcursosVisaoView {
   const profiles = readProfiles(evidence);
   const id = selectedId(profiles, profileId);
   const profile = profiles.find((entry) => entry.profileId === id) ?? null;
@@ -492,6 +521,7 @@ export function concursosVisao(evidence: DatabaseSync | null, profileId?: string
     profile,
     profiles: selectorOf(profiles),
     rules: profile === null ? [] : readExamRules(evidence, profile.profileId),
+    ...provasSharedView(context),
     actions:
       profile === null
         ? [{ label: "adicionar concurso", command: "/concurso add" }]
@@ -500,6 +530,22 @@ export function concursosVisao(evidence: DatabaseSync | null, profileId?: string
             { label: "confirmar", command: `/concurso rules confirm ${profile.profileId}` },
             { label: "provas", command: "/exam history" },
           ],
+  };
+}
+
+/** S-229 — Concursos → Treinar, using the concurso selected at the top. */
+export function concursosTreinar(evidence: DatabaseSync | null, profileId?: string): ConcursosTreinarView {
+  const profiles = readProfiles(evidence);
+  const id = selectedId(profiles, profileId);
+  const profile = profiles.find((entry) => entry.profileId === id) ?? null;
+  return {
+    area: "concursos.treinar",
+    profile,
+    profiles: selectorOf(profiles),
+    actions:
+      profile === null
+        ? [{ label: "adicionar concurso", command: "/concurso add" }]
+        : [{ label: "treino diagnóstico", command: `/exam --profile ${profile.profileId} --diagnostic` }],
   };
 }
 
@@ -1054,7 +1100,7 @@ export function provasPerfisView(evidence: DatabaseSync | null, context: ProvasV
     area: "provas.perfis",
     profiles: lines,
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: profiles[0]?.profileId ?? null,
+    selectedProfileId: selectedId(profiles, context.selectedProfileId ?? undefined),
     ...shared,
     actions: provasActions(),
   };
@@ -1067,7 +1113,7 @@ export function provasBancosView(evidence: DatabaseSync | null, context: ProvasV
     area: "provas.bancos",
     banks: readBanks(evidence, attempts),
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: profiles[0]?.profileId ?? null,
+    selectedProfileId: selectedId(profiles, context.selectedProfileId ?? undefined),
     ...provasSharedView(context),
     actions: provasActions(),
   };
@@ -1083,6 +1129,7 @@ export function provasBancoView(
   const banks = readBanks(evidence, readAttemptCounts(context.learner ?? null));
   const profiles = readProfiles(evidence);
   const bank = bankId === undefined ? null : (banks.find((entry) => entry.bankId === bankId) ?? null);
+  const chosen = selectedId(profiles, context.selectedProfileId ?? undefined);
 
   if (blocked) {
     // The browser must not become a way to read the next question ahead.
@@ -1093,7 +1140,7 @@ export function provasBancoView(
       message: "simulado em andamento",
       questions: [],
       concursoProfiles: selectorOf(profiles),
-      selectedProfileId: profiles[0]?.profileId ?? null,
+      selectedProfileId: chosen,
       actions: provasActions(),
     };
   }
@@ -1124,12 +1171,16 @@ export function provasBancoView(
     message: null,
     questions,
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: profiles[0]?.profileId ?? null,
+    selectedProfileId: chosen,
     actions: bank === null ? provasActions() : [...examActions(undefined, bank.bankId), ...provasActions()],
   };
 }
 
-export function provasSimuladosView(learner: DatabaseSync | null, evidence: DatabaseSync | null): ProvasSimuladosView {
+export function provasSimuladosView(
+  learner: DatabaseSync | null,
+  evidence: DatabaseSync | null,
+  profileId?: string,
+): ProvasSimuladosView {
   const profiles = readProfiles(evidence);
   const results = readExamSummaries(learner).map(
     (summary): ExamResultLine => ({
@@ -1144,7 +1195,7 @@ export function provasSimuladosView(learner: DatabaseSync | null, evidence: Data
     area: "provas.simulados",
     results,
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: profiles[0]?.profileId ?? null,
+    selectedProfileId: selectedId(profiles, profileId),
     actions: provasActions(),
   };
 }
@@ -1153,6 +1204,7 @@ export function provasSimuladoView(
   learner: DatabaseSync | null,
   evidence: DatabaseSync | null,
   examId: string | undefined,
+  profileId?: string,
 ): ProvasSimuladoView {
   const profiles = readProfiles(evidence);
   const result = examId === undefined ? null : readExamResult(learner, examId);
@@ -1161,7 +1213,7 @@ export function provasSimuladoView(
     examId: examId ?? null,
     result,
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: profiles[0]?.profileId ?? null,
+    selectedProfileId: selectedId(profiles, profileId),
     actions:
       result === null
         ? provasActions()
@@ -1174,7 +1226,11 @@ export function provasSimuladoView(
 }
 
 /** The summary is computed by the caller; this builder only shapes the payload. */
-export function provasDesempenhoView(summary: ProgressSummary, evidence: DatabaseSync | null): ProvasDesempenhoView {
+export function provasDesempenhoView(
+  summary: ProgressSummary,
+  evidence: DatabaseSync | null,
+  profileId?: string,
+): ProvasDesempenhoView {
   const profiles = readProfiles(evidence);
   return {
     area: "provas.desempenho",
@@ -1183,7 +1239,7 @@ export function provasDesempenhoView(summary: ProgressSummary, evidence: Databas
     examCount: summary.examCount,
     text: formatProgress(summary),
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: profiles[0]?.profileId ?? null,
+    selectedProfileId: selectedId(profiles, profileId),
     actions: [...examActions(), { label: "progresso", command: "/progress" }],
   };
 }
@@ -1920,7 +1976,8 @@ function existingQuestionIds(evidence: DatabaseSync, questionIds: readonly strin
 }
 
 export const views: Record<string, ViewBuilder> = {
-  "concursos.visao": ({ databases, options }) => concursosVisao(databases.evidence, options.id),
+  "concursos.visao": ({ databases, options, paths }) =>
+    concursosVisao(databases.evidence, options.id, { paths, learner: databases.learner }),
   "concursos.progresso": ({ databases, options, paths }) =>
     concursosProgresso(
       databases.evidence,
@@ -1937,23 +1994,38 @@ export const views: Record<string, ViewBuilder> = {
       (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
       options.id,
     ),
-  "provas.perfis": ({ databases, paths }) =>
-    provasPerfisView(databases.evidence, { paths, learner: databases.learner }),
-  "provas.bancos": ({ databases, paths }) =>
-    provasBancosView(databases.evidence, { paths, learner: databases.learner }),
+  "provas.perfis": ({ databases, paths, options }) =>
+    provasPerfisView(databases.evidence, {
+      paths,
+      learner: databases.learner,
+      ...(options.id === undefined ? {} : { selectedProfileId: options.id }),
+    }),
+  "provas.bancos": ({ databases, paths, options }) =>
+    provasBancosView(databases.evidence, {
+      paths,
+      learner: databases.learner,
+      ...(options.id === undefined ? {} : { selectedProfileId: options.id }),
+    }),
   "provas.banco": ({ databases, harness, options, paths }) =>
     provasBancoView(
       databases.evidence,
       options.id,
       simulationState(databases.learner, databases.evidence, harness.sessionId).active,
-      { paths, learner: databases.learner },
+      {
+        paths,
+        learner: databases.learner,
+        ...(options.id === undefined ? {} : { selectedProfileId: options.id }),
+      },
     ),
-  "provas.simulados": ({ databases }) => provasSimuladosView(databases.learner, databases.evidence),
-  "provas.simulado": ({ databases, options }) => provasSimuladoView(databases.learner, databases.evidence, options.id),
-  "provas.desempenho": ({ databases }) =>
+  "provas.simulados": ({ databases, options }) =>
+    provasSimuladosView(databases.learner, databases.evidence, options.id),
+  "provas.simulado": ({ databases, options }) =>
+    provasSimuladoView(databases.learner, databases.evidence, options.id, options.id),
+  "provas.desempenho": ({ databases, options }) =>
     provasDesempenhoView(
       summarizeProgress(readExamResults(databases.learner), recurrences(databases.learner)),
       databases.evidence,
+      options.id,
     ),
   "exam.current": ({ databases, harness }) => examCurrentView(databases.learner, databases.evidence, harness.sessionId),
 };

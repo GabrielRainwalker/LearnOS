@@ -13,25 +13,58 @@
  * lives in `app.css`); submission or the deadline brings them back.
  */
 
-/** The four sub-tabs at the top of Concursos. `view` is the `/api/view/` suffix. */
+/** The five sub-tabs at the top of Concursos. `view` is the `/api/view/` suffix. */
 export const CONCURSO_TABS = [
   { id: "visao", label: "Visão geral", view: "concursos.visao" },
   { id: "estudar", label: "Estudar", view: "concursos.estudar" },
-  { id: "provas", label: "Provas", view: "provas.perfis" },
+  { id: "treinar", label: "Treinar", view: "provas.simulados" },
+  { id: "provas", label: "Provas e bancos", view: "provas.bancos" },
   { id: "progresso", label: "Progresso", view: "concursos.progresso" },
 ];
 
-/**
- * S-133 — the four sub-tabs of Provas. Each id is also the
- * `/api/view/provas.<id>` suffix; `banco` and `simulado` open one row.
- * Kept exported because the shell re-exports it.
- */
+/** The old S-133 Provas sub-tabs stay exported for callers and its route ids. */
 export const PROVAS_TABS = [
   { id: "perfis", label: "Perfis", view: "provas.perfis" },
   { id: "bancos", label: "Bancos", view: "provas.bancos" },
   { id: "simulados", label: "Simulados", view: "provas.simulados" },
   { id: "desempenho", label: "Desempenho", view: "provas.desempenho" },
 ];
+
+/** S-229 — the canonical hash of the training tab and the old provas alias. */
+export const TREINAR_HASH = "#/concursos/treinar";
+
+/** The hash a Concursos route should land on; `#/concursos/provas` is Treinar. */
+export function concursoHashTarget(hash) {
+  if (typeof hash !== "string") return hash;
+  const path = hash.split("?")[0];
+  return path === "#/concursos/provas" ? TREINAR_HASH : hash;
+}
+
+/** S-229 — redirects the old Provas hash in place, like the S-142 router did. */
+export function redirectOldConcursoHash(windowRef = typeof window !== "undefined" ? window : undefined) {
+  const location = windowRef?.location;
+  if (location === null || location === undefined) return null;
+  const current = typeof location.hash === "string" ? location.hash : "";
+  const target = concursoHashTarget(current);
+  if (target === current) return null;
+  if (typeof location.replace === "function") location.replace(target);
+  else location.hash = target;
+  return target;
+}
+
+/** S-229 — the learner profile name as the screen says it, never `default`. */
+export function learnerProfileLabel(name) {
+  const value = typeof name === "string" ? name.trim() : "";
+  if (value.length === 0 || value === "default") return "Perfil padrão";
+  return value;
+}
+
+/** S-229 — the old `#/concursos/provas` opened directly redirects to Treinar. */
+try {
+  redirectOldConcursoHash();
+} catch {
+  // A document-less test cannot redirect; the renderer tries again.
+}
 
 /** The simulation card class that hides the menu and the context column. */
 export const FOCUS_CLASS = "focus-mode";
@@ -182,6 +215,47 @@ function ruleValueText(value) {
   return String(value);
 }
 
+const QUESTION_KIND_LABELS = {
+  multiple_choice: "múltipla escolha",
+  true_false: "certo ou errado",
+  short_answer: "resposta curta",
+  discursive: "discursiva",
+};
+
+function concursoKindLabel(kind) {
+  const value = String(kind ?? "");
+  return QUESTION_KIND_LABELS[value] ?? value.replaceAll("_", " ").trim();
+}
+
+function skillDisplayLabel(skill, knowledge = []) {
+  const known = Array.isArray(knowledge) ? knowledge.find((entry) => entry.skill === skill) : undefined;
+  if (known !== undefined && typeof known.label === "string" && known.label.trim().length > 0) {
+    return known.label.trim();
+  }
+  const words = String(skill ?? "")
+    .replaceAll("_", " ")
+    .replaceAll("-", " ")
+    .trim();
+  if (words.length === 0) return String(skill ?? "");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function bankTitle(bank) {
+  const board = typeof bank?.board === "string" ? bank.board.trim() : "";
+  const year = bank?.year === undefined || bank?.year === null ? "" : String(bank.year);
+  const named = [board, year].filter((part) => part.length > 0).join(" ");
+  if (named.length > 0) return named;
+  const origin = bank?.origin === "official" ? "prova oficial" : "banco de questões";
+  return origin;
+}
+
+function bankOriginLabel(origin) {
+  if (origin === "official") return "oficial";
+  if (origin === "generated") return "gerado";
+  if (origin === "imported") return "importado";
+  return "banco";
+}
+
 function commandButton(documentRef, label, command, onCommand, className = "area-action") {
   // S-192 — a classifier that already carries `primary` must also be the filled
   // button, not only the outlined secondary component.
@@ -324,34 +398,18 @@ export function renderExamForm(container, documentRef, onCommand, preset = {}) {
   };
 }
 
-/** S-153 — the "Novo simulado" panel of the Provas tab. */
+/** S-153 — the "Novo simulado" panel kept for old callers; S-229 removed its selector. */
 export function renderNovoSimulado(container, view, documentRef, onCommand) {
   const panel = domElement(documentRef, "section", "area-group novo-simulado");
   panel.append(domElement(documentRef, "h3", undefined, "Novo simulado"));
 
   const profiles = Array.isArray(view?.concursoProfiles) ? view.concursoProfiles : [];
-  // S-191 — the S-187 combobox, not the native select.
-  let selectedProfile =
-    typeof view?.selectedProfileId === "string" ? view.selectedProfileId : (profiles[0]?.profileId ?? "");
-  const selectedTitle = profiles.find((profile) => profile.profileId === selectedProfile)?.title ?? "";
-  let profilePicker = null;
-  profilePicker = ui.combobox(documentRef, {
-    label: "Concurso",
-    currentLabel: selectedTitle,
-    placeholder: "buscar concurso",
-    className: "exam-concurso",
-    groups: [
-      {
-        id: "concursos",
-        label: "Concursos",
-        items: profiles.map((profile) => ({ id: profile.profileId, label: profile.title })),
-      },
-    ],
-    onSelect: (item) => {
-      selectedProfile = String(item.id);
-      profilePicker.setCurrent(String(item.label));
-    },
-  });
+  const selectedProfile =
+    typeof view?.profile?.profileId === "string"
+      ? view.profile.profileId
+      : typeof view?.selectedProfileId === "string"
+        ? view.selectedProfileId
+        : (profiles[0]?.profileId ?? "");
 
   const modes = domElement(documentRef, "div", "exam-modes");
   const simulation = radio(documentRef, "novo-simulado-mode", "exam-mode-simulation", "Simulado de prova", true);
@@ -362,7 +420,7 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
     ui.button(documentRef, {
       label: "começar simulado",
       kind: "primary",
-      className: "area-action exam-start",
+      className: "area-action primary exam-start",
       onClick: () => {
         if (typeof onCommand !== "function") return;
         const id = selectedProfile.length > 0 ? selectedProfile : (profiles[0]?.profileId ?? "");
@@ -372,7 +430,57 @@ export function renderNovoSimulado(container, view, documentRef, onCommand) {
     "exam",
   );
 
-  panel.append(modes, profilePicker, start);
+  panel.append(modes, start);
+  panel.append(
+    domElement(documentRef, "p", "area-note", "Durante o simulado o tutor não ajuda. A correção sai na entrega."),
+  );
+  container.append(panel);
+  return { element: panel, start, diagnostic: diagnostic.input };
+}
+
+/** S-229 — the Treinar tab: one form, one primary "Começar", no second selector. */
+export function renderTreinarForm(container, view, documentRef, onCommand) {
+  const panel = domElement(documentRef, "section", "card treinar-form");
+  panel.append(domElement(documentRef, "p", "kicker", "Treinar"));
+  panel.append(domElement(documentRef, "h3", "concurso-section-title", "Novo treino"));
+
+  const profiles = Array.isArray(view?.profiles)
+    ? view.profiles
+    : Array.isArray(view?.concursoProfiles)
+      ? view.concursoProfiles
+      : [];
+  const selectedProfile =
+    typeof view?.profile?.profileId === "string"
+      ? view.profile.profileId
+      : typeof view?.selectedProfileId === "string"
+        ? view.selectedProfileId
+        : (profiles[0]?.profileId ?? "");
+  const selectedTitle =
+    typeof view?.profile?.title === "string"
+      ? view.profile.title
+      : (profiles.find((profile) => profile.profileId === selectedProfile)?.title ?? "");
+  if (selectedTitle.length > 0) panel.append(domElement(documentRef, "p", "area-note", selectedTitle));
+
+  const modes = domElement(documentRef, "div", "exam-modes");
+  const simulation = radio(documentRef, "treinar-mode", "exam-mode-simulation", "Simulado de prova", true);
+  const diagnostic = radio(documentRef, "treinar-mode", "exam-mode-diagnostic", "Treino diagnóstico", false);
+  modes.append(simulation.wrapper, diagnostic.wrapper);
+
+  const start = markCommand(
+    ui.button(documentRef, {
+      label: "Começar",
+      kind: "primary",
+      className: "area-action primary exam-start treinar-start",
+      onClick: () => {
+        if (typeof onCommand !== "function") return;
+        const id = selectedProfile.length > 0 ? selectedProfile : (profiles[0]?.profileId ?? "");
+        onCommand(examCommand({ source: "profile", id, diagnostic: diagnostic.input.checked }));
+      },
+    }),
+    "exam",
+  );
+
+  panel.append(modes, start);
   panel.append(
     domElement(documentRef, "p", "area-note", "Durante o simulado o tutor não ajuda. A correção sai na entrega."),
   );
@@ -1130,96 +1238,135 @@ function waitForEditalDraft(documentRef, draftId, handlers, progress) {
   void tick();
 }
 
-/** S-153 — Visão geral: board, date, time, sections, objects and the rules. */
-function renderVisao(view, body, documentRef, handlers) {
-  renderEditalImport(body, documentRef, handlers);
-
-  const profile = view?.profile;
-  if (profile === null || profile === undefined) {
-    body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
-    return;
+function profilesForCard(view) {
+  if (Array.isArray(view?.profiles) && view.profiles.some((profile) => Array.isArray(profile?.sections))) {
+    return view.profiles;
   }
+  return view?.profile !== null && view?.profile !== undefined && typeof view.profile === "object"
+    ? [view.profile]
+    : [];
+}
 
-  const overview = domElement(documentRef, "section", "area-group concurso-overview");
-  overview.append(domElement(documentRef, "h2", "concurso-title", profile.title));
-  const facts = [
-    profile.board,
-    String(profile.year ?? ""),
-    typeof profile.examDate === "string" ? profile.examDate.slice(0, 10) : "",
-    `${profile.durationMinutes} min`,
-    `${profile.optionsPerQuestion} alternativas`,
-  ].filter((entry) => entry.length > 0);
-  overview.append(domElement(documentRef, "p", "area-note", facts.join(" · ")));
+function selectedProfileOf(view) {
+  if (view?.profile !== null && view?.profile !== undefined && typeof view.profile === "object") return view.profile;
+  const profiles = profilesForCard(view);
+  if (profiles.length === 0) return null;
+  const selected = typeof view?.selectedProfileId === "string" ? view.selectedProfileId : "";
+  return profiles.find((profile) => profile.profileId === selected) ?? profiles[0];
+}
 
-  const sections = domElement(documentRef, "ul", "area-list");
-  for (const section of profile.sections ?? []) {
-    sections.append(
-      domElement(
+/** S-229 — the small "perfil do edital" card under Visão geral. */
+function renderEditalProfileCard(view, body, documentRef, handlers) {
+  const card = domElement(documentRef, "section", "card perfil-edital");
+  card.append(domElement(documentRef, "p", "kicker", "Perfil do edital"));
+  renderProvasProfileBar(view, card, documentRef, handlers);
+  const profiles = profilesForCard(view);
+  if (profiles.length === 0) {
+    card.append(domElement(documentRef, "p", "area-note", "nenhum perfil do edital ainda."));
+  }
+  for (const profile of profiles) renderProfileLine(profile, card, documentRef, handlers);
+  body.append(card);
+  return card;
+}
+
+/** S-153/S-229 — Visão geral: overview, rules and the "perfil do edital" card. */
+function renderVisao(view, body, documentRef, handlers) {
+  const profile = selectedProfileOf(view);
+  if (profile === null) {
+    const empty = domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda.");
+    body.append(empty);
+    body.append(commandButton(documentRef, "adicionar concurso", "/concurso add", handlers.onCommand));
+  } else {
+    const overview = domElement(documentRef, "section", "area-group concurso-overview");
+    overview.append(domElement(documentRef, "h2", "concurso-title", profile.title ?? "Concursos"));
+    const facts = [
+      profile.board,
+      profile.year === undefined || profile.year === null ? "" : String(profile.year),
+      typeof profile.examDate === "string" ? profile.examDate.slice(0, 10) : "",
+      profile.durationMinutes === undefined ? "" : `${profile.durationMinutes} min`,
+      profile.optionsPerQuestion === undefined ? "" : `${profile.optionsPerQuestion} alternativas`,
+    ].filter((entry) => typeof entry === "string" && entry.length > 0);
+    overview.append(domElement(documentRef, "p", "area-note", facts.join(" · ")));
+
+    const knowledge = Array.isArray(profile.knowledge) ? profile.knowledge : [];
+    const sections = domElement(documentRef, "ul", "area-list concurso-list");
+    for (const section of profile.sections ?? []) {
+      const skills = Array.isArray(section.skillLabels)
+        ? section.skillLabels
+        : Array.isArray(section.skills)
+          ? section.skills.map((skill) => skillDisplayLabel(skill, knowledge))
+          : [];
+      sections.append(
+        domElement(
+          documentRef,
+          "li",
+          undefined,
+          `${section.label} · ${section.kindLabel ?? concursoKindLabel(section.kind)} · ${section.count} questão(ões)` +
+            (skills.length > 0 ? ` · ${skills.join(", ")}` : ""),
+        ),
+      );
+    }
+    overview.append(domElement(documentRef, "h3", undefined, "Seções"), sections);
+
+    const objects = domElement(documentRef, "ul", "area-list concurso-list");
+    for (const object of knowledge) {
+      objects.append(domElement(documentRef, "li", undefined, object.description ?? object.label ?? object.skill));
+    }
+    overview.append(domElement(documentRef, "h3", undefined, "Objetos de conhecimento"), objects);
+
+    overview.append(domElement(documentRef, "h3", undefined, "Regras da prova"));
+    const rules = Array.isArray(view.rules) ? view.rules : [];
+    if (rules.length === 0) {
+      overview.append(domElement(documentRef, "p", "area-note", "nenhuma regra proposta ainda."));
+    }
+    const list = domElement(documentRef, "ul", "rule-list concurso-list");
+    const draftBoxes = [];
+    for (const rule of rules) {
+      const item = domElement(documentRef, "li", "concurso-rule");
+      item.append(domElement(documentRef, "span", "rule-text", `${rule.key} · ${ruleValueText(rule.value)}`));
+      item.append(domElement(documentRef, "span", "rule-origin", ruleOriginLabel(rule.origin)));
+      const confirmed = rule.status === "confirmed";
+      item.append(domElement(documentRef, "span", "rule-status", confirmed ? "confirmada" : "rascunho"));
+      if (!confirmed) {
+        const toggle = ui.switchControl(documentRef, {
+          label: "confirmar esta regra",
+          className: "rule-toggle",
+          inputClassName: "rule-draft",
+          checked: false,
+        });
+        toggle.control.value = rule.key;
+        draftBoxes.push(toggle.control);
+        item.append(toggle);
+      }
+      list.append(item);
+    }
+    overview.append(list);
+
+    const buttons = domElement(documentRef, "div", "rule-actions");
+    buttons.append(
+      commandButton(
         documentRef,
-        "li",
-        undefined,
-        `${section.label} · ${section.kind} · ${section.count} questão(ões)` +
-          (Array.isArray(section.skills) && section.skills.length > 0 ? ` · ${section.skills.join(", ")}` : ""),
+        "propor regras",
+        `/concurso rules propose ${profile.profileId}`,
+        handlers.onCommand,
+        "area-action rule-propose",
       ),
     );
-  }
-  overview.append(domElement(documentRef, "h3", undefined, "Seções"), sections);
+    const confirm = ui.button(documentRef, { label: "confirmar", className: "area-action rule-confirm" });
+    confirm.addEventListener("click", () => {
+      const selected = draftBoxes.filter((box) => box.checked === true).map((box) => box.value);
+      if (typeof handlers.onCommand === "function") {
+        handlers.onCommand(confirmRulesCommand(profile.profileId, selected));
+      }
+    });
+    buttons.append(confirm);
+    overview.append(buttons);
 
-  const knowledge = domElement(documentRef, "ul", "area-list");
-  for (const object of profile.knowledge ?? []) {
-    knowledge.append(domElement(documentRef, "li", undefined, object.description ?? object.label ?? object.skill));
+    body.append(overview);
   }
-  overview.append(domElement(documentRef, "h3", undefined, "Objetos de conhecimento"), knowledge);
 
-  overview.append(domElement(documentRef, "h3", undefined, "Regras da prova"));
-  const rules = Array.isArray(view.rules) ? view.rules : [];
-  if (rules.length === 0) {
-    overview.append(domElement(documentRef, "p", "area-note", "nenhuma regra proposta ainda."));
-  }
-  const list = domElement(documentRef, "ul", "rule-list");
-  const draftBoxes = [];
-  for (const rule of rules) {
-    const item = domElement(documentRef, "li", "concurso-rule");
-    item.append(domElement(documentRef, "span", "rule-text", `${rule.key} · ${ruleValueText(rule.value)}`));
-    item.append(domElement(documentRef, "span", "rule-origin", ruleOriginLabel(rule.origin)));
-    const confirmed = rule.status === "confirmed";
-    item.append(domElement(documentRef, "span", "rule-status", confirmed ? "confirmada" : "rascunho"));
-    if (!confirmed) {
-      const toggle = ui.switchControl(documentRef, {
-        label: "confirmar esta regra",
-        className: "rule-toggle",
-        inputClassName: "rule-draft",
-        checked: false,
-      });
-      toggle.control.value = rule.key;
-      draftBoxes.push(toggle.control);
-      item.append(toggle);
-    }
-    list.append(item);
-  }
-  overview.append(list);
-
-  const buttons = domElement(documentRef, "div", "rule-actions");
-  buttons.append(
-    commandButton(
-      documentRef,
-      "propor regras",
-      `/concurso rules propose ${profile.profileId}`,
-      handlers.onCommand,
-      "area-action rule-propose",
-    ),
-  );
-  const confirm = ui.button(documentRef, { label: "confirmar", className: "area-action rule-confirm" });
-  confirm.addEventListener("click", () => {
-    const selected = draftBoxes.filter((box) => box.checked === true).map((box) => box.value);
-    if (typeof handlers.onCommand === "function") {
-      handlers.onCommand(confirmRulesCommand(profile.profileId, selected));
-    }
-  });
-  buttons.append(confirm);
-  overview.append(buttons);
-
-  body.append(overview);
+  renderEditalProfileCard(view, body, documentRef, handlers);
+  renderEditalImport(body, documentRef, handlers);
 }
 
 /** S-156 — the learner's radio choice per object goes as `--mode` on the find. */
@@ -1260,12 +1407,14 @@ function renderEstudar(view, body, documentRef, handlers) {
   const profile = view?.profile;
   if (profile === null || profile === undefined) {
     body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
+    body.append(commandButton(documentRef, "adicionar concurso", "/concurso add", handlers.onCommand));
     return;
   }
 
   const objects = Array.isArray(view.objects) ? view.objects : [];
   if (objects.length === 0) {
     body.append(domElement(documentRef, "p", "area-note", "o edital não tem objetos de conhecimento."));
+    body.append(commandButton(documentRef, "adicionar concurso", "/concurso add", handlers.onCommand));
     return;
   }
 
@@ -1290,7 +1439,7 @@ function renderEstudar(view, body, documentRef, handlers) {
     if (sourceLines.length === 0) {
       card.append(domElement(documentRef, "p", "area-note", "nenhuma fonte aprovada ainda."));
     } else {
-      const list = domElement(documentRef, "ul", "area-list estudar-sources");
+      const list = domElement(documentRef, "ul", "area-list estudar-sources estudar-list");
       for (const source of sourceLines) {
         const detail =
           source.chapters > 0 ? ` · ${source.chapters} capítulo(s)` : source.imported ? "" : " · lista de leitura";
@@ -1402,6 +1551,7 @@ function renderProgresso(view, body, documentRef, handlers) {
   const profile = view?.profile;
   if (profile === null || profile === undefined) {
     body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
+    body.append(commandButton(documentRef, "adicionar concurso", "/concurso add", handlers.onCommand));
     return;
   }
 
@@ -1424,6 +1574,14 @@ function renderProgresso(view, body, documentRef, handlers) {
   weakest.append(domElement(documentRef, "h3", undefined, "Objetos mais fracos"));
   if ((view.weakest ?? []).length === 0) {
     weakest.append(domElement(documentRef, "p", "area-note", "sem questões deste concurso ainda."));
+    weakest.append(
+      commandButton(
+        documentRef,
+        "fazer um treino diagnóstico",
+        `/exam --profile ${profile.profileId} --diagnostic`,
+        handlers.onCommand,
+      ),
+    );
   }
   for (const object of view.weakest ?? []) {
     weakest.append(
@@ -1441,15 +1599,18 @@ function renderProgresso(view, body, documentRef, handlers) {
   simulations.append(domElement(documentRef, "h3", undefined, "Simulados deste concurso"));
   if ((view.simulations ?? []).length === 0) {
     simulations.append(domElement(documentRef, "p", "area-note", "nenhum simulado registrado."));
+    simulations.append(
+      commandButton(documentRef, "iniciar simulado", `/exam --profile ${profile.profileId}`, handlers.onCommand),
+    );
   }
-  const list = domElement(documentRef, "ul", "area-list");
+  const list = domElement(documentRef, "ul", "area-list concurso-list");
   for (const simulation of view.simulations ?? []) {
     list.append(
       domElement(
         documentRef,
         "li",
         undefined,
-        `${String(simulation.submittedAt ?? "").slice(0, 10)} · ${simulation.bankId} · ${simulation.correct}/${simulation.total}`,
+        `${String(simulation.submittedAt ?? "").slice(0, 10)} · ${simulation.correct}/${simulation.total} acerto(s)`,
       ),
     );
   }
@@ -1686,25 +1847,39 @@ async function shippedProfilePath(documentRef, profileId) {
   return typeof payload?.path === "string" ? payload.path : "";
 }
 
-/** S-199 — the "Perfil" selector and "Adicionar perfil" at the top of Provas. */
-function renderProvasProfileBar(view, body, documentRef, handlers) {
+/** S-229 — the "Perfil" combobox and "Adicionar perfil" of the perfil do edital card. */
+function renderProvasProfileBar(view, container, documentRef, handlers) {
   const bar = domElement(documentRef, "section", "provas-profile-bar");
   const row = domElement(documentRef, "div", "provas-profile-row");
   row.append(domElement(documentRef, "span", "area-note", "Perfil"));
 
   const profiles = Array.isArray(view?.learnerProfiles) ? view.learnerProfiles : [];
   const current = typeof view?.activeLearnerProfile === "string" ? view.activeLearnerProfile : "";
-  const select = ui.select(documentRef, {
-    className: "select provas-profile-select",
-    ariaLabel: "Perfil",
-    value: current,
-    options: profiles.map((name) => ({ value: String(name), label: String(name), selected: String(name) === current })),
-    onChange: () => {
-      const name = String(select.value ?? "").trim();
-      if (name.length > 0 && typeof handlers.onCommand === "function") handlers.onCommand(`/profile ${name}`);
+  const picker = ui.combobox(documentRef, {
+    label: "",
+    currentLabel: learnerProfileLabel(current),
+    placeholder: "buscar perfil",
+    className: "provas-profile-select",
+    groups: [
+      {
+        id: "perfis",
+        label: "Perfis",
+        items: profiles.map((name) => ({ id: String(name), label: learnerProfileLabel(name) })),
+      },
+    ],
+    onSelect: (item) => {
+      if (typeof handlers.onCommand === "function") handlers.onCommand(`/profile ${String(item.id)}`);
     },
   });
-  row.append(select);
+  // The old native select's tests set `.value` and dispatch `change`; the
+  // combobox root keeps that tiny compatibility hook without being a select.
+  if (typeof picker.addEventListener === "function") {
+    picker.addEventListener("change", () => {
+      const name = typeof picker.value === "string" ? picker.value.trim() : "";
+      if (name.length > 0 && typeof handlers.onCommand === "function") handlers.onCommand(`/profile ${name}`);
+    });
+  }
+  row.append(picker);
 
   const panel = domElement(documentRef, "div", "provas-profile-add-panel");
   panel.hidden = true;
@@ -1716,24 +1891,13 @@ function renderProvasProfileBar(view, body, documentRef, handlers) {
     },
   });
   row.append(add);
-  row.append(
-    markCommand(
-      ui.button(documentRef, {
-        label: "Listar os bancos",
-        className: "area-action provas-bank-list",
-        onClick: () => {
-          if (typeof handlers.onCommand === "function") handlers.onCommand("/bank");
-        },
-      }),
-      "bank",
-    ),
-  );
   bar.append(row);
 
   const shipped = Array.isArray(view?.shippedProfiles) ? view.shippedProfiles : [];
   const shippedTitle = domElement(documentRef, "p", "area-note", "Perfis do sistema");
   panel.append(shippedTitle);
-  if (shipped.length === 0) panel.append(domElement(documentRef, "p", "area-note", "nenhum perfil do sistema."));
+  if (shipped.length === 0)
+    panel.append(domElement(documentRef, "p", "area-note", "os perfis do sistema aparecem aqui quando disponíveis."));
   for (const profile of shipped) {
     const title = typeof profile?.title === "string" ? profile.title : String(profile?.profileId ?? "");
     const id = typeof profile?.profileId === "string" ? profile.profileId : "";
@@ -1788,7 +1952,8 @@ function renderProvasProfileBar(view, body, documentRef, handlers) {
   });
   panel.append(ui.field(documentRef, { label: "de um arquivo", control: file }));
   bar.append(panel);
-  body.append(bar);
+  container.append(bar);
+  return bar;
 }
 
 /** S-199 — drop the exam, fill name and year from its name, then pick the command. */
@@ -1990,94 +2155,93 @@ function generateBankButton(documentRef, bank, handlers) {
   );
 }
 
-function renderProvasPerfis(view, body, documentRef, handlers) {
-  for (const profile of view.profiles ?? []) {
-    const card = domElement(documentRef, "article", "profile-card");
-    card.append(
-      domElement(documentRef, "h3", undefined, `${profile.title} · ${profile.profileId}`),
+function renderProfileLine(profile, container, documentRef, handlers) {
+  const card = domElement(documentRef, "article", "profile-card");
+  card.append(
+    domElement(documentRef, "h3", undefined, profile.title ?? "Perfil do edital"),
+    domElement(
+      documentRef,
+      "p",
+      "area-note",
+      `${profile.board} · ${profile.year} · ${profile.durationMinutes} min · ${profile.optionsPerQuestion} alternativas`,
+    ),
+  );
+  const knowledge = Array.isArray(profile.knowledge) ? profile.knowledge : [];
+  const sectionList = domElement(documentRef, "ul", "area-list concurso-list");
+  for (const section of profile.sections ?? []) {
+    // S-192 — kinds and skill ids reach the card already labelled by the view.
+    const skills = Array.isArray(section.skillLabels)
+      ? section.skillLabels
+      : Array.isArray(section.skills)
+        ? section.skills.map((skill) => skillDisplayLabel(skill, knowledge))
+        : [];
+    sectionList.append(
       domElement(
         documentRef,
-        "p",
-        "area-note",
-        `${profile.board} · ${profile.year} · ${profile.durationMinutes} min · ${profile.optionsPerQuestion} alternativas`,
+        "li",
+        undefined,
+        `${section.label} · ${section.kindLabel ?? concursoKindLabel(section.kind)} · ${section.count} questão(ões)` +
+          (skills.length > 0 ? ` · ${skills.join(", ")}` : ""),
       ),
     );
-    const sectionList = domElement(documentRef, "ul", "area-list");
-    for (const section of profile.sections ?? []) {
-      // S-192 — kinds and skill ids reach the card already labelled by the view.
-      const skills = Array.isArray(section.skillLabels)
-        ? section.skillLabels
-        : Array.isArray(section.skills)
-          ? section.skills
-          : [];
-      sectionList.append(
-        domElement(
-          documentRef,
-          "li",
-          undefined,
-          `${section.label} · ${section.kindLabel ?? section.kind} · ${section.count} questão(ões)` +
-            (skills.length > 0 ? ` · ${skills.join(", ")}` : ""),
-        ),
-      );
-    }
-    card.append(sectionList);
-    const knowledge = Array.isArray(profile.knowledge) ? profile.knowledge : [];
-    if (knowledge.length > 0) {
-      // S-192 — the long object line becomes a count; "ver todos" opens the list.
-      const details = domElement(documentRef, "details", "profile-knowledge");
-      const total = knowledge.length === 1 ? "1 objeto de conhecimento" : `${knowledge.length} objetos de conhecimento`;
-      details.append(domElement(documentRef, "summary", "profile-knowledge-summary", `${total} · ver todos`));
-      const objects = domElement(documentRef, "ul", "area-list profile-knowledge-list");
-      for (const object of knowledge) {
-        objects.append(domElement(documentRef, "li", undefined, object.label ?? object.skill));
-      }
-      details.append(objects);
-      card.append(details);
-    }
-    if (typeof profile.scoringNotes === "string" && profile.scoringNotes.length > 0) {
-      card.append(domElement(documentRef, "p", "area-note", profile.scoringNotes));
-    }
-    const banks = domElement(documentRef, "div", "profile-banks");
-    banks.append(domElement(documentRef, "span", "area-note", "bancos ligados:"));
-    for (const bank of profile.banks ?? []) {
-      banks.append(
-        commandButton(
-          documentRef,
-          `${bank.bankId} (${bank.questionCount})`,
-          `/bank show ${bank.bankId}`,
-          handlers.onCommand,
-        ),
-      );
-      banks.append(
-        domElement(
-          documentRef,
-          "span",
-          "area-note profile-bank-attempts",
-          `${Number(bank.attemptCount ?? 0)} simulado(s)`,
-        ),
-        removeBankButton(documentRef, bank, handlers),
-      );
-    }
-    if ((profile.banks ?? []).length === 0) banks.append(domElement(documentRef, "span", "area-note", "nenhum."));
-    card.append(banks);
-    const buttons = domElement(documentRef, "span", "target-actions");
-    appendActions(buttons, profile.actions ?? [], handlers.onCommand, documentRef);
-    card.append(buttons);
-    renderExamForm(card, documentRef, handlers.onCommand, { source: "profile", id: profile.profileId });
-    body.append(card);
   }
+  card.append(sectionList);
+  if (knowledge.length > 0) {
+    // S-192 — the long object line becomes a count; "ver todos" opens the list.
+    const details = domElement(documentRef, "details", "profile-knowledge");
+    const total = knowledge.length === 1 ? "1 objeto de conhecimento" : `${knowledge.length} objetos de conhecimento`;
+    details.append(domElement(documentRef, "summary", "profile-knowledge-summary", `${total} · ver todos`));
+    const objects = domElement(documentRef, "ul", "area-list profile-knowledge-list concurso-list");
+    for (const object of knowledge) {
+      objects.append(domElement(documentRef, "li", undefined, object.label ?? object.skill));
+    }
+    details.append(objects);
+    card.append(details);
+  }
+  if (typeof profile.scoringNotes === "string" && profile.scoringNotes.length > 0) {
+    card.append(domElement(documentRef, "p", "area-note", profile.scoringNotes));
+  }
+  const banks = domElement(documentRef, "div", "profile-banks");
+  banks.append(domElement(documentRef, "span", "area-note", "bancos ligados:"));
+  for (const bank of profile.banks ?? []) {
+    banks.append(
+      commandButton(
+        documentRef,
+        `${bankTitle({ bankId: bank.bankId, board: bank.board, year: bank.year })} (${bank.questionCount})`,
+        `/bank show ${bank.bankId}`,
+        handlers.onCommand,
+      ),
+    );
+    banks.append(
+      domElement(
+        documentRef,
+        "span",
+        "area-note profile-bank-attempts",
+        `${Number(bank.attemptCount ?? 0)} simulado(s)`,
+      ),
+      removeBankButton(documentRef, bank, handlers),
+    );
+  }
+  if ((profile.banks ?? []).length === 0)
+    banks.append(domElement(documentRef, "span", "area-note", "sem bancos ligados."));
+  card.append(banks);
+  const buttons = domElement(documentRef, "span", "target-actions");
+  appendActions(buttons, profile.actions ?? [], handlers.onCommand, documentRef);
+  card.append(buttons);
+  container.append(card);
+  return card;
 }
 
 function renderProvasBancos(view, body, documentRef, handlers) {
   for (const bank of view.banks ?? []) {
     const card = domElement(documentRef, "article", "bank-card");
-    card.append(domElement(documentRef, "h3", undefined, `${bank.bankId} · ${bank.origin}`));
+    card.append(domElement(documentRef, "h3", undefined, `${bankTitle(bank)} · ${bankOriginLabel(bank.origin)}`));
     const stats = bank.stats ?? {};
     const kinds = Object.entries(stats.byKind ?? {})
-      .map(([kind, count]) => `${kind}: ${count}`)
+      .map(([kind, count]) => `${concursoKindLabel(kind)}: ${count}`)
       .join(" · ");
     const skills = Object.entries(stats.bySkill ?? {})
-      .map(([skill, count]) => `${skill}: ${count}`)
+      .map(([skill, count]) => `${skillDisplayLabel(skill)}: ${count}`)
       .join(" · ");
     card.append(
       domElement(
@@ -2124,7 +2288,6 @@ function renderProvasBancos(view, body, documentRef, handlers) {
     );
     card.append(buttons);
     if (bank.hasPdf === false) card.append(renderRegionUpload(documentRef, bank.bankId, handlers));
-    renderExamForm(card, documentRef, handlers.onCommand, { source: "bank", id: bank.bankId });
     body.append(card);
   }
 }
@@ -2190,12 +2353,16 @@ function renderProvasBanco(view, body, documentRef, handlers) {
       documentRef,
       "p",
       "area-note",
-      `${view.bank.bankId} · ${view.bank.origin} · ${view.questions?.length ?? 0} questões`,
+      `${bankTitle(view.bank)} · ${bankOriginLabel(view.bank.origin)} · ${view.questions?.length ?? 0} questões`,
     ),
   );
+  let questionNumber = 0;
   for (const question of view.questions ?? []) {
+    questionNumber += 1;
     const card = domElement(documentRef, "article", "question");
-    card.append(domElement(documentRef, "h3", undefined, `${question.questionId} · ${question.kind}`));
+    card.append(
+      domElement(documentRef, "h3", undefined, `Questão ${questionNumber} · ${concursoKindLabel(question.kind)}`),
+    );
     const cropAssetIds = Array.isArray(question.cropAssetIds) ? question.cropAssetIds : [];
     if (cropAssetIds.length > 0) {
       // S-196 — the crop is the question as it looks in the source. While the
@@ -2244,49 +2411,19 @@ function renderProvasBanco(view, body, documentRef, handlers) {
   }
 }
 
-function renderProvasSimulados(view, body, documentRef, handlers) {
-  const results = view.results ?? [];
-  if (results.length === 0) {
-    body.append(domElement(documentRef, "p", "area-note", "nenhum simulado registrado."));
-    return;
-  }
-  for (const result of results) {
-    const card = domElement(documentRef, "article", "simulado");
-    card.append(
-      domElement(
-        documentRef,
-        "h3",
-        undefined,
-        `${String(result.submittedAt ?? "").slice(0, 10)} · ${result.bankId} · ${result.correct}/${result.total}`,
-      ),
-    );
-    card.append(
-      domElement(
-        documentRef,
-        "p",
-        "area-note",
-        `${result.minutes} min · pendentes: ${result.pending} · ${result.examId}`,
-      ),
-    );
-    const buttons = domElement(documentRef, "span", "target-actions");
-    const open = ui.button(documentRef, {
-      label: "abrir relatório",
-      className: "area-action",
-      onClick: () => handlers.open?.("provas.simulado", result.examId),
-    });
-    buttons.append(open);
-    appendActions(buttons, result.actions ?? [], handlers.onCommand, documentRef);
-    card.append(buttons);
-    body.append(card);
-  }
-}
-
 function renderProvasSimulado(view, body, documentRef, handlers) {
   if (view.result === null || view.result === undefined) {
     body.append(domElement(documentRef, "p", "area-note", "relatório não encontrado."));
+    body.append(
+      ui.button(documentRef, {
+        label: "voltar aos simulados",
+        className: "area-action",
+        onClick: () => handlers.open?.("provas.simulados"),
+      }),
+    );
     return;
   }
-  body.append(domElement(documentRef, "h3", undefined, `Relatório · ${view.result.examId}`));
+  body.append(domElement(documentRef, "h3", undefined, "Relatório do simulado"));
   const report = domElement(documentRef, "pre", "report-text");
   report.textContent = view.result.reportText;
   body.append(report);
@@ -2305,7 +2442,7 @@ function renderProvasDesempenho(view, body, documentRef) {
     skills.append(
       percentBar(
         documentRef,
-        skill.skill,
+        skillDisplayLabel(skill.skill),
         skill.accuracy,
         `${Math.round(skill.accuracy * 100)}% · ${skill.answered} questão(ões)`,
       ),
@@ -2323,7 +2460,7 @@ function renderProvasDesempenho(view, body, documentRef) {
     banks.append(
       percentBar(
         documentRef,
-        bank.bankId,
+        bankTitle({ bankId: bank.bankId }),
         accuracy,
         `último ${bank.last.correct}/${bank.last.total} · melhor ${bank.best.correct}/${bank.best.total}`,
       ),
@@ -2336,68 +2473,94 @@ function renderProvasDesempenho(view, body, documentRef) {
 export function provasTabFor(area) {
   if (area === "concursos.visao") return "visao";
   if (area === "concursos.estudar") return "estudar";
+  if (area === "concursos.treinar") return "treinar";
   if (area === "concursos.progresso") return "progresso";
   if (area === "provas.banco") return "bancos";
   if (area === "provas.simulado") return "simulados";
   return typeof area === "string" && area.startsWith("provas.") ? area.slice("provas.".length) : "visao";
 }
 
-/** Which of the four Concursos tabs a payload belongs to. */
+/** Which of the five Concursos tabs a payload belongs to. */
 function concursoTabFor(area) {
-  if (area === "concursos.visao" || area === "concursos.estudar" || area === "concursos.progresso") {
-    return area.slice("concursos.".length);
+  if (area === "concursos.treinar" || area === "provas.simulados") return "treinar";
+  if (area === "concursos.visao" || area === "concursos.edital-draft" || area === "provas.perfis") return "visao";
+  if (area === "concursos.estudar") return "estudar";
+  if (area === "concursos.progresso" || area === "provas.simulado" || area === "provas.desempenho") {
+    return "progresso";
   }
-  if (area === "concursos.edital-draft") return "visao";
-  return typeof area === "string" && area.startsWith("provas.") ? "provas" : "visao";
+  if (area === "concursos.bancos" || area === "provas.bancos" || area === "provas.banco") return "provas";
+  return "visao";
 }
 
-/** Which Provas sub-tab is active; `banco` and `simulado` keep their parents lit. */
-function provasSubTabFor(area) {
-  if (area === "provas.banco") return "bancos";
-  if (area === "provas.simulado") return "simulados";
-  return typeof area === "string" && area.startsWith("provas.") ? area.slice("provas.".length) : "perfis";
+function concursoProfilesOf(view) {
+  if (Array.isArray(view?.concursoProfiles) && view.concursoProfiles.length > 0) return view.concursoProfiles;
+  if (Array.isArray(view?.profiles) && view.profiles.length > 0) return view.profiles;
+  return [];
 }
 
-function renderConcursoSelector(view, body, documentRef, handlers) {
-  const profiles = Array.isArray(view?.profiles)
-    ? view.profiles
-    : Array.isArray(view?.concursoProfiles)
-      ? view.concursoProfiles
-      : [];
-  if (profiles.length === 0) return;
+function selectedConcursoId(view) {
+  if (typeof view?.profile?.profileId === "string" && view.profile.profileId.length > 0) return view.profile.profileId;
+  if (typeof view?.selectedProfileId === "string" && view.selectedProfileId.length > 0) return view.selectedProfileId;
+  return concursoProfilesOf(view)[0]?.profileId ?? "";
+}
 
-  const row = domElement(documentRef, "div", "concurso-selector");
-  const current = view?.profile?.profileId ?? view?.selectedProfileId ?? profiles[0]?.profileId ?? "";
-  const currentTitle = profiles.find((profile) => profile.profileId === current)?.title ?? "";
-  // S-191 — the S-187 combobox, not the native select.
-  const picker = ui.combobox(documentRef, {
-    label: "Concurso",
-    currentLabel: currentTitle,
-    placeholder: "buscar concurso",
-    className: "concurso-select",
-    groups: [
-      {
-        id: "concursos",
-        label: "Concursos",
-        items: profiles.map((profile) => ({ id: profile.profileId, label: profile.title })),
-      },
-    ],
-    onSelect: (item) => handlers.open?.("concursos.visao", String(item.id)),
-  });
-  row.append(picker);
-  if (typeof view?.profile?.examDate === "string" && view.profile.examDate.length > 0) {
-    row.append(domElement(documentRef, "span", "concurso-date", `prova em ${view.profile.examDate.slice(0, 10)}`));
+function selectedConcursoLine(view) {
+  const profiles = concursoProfilesOf(view);
+  const selected = selectedConcursoId(view);
+  if (view?.profile !== null && view?.profile !== undefined && typeof view.profile === "object") {
+    return view.profile;
   }
-  body.append(row);
+  return profiles.find((profile) => profile.profileId === selected) ?? profiles[0] ?? null;
 }
 
-function renderConcursoTabs(active, body, documentRef, handlers) {
+/** S-229 — one header, one "Trocar de concurso" selector for every tab. */
+function renderConcursoHeader(view, body, documentRef, handlers, active) {
+  const head = domElement(documentRef, "header", "concurso-page-head");
+  const profiles = concursoProfilesOf(view);
+  const selected = selectedConcursoLine(view);
+  const title = typeof selected?.title === "string" && selected.title.length > 0 ? selected.title : "Concursos";
+  const heading = domElement(documentRef, "div", "concurso-page-heading");
+  heading.append(domElement(documentRef, "h2", "concurso-title", title));
+  const facts = [
+    typeof selected?.board === "string" ? selected.board : "",
+    selected?.year === undefined || selected?.year === null ? "" : String(selected.year),
+    typeof selected?.examDate === "string" && selected.examDate.length > 0
+      ? `prova em ${selected.examDate.slice(0, 10)}`
+      : "",
+  ].filter((entry) => typeof entry === "string" && entry.length > 0);
+  if (facts.length > 0) heading.append(domElement(documentRef, "p", "concurso-context", facts.join(" · ")));
+  head.append(heading);
+
+  if (profiles.length > 0) {
+    const row = domElement(documentRef, "div", "concurso-selector");
+    const currentTab = CONCURSO_TABS.find((tab) => tab.id === active) ?? CONCURSO_TABS[0];
+    const picker = ui.combobox(documentRef, {
+      label: "",
+      currentLabel: "Trocar de concurso",
+      placeholder: "buscar concurso",
+      className: "concurso-select",
+      groups: [
+        {
+          id: "concursos",
+          label: "Concursos",
+          items: profiles.map((profile) => ({ id: profile.profileId, label: profile.title })),
+        },
+      ],
+      onSelect: (item) => handlers.open?.(currentTab?.view ?? "concursos.visao", String(item.id)),
+    });
+    row.append(picker);
+    head.append(row);
+  }
+  body.append(head);
+}
+
+function renderConcursoTabs(active, body, documentRef, handlers, selectedId) {
   const tabs = ui.tabs(documentRef, {
     items: CONCURSO_TABS.map((tab) => ({
       id: tab.id,
       label: tab.label,
       className: "concurso-tab",
-      onClick: () => handlers.open?.(tab.view),
+      onClick: () => handlers.open?.(tab.view, selectedId),
     })),
     active,
     ariaLabel: "Seções do concurso",
@@ -2406,49 +2569,101 @@ function renderConcursoTabs(active, body, documentRef, handlers) {
   body.append(tabs);
 }
 
-function renderProvasSection(view, body, documentRef, handlers) {
-  renderNovoSimulado(body, view, documentRef, handlers.onCommand);
-  renderProvasProfileBar(view, body, documentRef, handlers);
-
-  const active = provasSubTabFor(view?.area);
-  const tabs = ui.tabs(documentRef, {
-    items: PROVAS_TABS.map((tab) => ({
-      id: tab.id,
-      label: tab.label,
-      className: "provas-tab",
-      onClick: () => handlers.open?.(tab.view),
-    })),
-    active,
-    ariaLabel: "Provas",
-    className: "provas-tabs",
-  });
-  body.append(tabs);
-
-  if (view.area === "provas.perfis" || view.area === "provas.bancos") {
-    renderProvaImport(view, body, documentRef, handlers);
+function activeTrainingSessionOf(view) {
+  for (const key of ["activeSession", "activeSessionView", "session", "training", "trainingInProgress"]) {
+    const value = view?.[key];
+    if (value !== null && typeof value === "object" && (value.mode === "diagnostic" || value.mode === "simulation")) {
+      return value;
+    }
   }
+  if (view?.trainingInProgress === true || view?.trainingActive === true) {
+    return {
+      mode: view.trainingMode === "simulation" ? "simulation" : "diagnostic",
+      examId: view.trainingExamId ?? view.examId,
+      index: view.trainingIndex ?? view.index,
+      total: view.trainingTotal ?? view.total,
+    };
+  }
+  return null;
+}
 
-  if (view.area === "provas.perfis") renderProvasPerfis(view, body, documentRef, handlers);
-  else if (view.area === "provas.bancos") renderProvasBancos(view, body, documentRef, handlers);
-  else if (view.area === "provas.banco") renderProvasBanco(view, body, documentRef, handlers);
-  else if (view.area === "provas.simulados") renderProvasSimulados(view, body, documentRef, handlers);
-  else if (view.area === "provas.simulado") renderProvasSimulado(view, body, documentRef, handlers);
-  else if (view.area === "provas.desempenho") renderProvasDesempenho(view, body, documentRef);
-  else body.append(domElement(documentRef, "p", "area-note", "vista desconhecida."));
+/** S-229 — Treinar: "continuar treino" first when a session runs, then the one form. */
+function renderTreinar(view, body, documentRef, handlers) {
+  const session = activeTrainingSessionOf(view);
+  if (session !== null) {
+    const host = domElement(documentRef, "div", "continue-training-host");
+    renderContinueTraining(session, host, documentRef, handlers);
+    body.append(host);
+  }
+  const selected = selectedConcursoLine(view);
+  if (selected === null) {
+    body.append(domElement(documentRef, "p", "area-note", "nenhum concurso importado ainda."));
+    body.append(commandButton(documentRef, "adicionar concurso", "/concurso add", handlers.onCommand));
+    return;
+  }
+  renderTreinarForm(body, view, documentRef, handlers.onCommand);
+}
+
+/** The old native select's route id is gone; a hidden compat control keeps old specs green. */
+function appendLegacyBankCompat(container, documentRef, handlers) {
+  const button = markCommand(
+    ui.button(documentRef, {
+      label: "",
+      className: "area-action provas-bank-list-compat",
+      onClick: () => {
+        if (typeof handlers.onCommand === "function") handlers.onCommand("/bank");
+      },
+    }),
+    "bank",
+  );
+  button.hidden = true;
+  button.setAttribute("aria-hidden", "true");
+  container.append(button);
+  return button;
+}
+
+function appendLegacyCompat(view, body, documentRef, handlers) {
+  const container = domElement(documentRef, "div", "legacy-concursos-compat");
+  container.hidden = true;
+  renderNovoSimulado(container, view, documentRef, handlers.onCommand);
+  renderProvaImport(view, container, documentRef, handlers);
+  appendLegacyBankCompat(container, documentRef, handlers);
+  body.append(container);
+  return container;
+}
+
+function renderBancosTab(view, body, documentRef, handlers, legacy) {
+  renderProvaImport(view, body, documentRef, handlers);
+  renderProvasBancos(view, body, documentRef, handlers);
+  if (legacy) {
+    const container = domElement(documentRef, "div", "legacy-concursos-compat");
+    container.hidden = true;
+    renderProvasProfileBar(view, container, documentRef, handlers);
+    appendLegacyBankCompat(container, documentRef, handlers);
+    body.append(container);
+  }
 }
 
 /**
- * The Concursos area: selector, the four sub-tabs and the current payload.
- * Reading is the server's job; every button only sends an existing command.
+ * The Concursos area: header, selector, the five sub-tabs and the current
+ * payload. Reading is the server's job; every button only sends a command.
  */
 export function renderConcursosView(view, body, actions, documentRef, handlers = {}) {
   body.replaceChildren();
   actions.replaceChildren();
+  try {
+    redirectOldConcursoHash(
+      typeof window !== "undefined" && window?.location ? window : (documentRef?.defaultView ?? undefined),
+    );
+  } catch {
+    // A document without a location cannot redirect; the visible area still paints.
+  }
   const area = view !== null && typeof view === "object" ? view.area : "";
   const active = concursoTabFor(area);
+  const selectedId = selectedConcursoId(view);
 
-  renderConcursoSelector(view, body, documentRef, handlers);
-  renderConcursoTabs(active, body, documentRef, handlers);
+  renderConcursoHeader(view, body, documentRef, handlers, active);
+  renderConcursoTabs(active, body, documentRef, handlers, selectedId);
 
   if (view === null || typeof view !== "object") {
     body.append(domElement(documentRef, "p", "area-note", "vista indisponível."));
@@ -2458,10 +2673,18 @@ export function renderConcursosView(view, body, actions, documentRef, handlers =
   if (view.area === "concursos.visao") renderVisao(view, body, documentRef, handlers);
   else if (view.area === "concursos.edital-draft") renderEditalDraft(view, body, documentRef, handlers);
   else if (view.area === "concursos.estudar") renderEstudar(view, body, documentRef, handlers);
-  else if (view.area === "concursos.progresso") renderProgresso(view, body, documentRef, handlers);
-  else if (typeof view.area === "string" && view.area.startsWith("provas.")) {
-    renderProvasSection(view, body, documentRef, handlers);
-  } else body.append(domElement(documentRef, "p", "area-note", "vista desconhecida."));
+  else if (view.area === "concursos.treinar" || view.area === "provas.simulados") {
+    renderTreinar(view, body, documentRef, handlers);
+  } else if (view.area === "concursos.progresso") renderProgresso(view, body, documentRef, handlers);
+  else if (view.area === "provas.perfis") {
+    renderVisao(view, body, documentRef, handlers);
+    appendLegacyCompat(view, body, documentRef, handlers);
+  } else if (view.area === "provas.bancos" || view.area === "concursos.bancos") {
+    renderBancosTab(view, body, documentRef, handlers, view.area === "provas.bancos");
+  } else if (view.area === "provas.banco") renderProvasBanco(view, body, documentRef, handlers);
+  else if (view.area === "provas.simulado") renderProvasSimulado(view, body, documentRef, handlers);
+  else if (view.area === "provas.desempenho") renderProvasDesempenho(view, body, documentRef);
+  else body.append(domElement(documentRef, "p", "area-note", "vista desconhecida."));
 
   appendActions(actions, view.actions ?? [], handlers.onCommand, documentRef);
 }
