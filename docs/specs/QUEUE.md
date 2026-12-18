@@ -227,7 +227,7 @@
 | S-232 | One Pi conversation per material (RPC new_session) | done | S-220, S-221 | false |
 | S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | done | S-221 | false |
 | S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | done | — | false |
-| S-235 | UAT V3.6: section 26 and H17 | pending | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
+| S-235 | UAT V3.6: section 26 and H17 | running | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
 | S-236 | Voice foundation: notice helpers, action/detail lines in the web, copy lint with per-group allowlists | running | S-222 | false |
 | S-237 | Plain pt-BR in adaptive commands (exams, map, investigation, budget) | pending | S-236, S-234 | true |
 | S-238 | Plain pt-BR in source commands (library, concursos, banks, synthesis, deepen) | pending | S-236, S-233, S-242, S-247 | true |
