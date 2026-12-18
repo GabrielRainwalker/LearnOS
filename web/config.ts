@@ -30,6 +30,17 @@ export interface CatalogProvider {
   env: string | null;
   /** S-179 — every catalog label that resolves to this `auth.json` id. */
   labels?: string[];
+  /** S-228 — the provider was declared in the learner's `models.json`. */
+  fromModelsJson?: boolean;
+}
+
+/** S-228 — USD per million tokens, as Pi's catalog and `models.json` carry it. */
+export interface ModelCost {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  [key: string]: number | undefined;
 }
 
 export interface CatalogModel {
@@ -38,6 +49,9 @@ export interface CatalogModel {
   label: string;
   reasoning: boolean;
   input: string[];
+  /** S-228 — carried through so the page can show the real price. */
+  cost?: ModelCost | null;
+  priced?: boolean;
 }
 
 export interface ModelRef {
@@ -79,6 +93,8 @@ export interface ModelsJsonCheck {
   /** The absolute path the card offers to copy. */
   path: string;
   issues: ModelsJsonIssue[];
+  /** S-228 — every provider id the parsed file declares (empty for invalid JSON). */
+  providers: string[];
 }
 
 /** Provider ids Pi ships with and the environment variable of each (docs/providers.md). */
@@ -258,6 +274,18 @@ export function keyHint(key: string): string {
   return `…${trimmed.slice(-4)}`;
 }
 
+/** S-228 — keeps only the numeric rates of a `cost` value; null stays null. */
+function costFromRaw(value: unknown): ModelCost | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  const cost: ModelCost = {};
+  for (const [key, rate] of Object.entries(value)) {
+    if (typeof rate === "number" && Number.isFinite(rate)) cost[key] = rate;
+  }
+  return cost;
+}
+
 function modelFromRaw(raw: unknown, providerFallback?: string): CatalogModel | null {
   if (!isRecord(raw)) return null;
   const provider = nonEmpty(raw["provider"]) ?? providerFallback ?? null;
@@ -267,13 +295,17 @@ function modelFromRaw(raw: unknown, providerFallback?: string): CatalogModel | n
   const input = Array.isArray(raw["input"])
     ? raw["input"].filter((entry): entry is string => typeof entry === "string")
     : [];
-  return {
+  const cost = costFromRaw(raw["cost"]);
+  const model: CatalogModel = {
     provider,
     id,
     label,
     reasoning: raw["reasoning"] === true,
     input,
   };
+  if (cost !== undefined) model.cost = cost;
+  if (raw["priced"] === false) model.priced = false;
+  return model;
 }
 
 /**
@@ -285,7 +317,7 @@ export function mergeCatalog(rpcModels: unknown[], catalog: unknown[], userModel
   const providers = new Map<string, CatalogProvider>();
   const models = new Map<string, CatalogModel>();
 
-  const addProvider = (id: string, label?: string | null): void => {
+  const addProvider = (id: string, label?: string | null, fromModelsJson = false): void => {
     const authId = authProviderId(id);
     const resolvedLabel = nonEmpty(label) ?? providerLabel(id);
     const existing = providers.get(authId);
@@ -293,22 +325,25 @@ export function mergeCatalog(rpcModels: unknown[], catalog: unknown[], userModel
       const labels = existing.labels ?? [existing.label];
       if (!labels.includes(resolvedLabel)) labels.push(resolvedLabel);
       existing.labels = labels;
+      if (fromModelsJson) existing.fromModelsJson = true;
       return;
     }
-    providers.set(authId, {
+    const provider: CatalogProvider = {
       id: authId,
       label: resolvedLabel,
       labels: [resolvedLabel],
       keyConfigured: false,
       keyHint: null,
       env: providerEnv(id) ?? providerEnv(authId),
-    });
+    };
+    if (fromModelsJson) provider.fromModelsJson = true;
+    providers.set(authId, provider);
   };
 
-  const addModel = (raw: unknown, providerFallback?: string): void => {
+  const addModel = (raw: unknown, providerFallback?: string, fromModelsJson = false): void => {
     const model = modelFromRaw(raw, providerFallback);
     if (model === null) return;
-    addProvider(model.provider);
+    addProvider(model.provider, null, fromModelsJson);
     const key = `${model.provider}/${model.id}`;
     if (!models.has(key)) models.set(key, model);
   };
@@ -317,16 +352,16 @@ export function mergeCatalog(rpcModels: unknown[], catalog: unknown[], userModel
   for (const raw of catalog) addModel(raw);
 
   if (Array.isArray(userModelsJson)) {
-    for (const raw of userModelsJson) addModel(raw);
+    for (const raw of userModelsJson) addModel(raw, undefined, true);
   } else if (isRecord(userModelsJson)) {
     const declared = userModelsJson["providers"];
     if (isRecord(declared)) {
       for (const [providerId, config] of Object.entries(declared)) {
         if (!isRecord(config)) continue;
-        addProvider(providerId, nonEmpty(config["name"]));
+        addProvider(providerId, nonEmpty(config["name"]), true);
         const entries = config["models"];
         if (!Array.isArray(entries)) continue;
-        for (const raw of entries) addModel(raw, providerId);
+        for (const raw of entries) addModel(raw, providerId, true);
       }
     }
   }
@@ -439,7 +474,7 @@ export function checkModelsJson(
   catalogProviders: readonly string[] | null = null,
 ): ModelsJsonCheck {
   const issues: ModelsJsonIssue[] = [];
-  if (text === null) return { path, issues };
+  if (text === null) return { path, issues, providers: [] };
 
   let parsed: unknown;
   try {
@@ -456,10 +491,13 @@ export function checkModelsJson(
       provider: null,
       env: null,
     });
-    return { path, issues };
+    return { path, issues, providers: [] };
   }
 
-  if (catalogProviders === null) return { path, issues };
+  const providers = modelsJsonProviders(parsed);
+  if (catalogProviders === null) {
+    return { path, issues, providers: providers.map((provider) => provider.id) };
+  }
 
   const known = new Set<string>();
   for (const provider of catalogProviders) {
@@ -470,7 +508,7 @@ export function checkModelsJson(
     if (known.has(canonical)) known.add(alias);
   }
 
-  for (const provider of modelsJsonProviders(parsed)) {
+  for (const provider of providers) {
     if (known.has(provider.id) || known.has(authProviderId(provider.id))) continue;
     const env = provider.env ?? providerEnv(provider.id);
     issues.push({
@@ -485,7 +523,7 @@ export function checkModelsJson(
     });
   }
 
-  return { path, issues };
+  return { path, issues, providers: providers.map((provider) => provider.id) };
 }
 
 /** The file the reminder settings live in, next to the learner data. */

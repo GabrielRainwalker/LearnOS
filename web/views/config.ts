@@ -11,14 +11,18 @@
  * same page needs (the profile list and the saved limits) so the browser does
  * not have to guess them. All four are read-only.
  */
+import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 
 import { DEFAULT_LIMITS } from "../../src/core/budget.ts";
+import { normalizeReminderSettings, type ReminderSettings } from "../../src/core/reminders.ts";
 import type { Routine, RoutineException, Slot, Weekday } from "../../src/core/routine.ts";
 import { dayKey, monthKey } from "../../src/core/usage.ts";
 import { type BackupRecord, listBackups } from "../../src/state/backup.ts";
+import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { listProfiles, type ProfilePaths } from "../../src/state/profiles.ts";
 import {
   decideImport,
@@ -28,6 +32,7 @@ import {
   summarizeLearnerDatabase,
 } from "../../src/state/sync.ts";
 
+import { readHeadCommit } from "../code-version.ts";
 import { readSyncSettings, readSyncStateIfPresent } from "../config.ts";
 import type { ViewAction } from "./index.ts";
 import type { ViewBuilder } from "./registry.ts";
@@ -81,6 +86,35 @@ export interface ConfigRoutineExceptionLine {
   text: string;
 }
 
+/** S-228 — one link of the "Sobre" section, pointing into `docs/`. */
+export interface ConfigSobreLink {
+  label: string;
+  href: string;
+}
+
+/** S-228 — version, commit, data folder, Pi and Node, plus the docs links. */
+export interface ConfigSobreView {
+  version: string;
+  commit: string | null;
+  dataFolder: string;
+  /** Alias matching the other config views' data-folder field. */
+  folder: string;
+  piVersion: string;
+  nodeVersion: string;
+  links: ConfigSobreLink[];
+  /** Alias for the same docs links. */
+  docs: ConfigSobreLink[];
+}
+
+/** S-228 — the "Lembretes" section reads the same shape Revisões already uses. */
+export interface ConfigRemindersView {
+  path: string;
+  assetUrl?: string;
+  settings: ReminderSettings;
+  status: string;
+  actions: ViewAction[];
+}
+
 export interface ConfigRoutineView {
   area: "config.rotina";
   timeZone: string;
@@ -88,6 +122,10 @@ export interface ConfigRoutineView {
   weeklyMinutes: number;
   exceptions: ConfigRoutineExceptionLine[];
   actions: ViewAction[];
+  /** S-228 — the Sobre payload rides on the routine view so no new route is needed. */
+  sobre?: ConfigSobreView;
+  /** S-228 — the reminder status for the Lembretes section. */
+  reminders?: ConfigRemindersView;
 }
 
 export interface ConfigBackupsView {
@@ -180,11 +218,135 @@ export type ConfigSubView =
   | ConfigBudgetView
   | ConfigSyncView;
 
+function nonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function repoRoot(): string {
+  return fileURLToPath(new URL("../../", import.meta.url));
+}
+
+function readPackageVersion(path: string): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (parsed === null || typeof parsed !== "object") return null;
+    return nonEmptyString((parsed as Record<string, unknown>)["version"]);
+  } catch {
+    return null;
+  }
+}
+
+const PI_PACKAGE_PATH = join("@earendil-works", "pi-coding-agent", "package.json");
+
+/** S-228 — the installed Pi package version, without spawning a process. */
+function piVersionOf(env: NodeJS.ProcessEnv, root: string): string {
+  const explicit = nonEmptyString(env["LEARNING_OS_PI_VERSION"]) ?? nonEmptyString(env["PI_VERSION"]);
+  if (explicit !== null) return explicit;
+
+  const candidates: string[] = [];
+  const bin = nonEmptyString(env["LEARNING_OS_PI_BIN"]);
+  if (bin !== null) {
+    let current = dirname(resolve(bin));
+    for (let depth = 0; depth < 8; depth += 1) {
+      candidates.push(join(current, "package.json"));
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+
+  const localRoots = new Set<string>([root, process.cwd()]);
+  for (const base of localRoots) {
+    let current = resolve(base);
+    for (let depth = 0; depth < 6; depth += 1) {
+      candidates.push(join(current, "node_modules", PI_PACKAGE_PATH));
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+
+  const globalRoots: string[] = [];
+  const appData = nonEmptyString(env["APPDATA"]);
+  if (appData !== null) globalRoots.push(join(appData, "npm", "node_modules"));
+  const prefix = nonEmptyString(env["npm_config_prefix"]) ?? nonEmptyString(env["NPM_CONFIG_PREFIX"]);
+  if (prefix !== null) globalRoots.push(join(prefix, "lib", "node_modules"));
+  const execDir = dirname(process.execPath);
+  const execPrefix = basename(execDir) === "bin" ? dirname(execDir) : execDir;
+  globalRoots.push(join(execPrefix, "lib", "node_modules"));
+  for (const globalRoot of globalRoots) candidates.push(join(globalRoot, PI_PACKAGE_PATH));
+
+  for (const candidate of candidates) {
+    const version = readPackageVersion(candidate);
+    if (version !== null) return version;
+  }
+  return "não detectada";
+}
+
+/**
+ * S-228 — the "Sobre" data: package version, git commit (read without spawning
+ * git), data folder, installed Pi version, Node version and the docs links.
+ */
+export function configSobreView(
+  paths: Pick<ProfilePaths, "dir"> | null,
+  env: NodeJS.ProcessEnv = process.env,
+  root: string = repoRoot(),
+): ConfigSobreView {
+  const dataFolder = paths === null ? resolveDataDir(env) : dataDirectory(paths);
+  const packageVersion = readPackageVersion(join(root, "package.json")) ?? "desconhecida";
+  const commit = readHeadCommit(root);
+  const links: ConfigSobreLink[] = [
+    {
+      label: "Plano V3.6",
+      href: "https://github.com/GabrielRainwalker/LearnOS/blob/develop/docs/plans/learning-os-v3.6.md",
+    },
+    {
+      label: "Guia de voz",
+      href: "https://github.com/GabrielRainwalker/LearnOS/blob/develop/docs/design/v3.7/voz.md",
+    },
+  ];
+  return {
+    version: packageVersion,
+    commit,
+    dataFolder,
+    folder: dataFolder,
+    piVersion: piVersionOf(env, root),
+    nodeVersion: process.version,
+    links,
+    docs: links,
+  };
+}
+
+/** S-228 — the Lembretes status read from `<dataDir>/reminders.json` and the .ics file. */
+export function configRemindersView(
+  paths: Pick<ProfilePaths, "dir"> | null,
+  env: NodeJS.ProcessEnv = process.env,
+): ConfigRemindersView {
+  const dataDir = paths === null ? resolveDataDir(env) : dataDirectory(paths);
+  let settings: ReminderSettings = normalizeReminderSettings(null);
+  try {
+    settings = normalizeReminderSettings(JSON.parse(readFileSync(join(dataDir, "reminders.json"), "utf8")));
+  } catch {
+    settings = normalizeReminderSettings(null);
+  }
+  const path = join(dataDir, "learning-os.ics");
+  return {
+    path,
+    settings,
+    status: `reescrita automática: ${settings.icsAuto ? "ligada" : "desligada"}`,
+    actions: [],
+  };
+}
+
 /** The minutes grid, Monday first, with the exceptions from today on. */
 export function configRoutineView(
   learner: DatabaseSync | null,
   now: Date = new Date(),
   timeZone: string = "UTC",
+  paths: Pick<ProfilePaths, "dir"> | null = null,
+  env: NodeJS.ProcessEnv = process.env,
 ): ConfigRoutineView {
   const stored = readRoutine(learner);
   const routineTimeZone = stored?.timeZone ?? timeZone;
@@ -222,6 +384,8 @@ export function configRoutineView(
     weeklyMinutes: days.reduce((total, day) => total + day.minutes, 0),
     exceptions,
     actions: [{ label: "rotina no terminal", command: "/routine" }],
+    sobre: configSobreView(paths, env),
+    reminders: configRemindersView(paths, env),
   };
 }
 
@@ -506,7 +670,7 @@ function formatSlots(slots: readonly Slot[]): string {
 }
 
 export const views: Record<string, ViewBuilder> = {
-  "config.rotina": ({ databases, now, timeZone }) => configRoutineView(databases.learner, now, timeZone),
+  "config.rotina": ({ databases, now, timeZone, paths }) => configRoutineView(databases.learner, now, timeZone, paths),
   "config.backups": ({ paths }) => configBackupsView(paths),
   "config.perfis": ({ paths }) => configProfilesView(paths),
   "config.orcamento": ({ databases }) => configBudgetView(databases.learner),
