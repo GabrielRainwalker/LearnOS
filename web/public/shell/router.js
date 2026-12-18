@@ -197,6 +197,79 @@ export function createRouter(runtime) {
   runtime.awaitingScan = false;
   runtime.scanAreaHost = null;
 
+  // S-243 — one quiet line under the Estudar screen when reviews are due.
+  let dueLineHost = null;
+  let dueCount = 0;
+  let dueRequest = 0;
+  if (document !== null && document !== undefined && typeof document.createElement === "function") {
+    dueLineHost = document.createElement("p");
+    dueLineHost.className = "estudar-due-line";
+    dueLineHost.hidden = true;
+    const parent = runtime.conversation?.parentNode ?? null;
+    if (parent !== null && typeof parent.insertBefore === "function") {
+      parent.insertBefore(dueLineHost, runtime.conversation);
+    } else if (parent !== null && typeof parent.append === "function") {
+      parent.append(dueLineHost);
+    }
+  }
+  const renderDueLine = () => {
+    if (dueLineHost === null) return;
+    const visible =
+      runtime.currentArea === "estudar" &&
+      dueCount > 0 &&
+      runtime.conversation !== null &&
+      runtime.conversation !== undefined &&
+      runtime.conversation.hidden !== true;
+    dueLineHost.hidden = !visible;
+    if (typeof dueLineHost.replaceChildren === "function") dueLineHost.replaceChildren();
+    if (!visible) return;
+    const text = document.createElement("span");
+    text.className = "estudar-due-text";
+    text.textContent = dueCount === 1 ? "1 revisão esperando" : `${dueCount} revisões esperando`;
+    const sep = document.createElement("span");
+    sep.className = "sep";
+    sep.textContent = " · ";
+    const link = document.createElement("a");
+    link.className = "estudar-due-link";
+    link.textContent = "ver revisões";
+    link.href = "#/revisoes";
+    if (typeof link.setAttribute === "function") link.setAttribute("href", "#/revisoes");
+    if (typeof link.addEventListener === "function") {
+      link.addEventListener("click", () => {
+        try {
+          if (window.location.hash !== "#/revisoes") {
+            window.location.hash = "#/revisoes";
+            if (typeof window.dispatchEvent === "function") window.dispatchEvent({ type: "hashchange" });
+          }
+        } catch {
+          // The link keeps its href even when dispatch is unavailable.
+        }
+      });
+    }
+    if (typeof dueLineHost.append === "function") dueLineHost.append(text, sep, link);
+  };
+  const setDueCount = (value) => {
+    const number = typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+    dueCount = number;
+    renderDueLine();
+  };
+  runtime.setEstudarDueCount = setDueCount;
+  const refreshDueReviews = async () => {
+    const request = ++dueRequest;
+    try {
+      const response = await fetch("/api/view/reviews", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (request !== dueRequest || !response.ok) return;
+      const view = await response.json();
+      if (request !== dueRequest) return;
+      if (view !== null && typeof view === "object" && Array.isArray(view.due)) setDueCount(view.due.length);
+    } catch {
+      // The line is optional; a failed request never blocks Estudar.
+    }
+  };
+  runtime.refreshEstudarDue = refreshDueReviews;
+
   const showScanCard = (text) => {
     const mount = runtime.currentArea === "caderno" ? document.createElement("section") : runtime.scanHost;
     if (runtime.currentArea === "caderno") {
@@ -353,6 +426,14 @@ export function createRouter(runtime) {
       runtime.materialHomeHost.hidden = true;
       void runtime.refreshMaterialSide();
     }
+    if (typeof runtime.setSwitchMaterialVisible === "function") {
+      runtime.setSwitchMaterialVisible(runtime.studyMaterialId !== null);
+    }
+    if (runtime.studyMaterialId === null && typeof runtime.setEstudarPlanChip === "function") {
+      runtime.setEstudarPlanChip(false);
+    }
+    renderDueLine();
+    void refreshDueReviews();
     runtime.setConnection("conectado");
   };
   runtime.showConversation = showConversation;
@@ -373,6 +454,7 @@ export function createRouter(runtime) {
     runtime.commandToggle.setAttribute("aria-expanded", "false");
     if (menu !== null) shell.markActiveMenu(menu, location.area);
     runtime.currentArea = location.area;
+    renderDueLine();
     runtime.sessionCrumbLabel.textContent = location.header;
     runtime.backToConcursos.hidden = false;
     runtime.sessionCrumb.hidden = false;
@@ -776,6 +858,22 @@ export function createRouter(runtime) {
     return fetch("/api/view/library", { headers: { "X-Learning-OS-Token": token } });
   };
 
+  /** S-243 — Biblioteca's Estudar buttons open the material through S-211 then send the chapter command. */
+  const openFromBiblioteca = (sourceId, command) => {
+    void (async () => {
+      if (typeof runtime.openMaterialId === "function") {
+        await runtime.openMaterialId(sourceId);
+        if (typeof command === "string" && command.trim().length > 0) await runtime.send(command);
+        return;
+      }
+      try {
+        window.location.hash = `#/estudar/${encodeURIComponent(String(sourceId ?? ""))}`;
+      } catch {
+        // Navigation is display state only.
+      }
+    })();
+  };
+
   const showArea = async (area) => {
     // S-203 — the scanned transcription card belongs to the area that asked for
     // it; leaving that area drops it.
@@ -790,6 +888,8 @@ export function createRouter(runtime) {
       runtime.materialSideHost.hidden = true;
       runtime.sessionCrumb.hidden = true;
       runtime.backToConcursos.hidden = false;
+      if (typeof runtime.setSwitchMaterialVisible === "function") runtime.setSwitchMaterialVisible(false);
+      if (typeof runtime.setEstudarPlanChip === "function") runtime.setEstudarPlanChip(false);
     }
     // S-194 — leaving the session pane for an area keeps the session running
     // behind the "continuar treino" card.
@@ -815,6 +915,7 @@ export function createRouter(runtime) {
     runtime.areaActions.replaceChildren();
     if (menu !== null) shell.markActiveMenu(menu, area);
     runtime.currentArea = area;
+    renderDueLine();
     runtime.renderWidget();
     runtime.renderContext();
     if (area === "config") {
@@ -848,6 +949,7 @@ export function createRouter(runtime) {
         // S-209 — `#/biblioteca/<sourceId>` opens that material's page.
         materialId: biblioteca.materialIdFromHash(window.location.hash),
         figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+        openMaterial: openFromBiblioteca,
       });
     } catch (error) {
       runtime.areaBody.replaceChildren(areaError(String(error), () => void showArea(area)));
@@ -861,7 +963,10 @@ export function createRouter(runtime) {
 
   const sessionKeyOf = (view) => `${view?.mode ?? "simulation"}:${view?.examId ?? ""}`;
 
+  let routeSerial = 0;
   const route = () => {
+    routeSerial += 1;
+    const serial = routeSerial;
     // S-187 — the stored theme is display state, not a one-time first paint:
     // navigating back to a screen keeps "claro" even when the system is dark.
     header.applyInitialTheme(document);
@@ -873,9 +978,11 @@ export function createRouter(runtime) {
       return;
     }
     // The discipline filter appends `?d=…` to the hash; the query is display
-    // state, not a route segment.
+    // state, not a route segment. S-243 adds `?escolher=1` for the picker.
     const queryIndex = hash.indexOf("?");
     const routeHash = queryIndex === -1 ? hash : hash.slice(0, queryIndex);
+    const query = queryIndex === -1 ? "" : hash.slice(queryIndex + 1);
+    const escolher = new URLSearchParams(query).get("escolher") === "1";
     const next = shell.routeFor(routeHash);
     // S-194 — `#/concursos/sessao` is the live training/simulation pane.
     if (isSessionHash(hash) && runtime.activeSessionView !== null) {
@@ -890,22 +997,38 @@ export function createRouter(runtime) {
     // repaints the page instead of keeping the first one on screen.
     // S-211 — `#/estudar/<sourceId>` is the same idea for the study screen.
     const materialId = next.area === "biblioteca" ? biblioteca.materialIdFromHash(routeHash) : null;
+    if (materialId !== null) material.rememberLastMaterial(runtime, materialId);
     const studiedId = next.area === "estudar" ? material.estudarMaterialId(routeHash) : null;
+    if (studiedId !== null) material.rememberLastMaterial(runtime, studiedId);
     const key =
       next.area === "biblioteca"
         ? `biblioteca/${materialId ?? ""}`
         : next.area === "estudar"
-          ? `estudar/${studiedId ?? ""}`
+          ? `estudar/${studiedId ?? ""}${studiedId === null && escolher ? "?escolher=1" : ""}`
           : `${next.area}/${next.tab ?? ""}`;
     if (key === runtime.routed) return;
     runtime.routed = key;
     if (next.area === "estudar") {
-      if (studiedId === null) {
-        // The picker: no material is open, but no stored exercise ends either.
+      if (studiedId !== null) {
+        void runtime.openMaterialId(studiedId);
+        return;
+      }
+      if (escolher) {
+        if (typeof runtime.showEstudarPicker === "function") runtime.showEstudarPicker();
+        else {
+          runtime.studyMaterialId = null;
+          void showArea("estudar");
+        }
+        return;
+      }
+      // S-243 — no id: active session, today's plan, last material, or picker.
+      if (typeof runtime.resolveEstudarOpening === "function") {
+        void runtime.resolveEstudarOpening().then(() => {
+          if (serial === routeSerial) renderDueLine();
+        });
+      } else {
         runtime.studyMaterialId = null;
         void showArea("estudar");
-      } else {
-        void runtime.openMaterialId(studiedId);
       }
       return;
     }
@@ -926,6 +1049,7 @@ export function createRouter(runtime) {
         {
           status: runtime.state.status,
           onCancel: () => void runtime.abortRun(),
+          openMaterial: openFromBiblioteca,
         },
       );
     }

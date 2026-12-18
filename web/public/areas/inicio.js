@@ -64,6 +64,14 @@ function element(documentRef, tag, className, text) {
   return node;
 }
 
+function markCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    const first = command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
+    if (typeof node.setAttribute === "function") node.setAttribute("data-command", first);
+  }
+  return node;
+}
+
 function button(documentRef, label, command, onCommand, options = {}) {
   const kind = options.kind ?? "secondary";
   const className = [
@@ -80,11 +88,33 @@ function button(documentRef, label, command, onCommand, options = {}) {
     className,
     onClick: () => onCommand(command),
   });
-  if (typeof command === "string" && command.trim().length > 0) {
-    const first = command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
-    node.setAttribute("data-command", first);
+  return markCommand(node, command);
+}
+
+/** S-243 — where a today block's Abrir navigates, never the command itself. */
+export function planBlockHref(block) {
+  if (block === null || typeof block !== "object") return "#/estudar";
+  if (block.route === "revisoes" || block.kind === "review") return "#/revisoes";
+  if (block.route === "concursos") return "#/concursos";
+  const sourceId =
+    typeof block.sourceId === "string" && block.sourceId.trim().length > 0 ? block.sourceId.trim() : null;
+  if (sourceId !== null && (block.route === "estudar" || block.kind === "continue" || block.kind === "concurso")) {
+    return `#/estudar/${encodeURIComponent(sourceId)}`;
   }
-  return node;
+  if (block.kind === "concurso") return "#/concursos";
+  return "#/estudar";
+}
+
+function navigate(doc, href) {
+  try {
+    const view = doc?.defaultView ?? (typeof window === "undefined" ? null : window);
+    if (view === null || view === undefined || view.location === undefined || view.location === null) return;
+    if (view.location.hash === href) return;
+    view.location.hash = href;
+    if (typeof view.dispatchEvent === "function") view.dispatchEvent({ type: "hashchange" });
+  } catch {
+    // Navigation failure keeps the current screen; no command is sent.
+  }
 }
 
 function link(documentRef, label, href, className = "area-action") {
@@ -512,7 +542,17 @@ function paintPlan(view, doc, onCommand) {
         element(doc, "span", "sep", " "),
         element(doc, "span", "inicio-block-minutes", `${block.minutes} min`),
       );
-      item.append(button(doc, "Abrir", block.command, onCommand));
+      const href = planBlockHref(block);
+      const open = markCommand(
+        ui.button(doc, {
+          label: "Abrir",
+          className: "area-action",
+          onClick: () => navigate(doc, href),
+        }),
+        block.command,
+      );
+      open.href = href;
+      item.append(open);
       list.append(item);
     }
     section.append(list);

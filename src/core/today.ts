@@ -11,12 +11,60 @@ import { objectiveMet } from "./policy.ts";
 import { type Routine, type RoutineException, type Slot, slotsOn, type Weekday } from "./routine.ts";
 import type { SlotKind, Target } from "./types.ts";
 
+/** S-243 — where a block's Abrir action navigates. */
+export type TodayRoute = "estudar" | "revisoes" | "concursos";
+
+/** S-243 — the material reference a plan input may carry for its target. */
+export interface TodayMaterialRef {
+  sourceId?: string | null | undefined;
+  sourceIds?: readonly string[] | undefined;
+  target?: TodayTargetRef | undefined;
+}
+
+export interface TodayTargetRef {
+  sourceIds?: readonly string[] | undefined;
+  publicParameters?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface TodayDueInput extends TodayMaterialRef {
+  targetId: string;
+  estMin: number;
+  /** S-243 — material title + chapter, already resolved by the view. */
+  label?: string | undefined;
+  title?: string | null | undefined;
+  materialTitle?: string | null | undefined;
+  chapter?: string | { ord?: number | null; title?: string | null } | null | undefined;
+  chapterTitle?: string | null | undefined;
+  chapterOrd?: number | null | undefined;
+  done?: boolean | undefined;
+}
+
+export interface TodayConcursoWeakest extends TodayMaterialRef {
+  label: string;
+  targetId: string | null;
+  done?: boolean | undefined;
+}
+
+export interface TodayResumeInput extends TodayMaterialRef {
+  targetId: string;
+  label: string;
+  done?: boolean | undefined;
+}
+
+export interface TodayTargetSource {
+  targetId: string;
+  sourceIds?: readonly string[] | undefined;
+  publicParameters?: Readonly<Record<string, unknown>> | undefined;
+}
+
 export interface TodayInput {
   date: string;
   minutesAvailable: number;
-  due: { targetId: string; estMin: number }[];
-  concurso: { profileId: string; weakest: { label: string; targetId: string | null } } | null;
-  resume: { targetId: string; label: string } | null;
+  due: TodayDueInput[];
+  concurso: { profileId: string; weakest: TodayConcursoWeakest } | null;
+  resume: TodayResumeInput | null;
+  /** Optional lookup so an input may name only the target. */
+  targets?: readonly TodayTargetSource[] | undefined;
 }
 
 export interface TodayBlock {
@@ -24,6 +72,11 @@ export interface TodayBlock {
   label: string;
   minutes: number;
   command: string;
+  /** S-243 — first `sourceIds` entry of the target, or null. */
+  sourceId: string | null;
+  /** S-243 — where Abrir navigates for this block. */
+  route: TodayRoute;
+  done?: boolean | undefined;
 }
 
 /** A due retrieval is estimated at 5 minutes; the schedule itself is untouched. */
@@ -53,9 +106,12 @@ export function planToday(input: TodayInput): TodayBlock[] {
     const minutes = Math.min(estimate, remaining);
     blocks.push({
       kind: "review",
-      label: `Revisão · ${item.targetId}`,
+      label: reviewLabel(item, input.targets),
       minutes,
       command: "/retrieve",
+      sourceId: sourceIdOf(item, item.targetId, input.targets),
+      route: "revisoes",
+      ...(item.done === true ? { done: true } : {}),
     });
     remaining -= minutes;
   }
@@ -71,6 +127,9 @@ export function planToday(input: TodayInput): TodayBlock[] {
         minutes,
         command:
           weakest.targetId === null ? `/concurso show ${input.concurso.profileId}` : `/study ${weakest.targetId}`,
+        sourceId: weakest.targetId === null ? null : sourceIdOf(weakest, weakest.targetId, input.targets),
+        route: weakest.targetId === null ? "concursos" : "estudar",
+        ...(weakest.done === true ? { done: true } : {}),
       });
       remaining -= minutes;
     }
@@ -82,6 +141,9 @@ export function planToday(input: TodayInput): TodayBlock[] {
       label: `Continuar · ${input.resume.label}`,
       minutes: remaining,
       command: `/study ${input.resume.targetId}`,
+      sourceId: sourceIdOf(input.resume, input.resume.targetId, input.targets),
+      route: "estudar",
+      ...(input.resume.done === true ? { done: true } : {}),
     });
   }
 
@@ -232,6 +294,81 @@ export function continueTarget(
       return target;
   }
   return null;
+}
+
+/** The first non-empty `sourceIds` entry of a plan target, if any. */
+function sourceIdOf(
+  ref: TodayMaterialRef,
+  targetId: string,
+  targets: readonly TodayTargetSource[] | undefined,
+): string | null {
+  const lookup = targets?.find((target) => target.targetId === targetId);
+  const lists = [ref.sourceIds, ref.target?.sourceIds, lookup?.sourceIds];
+  for (const list of lists) {
+    const first = list?.find((id) => typeof id === "string" && id.trim().length > 0);
+    if (first !== undefined) return first.trim();
+  }
+  for (const direct of [ref.sourceId]) {
+    if (typeof direct === "string" && direct.trim().length > 0) return direct.trim();
+  }
+  for (const parameters of [ref.target?.publicParameters, lookup?.publicParameters]) {
+    const sourceId = parameters?.["sourceId"];
+    if (typeof sourceId === "string" && sourceId.trim().length > 0) return sourceId.trim();
+  }
+  return null;
+}
+
+function reviewLabel(item: TodayDueInput, targets: readonly TodayTargetSource[] | undefined): string {
+  const explicit = nonEmptyText(item.label);
+  if (explicit === "Revisão") return explicit;
+  const detail = explicit ?? reviewDetail(item, targets);
+  return detail === null ? `Revisão · ${item.targetId}` : `Revisão · ${detail}`;
+}
+
+function reviewDetail(item: TodayDueInput, targets: readonly TodayTargetSource[] | undefined): string | null {
+  const parts: string[] = [];
+  const title = nonEmptyText(item.materialTitle) ?? nonEmptyText(item.title);
+  if (title !== null) parts.push(title);
+  const chapter = chapterText(item);
+  if (chapter !== null) parts.push(chapter);
+  // A material title may still be known through a target lookup.
+  if (parts.length === 0 && targets !== undefined) {
+    for (const target of targets) {
+      if (target.targetId !== item.targetId) continue;
+      const params = target.publicParameters ?? {};
+      const fallbackTitle = nonEmptyText(params["title"]);
+      if (fallbackTitle !== null) parts.push(fallbackTitle);
+      break;
+    }
+  }
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+function chapterText(item: TodayDueInput): string | null {
+  if (typeof item.chapter === "string") {
+    const direct = nonEmptyText(item.chapter);
+    if (direct !== null) return direct;
+  } else if (item.chapter !== null && item.chapter !== undefined && typeof item.chapter === "object") {
+    const ord = positiveInteger(item.chapter.ord);
+    const title = nonEmptyText(item.chapter.title);
+    if (ord !== null) return `Cap. ${ord}${title === null ? "" : ` · ${title}`}`;
+    if (title !== null) return title;
+  }
+  const ord = positiveInteger(item.chapterOrd);
+  const title = nonEmptyText(item.chapterTitle);
+  if (ord !== null) return `Cap. ${ord}${title === null ? "" : ` · ${title}`}`;
+  return title;
+}
+
+function nonEmptyText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function positiveInteger(value: unknown): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isInteger(number) && number >= 1 ? number : null;
 }
 
 function wholeMinutes(value: number): number {
