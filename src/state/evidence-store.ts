@@ -864,6 +864,41 @@ export class SqliteEvidenceStore {
     });
   }
 
+  /**
+   * S-233 — removes exactly the given chapter rows of one source and retires
+   * their active reading items in one transaction. Other `ord` values are kept
+   * unchanged, so gaps stay allowed; attempts and history live in the learner
+   * store and are never touched here. Returns the rows removed and the active
+   * items newly retired.
+   */
+  removeChapters(sourceId: string, ords: readonly number[]): { chaptersRemoved: number; itemsRetired: number } {
+    this.requireSource(sourceId);
+    const uniqueOrds = [...new Set(ords)];
+    for (const ord of uniqueOrds) {
+      if (!Number.isInteger(ord) || ord < 1) {
+        throw new EvidenceError("invalid_chapters", `chapter ord must be a positive integer, got ${ord}`);
+      }
+    }
+    if (uniqueOrds.length === 0) return { chaptersRemoved: 0, itemsRetired: 0 };
+
+    const placeholders = uniqueOrds.map(() => "?").join(", ");
+    return withTransaction(this.db, () => {
+      const removed = this.db
+        .prepare(`DELETE FROM source_chapters WHERE source_id = ? AND ord IN (${placeholders})`)
+        .run(sourceId, ...uniqueOrds);
+      const retired = this.db
+        .prepare(
+          `UPDATE reading_items SET status = 'retired'
+            WHERE source_id = ? AND status = 'active' AND chapter_ord IN (${placeholders})`,
+        )
+        .run(sourceId, ...uniqueOrds);
+      return {
+        chaptersRemoved: Number(removed.changes),
+        itemsRetired: Number(retired.changes),
+      };
+    });
+  }
+
   /** S-137 — the chapters of one source, ordered by `ord`; unknown means empty. */
   chapters(sourceId: string): SourceChapter[] {
     return (

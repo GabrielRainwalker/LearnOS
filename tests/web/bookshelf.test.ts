@@ -188,6 +188,55 @@ describe("S-209 — Biblioteca as a bookshelf", () => {
     }
   });
 
+  it("the material menu offers the cleanup only when front matter exists", async () => {
+    const dom = setup("#/biblioteca/livro-a");
+    const library = await loadLibrary();
+
+    const without = dom.document.createElement("div");
+    library.renderLibrary(
+      materialsView({
+        sources: [materialSource({ chapters: [chapter(1, "1. Introdução")], chapterCount: 1 })],
+      }),
+      without,
+      () => {},
+    );
+    const withoutMenu = allNodes(without).find((node) => node.getAttribute("aria-label") === "Menu da fonte");
+    assert.ok(withoutMenu !== undefined, "the material page has its ⋯ menu");
+    withoutMenu.dispatchEvent({ type: "click" });
+    assert.equal(
+      allNodes(without).some(
+        (node) => node.tag === "button" && node.textContent === "Limpar seções de sumário e índice",
+      ),
+      false,
+      "no cleanup is offered without front or back matter chapters",
+    );
+
+    const body = dom.document.createElement("div");
+    const commands: string[] = [];
+    library.renderLibrary(
+      materialsView({
+        sources: [
+          materialSource({
+            chapters: [chapter(1, "1. Introdução"), chapter(2, "Contents", true)],
+            chapterCount: 1,
+          }),
+        ],
+      }),
+      body,
+      (command) => commands.push(command),
+    );
+    const menu = allNodes(body).find((node) => node.getAttribute("aria-label") === "Menu da fonte");
+    assert.ok(menu !== undefined, "the material page has its ⋯ menu");
+    menu.dispatchEvent({ type: "click" });
+    const cleanup = allNodes(body).find(
+      (node) => node.tag === "button" && node.textContent === "Limpar seções de sumário e índice",
+    );
+    assert.ok(cleanup !== undefined, "the cleanup appears when front or back matter exists");
+    assert.equal(cleanup.getAttribute("data-command"), "library chapters");
+    cleanup.dispatchEvent({ type: "click" });
+    assert.deepEqual(commands, ["/library chapters livro-a --prune"]);
+  });
+
   it("the material page lists main chapters and folds front and back matter", async () => {
     const dom = setup("#/biblioteca/livro-a");
     const library = await loadLibrary();

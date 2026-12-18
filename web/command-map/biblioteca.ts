@@ -13,6 +13,8 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
   { command: "library", sub: "figures", area: "biblioteca", control: "Figuras da fonte", status: "web" },
   { command: "library", sub: "classify", area: "biblioteca", control: "Classificar a fonte", status: "web" },
   { command: "library", sub: "review", area: "biblioteca", control: "Revisar os itens", status: "web" },
+  // S-233 — `library chapters --prune` is the same subcommand: the material
+  // page's ⋯ menu offers it as "Limpar seções de sumário e índice".
   { command: "library", sub: "chapters", area: "biblioteca", control: "Dividir em capítulos", status: "web" },
   { command: "library", sub: "items", area: "biblioteca", control: "Gerar perguntas", status: "web" },
   { command: "library", sub: "reextract", area: "biblioteca", control: "Reprocessar o texto", status: "web" },

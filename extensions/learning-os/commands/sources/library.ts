@@ -28,6 +28,10 @@
  * with the bbox extractor (margin notes separated, hyphenation joined, controls
  * removed). An item whose quotes still match keeps its id; an item whose quote
  * no longer matches is listed for review and is never deleted.
+ *
+ * S-233 adds `/library chapters <fonte> --prune`: front and back matter chapters
+ * left over from an old outline are removed after confirmation, their reading
+ * items are retired (never deleted) and attempts stay untouched. No model call.
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -220,7 +224,7 @@ export function register(rt: LearningOsRuntime): void {
       '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
       "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
       "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
-      '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
+      '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
       "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
       "/library reextract <fonte>",
     handler: async (args, ctx) => {
@@ -310,7 +314,7 @@ export function register(rt: LearningOsRuntime): void {
 const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
   "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
-  '/library chapters <fonte> [--auto | --set "1|título|1-18" ...] | ' +
+  '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
   "/library reextract <fonte> — " +
   "ou /library para listar as fontes.\n" +
   REVIEW_USAGE +
@@ -377,8 +381,9 @@ async function handleClassify(
 /**
  * `/library chapters <fonte>` shows the list; `--auto` proposes it from the PDF
  * outline or the table of contents and asks before saving; `--set` replaces it
- * by hand in one transaction. The list is outline metadata: it is readable
- * whether the source is open or closed and carries no source text.
+ * by hand in one transaction; `--prune` removes front/back matter chapters
+ * after an S-180 confirm. The list is outline metadata: it is readable whether
+ * the source is open or closed and carries no source text.
  */
 async function handleChapters(
   rt: LearningOsRuntime,
@@ -388,6 +393,7 @@ async function handleChapters(
   let sourceId: string | undefined;
   let auto = false;
   let manual = false;
+  let prune = false;
   const specs: string[] = [];
 
   for (let index = 0; index < tokens.length; index++) {
@@ -395,6 +401,10 @@ async function handleChapters(
     if (token === undefined) continue;
     if (token === "--auto") {
       auto = true;
+      continue;
+    }
+    if (token === "--prune") {
+      prune = true;
       continue;
     }
     if (token === "--set") {
@@ -413,7 +423,8 @@ async function handleChapters(
     sourceId = token;
   }
 
-  if (sourceId === undefined || (auto && manual)) {
+  const modes = [auto, manual, prune].filter(Boolean).length;
+  if (sourceId === undefined || modes > 1) {
     ctx.ui.notify(USAGE, "error");
     return;
   }
@@ -434,11 +445,72 @@ async function handleChapters(
     return;
   }
 
+  if (prune) {
+    await applyPrunedChapters(rt, ctx, sourceId);
+    return;
+  }
+
   const chapters = rt.evidence.chapters(sourceId);
   ctx.ui.notify(
     chapters.length > 0 ? formatChapterLines(chapters).join("\n") : "Nenhum capítulo registrado nesta fonte.",
     "info",
   );
+}
+
+/**
+ * S-233 — removes front/back matter chapters after an S-180 confirm and retires
+ * their active reading items. Chapter rows keep their `ord` because reading
+ * items and generated targets are keyed by it; `removeChapters` deletes exactly
+ * the selected rows and retires their items in one transaction, leaving every
+ * other `ord` untouched. Attempts and history are never touched, and there is
+ * no model call.
+ */
+async function applyPrunedChapters(
+  rt: LearningOsRuntime,
+  ctx: ExtensionCommandContext,
+  sourceId: string,
+): Promise<void> {
+  const chapters = rt.evidence.chapters(sourceId);
+  const matter = chapters.filter((chapter) => isFrontOrBackMatter(chapter.title));
+  if (matter.length === 0) {
+    ctx.ui.notify("Nenhuma seção de sumário ou índice nesta fonte.", "info");
+    return;
+  }
+
+  const matterOrds = new Set(matter.map((chapter) => chapter.ord));
+  const activeItems = rt.evidence
+    .readingItems({ sourceId, status: "active" })
+    .filter((item) => matterOrds.has(item.chapterOrd));
+  const itemCounts = new Map<number, number>();
+  for (const item of activeItems) {
+    itemCounts.set(item.chapterOrd, (itemCounts.get(item.chapterOrd) ?? 0) + 1);
+  }
+
+  const lines = matter.map((chapter) => {
+    const count = itemCounts.get(chapter.ord) ?? 0;
+    return `${chapter.ord} · ${chapter.title} · ${count} ${count === 1 ? "pergunta" : "perguntas"}`;
+  });
+  const summary =
+    `remover ${matter.length} ${matter.length === 1 ? "seção" : "seções"} de sumário/índice ` +
+    `(${activeItems.length} ${activeItems.length === 1 ? "pergunta será aposentada" : "perguntas serão aposentadas"})`;
+  const confirmed = await ctx.ui.confirm("Limpar seções de sumário e índice?", [...lines, summary].join("\n"));
+  if (!confirmed) {
+    ctx.ui.notify("Limpeza de seções cancelada.", "info");
+    return;
+  }
+
+  try {
+    const result = rt.evidence.removeChapters(
+      sourceId,
+      matter.map((chapter) => chapter.ord),
+    );
+    ctx.ui.notify(
+      `Seções removidas: ${result.chaptersRemoved}. Perguntas aposentadas: ${result.itemsRetired}.`,
+      "info",
+    );
+  } catch (error) {
+    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+  }
 }
 
 /** `--set`: parse, sort by `ord`, validate against the page count, replace once. */
