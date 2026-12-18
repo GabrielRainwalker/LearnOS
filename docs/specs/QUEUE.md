@@ -216,7 +216,7 @@
 | S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | done | — | false |
 | S-221 | Split the web server: route modules, view registry, command map per area, learner filter | done | — | false |
 | S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | done | S-220, S-253 | false |
-| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | pending | S-220, S-221, S-222, S-253 | false |
+| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | running | S-220, S-221, S-222, S-253 | false |
 | S-225 | Revisões: titles and dates people read, clear actions, no demo content | pending | S-220, S-221, S-222, S-253 | false |
 | S-226 | Percursos: course cards with progress and the next step | pending | S-220, S-221, S-222, S-253 | false |
 | S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | pending | S-220, S-221, S-222, S-253 | false |
