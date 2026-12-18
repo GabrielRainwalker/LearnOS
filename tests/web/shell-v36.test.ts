@@ -372,6 +372,37 @@ describe("S-222 — the V3.7 shell", () => {
     assert.doesNotMatch(selected, /border-left:\s*[1-9]/);
   });
 
+  it("navigating between areas keeps the wordmark, the groups, the badge and the tutor line, and moves aria-current", async () => {
+    const page = await bootPage({ reviewDue: 2 });
+    const steps: [string, string][] = [
+      ["#/inicio", "inicio"],
+      ["#/biblioteca", "biblioteca"],
+      ["#/estudar", "estudar"],
+      ["#/config", "config"],
+    ];
+    for (const [hash, activeId] of steps) {
+      navigate(page.dom, hash);
+      await settle();
+      assert.deepEqual(
+        byClass(page.menu, "menu-group-label").map((node) => node.textContent),
+        ["Estudo", "Materiais", "Metas"],
+        `${hash} keeps the three labelled groups`,
+      );
+      const wordmark = byClass(page.menu, "menu-wordmark")[0];
+      assert.ok(wordmark, `${hash} keeps the wordmark`);
+      assert.match(textOf(wordmark), /Learning?_?OS|Learning _ OS|Learning_OS/);
+      const badge = byClass(page.menu, "menu-badge")[0];
+      assert.ok(badge, `${hash} keeps the Revisões badge`);
+      assert.equal(badge.textContent, "2");
+      assert.ok(page.dom.document.getElementById("menu-tutor"), `${hash} keeps the tutor line`);
+      assert.ok(page.dom.document.getElementById("connection"), `${hash} keeps the connection dot`);
+      assert.equal(page.menu.contains(page.connection), true, `${hash} keeps the connection in the menu`);
+      const current = allNodes(page.menu).filter((node) => node.getAttribute("aria-current") === "page");
+      assert.equal(current.length, 1, `${hash} has exactly one aria-current`);
+      assert.equal(current[0]?.getAttribute("data-menu-id"), activeId, `${hash} marks the active area`);
+    }
+  });
+
   it("each area starts with a serif page header and the Buscar ou pedir algo button opens the palette", async () => {
     const page = await bootPage();
     const title = page.dom.document.getElementById("page-title");

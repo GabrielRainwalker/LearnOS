@@ -271,7 +271,7 @@ export function createRouter(runtime) {
   const areaBody = document.getElementById("area-body");
   const areaActions = document.getElementById("area-actions");
   if (areaPanel === null || areaHeading === null || areaBody === null || areaActions === null) return null;
-  if (menu !== null) shell.renderMenu(menu, null);
+  if (menu !== null) shell.markActiveMenu(menu, null);
 
   runtime.menu = menu;
   runtime.areaPanel = areaPanel;
@@ -336,7 +336,7 @@ export function createRouter(runtime) {
     runtime.commandToggle.hidden = true;
     runtime.commandBar.close();
     runtime.commandToggle.setAttribute("aria-expanded", "false");
-    if (menu !== null) shell.renderMenu(menu, "estudar");
+    if (menu !== null) shell.markActiveMenu(menu, "estudar");
     runtime.currentArea = "estudar";
     runtime.sessionCrumb.hidden = true;
     runtime.backToConcursos.hidden = false;
@@ -371,7 +371,7 @@ export function createRouter(runtime) {
     runtime.commandToggle.hidden = true;
     runtime.commandBar.close();
     runtime.commandToggle.setAttribute("aria-expanded", "false");
-    if (menu !== null) shell.renderMenu(menu, location.area);
+    if (menu !== null) shell.markActiveMenu(menu, location.area);
     runtime.currentArea = location.area;
     runtime.sessionCrumbLabel.textContent = location.header;
     runtime.backToConcursos.hidden = false;
@@ -580,7 +580,7 @@ export function createRouter(runtime) {
     runtime.areaHeading.textContent = "Concursos";
     runtime.areaBody.replaceChildren(loadingFor(() => void showProvasArea(viewId, id)));
     runtime.areaActions.replaceChildren();
-    if (menu !== null) shell.renderMenu(menu, "concursos");
+    if (menu !== null) shell.markActiveMenu(menu, "concursos");
     runtime.currentArea = "concursos";
     runtime.renderContext();
     const query = typeof id === "string" && id.length > 0 ? `?id=${encodeURIComponent(id)}` : "";
@@ -813,7 +813,7 @@ export function createRouter(runtime) {
     runtime.areaHeading.textContent = label;
     runtime.areaBody.replaceChildren(loadingFor(() => void showArea(area)));
     runtime.areaActions.replaceChildren();
-    if (menu !== null) shell.renderMenu(menu, area);
+    if (menu !== null) shell.markActiveMenu(menu, area);
     runtime.currentArea = area;
     runtime.renderWidget();
     runtime.renderContext();

@@ -44,12 +44,41 @@ export function routeFor(hash) {
 }
 
 /**
- * Paints the menu in `nav`. Anchors carry the hash so the router owns the
- * navigation; the active entry carries `aria-current="page"` and the last
- * entry (Configurações) is separated at the bottom.
+ * S-222 — moves `aria-current="page"` to the menu link whose href is
+ * `#/<activeId>` and clears it from the others. When the nav already holds
+ * `.menu-link` anchors it never rebuilds: the wordmark, groups, badge and
+ * tutor line painted by the header stay in place. An empty nav (the old
+ * shell tests) keeps the flat builder as a fallback.
  */
-export function renderMenu(nav, activeId = null, documentRef = globalThis.document) {
+export function markActiveMenu(nav, activeId = null, documentRef = globalThis.document) {
   if (nav === null || nav === undefined || typeof nav.replaceChildren !== "function") return nav;
+  const anchors =
+    typeof nav.querySelectorAll === "function"
+      ? Array.from(nav.querySelectorAll(".menu-link"))
+      : Array.isArray(nav.children)
+        ? nav.children.filter((node) =>
+            String(node.className ?? "")
+              .split(/\s+/)
+              .includes("menu-link"),
+          )
+        : [];
+  if (anchors.length > 0) {
+    const target = typeof activeId === "string" && activeId.length > 0 ? `#/${activeId}` : null;
+    for (const link of anchors) {
+      const raw =
+        (typeof link.getAttribute === "function" ? link.getAttribute("href") : null) ??
+        (typeof link.href === "string" ? link.href : "");
+      const href = String(raw ?? "");
+      if (target !== null && href === target) {
+        link.setAttribute("aria-current", "page");
+      } else if (typeof link.removeAttribute === "function") {
+        link.removeAttribute("aria-current");
+      } else if (typeof link.setAttribute === "function") {
+        link.setAttribute("aria-current", "");
+      }
+    }
+    return nav;
+  }
   nav.replaceChildren();
   for (const entry of MENU) {
     const link = documentRef.createElement("a");
@@ -61,6 +90,9 @@ export function renderMenu(nav, activeId = null, documentRef = globalThis.docume
   }
   return nav;
 }
+
+/** Back-compat name for callers of the S-142 flat builder. */
+export const renderMenu = markActiveMenu;
 
 /** The storage key of the theme choice; the value is `light`, `dark` or `system`. */
 export const THEME_KEY = "learning-os.theme";
