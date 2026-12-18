@@ -4,7 +4,8 @@
  *
  * The notebook counts as a source (ADR-017 §7): while the harness hides the
  * source or a simulation is active, the view refuses with 423 and the page
- * shows "o caderno fecha junto com a fonte". It never lists a note while closed.
+ * explains why, when it reopens and where to go. It never lists a note while
+ * closed.
  *
  * Read-only, like every view: the caller owns the read-only databases and this
  * builder opens no handle. New notes are `/note <texto>` through `/api/input`;
@@ -25,12 +26,21 @@ type Row = Record<string, SQLOutputValue>;
 /** Raised while the notebook must be closed; the server answers 423. */
 export class CadernoClosedError extends Error {
   readonly status = 423;
+  /** S-230 — where "ir para a tentativa" goes: a study session or a training. */
+  readonly destination: CadernoClosedDestination;
 
-  constructor(message = "o caderno fecha junto com a fonte") {
+  constructor(message = "o caderno fecha junto com a fonte", destination: CadernoClosedDestination = "estudar") {
     super(message);
     this.name = "CadernoClosedError";
+    this.destination = destination;
   }
 }
+
+/** S-230 — the three facts the closed Caderno shows, never a note title. */
+export const CADERNO_CLOSED_WHY = "a fonte está fechada porque há uma tentativa (ou treino) em andamento";
+export const CADERNO_CLOSED_WHEN = "volta quando você responder ou encerrar";
+export const CADERNO_CLOSED_ACTION_LABEL = "ir para a tentativa";
+export type CadernoClosedDestination = "estudar" | "concursos";
 
 /** The target and chapter a note points at, already read from the catalog. */
 export interface CadernoTargetInfo {
@@ -98,7 +108,9 @@ export function caderno(
   options: CadernoOptions = {},
 ): CadernoView {
   if (harness.sourceVisibility !== "visible" || harness.sessionId === null || simulationActive) {
-    throw new CadernoClosedError();
+    // S-150 — the notebook never lists a note (nor its title) while closed.
+    // S-230 — a simulation or training sends the learner to Concursos › Treinar.
+    throw new CadernoClosedError(undefined, simulationActive ? "concursos" : "estudar");
   }
 
   const query = options.query?.trim() ?? "";

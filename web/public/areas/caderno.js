@@ -28,6 +28,14 @@ const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
 export const AREA_ID = "caderno";
 export const PLACEHOLDER_SPEC = "S-150";
 export const CLOSED_LABEL = "o caderno fecha junto com a fonte";
+/** S-230 — the closed panel says why, when it reopens and where to go. */
+export const CLOSED_WHY = "a fonte está fechada porque há uma tentativa (ou treino) em andamento";
+export const CLOSED_WHEN = "volta quando você responder ou encerrar";
+export const CLOSED_ACTION_LABEL = "ir para a tentativa";
+export const CLOSED_DESTINATION_HREF = {
+  estudar: "#/estudar",
+  concursos: "#/concursos/treinar",
+};
 
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -218,6 +226,54 @@ function confirmDelete(documentRef, title) {
 }
 
 /**
+ * S-230 — the closed Caderno is a quiet panel: why it is closed, when it
+ * reopens and the single way back to the attempt. S-150 keeps the note list
+ * (and its learner-written titles) hidden while closed.
+ */
+export function renderCadernoClosed(body, documentRef = globalThis.document, destination = "estudar") {
+  const doc = documentRef ?? globalThis.document;
+  const where = destination === "concursos" ? "concursos" : "estudar";
+  body.replaceChildren();
+
+  const panel = element(doc, "section", "caderno-closed notice notice--info");
+  panel.append(element(doc, "strong", "notice__title", CLOSED_LABEL));
+  panel.append(element(doc, "p", "notice__text caderno-closed-why", CLOSED_WHY));
+  panel.append(element(doc, "p", "notice__text caderno-closed-when", CLOSED_WHEN));
+
+  const action = element(doc, "a", "btn btn--secondary caderno-closed-action", CLOSED_ACTION_LABEL);
+  action.href = CLOSED_DESTINATION_HREF[where];
+  action.setAttribute("data-destination", where);
+  action.setAttribute(
+    "aria-label",
+    where === "concursos" ? `${CLOSED_ACTION_LABEL} em Concursos › Treinar` : `${CLOSED_ACTION_LABEL} em Estudar`,
+  );
+  panel.append(action);
+  body.append(panel);
+  return body;
+}
+
+/** S-230 — a training or simulation goes to Concursos › Treinar; anything else to Estudar. */
+async function closedDestination(documentRef, token) {
+  try {
+    const response = await documentRef.defaultView.fetch(withToken("/api/view/exam.current", token), {
+      headers: { "X-Learning-OS-Token": token },
+    });
+    if (!response.ok) return "estudar";
+    const payload = await response.json();
+    if (
+      payload !== null &&
+      typeof payload === "object" &&
+      (payload.mode === "simulation" || payload.mode === "diagnostic" || typeof payload.examId === "string")
+    ) {
+      return "concursos";
+    }
+  } catch {
+    // A missing live-session view means no training is open.
+  }
+  return "estudar";
+}
+
+/**
  * Draws the `caderno` payload with `textContent` only. `options.token` adds the
  * session token to the export link; `options.onScan` uses the existing `/scan`
  * flow (S-115) behind "Anexar foto ou scan".
@@ -230,6 +286,7 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
   let targetFilter = textOf(view?.targetId);
   let selectedKey = notes[0] === undefined ? "" : noteKey(notes[0]);
   let editingKey = "";
+  let composerTextarea = null;
 
   const visibleNotes = () => {
     const wanted = query.trim().toLocaleLowerCase();
@@ -274,10 +331,21 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
 
     const layout = element(doc, "div", "caderno-layout");
     layout.append(
-      notesSection(doc, visibleNotes(), selectedKey, (note) => {
-        selectedKey = noteKey(note);
-        paint();
-      }),
+      notesSection(
+        doc,
+        visibleNotes(),
+        selectedKey,
+        (note) => {
+          selectedKey = noteKey(note);
+          paint();
+        },
+        () => {
+          query = "";
+          targetFilter = "";
+          paint();
+          if (composerTextarea !== null && typeof composerTextarea.focus === "function") composerTextarea.focus();
+        },
+      ),
     );
     layout.append(
       noteSection(
@@ -313,6 +381,9 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
             const id = noteId(note);
             if (id.length === 0) return;
             if (confirmDelete(doc, noteTitle(note))) command(deleteCommand(id));
+          },
+          onComposer: (field) => {
+            composerTextarea = field;
           },
         },
       ),
@@ -351,12 +422,24 @@ function targetFilterSelect(doc, view, current, onChange) {
   return ui.field(doc, { label: "Filtrar por assunto", control: select });
 }
 
-function notesSection(doc, notes, selectedKey, onSelect) {
+function notesSection(doc, notes, selectedKey, onSelect, onFirstNote) {
   const section = element(doc, "section", "caderno-recent");
   section.append(element(doc, "h3", undefined, "Notas recentes"));
 
   if (notes.length === 0) {
-    section.append(element(doc, "p", "area-note", "Nenhuma nota encontrada."));
+    const empty = element(doc, "div", "caderno-empty");
+    empty.append(element(doc, "p", "area-note caderno-empty-text", "Nenhuma nota encontrada."));
+    empty.append(
+      button(
+        doc,
+        "escrever a primeira nota",
+        () => {
+          if (typeof onFirstNote === "function") onFirstNote();
+        },
+        "area-action quiet caderno-first-action",
+      ),
+    );
+    section.append(empty);
     return section;
   }
 
@@ -464,6 +547,7 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
     ariaLabel: "Texto da nova nota",
     placeholder: "escreva aqui; fórmulas com $…$",
   });
+  if (typeof edit.onComposer === "function") edit.onComposer(textarea);
   composer.append(ui.field(doc, { label: "Texto da nova nota", control: textarea }));
 
   composer.append(
@@ -553,9 +637,8 @@ export function render(body, documentRef = globalThis.document, options = {}) {
       renderCaderno(payload, body, onCommand, doc, { token, onScan });
     } catch (error) {
       if (error !== null && typeof error === "object" && error.status === 423) {
-        const section = element(doc, "section", "caderno-closed");
-        section.append(element(doc, "h3", undefined, CLOSED_LABEL));
-        body.replaceChildren(section);
+        const destination = await closedDestination(doc, token);
+        renderCadernoClosed(body, doc, destination);
         return;
       }
       body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
