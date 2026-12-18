@@ -1,0 +1,78 @@
+/*
+ * S-227 — Aprofundar layout only. Colours, type, hairlines and controls come
+ * from the S-253 tokens and components (`app.css`, `components.css`).
+ */
+
+.aprofundar-explore,
+.aprofundar-investigate,
+.aprofundar-subjects,
+.aprofundar-sources,
+.aprofundar-synthesis-desk,
+.aprofundar-synthesis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.aprofundar-section-heading {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.aprofundar-explore-topic,
+.aprofundar-investigate-question {
+  max-width: 36rem;
+}
+
+.aprofundar-banner,
+.aprofundar-investigation-card,
+.aprofundar-practice,
+.aprofundar-reject-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aprofundar-subject {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.aprofundar-subject-main {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.aprofundar-subject-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.aprofundar-claim,
+.aprofundar-source,
+.aprofundar-candidate,
+.aprofundar-draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.aprofundar-locator {
+  display: block;
+}
