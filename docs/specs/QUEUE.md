@@ -220,7 +220,7 @@
 | S-225 | Revisões: titles and dates people read, clear actions, no demo content | review | S-220, S-221, S-222, S-253 | false |
 | S-226 | Percursos: course cards with progress and the next step | review | S-220, S-221, S-222, S-253 | false |
 | S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | review | S-220, S-221, S-222, S-253 | false |
-| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | running | S-220, S-221, S-222, S-253 | false |
+| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | review | S-220, S-221, S-222, S-253 | false |
 | S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | running | S-220, S-221, S-222, S-253 | false |
 | S-230 | Idiomas without file paths; Caderno explains itself when closed | running | S-220, S-221, S-222, S-253 | false |
 | S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | done | — | false |
