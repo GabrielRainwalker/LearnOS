@@ -28,6 +28,7 @@ import { register as registerHooks } from "./hooks.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { openStores, resolveDataPaths } from "./stores.ts";
 import { register as registerInvestigationNoteTool } from "./tools/investigation-note.ts";
+import { register as registerReadingPlanTool } from "./tools/reading-plan.ts";
 import { register as registerSourceOutlineTool } from "./tools/source-outline.ts";
 import { register as registerSourceReadTool } from "./tools/source-read.ts";
 import { register as registerStudyStatusTool } from "./tools/study-status.ts";
@@ -56,6 +57,7 @@ export default function learningOs(pi: ExtensionAPI) {
   registerStudyStatusTool(rt);
   registerSourceReadTool(rt);
   registerSourceOutlineTool(rt);
+  registerReadingPlanTool(rt);
   registerSynthesisReadTool(rt);
   registerInvestigationNoteTool(rt);
 

@@ -32,6 +32,13 @@ import { refreshUi } from "./widget.ts";
 
 const TOOLS_ALLOWED_WHILE_HIDDEN = new Set(["tutor_turn", "study_status"]);
 
+/**
+ * S-246: reading tools that read outline only follow the same rule as
+ * `source_outline` and never run while the source is hidden. The allow-list
+ * above still vetoes every other tool, known or not.
+ */
+const TOOLS_BLOCKED_WHILE_HIDDEN = new Set(["source_outline", "source_read", "synthesis_read", "reading_plan"]);
+
 /** The figures dir each runtime was last seen with, to clean a profile on switch. */
 const lastFiguresDir = new WeakMap<LearningOsRuntime, string>();
 
@@ -329,7 +336,10 @@ export function register(rt: LearningOsRuntime): void {
     }
     if (!rt.session) return undefined;
     const s = rt.session.harness.snapshot();
-    if (s.sourceVisibility === "hidden" && !TOOLS_ALLOWED_WHILE_HIDDEN.has(event.toolName)) {
+    if (
+      s.sourceVisibility === "hidden" &&
+      (TOOLS_BLOCKED_WHILE_HIDDEN.has(event.toolName) || !TOOLS_ALLOWED_WHILE_HIDDEN.has(event.toolName))
+    ) {
       return {
         block: true,
         reason: `Learning_OS: source is closed (phase ${s.phase}); '${event.toolName}' is not available until the attempt is diagnosed.`,
