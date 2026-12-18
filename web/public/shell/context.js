@@ -78,6 +78,9 @@ export function contextForArea(area, state = {}) {
     }
     return { title: "Estudar", lines };
   }
+  if (trainingInProgress(state)) {
+    return { title: "Treino em andamento", lines: [TRAINING_IN_PROGRESS_LINE], actions: trainingActions() };
+  }
   const known = AREA_CONTEXT[area];
   if (known !== undefined) return { title: known.title, lines: known.lines.slice() };
   return {
@@ -114,6 +117,33 @@ export function idleSessionActions() {
   ];
 }
 
+/** S-222 — a training running under Concursos with no study session open. */
+export const TRAINING_IN_PROGRESS_LINE = "há um treino em andamento em Concursos";
+
+export function trainingInProgress(state = {}) {
+  if (state === null || typeof state !== "object") return false;
+  if (state.trainingInProgress === true || state.trainingActive === true) return true;
+  const view = state.activeSessionView;
+  const diagnostic = view !== null && typeof view === "object" && view.mode === "diagnostic";
+  if (!diagnostic) return false;
+  if (state.sessionActive === true || state.studyActive === true) {
+    if (state.sessionDetached === true) return true;
+    if (typeof state.currentArea === "string" && state.currentArea !== "concursos" && state.currentArea !== "estudar") {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+/** S-222 — "continuar treino" resumes it; S-192's "encerrar" submits it. */
+export function trainingActions() {
+  return [
+    { label: "continuar treino", command: "/exam next" },
+    { label: "encerrar", command: "/exam submit" },
+  ];
+}
+
 /**
  * S-191 — the same context in the learner's words. The engine's phase, visibility
  * tokens and allowed actions stay in `contextForArea` (the technical record);
@@ -124,8 +154,23 @@ export function plainContextForArea(area, state = {}) {
   if (state !== null && typeof state === "object" && state.sessionIdle === true) {
     return { title: "Sessão parada", lines: idleSessionLines(state.idleSession ?? {}) };
   }
+  // S-222 — a training in progress and no study session points to Concursos.
+  if (trainingInProgress(state)) {
+    return {
+      title: "Treino em andamento",
+      lines: [TRAINING_IN_PROGRESS_LINE],
+      actions: trainingActions(),
+    };
+  }
   if (area === "estudar") {
-    return { title: "Estudar", lines: widgetCard.plainPanel(state).lines };
+    const lines = widgetCard
+      .plainPanel(state)
+      .lines.map((line) =>
+        typeof line === "string" && line.startsWith("Nenhum alvo em aberto")
+          ? "Escolha um capítulo na Biblioteca ou retome de onde parou."
+          : line,
+      );
+    return { title: "Estudar", lines };
   }
   const known = AREA_CONTEXT[area];
   if (known !== undefined) return { title: known.title, lines: known.lines.slice() };
@@ -157,22 +202,136 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
     card.append(row);
   }
   // S-192 — resuming or closing a stale session is one click from any area.
-  if (state?.sessionIdle === true) {
-    for (const action of idleSessionActions()) {
-      card.append(
-        ui.button(documentRef, {
-          label: action.label,
-          kind: action.label === "retomar" ? "primary" : "secondary",
-          className: "area-action context-area__action",
-          onClick: () => {
-            if (typeof state.onCommand === "function") state.onCommand(action.command);
-          },
-        }),
-      );
-    }
+  // S-222 — a detached training offers "continuar treino" and "encerrar".
+  const actions = Array.isArray(context.actions)
+    ? context.actions
+    : state?.sessionIdle === true
+      ? idleSessionActions()
+      : [];
+  for (const action of actions) {
+    if (action === null || typeof action !== "object" || typeof action.label !== "string") continue;
+    const primary = action.label === "retomar" || action.label === "continuar treino";
+    card.append(
+      ui.button(documentRef, {
+        label: action.label,
+        kind: primary ? "primary" : "secondary",
+        className: "area-action context-area__action",
+        onClick: () => {
+          if (typeof state.onCommand === "function") state.onCommand(action.command);
+        },
+      }),
+    );
   }
   container.append(card);
   return container;
+}
+
+/** S-222 — the per-area storage key of the side-column choice. */
+export const CONTEXT_COLUMN_PREFIX = "learning-os.context-column.";
+
+export function contextColumnKey(area) {
+  const name = typeof area === "string" && area.length > 0 ? area : "estudar";
+  return `${CONTEXT_COLUMN_PREFIX}${name}`;
+}
+
+/** True when the area actually has something for the side column. */
+export function contextColumnUseful(_area, state = {}) {
+  if (state === null || typeof state !== "object") return false;
+  if (state.sessionActive === true || state.sessionIdle === true) return true;
+  if (trainingInProgress(state)) return true;
+  if (state.contextUseful === true || state.hasContext === true) return true;
+  if (Array.isArray(state.contextLines) && state.contextLines.length > 0) return true;
+  if (Array.isArray(state.widget) && state.widget.length > 0) return true;
+  return false;
+}
+
+function contextStorage(runtime) {
+  try {
+    return runtime?.window?.localStorage ?? globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads `"visible"`/`"hidden"` for one area; any malformed or throwing storage is null. */
+export function readContextColumnChoice(storage, area) {
+  try {
+    const raw = storage?.getItem(contextColumnKey(area));
+    if (raw === "visible") return true;
+    if (raw === "hidden") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the per-area choice, wrapped so private mode never breaks the page. */
+export function writeContextColumnChoice(storage, area, visible) {
+  try {
+    storage?.setItem(contextColumnKey(area), visible === true ? "visible" : "hidden");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * S-222 — applies the column's visibility for `area`: the stored choice wins,
+ * otherwise only an area with something to show keeps the 300 px column.
+ */
+export function applyContextColumnVisibility(runtime, area, state = {}, documentRef = runtime?.document) {
+  const doc = documentRef ?? globalThis.document;
+  const column = doc?.getElementById?.("context-column") ?? null;
+  if (column === null) return true;
+  const storage = contextStorage(runtime);
+  const stored = readContextColumnChoice(storage, area);
+  const visible = stored === null ? contextColumnUseful(area, state) : stored;
+  column.hidden = !visible;
+  if (typeof column.setAttribute === "function") column.setAttribute("aria-hidden", String(!visible));
+  const body = doc?.body ?? null;
+  if (body !== null) {
+    if (body.classList !== undefined && typeof body.classList?.toggle === "function") {
+      body.classList.toggle("context-hidden", !visible);
+    }
+    if (typeof body.setAttribute === "function") {
+      body.setAttribute("data-context", visible ? "visible" : "hidden");
+    }
+  }
+  const toggle = runtime?.contextToggle ?? null;
+  if (toggle !== null && toggle !== undefined) {
+    toggle.setAttribute("aria-expanded", String(visible));
+    toggle.title = visible ? "ocultar o contexto da área" : "mostrar o contexto da área";
+    toggle.setAttribute("aria-label", visible ? "ocultar o contexto da área" : "mostrar o contexto da área");
+  }
+  return visible;
+}
+
+/**
+ * S-222 — binds the header toggle and remembers each area's choice.
+ */
+export function createContextColumnController(runtime) {
+  let area = typeof runtime?.currentArea === "string" ? runtime.currentArea : "estudar";
+  const stateOf = () => (typeof runtime?.contextState === "function" ? runtime.contextState() : (runtime?.state ?? {}));
+  const apply = (nextArea = null) => {
+    area = typeof nextArea === "string" && nextArea.length > 0 ? nextArea : (runtime?.currentArea ?? area);
+    return applyContextColumnVisibility(runtime, area, stateOf(), runtime?.document);
+  };
+  const toggle = () => {
+    const visible = apply();
+    writeContextColumnChoice(contextStorage(runtime), area, !visible);
+    return apply();
+  };
+  const resetChoice = () => {
+    try {
+      contextStorage(runtime)?.removeItem?.(contextColumnKey(area));
+    } catch {
+      // Storage disabled: nothing to clear.
+    }
+    return apply();
+  };
+  const controller = { apply, toggle, resetChoice, area: () => area };
+  runtime.contextColumn = controller;
+  return controller;
 }
 
 /**
