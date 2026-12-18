@@ -21,6 +21,7 @@ import {
   planToday,
   slotsMinutes,
   type TodayBlock,
+  type TodayDueInput,
   type WeekDay,
 } from "../../src/core/today.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
@@ -33,6 +34,7 @@ import { resolveDataDir } from "../../src/state/data-dir.ts";
 import { activeProfile } from "../../src/state/profiles.ts";
 import { decideImport, newestBundle, type SyncManifest } from "../../src/state/sync.ts";
 import { authFilePath, providerEnv, readSyncSettings, readSyncStateIfPresent, settingsFilePath } from "../config.ts";
+import { materialTitle } from "./biblioteca.ts";
 import { estudarCapitulos } from "./estudar.ts";
 import type { ViewAction } from "./index.ts";
 import { isDemoTarget, learnerTargets } from "./learner-filter.ts";
@@ -215,6 +217,9 @@ export function inicioView(
   const profile = evidence === null ? null : (readProfiles(evidence)[0] ?? null);
   const progress = profile === null ? null : knowledgeProgress(profile.knowledge, knowledgeTargets);
   const recent = recentTargetIds(learner);
+  // S-243 — targets and material metadata for today's block labels/routes.
+  const targetsById = readTargets(learner, catalog.targets);
+  const materialMetadata = readMaterialMetadata(evidence);
   // S-224 — every learner list on Início drops the demo fixtures (S-221).
   const resumeTarget = continueTarget(learnerTargets(catalog.targets), filled, recent);
   const legacyResumeTarget = continueTarget(catalog.targets, filled, recent);
@@ -256,10 +261,18 @@ export function inicioView(
           command: `/study ${resumeTarget.targetId}`,
         };
 
+  const weakestTarget = weakestTargetId === null ? undefined : targetsById.get(weakestTargetId);
+  const weakestDone =
+    weakestTarget !== undefined &&
+    objectiveMet(
+      weakestTarget,
+      (filled.get(weakestTarget.targetId) ?? []).map((slot) => ({ slot })),
+    );
+  const duePlan = dueRetrievals(learner, now, targetsById, materialMetadata);
   const legacyPlan = planToday({
     date,
     minutesAvailable,
-    due: dueRetrievals(learner, now),
+    due: duePlan,
     concurso:
       profile === null
         ? null
@@ -268,15 +281,20 @@ export function inicioView(
             weakest: {
               label: weakest?.label ?? profile.title,
               targetId: weakestTargetId,
+              sourceIds: weakestTarget === undefined ? [] : targetSourceIds(weakestTarget),
+              ...(weakestDone ? { done: true } : {}),
             },
           },
     resume:
       legacyResumeTarget === null
         ? null
-        : { targetId: legacyResumeTarget.targetId, label: legacyResumeTarget.statement },
+        : {
+            targetId: legacyResumeTarget.targetId,
+            label: legacyResumeTarget.statement,
+            sourceIds: targetSourceIds(legacyResumeTarget),
+          },
   });
   const plan = legacyPlan.map((block): InicioPlanBlock => {
-    if (block.kind === "review") return { ...block, label: "Revisão" };
     if (block.kind === "continue" && legacyResumeTarget !== null) {
       const demo = learnerTargets([legacyResumeTarget]).length === 0;
       return {
@@ -288,7 +306,7 @@ export function inicioView(
     return block;
   });
 
-  const due = dueRetrievals(learner, now).filter((entry) => !isDemoTarget(entry.targetId));
+  const due = duePlan.filter((entry) => !isDemoTarget(entry.targetId));
   const activityByDay = readDayActivity(learner, zone);
   const week = currentWeek(date).map((day): InicioWeekLine => {
     const exception = exceptions.some((entry) => entry.date === day.date);
@@ -538,8 +556,105 @@ function readExceptions(learner: DatabaseSync | null): RoutineException[] {
   });
 }
 
-/** Mirrors `due`: schedule entries already due, one line per target. */
-function dueRetrievals(learner: DatabaseSync | null, now: Date): { targetId: string; estMin: number }[] {
+interface MaterialMetadata {
+  titles: Map<string, string>;
+  chapters: Map<string, string>;
+}
+
+/** S-243 — catalog plus stored exercise targets, by id. */
+function readTargets(learner: DatabaseSync | null, catalogTargets: readonly Target[]): Map<string, Target> {
+  const byId = new Map<string, Target>();
+  if (learner !== null) {
+    try {
+      const rows = learner
+        .prepare("SELECT target_json FROM exercises ORDER BY updated_at DESC, session_id")
+        .all() as Row[];
+      for (const row of rows) {
+        try {
+          const target = JSON.parse(String(row["target_json"])) as Target;
+          if (typeof target?.targetId === "string" && !byId.has(target.targetId)) byId.set(target.targetId, target);
+        } catch {
+          // A corrupt row never hides the rest of the targets.
+        }
+      }
+    } catch {
+      // A profile before exercises has only the catalog.
+    }
+  }
+  for (const target of catalogTargets) {
+    if (!byId.has(target.targetId)) byId.set(target.targetId, target);
+  }
+  return byId;
+}
+
+/** S-243 — material titles and chapter titles read through the S-221 helpers. */
+function readMaterialMetadata(evidence: DatabaseSync | null): MaterialMetadata {
+  const metadata: MaterialMetadata = { titles: new Map(), chapters: new Map() };
+  if (evidence === null) return metadata;
+  try {
+    const rows = evidence.prepare("SELECT source_id, title, origin FROM sources ORDER BY source_id").all() as Row[];
+    for (const row of rows) {
+      const sourceId = String(row["source_id"]);
+      const rawTitle = typeof row["title"] === "string" ? row["title"] : undefined;
+      const origin = typeof row["origin"] === "string" ? row["origin"] : undefined;
+      const title = materialTitle(rawTitle, origin, sourceId);
+      if (title.length > 0 && title !== sourceId) metadata.titles.set(sourceId, title);
+    }
+  } catch {
+    // A profile without sources has no material titles yet.
+  }
+  try {
+    const rows = evidence
+      .prepare("SELECT source_id, ord, title FROM source_chapters ORDER BY source_id, ord")
+      .all() as Row[];
+    for (const row of rows) {
+      const sourceId = String(row["source_id"]);
+      const ord = Number(row["ord"]);
+      const title = typeof row["title"] === "string" ? row["title"].trim() : "";
+      if (Number.isInteger(ord) && ord >= 1 && title.length > 0) {
+        metadata.chapters.set(`${sourceId}\u0000${ord}`, title);
+      }
+    }
+  } catch {
+    // Chapter titles are optional metadata.
+  }
+  return metadata;
+}
+
+/** S-243 — the target's first sourceIds entry; the view params are a fallback. */
+function targetSourceIds(target: Target | undefined): string[] {
+  if (target === undefined) return [];
+  const ids = (target.sourceIds ?? []).filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+  if (ids.length > 0) return ids.map((id) => id.trim());
+  const parameter = target.publicParameters?.["sourceId"];
+  return typeof parameter === "string" && parameter.trim().length > 0 ? [parameter.trim()] : [];
+}
+
+function chapterDetail(target: Target | undefined, sourceId: string | null, metadata: MaterialMetadata): string | null {
+  if (target === undefined) return null;
+  const parameters = target.publicParameters ?? {};
+  const rawOrd = parameters["chapterOrd"];
+  const ord =
+    typeof rawOrd === "number" ? rawOrd : typeof rawOrd === "string" && /^\d+$/u.test(rawOrd) ? Number(rawOrd) : null;
+  const chapterOrd = ord !== null && Number.isInteger(ord) && ord >= 1 ? ord : null;
+  const parameterTitle =
+    typeof parameters["chapterTitle"] === "string" && parameters["chapterTitle"].trim().length > 0
+      ? parameters["chapterTitle"].trim()
+      : null;
+  const title =
+    (sourceId !== null && chapterOrd !== null ? metadata.chapters.get(`${sourceId}\u0000${chapterOrd}`) : undefined) ??
+    parameterTitle;
+  if (chapterOrd !== null) return `Cap. ${chapterOrd}${title === null || title === undefined ? "" : ` · ${title}`}`;
+  return title ?? null;
+}
+
+/** S-243 — due retrievals with their material title/chapter for the review label. */
+function dueRetrievals(
+  learner: DatabaseSync | null,
+  now: Date,
+  targets: ReadonlyMap<string, Target>,
+  metadata: MaterialMetadata,
+): TodayDueInput[] {
   if (learner === null) return [];
   const rows = learner
     .prepare(
@@ -550,12 +665,23 @@ function dueRetrievals(learner: DatabaseSync | null, now: Date): { targetId: str
     .all(now.toISOString()) as Row[];
 
   const seen = new Set<string>();
-  const due: { targetId: string; estMin: number }[] = [];
+  const due: TodayDueInput[] = [];
   for (const row of rows) {
     const targetId = String(row["target_id"]);
     if (seen.has(targetId)) continue;
     seen.add(targetId);
-    due.push({ targetId, estMin: DUE_RETRIEVAL_MINUTES });
+    const target = targets.get(targetId);
+    const sourceIds = targetSourceIds(target);
+    const sourceId = sourceIds[0] ?? null;
+    const title = sourceId === null ? null : (metadata.titles.get(sourceId) ?? null);
+    const chapter = chapterDetail(target, sourceId, metadata);
+    const parts = [title, chapter].filter((part): part is string => part !== null && part.length > 0);
+    due.push({
+      targetId,
+      estMin: DUE_RETRIEVAL_MINUTES,
+      sourceIds,
+      label: parts.length === 0 ? "Revisão" : parts.join(" · "),
+    });
   }
   return due;
 }

@@ -245,6 +245,38 @@ function setHash(hash) {
   if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
 
+/** S-243 — the material's study screen URL. */
+export function estudarMaterialHash(sourceId) {
+  return `#/estudar/${encodeURIComponent(String(sourceId ?? ""))}`;
+}
+
+/**
+ * S-243 — Biblioteca buttons navigate to the material's study screen. The
+ * router passes `options.openMaterial` so the S-211 plan opens the material;
+ * a bare module render keeps the legacy callback for the old direct tests.
+ */
+function navigateEstudar(sourceId, command, onCommand, options, legacyCommand = command) {
+  const id = typeof sourceId === "string" ? sourceId.trim() : "";
+  if (id.length === 0) return;
+  if (options !== null && typeof options === "object" && typeof options.openMaterial === "function") {
+    options.openMaterial(id, typeof command === "string" && command.trim().length > 0 ? command : null);
+    return;
+  }
+  const hash = estudarMaterialHash(id);
+  try {
+    const view = typeof window === "undefined" ? null : window;
+    if (view?.location !== undefined && view?.location !== null) {
+      view.location.hash = hash;
+      if (typeof view.dispatchEvent === "function") view.dispatchEvent({ type: "hashchange" });
+    }
+  } catch {
+    // The hash is display state; a disabled location leaves the page intact.
+  }
+  if (typeof legacyCommand === "string" && legacyCommand.trim().length > 0 && typeof onCommand === "function") {
+    onCommand(legacyCommand);
+  }
+}
+
 /** "1|Introdução|1-18" — the title cannot carry the separators. */
 function chapterSpec(ord, title, startPage, endPage) {
   const safeTitle = String(title ?? "")
@@ -298,7 +330,7 @@ export function materialChapterLabel(chapter) {
   return parts.join(" · ");
 }
 
-function chapterRow(chapter, sourceId, onCommand, statusText, onCancel, label = chapterLabel) {
+function chapterRow(chapter, sourceId, onCommand, statusText, onCancel, label = chapterLabel, options = {}) {
   const row = element("li", "library-chapter");
   const ord = Number(chapter?.ord ?? 0);
   const generation = generationFor(statusText, sourceId, ord);
@@ -307,7 +339,18 @@ function chapterRow(chapter, sourceId, onCommand, statusText, onCancel, label = 
   const buttons = element("span", "target-actions");
   buttons.append(element("span", "sep", " "));
   if (typeof chapter?.targetId === "string" && chapter.targetId.length > 0) {
-    buttons.append(actionButton({ label: "Estudar", command: `/study ${chapter.targetId}` }, onCommand, true));
+    const studyCommand = `/study ${chapter.targetId}`;
+    buttons.append(
+      markCommand(
+        ui.button(document, {
+          label: "Estudar",
+          kind: "primary",
+          className: "area-action primary",
+          onClick: () => navigateEstudar(sourceId, studyCommand, onCommand, options),
+        }),
+        commandFamily(studyCommand, LIBRARY_SUBCOMMANDS),
+      ),
+    );
   }
   if (generation !== null) {
     const busy = ui.button(document, {
@@ -776,7 +819,7 @@ function chapterEditor(source, heading, note, onCommand) {
   return panel;
 }
 
-function sourceCard(source, onCommand, figureUrl, statusText, onCancel) {
+function sourceCard(source, onCommand, figureUrl, statusText, onCancel, options = {}) {
   const card = element("article", "library-source");
   // S-191 — the title is not source text: the learner always sees it. Only the
   // blocks (edition, figures, page text) stay closed with the source.
@@ -817,7 +860,9 @@ function sourceCard(source, onCommand, figureUrl, statusText, onCancel) {
 
   if (chapters.length > 0) {
     const list = element("ol", "library-chapters");
-    for (const chapter of chapters) list.append(chapterRow(chapter, source.sourceId, onCommand, statusText, onCancel));
+    for (const chapter of chapters) {
+      list.append(chapterRow(chapter, source.sourceId, onCommand, statusText, onCancel, chapterLabel, options));
+    }
     card.append(list);
   } else {
     card.append(element("p", "area-note", "Sem capítulos: divida o PDF para estudar por capítulo."));
@@ -1364,7 +1409,15 @@ function materialChaptersPanel(source, onCommand, options) {
     const list = element("ol", "library-chapters");
     for (const chapter of main) {
       list.append(
-        chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel, materialChapterLabel),
+        chapterRow(
+          chapter,
+          source.sourceId,
+          onCommand,
+          options?.status,
+          options?.onCancel,
+          materialChapterLabel,
+          options,
+        ),
       );
     }
     panel.append(list);
@@ -1377,7 +1430,15 @@ function materialChaptersPanel(source, onCommand, options) {
     const list = element("ol", "library-chapters library-other-sections-list");
     for (const chapter of other) {
       list.append(
-        chapterRow(chapter, source.sourceId, onCommand, options?.status, options?.onCancel, materialChapterLabel),
+        chapterRow(
+          chapter,
+          source.sourceId,
+          onCommand,
+          options?.status,
+          options?.onCancel,
+          materialChapterLabel,
+          options,
+        ),
       );
     }
     details.append(list);
@@ -1757,8 +1818,17 @@ function renderMaterialPage(source, body, onCommand, options) {
 
   const header = element("header", "library-material-head");
   const actions = element("div", "library-material-actions");
+  const materialStudyCommand = `/study ${source.sourceId}`;
   actions.append(
-    actionButton({ label: "Estudar este material", command: `/study ${source.sourceId}` }, onCommand, true),
+    markCommand(
+      ui.button(document, {
+        label: "Estudar este material",
+        kind: "primary",
+        className: "area-action primary",
+        onClick: () => navigateEstudar(source.sourceId, null, onCommand, options, materialStudyCommand),
+      }),
+      commandFamily(materialStudyCommand, LIBRARY_SUBCOMMANDS),
+    ),
     sourceMenu(
       source,
       onCommand,
@@ -1886,7 +1956,7 @@ function renderLegacyLibrary(view, body, onCommand, options = {}) {
     list.replaceChildren();
     for (const source of view.sources ?? []) {
       if (selected !== null && source.discipline !== selected) continue;
-      list.append(sourceCard(source, onCommand, figureUrl, statusText, onCancel));
+      list.append(sourceCard(source, onCommand, figureUrl, statusText, onCancel, options));
     }
     if (list.children.length === 0) list.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };

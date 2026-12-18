@@ -42,6 +42,75 @@ export function estudarMaterialHeader(sourceId, title) {
   return name.length > 0 ? `Estudar › ${name}` : "Estudar";
 }
 
+/** S-243 — the last material opened in Biblioteca or Estudar. */
+export const LAST_MATERIAL_KEY = "learning-os.lastMaterial";
+
+function storageFrom(target) {
+  if (
+    target !== null &&
+    target !== undefined &&
+    typeof target.getItem === "function" &&
+    typeof target.setItem === "function"
+  ) {
+    return target;
+  }
+  try {
+    return (
+      target?.window?.localStorage ??
+      target?.localStorage ??
+      globalThis.window?.localStorage ??
+      globalThis.localStorage ??
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** S-243 — remembers the material; storage failures never break navigation. */
+export function rememberLastMaterial(runtime, sourceId) {
+  const value = typeof sourceId === "string" ? sourceId.trim() : "";
+  if (value.length === 0) return;
+  try {
+    storageFrom(runtime)?.setItem(LAST_MATERIAL_KEY, value);
+  } catch {
+    // Private mode or disabled storage keeps the page working.
+  }
+}
+
+/** S-243 — the last material id, or null when absent or storage throws. */
+export function readLastMaterial(runtime) {
+  try {
+    const raw = storageFrom(runtime)?.getItem(LAST_MATERIAL_KEY);
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** S-243 — the material of an active study session, or null. */
+export function materialSourceIdOfStudy(view) {
+  if (view === null || typeof view !== "object") return null;
+  const sourceId = view.source?.sourceId;
+  return typeof sourceId === "string" && sourceId.trim().length > 0 ? sourceId.trim() : null;
+}
+
+/** S-243 — the first unfinished study/continue/concurso block with a material. */
+export function todayOpeningBlock(plan) {
+  if (!Array.isArray(plan)) return null;
+  for (const block of plan) {
+    if (block === null || typeof block !== "object") continue;
+    if (block.kind === "review") continue;
+    const inferred = typeof block.route === "string" ? block.route : "estudar";
+    if (inferred !== "estudar") continue;
+    const sourceId = typeof block.sourceId === "string" ? block.sourceId.trim() : "";
+    if (sourceId.length === 0) continue;
+    if (block.done === true || block.completed === true || block.state === "done") continue;
+    return { ...block, sourceId };
+  }
+  return null;
+}
+
 /**
  * S-211 — what opening a material does. A stored session with an unfinished
  * exercise is resumed for that session; otherwise the visible stream starts
@@ -288,6 +357,35 @@ export function createMaterialController(runtime) {
     };
   }
 
+  // S-243 — an open material with no session widget lines must not show the
+  // empty-session sentence "Nenhum alvo em aberto" from the S-224 card.
+  if (typeof runtime.renderWidget === "function") {
+    const renderWidgetBase = runtime.renderWidget;
+    runtime.renderWidget = () => {
+      renderWidgetBase();
+      if (runtime.studyMaterialId === null) return;
+      const state = runtime.state;
+      const lines =
+        state !== null && typeof state === "object" && Array.isArray(state.widget)
+          ? state.widget.filter((line) => typeof line === "string" && line.trim().length > 0)
+          : [];
+      const hasTarget = lines.some((line) => /^NOW\s/u.test(line.trim()));
+      if (hasTarget) return;
+      if (
+        runtime.widget !== null &&
+        runtime.widget !== undefined &&
+        typeof runtime.widget.replaceChildren === "function"
+      ) {
+        runtime.widget.replaceChildren();
+      }
+      const section =
+        runtime.widget !== null && runtime.widget !== undefined && typeof runtime.widget.closest === "function"
+          ? runtime.widget.closest(".widget")
+          : null;
+      if (section !== null && section !== undefined) section.hidden = true;
+    };
+  }
+
   /** S-211 — the conversation of the material on screen, or the global one. */
   const activeMaterialState = () => {
     if (runtime.studyMaterialId === null) return runtime.state;
@@ -361,6 +459,144 @@ export function createMaterialController(runtime) {
     runtime.materialHomeHost.hidden = false;
   };
 
+  // S-243 — the plan chip and "Trocar de material" link of the Estudar header.
+  let planChip = null;
+  let switchMaterialLink = null;
+  if (document !== null && document !== undefined && typeof document.createElement === "function") {
+    planChip = document.createElement("span");
+    planChip.className = "estudar-plan-chip";
+    planChip.hidden = true;
+    switchMaterialLink = document.createElement("a");
+    switchMaterialLink.className = "estudar-switch-material";
+    switchMaterialLink.textContent = "Trocar de material";
+    switchMaterialLink.href = "#/estudar?escolher=1";
+    if (typeof switchMaterialLink.setAttribute === "function") {
+      switchMaterialLink.setAttribute("href", "#/estudar?escolher=1");
+    }
+    switchMaterialLink.hidden = true;
+    const crumb = runtime.sessionCrumb;
+    if (crumb !== null && crumb !== undefined && typeof crumb.append === "function") {
+      crumb.append(planChip, switchMaterialLink);
+    }
+  }
+  const setPlanChip = (visible) => {
+    if (planChip === null) return;
+    planChip.hidden = visible !== true;
+    planChip.textContent = visible === true ? "Do seu plano de hoje" : "";
+  };
+  const setSwitchMaterialVisible = (visible) => {
+    if (switchMaterialLink !== null) switchMaterialLink.hidden = visible !== true;
+  };
+  runtime.estudarPlanChip = planChip;
+  runtime.estudarSwitchMaterial = switchMaterialLink;
+  runtime.setEstudarPlanChip = setPlanChip;
+  runtime.setSwitchMaterialVisible = setSwitchMaterialVisible;
+
+  const locationWindow = () => runtime.window ?? (typeof window === "undefined" ? null : window);
+  if (switchMaterialLink !== null && typeof switchMaterialLink.addEventListener === "function") {
+    switchMaterialLink.addEventListener("click", () => {
+      try {
+        const win = locationWindow();
+        if (win !== null && win !== undefined && win.location !== undefined && win.location !== null) {
+          if (win.location.hash !== "#/estudar?escolher=1") {
+            win.location.hash = "#/estudar?escolher=1";
+            if (typeof win.dispatchEvent === "function") win.dispatchEvent({ type: "hashchange" });
+          }
+        }
+      } catch {
+        // The link keeps its href when dispatch is unavailable.
+      }
+    });
+  }
+
+  const requestViewJson = async (path) => {
+    const request = typeof runtime.fetch === "function" ? runtime.fetch : fetch;
+    try {
+      const response = await request(path, {
+        headers: token.length > 0 ? { "X-Learning-OS-Token": token } : {},
+      });
+      if (!response.ok) return null;
+      return await response.json();
+    } catch {
+      return null;
+    }
+  };
+
+  /** S-243 — shows the active session's material without restarting the session. */
+  const adoptActiveMaterial = async (view) => {
+    const sourceId = materialSourceIdOfStudy(view);
+    if (sourceId === null) return false;
+    const sourceTitle =
+      typeof view?.source?.title === "string" && view.source.title.trim().length > 0
+        ? view.source.title.trim()
+        : sourceId;
+    const alreadyStreamed = materialStream(runtime.materialStreams, sourceId) !== null;
+    runtime.studyMaterialId = sourceId;
+    if (!alreadyStreamed && runtime.state !== null && runtime.state !== undefined) {
+      runtime.materialStreams = storeMaterialStream(runtime.materialStreams, sourceId, runtime.state);
+    }
+    runtime.routed = `estudar/${sourceId}`;
+    const hash = estudarMaterialHash(sourceId);
+    const win = locationWindow();
+    if (win !== null && win !== undefined && win.location !== undefined && win.location.hash !== hash) {
+      win.location.hash = hash;
+    }
+    runtime.showConversation();
+    if (runtime.sessionCrumbLabel !== null && runtime.sessionCrumbLabel !== undefined) {
+      runtime.sessionCrumbLabel.textContent = estudarMaterialHeader(sourceId, sourceTitle);
+    }
+    if (runtime.sessionCrumb !== null && runtime.sessionCrumb !== undefined) runtime.sessionCrumb.hidden = false;
+    if (runtime.backToConcursos !== null && runtime.backToConcursos !== undefined) {
+      runtime.backToConcursos.hidden = true;
+    }
+    setPlanChip(false);
+    setSwitchMaterialVisible(true);
+    runtime.render();
+    renderStudyPages();
+    rememberLastMaterial(runtime, sourceId);
+    try {
+      await runtime.refreshStudy();
+    } catch {
+      // The material screen still stands even when the session refresh fails.
+    }
+    return true;
+  };
+
+  /** S-243 — opens the picker with no material open. */
+  const showEstudarPicker = () => {
+    runtime.studyMaterialId = null;
+    setPlanChip(false);
+    setSwitchMaterialVisible(false);
+    runtime.showConversation();
+    runtime.render();
+  };
+
+  /** S-243 — the opening rule of `#/estudar`: session, today's plan, last material, picker. */
+  const resolveEstudarOpening = async () => {
+    const study = await requestViewJson("/api/view/study.current");
+    if (materialSourceIdOfStudy(study) !== null) {
+      if (await adoptActiveMaterial(study)) return "session";
+    }
+    const inicio = await requestViewJson("/api/view/inicio");
+    if (inicio !== null && typeof inicio === "object") {
+      if (typeof runtime.setEstudarDueCount === "function" && Number.isFinite(inicio.dueCount)) {
+        runtime.setEstudarDueCount(inicio.dueCount);
+      }
+      const block = todayOpeningBlock(inicio.plan);
+      if (block !== null) {
+        await openMaterialId(block.sourceId, { plan: true });
+        return "plan";
+      }
+    }
+    const last = readLastMaterial(runtime);
+    if (last !== null) {
+      await openMaterialId(last);
+      return "last";
+    }
+    showEstudarPicker();
+    return "picker";
+  };
+
   /** S-232 — the brace shown when a Pi session switch is cancelled. */
   const SWITCH_CANCELLED_NOTICE = "termine ou encerre a tentativa antes de trocar de material";
 
@@ -402,8 +638,8 @@ export function createMaterialController(runtime) {
     }
   };
 
-  /** S-211/S-232 — opening a material resumes its stored session or starts a fresh one. */
-  const openMaterial = async (source) => {
+  /** S-211/S-232/S-243 — opening a material resumes its stored session or starts a fresh one. */
+  const openMaterial = async (source, options = {}) => {
     const plan = materialOpeningPlan(source);
     if (plan.sourceId.length === 0) return;
     const previousMaterialId = runtime.studyMaterialId;
@@ -415,7 +651,10 @@ export function createMaterialController(runtime) {
       if (session.cancelled && previousMaterialId !== null) {
         const previousHash = estudarMaterialHash(previousMaterialId);
         runtime.routed = `estudar/${previousMaterialId}`;
-        if (window.location.hash !== previousHash) window.location.hash = previousHash;
+        const win = locationWindow();
+        if (win !== null && win !== undefined && win.location !== undefined && win.location.hash !== previousHash) {
+          win.location.hash = previousHash;
+        }
       }
       if (typeof runtime.render === "function") runtime.render();
       return;
@@ -434,12 +673,22 @@ export function createMaterialController(runtime) {
     // The hash change this call causes is already routed; the picker must not
     // open the same material a second time.
     runtime.routed = `estudar/${plan.sourceId}`;
-    if (window.location.hash !== plan.hash) window.location.hash = plan.hash;
+    const win = locationWindow();
+    if (win !== null && win !== undefined && win.location !== undefined && win.location.hash !== plan.hash) {
+      win.location.hash = plan.hash;
+    }
     runtime.showConversation();
     // S-211 — the header names the material: "Estudar › <título>".
-    runtime.sessionCrumbLabel.textContent = plan.header;
-    runtime.backToConcursos.hidden = true;
-    runtime.sessionCrumb.hidden = false;
+    if (runtime.sessionCrumbLabel !== null && runtime.sessionCrumbLabel !== undefined) {
+      runtime.sessionCrumbLabel.textContent = plan.header;
+    }
+    if (runtime.backToConcursos !== null && runtime.backToConcursos !== undefined) {
+      runtime.backToConcursos.hidden = true;
+    }
+    if (runtime.sessionCrumb !== null && runtime.sessionCrumb !== undefined) runtime.sessionCrumb.hidden = false;
+    setPlanChip(options?.plan === true);
+    setSwitchMaterialVisible(true);
+    rememberLastMaterial(runtime, plan.sourceId);
     runtime.render();
     renderStudyPages();
     await runtime.send(plan.command);
@@ -447,7 +696,7 @@ export function createMaterialController(runtime) {
   };
 
   /** S-211 — a URL that names a material opens it with the shelf's own data. */
-  const openMaterialId = async (sourceId) => {
+  const openMaterialId = async (sourceId, options = {}) => {
     const view = runtime.materialIndex ?? (await loadMaterialIndex());
     const sources = view !== null && typeof view === "object" && Array.isArray(view.sources) ? view.sources : [];
     const source = sources.find((candidate) => candidate?.sourceId === sourceId) ?? {
@@ -455,7 +704,7 @@ export function createMaterialController(runtime) {
       title: sourceId,
       resumeSessionId: null,
     };
-    await openMaterial(source);
+    await openMaterial(source, options);
   };
 
   runtime.activeMaterialState = activeMaterialState;
@@ -464,6 +713,9 @@ export function createMaterialController(runtime) {
   runtime.refreshEstudarHome = refreshEstudarHome;
   runtime.openMaterial = openMaterial;
   runtime.openMaterialId = openMaterialId;
+  runtime.adoptActiveMaterial = adoptActiveMaterial;
+  runtime.showEstudarPicker = showEstudarPicker;
+  runtime.resolveEstudarOpening = resolveEstudarOpening;
   return {
     activeMaterialState,
     loadMaterialIndex,
@@ -471,5 +723,8 @@ export function createMaterialController(runtime) {
     refreshEstudarHome,
     openMaterial,
     openMaterialId,
+    adoptActiveMaterial,
+    showEstudarPicker,
+    resolveEstudarOpening,
   };
 }
