@@ -216,13 +216,13 @@
 | S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | done | — | false |
 | S-221 | Split the web server: route modules, view registry, command map per area, learner filter | done | — | false |
 | S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | done | S-220, S-253 | false |
-| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | review | S-220, S-221, S-222, S-253 | false |
-| S-225 | Revisões: titles and dates people read, clear actions, no demo content | review | S-220, S-221, S-222, S-253 | false |
-| S-226 | Percursos: course cards with progress and the next step | review | S-220, S-221, S-222, S-253 | false |
-| S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | review | S-220, S-221, S-222, S-253 | false |
-| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | review | S-220, S-221, S-222, S-253 | false |
-| S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | review | S-220, S-221, S-222, S-253 | false |
-| S-230 | Idiomas without file paths; Caderno explains itself when closed | review | S-220, S-221, S-222, S-253 | false |
+| S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | done | S-220, S-221, S-222, S-253 | false |
+| S-225 | Revisões: titles and dates people read, clear actions, no demo content | done | S-220, S-221, S-222, S-253 | false |
+| S-226 | Percursos: course cards with progress and the next step | done | S-220, S-221, S-222, S-253 | false |
+| S-227 | Aprofundar: plain words for what unlocks a subject, no front-matter subjects | done | S-220, S-221, S-222, S-253 | false |
+| S-228 | Configurações: sections with sub-navigation, real model prices, Sobre | done | S-220, S-221, S-222, S-253 | false |
+| S-229 | Concursos: one selector, a Treinar tab, banks and profiles in their own tab | done | S-220, S-221, S-222, S-253 | false |
+| S-230 | Idiomas without file paths; Caderno explains itself when closed | done | S-220, S-221, S-222, S-253 | false |
 | S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | done | — | false |
 | S-232 | One Pi conversation per material (RPC new_session) | done | S-220, S-221 | false |
 | S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | done | S-221 | false |
@@ -238,10 +238,10 @@
 | S-243 | Where Estudar opens (session, today's study, last material); Início routes reviews to Revisões | pending | S-224, S-225, S-232, S-242 | false |
 | S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | done | S-221, S-231, S-234 | false |
 | S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | pending | S-244, S-243, S-222, S-249 | false |
-| S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | review | S-244 | false |
-| S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | review | S-242 | false |
+| S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | done | S-244 | false |
+| S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | done | S-242 | false |
 | S-248 | Selective retention: reading targets start as consultar; tutor picks ≤3 per chapter; learner confirms (ADR-023) | pending | S-244, S-245, S-247 | false |
-| S-249 | The chapter's pages actually appear while the source is open (renderSourceColumn was never wired) | review | S-222, S-231 | false |
+| S-249 | The chapter's pages actually appear while the source is open (renderSourceColumn was never wired) | done | S-222, S-231 | false |
 | S-250 | Conversation without machinery: button commands as labels, hidden kickoff, plain provider errors, one poll per change | pending | S-236, S-244 | false |
 | S-251 | /hoje test pinned to a clock: no failure between 23:55 and midnight (Windows job becomes required) | done |  | true |
 | S-252 | key-restart tests flaky on Windows (fake catalog answers early, or an unhandled set_model refusal) | done |  | true |
