@@ -1,0 +1,42 @@
+/*
+ * S-249 — the chapter's pages in the Estudar main column.
+ *
+ * The page column sits above the conversation and scrolls inside a fixed
+ * viewport-height area; the 300 px side column is never used for a page.
+ */
+.study-pages-column {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
+}
+
+.study-pages-column[hidden] {
+  display: none;
+}
+
+.study-pages-column .study-source-pages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 70vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.study-pages-column .study-source-pages[hidden] {
+  display: none;
+}
+
+.study-pages-column .study-source-pages .source-element {
+  display: block;
+  height: auto;
+  margin: 0 auto var(--space-2);
+  max-width: 100%;
+  width: 100%;
+}
+
+.study-pages-column .study-source-note {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: var(--space-2) 0 0;
+}

@@ -116,6 +116,177 @@ export function materialTranscript(streams, sourceId) {
  */
 export function createMaterialController(runtime) {
   const { document, window, token } = runtime;
+  const conversation =
+    runtime.conversation ??
+    (document !== undefined && document !== null && typeof document.getElementById === "function"
+      ? document.getElementById("conversation")
+      : null);
+  const conversationParent = conversation?.parentNode ?? null;
+
+  /**
+   * S-249 — the chapter pages live in the main column, above the conversation.
+   * The 300 px side column is too narrow to read a page, so it is never used.
+   */
+  let studyPagesHost = null;
+  if (
+    document !== undefined &&
+    document !== null &&
+    typeof document.createElement === "function" &&
+    conversationParent !== null
+  ) {
+    studyPagesHost = typeof document.getElementById === "function" ? document.getElementById("study-pages") : null;
+    if (studyPagesHost === null) {
+      studyPagesHost = document.createElement("section");
+      studyPagesHost.id = "study-pages";
+      studyPagesHost.className = "study-pages-column";
+      studyPagesHost.setAttribute("aria-label", "páginas do capítulo");
+      studyPagesHost.hidden = true;
+      if (typeof conversationParent.insertBefore === "function") {
+        conversationParent.insertBefore(studyPagesHost, conversation);
+      } else {
+        conversationParent.append(studyPagesHost);
+      }
+    }
+  }
+  runtime.studyPagesHost = studyPagesHost;
+
+  let studyCurrent = null;
+  let studyPagesKey = null;
+  let loadStudyRequest = 0;
+  let observedVisibility = runtime.state?.sourceVisibility ?? null;
+
+  /**
+   * S-249 — paints the S-144 source column on the material screen. The render
+   * is keyed by the view it draws, so repeated conversation renders do not
+   * reload every page image; a closed source, another material or another
+   * screen replaces the column with nothing in the same render.
+   */
+  const renderStudyPages = () => {
+    if (studyPagesHost === null) return;
+    const currentVisibility = runtime.state?.sourceVisibility ?? null;
+    if (
+      studyCurrent !== null &&
+      typeof studyCurrent === "object" &&
+      studyCurrent.sourceVisible === true &&
+      observedVisibility === "visible" &&
+      currentVisibility === "hidden"
+    ) {
+      studyCurrent = { ...studyCurrent, sourceVisible: false };
+    }
+    observedVisibility = currentVisibility;
+
+    const sourceId =
+      typeof runtime.studyMaterialId === "string" && runtime.studyMaterialId.length > 0
+        ? runtime.studyMaterialId
+        : typeof runtime.window?.location?.hash === "string"
+          ? estudarMaterialId(runtime.window.location.hash)
+          : null;
+    const inMaterial =
+      runtime.currentArea === "estudar" &&
+      sourceId !== null &&
+      !(conversation !== null && conversation.hidden === true);
+    const view = studyCurrent;
+    const source = view !== null && typeof view === "object" ? view.source : null;
+    const chapter = view !== null && typeof view === "object" ? view.chapter : null;
+    const usable =
+      inMaterial &&
+      view !== null &&
+      typeof view === "object" &&
+      source !== null &&
+      typeof source === "object" &&
+      chapter !== null &&
+      typeof chapter === "object" &&
+      (typeof source.sourceId !== "string" || sourceId === null || source.sourceId === sourceId);
+
+    const key = usable
+      ? JSON.stringify([
+          source.sourceId,
+          source.title ?? "",
+          chapter.ord,
+          chapter.startPage,
+          chapter.endPage,
+          view.sourceVisible === true,
+        ])
+      : "hidden";
+    if (key === studyPagesKey) return;
+    studyPagesKey = key;
+
+    if (!usable) {
+      studyPagesHost.hidden = true;
+      studyPagesHost.replaceChildren();
+      return;
+    }
+
+    studyPagesHost.hidden = false;
+    const pageUrl = (id, page) => {
+      const path = estudar.sourcePageUrl(id, page);
+      if (typeof runtime.sourceUrl === "function") return runtime.sourceUrl(path);
+      return token.length > 0 ? `${path}?t=${encodeURIComponent(token)}` : path;
+    };
+    estudar.renderSourceColumn(view, studyPagesHost, document, {
+      pageUrl,
+      closedNote: "Livro fechado",
+    });
+  };
+  runtime.renderStudyPages = renderStudyPages;
+
+  /** S-249 — reads `study.current` for the material screen's page column. */
+  const loadStudyCurrent = async () => {
+    if (studyPagesHost === null) return;
+    const requestId = ++loadStudyRequest;
+    try {
+      const request = typeof runtime.fetch === "function" ? runtime.fetch : fetch;
+      const response = await request("/api/view/study.current", {
+        headers: { "X-Learning-OS-Token": token },
+      });
+      if (requestId !== loadStudyRequest) return;
+      if (!response.ok) {
+        studyCurrent = null;
+        renderStudyPages();
+        return;
+      }
+      const view = await response.json();
+      if (requestId !== loadStudyRequest) return;
+      studyCurrent = view !== null && typeof view === "object" ? view : null;
+      renderStudyPages();
+    } catch {
+      // A dropped refresh keeps the last view; the visibility event still clears pages.
+    }
+  };
+  runtime.refreshStudyPages = loadStudyCurrent;
+
+  // S-249 — every path that can change the study screen repaints the pages:
+  // the stream's visibility event (renderSources), the router's refresh, and
+  // the area/context repaint when moving between screens.
+  if (typeof runtime.refreshStudy === "function") {
+    const refreshStudy = runtime.refreshStudy;
+    runtime.refreshStudy = async (...args) => {
+      const result = await refreshStudy.apply(runtime, args);
+      await loadStudyCurrent();
+      return result;
+    };
+  }
+  if (typeof runtime.renderSources === "function") {
+    const renderSources = runtime.renderSources;
+    runtime.renderSources = () => {
+      renderSources();
+      renderStudyPages();
+    };
+  }
+  if (typeof runtime.renderContext === "function") {
+    const renderContext = runtime.renderContext;
+    runtime.renderContext = () => {
+      renderContext();
+      renderStudyPages();
+    };
+  }
+  if (typeof runtime.showConversation === "function") {
+    const showConversation = runtime.showConversation;
+    runtime.showConversation = () => {
+      showConversation();
+      renderStudyPages();
+    };
+  }
 
   /** S-211 — the conversation of the material on screen, or the global one. */
   const activeMaterialState = () => {
@@ -249,8 +420,14 @@ export function createMaterialController(runtime) {
       if (typeof runtime.render === "function") runtime.render();
       return;
     }
+    const switchedSource = runtime.studyMaterialId !== plan.sourceId;
     runtime.studyMaterialId = plan.sourceId;
     runtime.materialIndex = null;
+    if (switchedSource) {
+      studyCurrent = null;
+      studyPagesKey = null;
+      loadStudyRequest += 1;
+    }
     if (plan.clearStream || materialStream(runtime.materialStreams, plan.sourceId) === null) {
       runtime.materialStreams = clearMaterialStream(runtime.materialStreams, plan.sourceId);
     }
@@ -264,7 +441,9 @@ export function createMaterialController(runtime) {
     runtime.backToConcursos.hidden = true;
     runtime.sessionCrumb.hidden = false;
     runtime.render();
+    renderStudyPages();
     await runtime.send(plan.command);
+    await loadStudyCurrent();
   };
 
   /** S-211 — a URL that names a material opens it with the shelf's own data. */
