@@ -1,0 +1,15 @@
+{
+  "extensions/learning-os/commands/sources/approve-synthesis.ts": 3,
+  "extensions/learning-os/commands/sources/bank.ts": 18,
+  "extensions/learning-os/commands/sources/concurso.ts": 17,
+  "extensions/learning-os/commands/sources/coverage.ts": 7,
+  "extensions/learning-os/commands/sources/deepen.ts": 21,
+  "extensions/learning-os/commands/sources/figure.ts": 4,
+  "extensions/learning-os/commands/sources/library.ts": 5,
+  "extensions/learning-os/commands/sources/listening.ts": 8,
+  "extensions/learning-os/commands/sources/review.ts": 4,
+  "extensions/learning-os/commands/sources/sources.ts": 11,
+  "extensions/learning-os/commands/sources/synthesis.ts": 2,
+  "extensions/learning-os/commands/sources/synthesize.ts": 5,
+  "extensions/learning-os/commands/sources/video.ts": 4
+}
