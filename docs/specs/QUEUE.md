@@ -225,7 +225,7 @@
 | S-230 | Idiomas without file paths; Caderno explains itself when closed | pending | S-220, S-221, S-222, S-253 | false |
 | S-231 | A session idle for 12 h is suspended; resuming a closed attempt taints the item | done | — | false |
 | S-232 | One Pi conversation per material (RPC new_session) | done | S-220, S-221 | false |
-| S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | review | S-221 | false |
+| S-233 | Clean up front-matter chapters that already have questions (/library chapters --prune) | done | S-221 | false |
 | S-234 | CI: Windows job required, clock test deterministic, version 3.6.0-dev, remove the S-204 placeholder migration | done | — | false |
 | S-235 | UAT V3.6: section 26 and H17 | pending | S-222, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-231, S-232, S-233, S-219, S-234 | false |
 | S-236 | Voice foundation: notice helpers, action/detail lines in the web, copy lint with per-group allowlists | pending | S-222 | false |
@@ -236,7 +236,7 @@
 | S-241 | Plain pt-BR in the web client and views (slot names, client errors) | pending | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233, S-243, S-245, S-247, S-248 | false |
 | S-242 | Bookshelf covers: page 1 through a cover route, simple cover on failure or by choice | pending | S-221, S-233 | false |
 | S-243 | Where Estudar opens (session, today's study, last material); Início routes reviews to Revisões | pending | S-224, S-225, S-232, S-242 | false |
-| S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | review | S-221, S-231, S-234 | false |
+| S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | done | S-221, S-231, S-234 | false |
 | S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | pending | S-244, S-243, S-222, S-249 | false |
 | S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | pending | S-244 | false |
 | S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | pending | S-242 | false |
