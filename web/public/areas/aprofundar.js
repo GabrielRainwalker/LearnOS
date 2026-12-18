@@ -1,10 +1,12 @@
 /**
- * S-160 — the Aprofundar area: unlocked subjects, comparison sources and the
- * comparative synthesis.
+ * S-227 — the plain-words, hairline-list screen: the page header belongs to the
+ * shell (S-222), lists use the S-253 `.rule-list` separators and labels use
+ * `.kicker`; the area stylesheet keeps layout only.
  *
  * Only an unlocked subject can open a comparison: the button sends `/deepen
- * <target>`; a locked one shows why and sends nothing. The synthesis is shown
- * as three separate sections (what the learner already knows, what the other
+ * <target>`; a locked one shows what unlocks it in plain words, offers
+ * `/study <target>`, and never offers a comparison. The synthesis is shown as
+ * three separate sections (what the learner already knows, what the other
  * sources add, where the sources diverge), each claim with the locator of every
  * source it cites. "Abrir e aprovar" goes through `/approve-synthesis`, and
  * "Praticar o que é novo" through `/deepen practice`.
@@ -27,6 +29,44 @@ const SECTIONS = [
   { kind: "added", label: "O que as outras fontes acrescentam" },
   { kind: "divergence", label: "Onde as fontes divergem" },
 ];
+
+const PHASE_LABELS = {
+  formulate: "formular",
+  first_solution: "primeira solução",
+  critique: "crítica",
+  revision: "revisão",
+  evaluation: "avaliação",
+  closed: "encerrada",
+};
+
+const ENTRY_LABELS = {
+  question: "pergunta",
+  first_solution: "primeira solução",
+  critique: "crítica",
+  revision: "revisão",
+  evaluation: "avaliação",
+};
+
+const SYNTHESIS_STATUS_LABELS = {
+  draft: "rascunho",
+  approved: "aprovada",
+  rejected: "recusada",
+};
+
+const CANDIDATE_MODE_LABELS = {
+  suggest: "sugestão",
+  search: "busca",
+};
+
+const CANDIDATE_STATUS_LABELS = {
+  proposed: "à espera de decisão",
+  approved: "aprovada",
+  rejected: "recusada",
+};
+
+function plainLabel(map, value, fallback) {
+  return map[value] ?? fallback;
+}
 
 /**
  * S-200 — `EXPLORATION_LINE` in `extensions/learning-os/widget.ts`, published
@@ -56,7 +96,7 @@ function markCommand(node, command) {
 }
 
 function sectionTitle(documentRef, text) {
-  return element(documentRef, "h2", "area-section-title", text);
+  return element(documentRef, "h2", "card__title aprofundar-section-title", text);
 }
 
 function actionFor(view, label) {
@@ -109,7 +149,7 @@ export function renderExplore(view, body, onCommand, documentRef = globalThis.do
       documentRef,
       "p",
       "area-note",
-      "sem exercício ativo: nada preenche slot; /explore stop volta ao tutor guiado.",
+      "sem exercício ativo: as respostas aqui não contam como prática; o botão Voltar ao tutor encerra a conversa livre.",
     ),
   );
   body.append(section);
@@ -129,7 +169,7 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
         documentRef,
         "span",
         "area-note",
-        `fase: ${investigation.phase ?? "—"} · ${Number(investigation.entryCount ?? 0)} entrada(s)`,
+        `fase: ${plainLabel(PHASE_LABELS, investigation.phase, "em andamento")} · ${Number(investigation.entryCount ?? 0)} entrada(s)`,
       ),
     );
     if (investigation.lastEntry !== null && typeof investigation.lastEntry === "object") {
@@ -138,7 +178,7 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
           documentRef,
           "p",
           "aprofundar-investigation-last",
-          `${investigation.lastEntry.kind}: ${investigation.lastEntry.text}`,
+          `${plainLabel(ENTRY_LABELS, investigation.lastEntry.kind, "registro")}: ${investigation.lastEntry.text}`,
         ),
       );
     }
@@ -190,7 +230,7 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
         documentRef,
         "p",
         "area-note",
-        "a investigação não preenche slot: primeiro a sua solução, depois a crítica, a revisão e a avaliação.",
+        "a investigação não conta como prática: primeiro a sua solução, depois a crítica, a revisão e a avaliação.",
       ),
     );
   }
@@ -234,17 +274,22 @@ export function renderSynthesisDesk(view, body, onCommand, documentRef = globalT
     return;
   }
 
-  const list = element(documentRef, "ul", "aprofundar-draft-list");
+  const list = element(documentRef, "ul", "rule-list aprofundar-draft-list");
+  const subjects = Array.isArray(view.subjects) ? view.subjects : [];
   for (const draft of drafts) {
     if (draft === null || typeof draft !== "object") continue;
     const row = element(documentRef, "li", "aprofundar-draft");
     row.setAttribute("data-synthesis", String(draft.synthesisId ?? ""));
+    const subject = subjects.find(
+      (candidate) => candidate !== null && typeof candidate === "object" && candidate.targetId === draft.targetId,
+    );
+    const title = subject?.statement || "Síntese";
     row.append(
       element(
         documentRef,
         "span",
         "aprofundar-draft-title",
-        `${draft.targetId} · v${draft.version} · ${draft.statementCount} afirmação(ões) · ${draft.flaggedCount} marcada(s)`,
+        `${title} · versão ${draft.version} · ${draft.statementCount} afirmação(ões) · ${draft.flaggedCount} marcada(s)`,
       ),
     );
 
@@ -303,19 +348,22 @@ function openRejectReason(row, draft, onCommand, documentRef) {
   reason.focus?.();
 }
 
-/** Draws the subject list. A locked subject carries its reason, never a command. */
+/** Draws the subject list. A locked subject carries its reason, never a comparison command. */
 export function renderSubjects(view, body, onCommand, documentRef = globalThis.document) {
   const section = element(documentRef, "section", "aprofundar-subjects");
   section.append(sectionTitle(documentRef, "Assuntos liberados"));
 
-  for (const subject of view.subjects ?? []) {
+  const subjects = Array.isArray(view.subjects) ? view.subjects : [];
+  const list = element(documentRef, "ul", "rule-list aprofundar-subject-list");
+  for (const subject of subjects) {
     const row = element(
       documentRef,
-      "div",
+      "li",
       subject.comparisonOpen ? "aprofundar-subject open" : "aprofundar-subject locked",
     );
-    row.append(element(documentRef, "strong", "aprofundar-subject-title", subject.statement || subject.targetId));
-    row.append(
+    const main = element(documentRef, "div", "aprofundar-subject-main");
+    main.append(element(documentRef, "strong", "aprofundar-subject-title", subject.statement || "Assunto"));
+    main.append(
       element(
         documentRef,
         "span",
@@ -323,10 +371,12 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
         subject.comparisonOpen ? "fluente · liberado" : (subject.reason ?? "bloqueado"),
       ),
     );
+    row.append(main);
+    const controls = element(documentRef, "div", "aprofundar-subject-actions");
     if (subject.comparisonOpen) {
-      row.append(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`), "deepen"));
+      controls.append(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`), "deepen"));
       if (view.closed !== true) {
-        row.append(
+        controls.append(
           button(
             documentRef,
             "Estado da comparação",
@@ -335,11 +385,15 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
           ),
         );
       }
+    } else {
+      controls.append(button(documentRef, "estudar este", () => onCommand(`/study ${subject.targetId}`), "study"));
     }
-    section.append(row);
+    row.append(controls);
+    list.append(row);
   }
+  if (subjects.length > 0) section.append(list);
 
-  if ((view.subjects ?? []).length === 0) {
+  if (subjects.length === 0) {
     section.append(
       element(
         documentRef,
@@ -348,6 +402,7 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
         "Nenhum assunto liberado ainda: um assunto só libera quando você fica fluente nele em Estudar.",
       ),
     );
+    section.append(button(documentRef, "Ver a biblioteca", () => onCommand("/library"), "library"));
   }
 
   body.append(section);
@@ -380,26 +435,38 @@ export function renderSources(view, body, onCommand, documentRef = globalThis.do
     section.append(element(documentRef, "p", "area-note", "Nenhuma fonte importada para este assunto."));
   }
 
-  const list = element(documentRef, "ul", "aprofundar-source-list");
+  const list = element(documentRef, "ul", "rule-list aprofundar-source-list");
   for (const source of view.sources ?? []) {
     const item = element(documentRef, "li", "aprofundar-source");
-    item.append(element(documentRef, "strong", undefined, source.title ?? source.sourceId));
-    item.append(element(documentRef, "span", "aprofundar-tag", source.role === "base" ? "base" : "comparação"));
+    item.append(element(documentRef, "strong", undefined, source.title ?? "Fonte sem título"));
+    item.append(element(documentRef, "span", "kicker aprofundar-tag", source.role === "base" ? "base" : "comparação"));
     item.append(element(documentRef, "span", "area-note", source.label));
-    if (source.inSynthesis) item.append(element(documentRef, "span", "aprofundar-tag ok", "na síntese"));
+    if (source.inSynthesis) item.append(element(documentRef, "span", "kicker aprofundar-tag ok", "na síntese"));
     list.append(item);
   }
   section.append(list);
 
   if ((view.candidates ?? []).length > 0) {
-    const candidates = element(documentRef, "ul", "aprofundar-candidate-list");
+    const candidates = element(documentRef, "ul", "rule-list aprofundar-candidate-list");
     for (const candidate of view.candidates) {
       const item = element(documentRef, "li", "aprofundar-candidate");
+      item.append(element(documentRef, "span", undefined, candidate.title ?? "Título oculto"));
       item.append(
-        element(documentRef, "span", undefined, candidate.title ?? `${candidate.candidateId} (título oculto)`),
+        element(
+          documentRef,
+          "span",
+          "kicker aprofundar-tag",
+          plainLabel(CANDIDATE_MODE_LABELS, candidate.mode, "busca"),
+        ),
       );
-      item.append(element(documentRef, "span", "aprofundar-tag", candidate.mode));
-      item.append(element(documentRef, "span", "aprofundar-tag", candidate.status));
+      item.append(
+        element(
+          documentRef,
+          "span",
+          "kicker aprofundar-tag",
+          plainLabel(CANDIDATE_STATUS_LABELS, candidate.status, "em análise"),
+        ),
+      );
       if (candidate.status === "proposed") {
         item.append(
           button(
@@ -447,7 +514,14 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
 
   const heading = element(documentRef, "div", "aprofundar-section-heading");
   heading.append(sectionTitle(documentRef, `Síntese comparada · versão ${synthesis.version}`));
-  heading.append(element(documentRef, "span", "aprofundar-tag", synthesis.status));
+  heading.append(
+    element(
+      documentRef,
+      "span",
+      "kicker aprofundar-tag",
+      plainLabel(SYNTHESIS_STATUS_LABELS, synthesis.status, "em revisão"),
+    ),
+  );
   if (synthesis.status === "draft") {
     const approve = actionFor(view, "Abrir e aprovar");
     const flagged = (synthesis.sections ?? []).some((group) =>
@@ -499,8 +573,8 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
     if (group === undefined || group.statements.length === 0) continue;
 
     const block = element(documentRef, "div", `aprofundar-section ${definition.kind}`);
-    block.append(element(documentRef, "h3", "aprofundar-section-title", definition.label));
-    const list = element(documentRef, "ol", "aprofundar-claim-list");
+    block.append(element(documentRef, "h3", "kicker aprofundar-section-title", definition.label));
+    const list = element(documentRef, "ol", "rule-list aprofundar-claim-list");
     for (const statement of group.statements) {
       const item = element(documentRef, "li", "aprofundar-claim");
       item.append(element(documentRef, "p", "aprofundar-claim-text", statement.text || "—"));
@@ -510,11 +584,11 @@ export function renderSynthesis(view, body, onCommand, documentRef = globalThis.
             documentRef,
             "span",
             "aprofundar-locator",
-            `${locator.title ?? locator.sourceId} · ${locator.locator}`,
+            `${locator.title ?? "Fonte sem título"} · ${locator.locator}`,
           ),
         );
       }
-      if (statement.flagged) item.append(element(documentRef, "span", "aprofundar-tag warn", "marcada"));
+      if (statement.flagged) item.append(element(documentRef, "span", "kicker aprofundar-tag warn", "marcada"));
       list.append(item);
     }
     block.append(list);

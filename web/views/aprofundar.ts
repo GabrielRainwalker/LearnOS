@@ -20,6 +20,7 @@ import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { SynthesisStatus } from "../../src/state/evidence-store.ts";
 
 import type { HarnessState, ViewAction } from "./index.ts";
+import { learnerTargets } from "./learner-filter.ts";
 import type { ViewBuilder } from "./registry.ts";
 
 type Row = Record<string, SQLOutputValue>;
@@ -274,7 +275,7 @@ function subjectsOf(
 ): AprofundarSubject[] {
   const lines: AprofundarSubject[] = [];
 
-  for (const target of targets) {
+  for (const target of learnerTargets(targets)) {
     const slots = [...(filled.get(target.targetId) ?? [])];
     const unlocked = deepenUnlocked(target, slots);
     const hasSources = (target.sourceIds ?? []).length > 0;
@@ -305,12 +306,27 @@ function subjectsOf(
   return [...lines.filter((subject) => subject.unlocked), ...lines.filter((subject) => !subject.unlocked)];
 }
 
+/** S-227 — what each missing slot asks for, in the learner's words. */
+export const SLOT_UNLOCK_PHRASES: Record<SlotKind, string> = {
+  closed_production: "acertar sem ajuda, com a fonte fechada",
+  distinction: "distinguir o conceito de um exemplo parecido",
+  new_item_execution: "acertar um item novo do mesmo tipo",
+  unlabelled_selection: "escolher o modelo certo sem rótulo",
+  later_retrieval: "lembrar dias depois",
+};
+
 function lockReason(target: Target, missing: readonly SlotKind[]): string {
   if (target.retention !== "fluente") {
-    return `em estudo · libera quando ficar fluente (retenção '${target.retention}')`;
+    const pending = missing.map((slot) => SLOT_UNLOCK_PHRASES[slot]);
+    return pending.length > 0
+      ? `para liberar: ${pending.join(" · ")} · ficar fluente neste assunto`
+      : "para liberar: ficar fluente neste assunto";
   }
-  if (missing.length > 0) return `faltam os slots ${missing.join(", ")}`;
-  return "ainda não está fluente";
+  if (missing.length > 0) {
+    const phrases = missing.map((slot) => SLOT_UNLOCK_PHRASES[slot]).join(" · ");
+    return `para liberar: ${phrases}. Ao completar, o assunto fica fluente.`;
+  }
+  return "para liberar: ficar fluente neste assunto";
 }
 
 function readSources(
