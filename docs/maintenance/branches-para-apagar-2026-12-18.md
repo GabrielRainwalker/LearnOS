@@ -1,6 +1,14 @@
-# Branches apagados em 2026-12-18 (PR mesclado, ponta = commit mesclado)
+# Branches para apagar (2026-12-18)
 
-Restaurar: `git push origin <sha>:refs/heads/<branch>`
+Cada um tem o PR mesclado, e a ponta do branch é exatamente o commit mesclado. Nenhum tem PR aberto. Ficam `develop`, `main`, `feature/s-222` (PR #265 aberto) e o branch do dependabot (PR #253 aberto).
+
+Apagar (no terminal, na pasta do repositório):
+
+```
+git push origin --delete feature/s-197 feature/s-198 feature/s-199 feature/s-200 feature/s-201 feature/s-203 feature/s-205 feature/s-206 feature/s-207 feature/s-208 feature/s-209 feature/s-210 feature/s-211 feature/s-212 feature/s-213 feature/s-214 feature/s-215 feature/s-216 feature/s-217 feature/s-218 feature/s-219 feature/s-220 feature/s-221 feature/s-231 feature/s-232 feature/s-233 feature/s-234 feature/s-244 feature/s-253 
+```
+
+Restaurar um deles: `git push origin <sha>:refs/heads/<branch>`
 
 - feature/s-197 8e5dcd8cc2edcd620cb09c49b731c747cd0df190
 - feature/s-198 90b4125d968e06e5ec805ab1950ff6812c4c9825
