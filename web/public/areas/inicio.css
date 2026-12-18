@@ -1,0 +1,282 @@
+/*
+ * S-224 — Início layout for the V3.7 "editorial calmo" canvas.
+ * Layout only: colours and type come from the S-253 tokens in app.css.
+ */
+
+.inicio-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.inicio-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.inicio-header h3 {
+  font-family: var(--font-serif);
+  font-size: var(--text-section);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.inicio-header p {
+  margin: 0;
+}
+
+.inicio-agora {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.inicio-agora-kicker {
+  margin: 0;
+}
+
+.inicio-agora-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.inicio-agora-primary {
+  justify-content: flex-start;
+}
+
+.inicio-agora-secondary {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.inicio-routine-invite {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.inicio-routine-invite-text {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.inicio-layout {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.inicio-today {
+  flex: 2 1 34rem;
+  min-width: 0;
+}
+
+.inicio-context {
+  display: flex;
+  flex: 1 1 20rem;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.inicio-today-title,
+.inicio-context > section > h3 {
+  font-family: var(--font-serif);
+  font-size: var(--text-section);
+  font-weight: 500;
+  margin: 0 0 var(--space-3);
+}
+
+.inicio-plan {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.inicio-block {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: var(--space-3) 0;
+}
+
+.inicio-block:first-child {
+  border-top: 0;
+}
+
+.inicio-context > section {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--rule);
+  min-width: 0;
+  padding: var(--space-4) 0 0;
+}
+
+.inicio-context > section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.inicio-context > section > .kicker,
+.inicio-week-title {
+  color: var(--label);
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.inicio-concurso-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+  line-height: 1.3;
+  margin: var(--space-2) 0 0;
+}
+
+.inicio-concurso-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inicio-concurso-action {
+  min-height: var(--control-height);
+}
+
+.inicio-progress {
+  background: var(--surface-muted);
+  border-radius: 999px;
+  height: 6px;
+  margin-top: var(--space-3);
+  overflow: hidden;
+}
+
+.inicio-progress-fill {
+  background: var(--accent);
+  border-radius: 999px;
+  display: block;
+  height: 100%;
+}
+
+.inicio-different {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.inicio-different strong {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+}
+
+.inicio-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inicio-week-grid {
+  display: grid;
+  gap: var(--space-1);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: var(--space-3);
+  text-align: center;
+}
+
+.inicio-day {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-label);
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-1);
+}
+
+.inicio-day.today {
+  border-color: var(--accent);
+}
+
+.inicio-day-name {
+  color: var(--label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.inicio-day-minutes,
+.inicio-day-attempts {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.inicio-day-minutes {
+  color: var(--ink);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.inicio-day-attempts {
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.inicio-day-dot {
+  border: 1px solid var(--control-border);
+  border-radius: 50%;
+  display: inline-block;
+  height: 6px;
+  margin: var(--space-1) 0;
+  width: 6px;
+}
+
+.inicio-day-review-dot {
+  background: var(--accent);
+  border-radius: 50%;
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+}
+
+.inicio-week .area-note {
+  margin: var(--space-2) 0 0;
+}
+
+@media (max-width: 900px) {
+  .inicio-layout {
+    flex-direction: column;
+  }
+
+  .inicio-today,
+  .inicio-context {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+}

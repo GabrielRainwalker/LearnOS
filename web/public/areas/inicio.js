@@ -48,7 +48,7 @@ const ONBOARDING_STEPS = {
   source: {
     label: "Primeiro material",
     title: "Importe seu primeiro PDF",
-    note: "Pelo chat: /library import <arquivo.pdf>. O livro entra na Biblioteca.",
+    note: "Importe seu primeiro PDF pela Biblioteca. O livro entra na estante.",
   },
   chapter: {
     label: "Pronto",
@@ -64,10 +64,20 @@ function element(documentRef, tag, className, text) {
   return node;
 }
 
-function button(documentRef, label, command, onCommand) {
+function button(documentRef, label, command, onCommand, options = {}) {
+  const kind = options.kind ?? "secondary";
+  const className = [
+    "area-action",
+    kind === "primary" ? "primary" : "",
+    kind === "quiet" ? "quiet" : "",
+    options.className ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const node = ui.button(documentRef, {
     label,
-    className: "area-action",
+    kind,
+    className,
     onClick: () => onCommand(command),
   });
   if (typeof command === "string" && command.trim().length > 0) {
@@ -80,6 +90,7 @@ function button(documentRef, label, command, onCommand) {
 function link(documentRef, label, href, className = "area-action") {
   const node = element(documentRef, "a", className, label);
   node.href = href;
+  if (typeof node.setAttribute === "function") node.setAttribute("href", href);
   return node;
 }
 
@@ -311,7 +322,7 @@ export function renderInicio(view, body, onCommand, documentRef = globalThis.doc
         },
       });
     } else {
-      paintPlan(view, body, doc, command);
+      paintHome(view, body, doc, command);
     }
     paintActions(view, body, doc, command);
   };
@@ -377,49 +388,136 @@ function paintSyncNotice(view, body, doc, onCommand) {
   body.append(section);
 }
 
-function paintPlan(view, body, doc, onCommand) {
-  const layout = element(doc, "div", "inicio-layout");
+function hasRoutine(view) {
+  return view !== null && typeof view === "object" && view.routine !== null && view.routine !== undefined;
+}
 
-  const today = element(doc, "section", "inicio-today");
-  today.append(
+/**
+ * S-224 — the one primary action of the Agora card, in priority order:
+ * a running training/simulation, due reviews, the last material with work
+ * left, then the library. Exported so the rule is tested without the DOM.
+ */
+export function agoraAction(view) {
+  if (view !== null && typeof view === "object") {
+    if (view.trainingInProgress === true) {
+      return { kind: "training", label: "continuar treino", command: "/exam next" };
+    }
+    const dueCount = Number.isFinite(view.dueCount) ? Math.max(0, Math.trunc(view.dueCount)) : 0;
+    if (dueCount > 0) {
+      return { kind: "reviews", label: `fazer as revisões (${dueCount})`, href: "#/revisoes" };
+    }
+    const material = view.lastMaterial ?? null;
+    if (
+      material !== null &&
+      typeof material === "object" &&
+      typeof material.sourceId === "string" &&
+      material.sourceId.length > 0
+    ) {
+      const title =
+        typeof material.title === "string" && material.title.trim().length > 0
+          ? material.title.trim()
+          : material.sourceId;
+      const ord = material.chapter?.ord;
+      const suffix = Number.isInteger(ord) && ord > 0 ? ` · cap. ${ord}` : "";
+      return {
+        kind: "material",
+        label: `continuar ${title}${suffix}`,
+        href: `#/estudar/${encodeURIComponent(material.sourceId)}`,
+      };
+    }
+  }
+  return { kind: "library", label: "escolher o que estudar", href: "#/biblioteca" };
+}
+
+function paintAgora(view, doc, onCommand) {
+  const section = element(doc, "section", "card inicio-agora");
+  section.append(element(doc, "p", "kicker inicio-agora-kicker", "Agora"));
+  const action = agoraAction(view);
+  section.setAttribute("data-agora", action.kind);
+
+  const primaryRow = element(doc, "div", "inicio-agora-actions");
+  let primary;
+  if (typeof action.href === "string") {
+    primary = link(doc, action.label, action.href, "btn btn--primary area-action primary inicio-agora-primary");
+  } else {
+    primary = button(doc, action.label, action.command, onCommand, {
+      kind: "primary",
+      className: "inicio-agora-primary",
+    });
+  }
+  primaryRow.append(primary);
+  section.append(primaryRow);
+
+  const secondary = [];
+  if (action.kind !== "reviews") secondary.push({ label: "ver revisões", href: "#/revisoes" });
+  if (action.kind !== "library") secondary.push({ label: "escolher na biblioteca", href: "#/biblioteca" });
+  if (!hasRoutine(view) && secondary.length < 2) secondary.push({ label: "definir rotina", href: "#/config/rotina" });
+  if (secondary.length > 0) {
+    const row = element(doc, "div", "inicio-agora-secondary");
+    for (const item of secondary.slice(0, 2)) {
+      row.append(link(doc, item.label, item.href, "btn btn--quiet inicio-secondary-link"));
+    }
+    section.append(row);
+  }
+  return section;
+}
+
+function routineInvitation(doc) {
+  const section = element(doc, "section", "card inicio-routine-invite");
+  section.append(element(doc, "p", "inicio-routine-invite-text", "Defina sua rotina para eu planejar o dia"));
+  section.append(link(doc, "Definir rotina", "#/config/rotina", "btn btn--secondary inicio-routine-link"));
+  return section;
+}
+
+function paintHome(view, body, doc, onCommand) {
+  const home = element(doc, "div", "inicio-home");
+  home.append(paintAgora(view, doc, onCommand));
+
+  const layout = element(doc, "div", "inicio-layout");
+  layout.append(paintPlan(view, doc, onCommand));
+
+  const context = element(doc, "div", "inicio-context");
+  if (hasRoutine(view)) context.append(differentPanel(view, doc, onCommand));
+  else context.append(routineInvitation(doc));
+  const concurso = concursoSection(view.concurso, doc, onCommand);
+  if (concurso !== null) context.append(concurso);
+  context.append(weekSection(view.week, doc, view.date));
+  layout.append(context);
+
+  home.append(layout);
+  body.append(home);
+}
+
+function paintPlan(view, doc, onCommand) {
+  const section = element(doc, "section", "inicio-today");
+  const plan = Array.isArray(view.plan) ? view.plan.filter((block) => block !== null && block.demo !== true) : [];
+  const planned =
+    typeof view.plannedMinutes === "number" && Number.isFinite(view.plannedMinutes)
+      ? view.plannedMinutes
+      : plan.reduce((total, block) => total + (typeof block.minutes === "number" ? block.minutes : 0), 0);
+  section.append(
     element(
       doc,
       "h3",
-      undefined,
-      view.plan?.length > 0 ? `Hoje · ${formatMinutes(view.plannedMinutes)} planejados` : "Hoje · nada planejado",
+      "inicio-today-title",
+      plan.length > 0 ? `Hoje · ${formatMinutes(planned)} planejados` : "Hoje · sem plano",
     ),
   );
-
-  if (view.plan?.length > 0) {
-    const list = element(doc, "ol", "inicio-plan");
-    for (const block of view.plan) {
+  if (plan.length > 0) {
+    const list = element(doc, "ol", "inicio-plan rule-list");
+    for (const block of plan) {
       const item = element(doc, "li", `inicio-block ${block.kind}`);
       item.append(
         element(doc, "span", "inicio-block-label", block.label),
         element(doc, "span", "sep", " "),
         element(doc, "span", "inicio-block-minutes", `${block.minutes} min`),
-        button(doc, "Abrir", block.command, onCommand),
       );
+      item.append(button(doc, "Abrir", block.command, onCommand));
       list.append(item);
     }
-    today.append(list);
-    const first = view.plan.find((block) => block.kind === "review") ?? view.plan[0];
-    today.append(button(doc, "Começar pela revisão", first.command, onCommand));
+    section.append(list);
   }
-  layout.append(today);
-
-  // S-179 — the design's context column: time for today, concurso, where the
-  // learner stopped and the week. Each is its own card.
-  const context = element(doc, "div", "inicio-context");
-  context.append(differentPanel(view, doc, onCommand));
-  const concurso = concursoSection(view.concurso, doc, onCommand);
-  if (concurso !== null) context.append(concurso);
-  const resume = resumeSection(view.resume, doc, onCommand);
-  if (resume !== null) context.append(resume);
-  context.append(weekSection(view.week, doc));
-  layout.append(context);
-
-  body.append(layout);
+  return section;
 }
 
 function paintActions(view, body, doc, onCommand) {
@@ -596,7 +694,7 @@ function differentPanel(view, doc, onCommand) {
   );
 
   panel.append(group);
-  panel.append(element(doc, "p", "area-note", "Vale só para hoje. Amanhã volta a rotina. Pelo chat: /hoje 30min"));
+  panel.append(element(doc, "p", "area-note", "Vale só para hoje. Amanhã volta a rotina."));
   return panel;
 }
 
@@ -623,44 +721,70 @@ function concursoSection(concurso, doc, onCommand) {
         `(${percent(concurso.weakest.percent)})`,
     ),
   );
+  const actions = element(doc, "div", "inicio-concurso-actions");
   for (const action of concurso.actions ?? []) {
     if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      section.append(button(doc, action.label, action.command, onCommand));
+      const quiet = action.label === "treinar o mais fraco";
+      actions.append(
+        button(doc, action.label, action.command, onCommand, {
+          kind: quiet ? "quiet" : "secondary",
+          className: "inicio-concurso-action",
+        }),
+      );
     }
   }
+  section.append(actions);
   return section;
 }
 
-function resumeSection(resume, doc, onCommand) {
-  if (resume === null || resume === undefined) return null;
-  const section = element(doc, "section", "inicio-resume");
-  section.append(element(doc, "h3", undefined, "Continuar de onde parou"));
-  section.append(element(doc, "p", "inicio-resume-title", resume.label));
-  if (Array.isArray(resume.missing) && resume.missing.length > 0) {
-    section.append(element(doc, "p", "area-note", `falta: ${resume.missing.join(" e ")}`));
-  }
-  section.append(button(doc, "Continuar", resume.command, onCommand));
-  return section;
-}
-
-function weekSection(week, doc) {
+function weekSection(week, doc, todayDate) {
   const section = element(doc, "section", "inicio-week");
   section.append(element(doc, "h3", undefined, "Esta semana"));
 
   const grid = element(doc, "div", "inicio-week-grid");
-  for (const day of week ?? []) {
-    const cell = element(doc, "span", day.exception ? "inicio-day exception" : "inicio-day");
-    cell.append(element(doc, "span", "inicio-day-name", day.label));
-    cell.append(
-      element(doc, "span", "sep", " "),
-      element(doc, "strong", "inicio-day-minutes", formatMinutes(day.minutes)),
+  const days = Array.isArray(week) ? week : [];
+  for (const day of days) {
+    if (day === null || typeof day !== "object") continue;
+    const isToday =
+      day.isToday === true || (typeof day.date === "string" && typeof todayDate === "string" && day.date === todayDate);
+    const cell = element(
+      doc,
+      "span",
+      ["inicio-day", day.exception ? "exception" : "", isToday ? "today" : ""].filter(Boolean).join(" "),
     );
+    if (typeof day.date === "string") cell.setAttribute("data-date", day.date);
+    if (isToday) cell.setAttribute("aria-current", "date");
+    cell.append(element(doc, "span", "inicio-day-name", day.label ?? ""));
+    const minutes = typeof day.minutes === "number" && Number.isFinite(day.minutes) ? day.minutes : 0;
+    const attempts = typeof day.attempts === "number" && Number.isFinite(day.attempts) ? day.attempts : 0;
+    if (minutes > 0) {
+      cell.append(
+        element(doc, "span", "sep", " "),
+        element(doc, "strong", "inicio-day-minutes", formatMinutes(minutes)),
+      );
+    } else {
+      cell.append(element(doc, "span", "sep", " "), element(doc, "span", "inicio-day-dot", ""));
+    }
+    if (attempts > 0) {
+      cell.append(
+        element(doc, "span", "sep", " "),
+        element(doc, "span", "inicio-day-attempts", `${attempts} ${attempts === 1 ? "tentativa" : "tentativas"}`),
+      );
+    }
+    if (day.reviewsDone === true) {
+      const dot = element(doc, "span", "inicio-day-review-dot", "");
+      dot.setAttribute("aria-label", "revisão feita");
+      dot.title = "revisão feita";
+      cell.append(element(doc, "span", "sep", " "), dot);
+    }
     grid.append(cell);
   }
   section.append(grid);
 
-  for (const day of week ?? []) {
-    if (day.note) section.append(element(doc, "p", "area-note", `${day.label}: ${day.note}`));
+  for (const day of days) {
+    if (day !== null && typeof day === "object" && day.note) {
+      section.append(element(doc, "p", "area-note", `${day.label}: ${day.note}`));
+    }
   }
   return section;
 }
