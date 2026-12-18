@@ -72,7 +72,7 @@
   --radius-lg: 14px;
   --control-height: 44px;
   --card-padding: 28px;
-  --menu-width: 232px;
+  --menu-width: 220px;
   --context-width: 300px;
 
   font-family: var(--font-sans);
@@ -142,6 +142,12 @@ body {
   padding: 0;
 }
 
+/* S-222 — an area with nothing for the side column gives its 300 px to main. */
+body.context-hidden,
+body[data-context="hidden"] {
+  grid-template-columns: var(--menu-width) minmax(0, 1fr);
+}
+
 /*
  * S-194 — the dialog host floats above the page. The fixed position keeps it
  * out of the three-column body grid, so opening a dialog never changes a row's
@@ -158,43 +164,169 @@ body {
   display: block;
 }
 
-/* — Side menu — */
+/* — Side menu (S-222) — */
 #menu {
   background: var(--surface-muted);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-3);
+  padding: 28px 16px;
+}
+
+.menu-wordmark {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 23px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  padding: 0 12px 18px;
+}
+
+.menu-wordmark__accent {
+  color: var(--accent);
+}
+
+.menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-group-label {
+  padding: 12px 12px 4px;
+}
+
+.menu-group__links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .menu-link {
   align-items: center;
+  background: transparent;
+  border: 0;
+  border-left: 0;
   border-radius: var(--radius-sm);
   color: var(--text);
   display: flex;
-  font-size: var(--text-md);
+  font-size: var(--text-ui);
+  gap: var(--space-2);
+  justify-content: space-between;
   min-height: var(--control-height);
-  padding: 0 var(--space-3);
+  padding: 0 12px;
   text-decoration: none;
 }
 
 .menu-link:hover {
-  background: var(--surface);
+  background: var(--hover);
 }
 
 .menu-link[aria-current="page"] {
-  background: var(--learner);
-  color: var(--accent);
+  background: var(--hover);
+  border-left: 0;
+  color: var(--ink);
   font-weight: 600;
 }
 
+.menu-badge {
+  background: var(--warning-bg);
+  border-radius: 10px;
+  color: var(--warning);
+  font-size: var(--text-label);
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 8px;
+}
+
+.menu-badge[hidden] {
+  display: none;
+}
+
+.menu-spacer {
+  flex: 1 1 auto;
+  min-height: 24px;
+}
+
+.menu-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .menu-link-bottom {
-  border-top: 1px solid var(--border);
-  margin-top: auto;
-  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  padding-top: 2px;
+}
+
+.menu-footer {
+  align-items: center;
+  color: var(--label);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-label);
+  gap: var(--space-2);
+  padding: 6px 12px 0;
+}
+
+.menu-tutor {
+  align-items: baseline;
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.menu-tutor__name {
+  color: var(--label);
+}
+
+.menu-tutor__state {
+  color: var(--warning);
+}
+
+.connection-dot {
+  background: var(--text-muted);
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+  font-size: 0;
+  height: 8px;
+  line-height: 0;
+  overflow: hidden;
+  text-indent: -9999px;
+  width: 8px;
+}
+
+.connection-dot[data-state="ok"] {
+  background: var(--ok);
+}
+
+.connection-dot[data-state="warning"] {
+  background: var(--warning);
+}
+
+.connection-dot[data-state="error"] {
+  background: var(--error);
+}
+
+.theme-toggle {
+  flex: 0 0 auto;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+
+@media (min-width: 1100px) {
+  header,
+  .page-header {
+    max-height: 88px;
+  }
 }
 
 /* — Main column — */
@@ -205,13 +337,21 @@ body {
   min-width: 0;
 }
 
-header {
-  align-items: baseline;
+/* S-222 — no global header bar: each area opens with a one-line page header. */
+header,
+.page-header {
+  align-items: center;
   border-bottom: 1px solid var(--border);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
+  min-height: 0;
+  padding: 20px var(--space-6) 16px;
+}
+
+.page-header__heading,
+header > h1 {
+  margin: 0;
 }
 
 header h1 {
@@ -219,7 +359,39 @@ header h1 {
   font-size: var(--text-title);
   font-weight: 500;
   letter-spacing: -0.015em;
+  line-height: 1.15;
   margin: 0;
+}
+
+.page-context {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-search {
+  margin-left: auto;
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.page-search__key {
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-label);
+  padding: 1px 6px;
+}
+
+.context-toggle {
+  font-size: var(--text-sm);
+  min-height: 36px;
+  padding: 0 var(--space-2);
 }
 
 #connection {
@@ -238,7 +410,8 @@ header h1 {
 }
 
 #conversation[hidden],
-.area-view[hidden] {
+.area-view[hidden],
+#version-banner[hidden] {
   display: none;
 }
 
@@ -395,6 +568,7 @@ header h1 {
 }
 
 #area-title {
+  display: none;
   font-family: var(--font-serif);
   font-size: var(--text-title);
   font-weight: 500;
@@ -509,6 +683,7 @@ header h1 {
 /* — Context column — */
 #context-column {
   background: var(--surface);
+  width: var(--context-width);
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -519,6 +694,10 @@ header h1 {
   overflow-x: hidden;
   overflow-y: auto;
   padding: var(--space-5) var(--space-4);
+}
+
+#context-column[hidden] {
+  display: none;
 }
 
 #context-column > * {
@@ -813,6 +992,7 @@ footer {
 }
 
 .command-toggle {
+  display: none;
   font-family: var(--font-mono);
   min-width: 2.4rem;
 }
@@ -1521,6 +1701,15 @@ body.focus-mode #context-column {
     border-bottom: 1px solid var(--border);
     flex-direction: row;
     flex-wrap: wrap;
+  }
+
+  header,
+  .page-header {
+    flex-wrap: wrap;
+  }
+
+  .menu-spacer {
+    display: none;
   }
 
   .menu-link {

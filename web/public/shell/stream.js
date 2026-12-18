@@ -351,6 +351,73 @@ export function applyPiRecord(state, record, session = null) {
   };
 }
 
+/**
+ * S-222 — a notice is part of the current Pi session, not a replay from a
+ * previous page load. The seen marker lives in sessionStorage (localStorage
+ * fallback) and clears when a new Pi session starts; any storage failure is
+ * treated as no marker, never as an error.
+ */
+export const NOTICE_SEEN_PREFIX = "learning-os.notice-seen.";
+
+export function noticeSeenKey(message) {
+  const text = typeof message === "string" ? message : String(message ?? "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${NOTICE_SEEN_PREFIX}${(hash >>> 0).toString(36)}`;
+}
+
+function noticeStorage(runtime) {
+  try {
+    return (
+      runtime?.window?.sessionStorage ??
+      runtime?.window?.localStorage ??
+      globalThis.sessionStorage ??
+      globalThis.localStorage ??
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function noticeWasShown(runtime, message) {
+  try {
+    return noticeStorage(runtime)?.getItem(noticeSeenKey(message)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function rememberNoticeShown(runtime, message) {
+  try {
+    noticeStorage(runtime)?.setItem(noticeSeenKey(message), "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSeenNotices(runtime) {
+  try {
+    const storage = noticeStorage(runtime);
+    if (storage === null || storage === undefined) return false;
+    if (typeof storage.length === "number" && typeof storage.key === "function") {
+      const keys = [];
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (typeof key === "string" && key.startsWith(NOTICE_SEEN_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) storage.removeItem(key);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A view message as an article; the system notice keeps its level class. */
 export function renderMessageWithLevel(message, documentRef) {
   const rendered = renderMessage(message, documentRef);
@@ -576,8 +643,25 @@ export function mountChat(runtime) {
       ? runtime.widget.closest(".widget")
       : (runtime.widget.parentElement ?? runtime.widget);
   const renderWidget = () => {
-    const visible = runtime.studyActive || runtime.examActive;
+    const activeView = runtime.activeSessionView;
+    const detachedTraining =
+      activeView !== null &&
+      typeof activeView === "object" &&
+      activeView.mode === "diagnostic" &&
+      (runtime.sessionDetached === true || (runtime.currentArea !== "concursos" && runtime.currentArea !== "estudar"));
+    const visible = (runtime.studyActive || runtime.examActive) && !detachedTraining;
     if (widgetSection !== null && widgetSection !== undefined) widgetSection.hidden = !visible;
+    // S-222 — a hidden session card keeps no stale empty-state copy in the shell.
+    if (!visible) {
+      if (
+        runtime.widget !== null &&
+        runtime.widget !== undefined &&
+        typeof runtime.widget.replaceChildren === "function"
+      ) {
+        runtime.widget.replaceChildren();
+      }
+      return;
+    }
     widgetCard.renderWidgetCard(
       runtime.widget,
       { status: runtime.state.status, lines: runtime.state.widget },
@@ -764,6 +848,13 @@ export function attachStream(runtime) {
     } catch {
       return;
     }
+    if (
+      record !== null &&
+      typeof record === "object" &&
+      (record.type === "session" || record.type === "session_start" || record.type === "new_session")
+    ) {
+      clearSeenNotices(runtime);
+    }
     if (uiDialog.isDialogRequest(record)) runtime.dialogs.enqueue(record);
     // S-203 — `/scan` answers with a notify carrying the transcription; that is
     // what the confirm/edit/discard card shows, not a command hint.
@@ -817,6 +908,8 @@ export function attachStream(runtime) {
       return;
     }
     if (payload === null || typeof payload !== "object") return;
+    // S-222 — a restarted Pi session starts with a clean notice replay marker.
+    clearSeenNotices(runtime);
     runtime.catalog = payload;
     runtime.header.updateModelChip();
   });
@@ -832,7 +925,16 @@ export function attachStream(runtime) {
       return;
     }
     if (payload !== null && typeof payload === "object" && typeof payload.message === "string") {
+      // S-222 — the server replays its last model notice on reload; only a
+      // notice from the current Pi session is shown once.
+      if (noticeWasShown(runtime, payload.message)) return;
+      rememberNoticeShown(runtime, payload.message);
+      runtime.headerState = {
+        ...(runtime.headerState !== null && typeof runtime.headerState === "object" ? runtime.headerState : {}),
+        modelState: payload.message,
+      };
       runtime.notifyLocally(payload.message, "warning");
+      if (typeof runtime.updateHeaderChrome === "function") runtime.updateHeaderChrome();
     }
   });
   stream.addEventListener("visibility", (message) => {

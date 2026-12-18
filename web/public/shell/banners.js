@@ -70,16 +70,21 @@ export function mountVersionBanner(runtime) {
     versionBanner.setAttribute("role", "status");
     (document.getElementById("main-column") ?? document.body).prepend(versionBanner);
   }
+  // S-222 — hidden unless it actually has text to show.
   versionBanner.hidden = true;
+  if (versionBanner.replaceChildren !== undefined && versionBanner.children?.length === 0) {
+    versionBanner.hidden = true;
+  }
 
   const showVersionNotice = (version) => {
     const notice = versionBannerNotice(version);
     versionBanner.replaceChildren();
-    versionBanner.hidden = notice === null;
-    if (notice === null) return;
+    const noticeText = notice !== null && typeof notice.text === "string" ? notice.text.trim() : "";
+    versionBanner.hidden = notice === null || noticeText.length === 0;
+    if (versionBanner.hidden) return;
     const text = document.createElement("span");
     text.className = "notice__text";
-    text.textContent = notice.text;
+    text.textContent = noticeText;
     versionBanner.append(text);
     if (notice.action === null) return;
     const restart = ui.button(document, {
