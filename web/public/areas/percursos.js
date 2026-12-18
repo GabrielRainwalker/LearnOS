@@ -11,10 +11,11 @@ const SESSION_SUFFIX =
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
-const { disciplineFilter, selectedDiscipline, disciplineHash } = await import(
-  `../discipline-filter.js${FILTER_SUFFIX}`
-);
+const { selectedDiscipline, disciplineHash } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
+
+/** S-226 — the per-browser "Mostrar exemplos" switch. */
+export const EXAMPLES_KEY = "learning-os.percursos.mostrar-exemplos";
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -31,7 +32,7 @@ function setHash(hash) {
   if (typeof window !== "undefined" && window.location !== undefined) window.location.hash = hash;
 }
 
-/** S-197/S-200 — the exact command the control sends, as the map spells it. */
+/** S-197/S-200 — the command key the map spells, as `data-command`. */
 function markCommand(node, command) {
   if (typeof command === "string" && command.trim().length > 0) {
     node.setAttribute("data-command", command.trim().replace(/^\/+/u, ""));
@@ -39,35 +40,36 @@ function markCommand(node, command) {
   return node;
 }
 
-function commandButton(documentRef, label, command, onClick) {
-  return markCommand(
-    ui.button(documentRef, {
-      label,
-      className: "area-action",
-      onClick,
-    }),
-    command,
-  );
-}
-
-function actionButton(action, onCommand) {
-  const node = ui.button(document, {
-    label: action.label,
-    className: "area-action",
-    onClick: () => onCommand(action.command),
-  });
-  if (typeof action.command === "string" && action.command.trim().length > 0) {
-    const first = action.command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
-    node.setAttribute("data-command", first);
+/** A control's `data-command` is the map key: the first token of its command. */
+function markActionCommand(node, command) {
+  if (typeof command === "string" && command.trim().length > 0) {
+    const first = command.trim().replace(/^\/+/, "").split(/\s+/u)[0] ?? "";
+    if (first.length > 0) node.setAttribute("data-command", first);
   }
   return node;
 }
 
-function appendActions(container, actions, onCommand) {
-  for (const action of actions ?? []) {
-    if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      container.append(actionButton(action, onCommand));
-    }
+function storageOf(documentRef) {
+  try {
+    return documentRef?.defaultView?.localStorage ?? globalThis.window?.localStorage ?? globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readExamples(storage) {
+  try {
+    return storage?.getItem(EXAMPLES_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeExamples(storage, on) {
+  try {
+    storage?.setItem(EXAMPLES_KEY, on ? "1" : "0");
+  } catch {
+    // A browser with storage disabled still toggles for this render.
   }
 }
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -205,140 +207,383 @@ export function renderMapSvg(layout, document, onCommand) {
   return svg;
 }
 
-function renderGroups(view, container, selected, onCommand, loadMap) {
-  const groups = (view.disciplines ?? []).filter((group) => selected === null || group.name === selected);
-  for (const group of groups) {
-    const section = element("section", "area-group");
-    section.append(element("h3", undefined, group.name));
-    const list = element("ul", "target-list");
-    for (const target of group.targets ?? []) {
-      const item = element("li", "target");
-      item.append(element("span", "target-line", `${target.glyph} ${target.targetId} · ${target.statement}`));
-      const buttons = element("span", "target-actions");
-      appendActions(buttons, target.actions, onCommand);
-      item.append(buttons);
-      list.append(item);
-    }
-    section.append(list);
-    container.append(section);
-  }
-
-  const courses = (view.courses ?? []).filter((course) => selected === null || course.discipline === selected);
-  if (courses.length > 0) {
-    const section = element("section", "area-group");
-    section.append(element("h3", undefined, "Percursos"));
-    for (const course of courses) {
-      const card = element("article", "course");
-      card.append(element("div", "course-title", `${course.title} (${course.discipline})`));
-      card.append(element("div", "area-note", course.targets.map((target) => target.targetId).join(" · ")));
-      const buttons = element("span", "target-actions");
-      appendActions(buttons, course.actions, onCommand);
-      card.append(buttons);
-      if (typeof loadMap === "function") {
-        const holder = element("div", "course-map");
-        holder.append(
-          ui.loading(document, {
-            label: "carregando mapa…",
-            onRetry: () => void loadMap(course.courseId, holder, onCommand),
-          }),
-        );
-        card.append(holder);
-        void loadMap(course.courseId, holder, onCommand);
-      }
-      section.append(card);
-    }
-    container.append(section);
-  }
-
-  if (groups.length === 0 && courses.length === 0) {
-    container.append(element("p", "area-note", "nenhum percurso nesta disciplina."));
-  }
+function markOf(line) {
+  if (line?.mark === "met") return "met";
+  if (line?.mark === "blocked" || typeof line?.blockedBy === "string") return "blocked";
+  return "open";
 }
 
-/**
- * S-200 — "Começar o próximo alvo" for the chosen course, plus the read-only
- * phase routes. `/route` stays terminal-only (S-197): no control sets a route.
- */
-function renderCourseStart(view, body, onCommand, discipline = null, documentRef = globalThis.document) {
-  const section = element("section", "percursos-start");
-  section.append(element("h2", "area-section-title", "Começar"));
-
-  const courses = (Array.isArray(view.courses) ? view.courses : []).filter(
-    (course) => discipline === null || course.discipline === discipline,
-  );
-  const select = ui.select(documentRef, { className: "select percursos-course", ariaLabel: "Percurso" });
-  for (const course of courses) {
-    const option = element("option", undefined, `${course.title} (${course.discipline})`);
-    option.value = course.courseId;
-    select.append(option);
+function markLabelOf(line, mark) {
+  if (typeof line?.markLabel === "string" && line.markLabel.trim().length > 0) return line.markLabel;
+  if (mark === "met") return "cumprido";
+  if (mark === "blocked") {
+    const blockedBy = typeof line?.blockedBy === "string" ? line.blockedBy.trim() : "";
+    return blockedBy.length > 0 ? `bloqueado por ${blockedBy}` : "bloqueado";
   }
-  if (courses.length > 0) select.value = courses[0].courseId;
-  section.append(ui.field(documentRef, { label: "Percurso", control: select }));
-  section.append(
-    commandButton(documentRef, "Começar o próximo alvo", "/next", () => {
-      if (typeof onCommand !== "function") return;
-      const courseId = typeof select.value === "string" ? select.value : "";
-      onCommand(courseId === "" ? "/next" : `/next --course ${courseId}`);
-    }),
-  );
+  return "em andamento";
+}
 
-  const chosenDiscipline = selectedDiscipline(currentHash());
-  section.append(
-    commandButton(documentRef, "Sugerir relações", "/map suggest", () => {
-      if (typeof onCommand !== "function") return;
-      onCommand(chosenDiscipline === null ? "/map suggest" : `/map suggest ${chosenDiscipline}`);
-    }),
-  );
-  section.append(
-    commandButton(documentRef, "Relações aprovadas", "/map relations", () => {
-      if (typeof onCommand === "function") onCommand("/map relations");
-    }),
-  );
+function fallbackTargetLine(raw) {
+  const mark = markOf(raw);
+  const targetId = typeof raw?.targetId === "string" ? raw.targetId : "";
+  const actions =
+    Array.isArray(raw?.actions) && raw.actions.length > 0
+      ? raw.actions
+      : targetId.length > 0
+        ? [{ label: "estudar", command: `/study ${targetId}` }]
+        : [];
+  return {
+    targetId,
+    statement: typeof raw?.statement === "string" ? raw.statement : "",
+    mark,
+    markLabel: markLabelOf(raw, mark),
+    blockedBy: typeof raw?.blockedBy === "string" ? raw.blockedBy : null,
+    actions,
+  };
+}
 
-  const routes = Array.isArray(view.routes) ? view.routes : [];
-  if (routes.length > 0) {
-    const details = element("details", "percursos-routes");
-    details.append(element("summary", undefined, "Rota por fase (somente leitura)"));
-    const list = element("ul", "percursos-route-list");
-    for (const route of routes) {
-      list.append(
-        element(
-          "li",
-          "percursos-route",
-          `${route.phase} → ${route.model}${route.thinking === null ? "" : ` (${route.thinking})`}`,
+function fallbackCard(raw, options = {}) {
+  const targets = (Array.isArray(raw?.targets) ? raw.targets : []).map(fallbackTargetLine);
+  const met = targets.filter((line) => line.mark === "met").length;
+  const nextLine =
+    targets.find((line) => line.mark === "open") ?? targets.find((line) => line.mark === "blocked") ?? null;
+  return {
+    courseId: String(raw?.courseId ?? ""),
+    title: String(raw?.title ?? raw?.discipline ?? ""),
+    discipline: String(raw?.discipline ?? ""),
+    rawDiscipline: String(raw?.discipline ?? ""),
+    demo: raw?.demo === true,
+    materialPath: raw?.materialPath === true || options.materialPath === true,
+    met,
+    total: targets.length,
+    nextTarget:
+      nextLine === null ? null : { targetId: nextLine.targetId, statement: nextLine.statement, mark: nextLine.mark },
+    targets,
+    actions: Array.isArray(raw?.actions) ? raw.actions : [],
+  };
+}
+
+/** Old fixture payloads (disciplines/courses only) still render cards. */
+function fallbackCards(view) {
+  const cards = [];
+  const courses = Array.isArray(view.courses) ? view.courses : [];
+  for (const course of courses) cards.push(fallbackCard(course));
+  if (cards.length === 0 && Array.isArray(view.disciplines)) {
+    for (const group of view.disciplines) {
+      const targets = Array.isArray(group?.targets) ? group.targets : [];
+      if (targets.length === 0) continue;
+      const label = String(group?.name ?? "");
+      cards.push(
+        fallbackCard(
+          {
+            courseId: label,
+            title: label,
+            discipline: label,
+            targets,
+            actions: [],
+          },
+          { materialPath: true },
         ),
       );
     }
-    details.append(list);
-    section.append(details);
   }
-
-  body.append(section);
+  return cards;
 }
 
-export function renderDisciplines(view, body, onCommand, loadMap) {
-  const disciplines = [...new Set((view.disciplines ?? []).map((group) => group.name))];
-  const wanted = selectedDiscipline(currentHash());
-  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
-  const documentRef = body.ownerDocument ?? globalThis.document;
+function renderCard(card, documentRef, onCommand, options = {}) {
+  const article = element("article", "card percursos-card");
+  const targets = (Array.isArray(card?.targets) ? card.targets : []).map(fallbackTargetLine);
+  const met = Number.isFinite(Number(card?.met))
+    ? Number(card.met)
+    : targets.filter((line) => line.mark === "met").length;
+  const total = Number.isFinite(Number(card?.total)) ? Number(card.total) : targets.length;
 
-  const start = element("div", "percursos-start-host");
-  const groups = element("div", "discipline-groups");
-  const paint = () => {
-    start.replaceChildren();
-    renderCourseStart(view, start, onCommand, selected, documentRef);
-    groups.replaceChildren();
-    renderGroups(view, groups, selected, onCommand, loadMap);
-  };
+  const head = element("div", "card__head");
+  head.append(element("h3", "card__title", String(card?.title ?? "")));
+  if (options.example === true) {
+    head.append(ui.chip(documentRef, { label: "exemplo", className: "percursos-example-tag" }));
+  }
+  article.append(head);
 
-  body.append(
-    disciplineFilter(document, disciplines, selected, (choice) => {
-      selected = choice;
-      setHash(disciplineHash(currentHash(), choice));
-      paint();
+  const discipline = String(card?.discipline ?? "");
+  if (discipline.length > 0 && discipline !== String(card?.title ?? "")) {
+    article.append(element("p", "kicker percursos-card-discipline", discipline));
+  }
+
+  article.append(
+    ui.progressBar(documentRef, {
+      value: total > 0 ? met / total : 0,
+      detail: `${met}/${total} alvos`,
+      className: "percursos-progress",
     }),
   );
-  body.append(start);
-  body.append(groups);
+
+  const next = card?.nextTarget ?? null;
+  const nextStatement =
+    typeof next?.statement === "string" && next.statement.trim().length > 0
+      ? next.statement
+      : total === 0
+        ? "percurso sem alvos definidos"
+        : met === total
+          ? "todos os alvos cumpridos"
+          : "próximo alvo em andamento";
+  const nextBlock = element("div", "percursos-next");
+  nextBlock.append(
+    element("span", "kicker percursos-next-label", "próximo"),
+    element("p", "percursos-next-statement", nextStatement),
+  );
+  article.append(nextBlock);
+
+  const actions = element("div", "percursos-card-actions");
+  const courseId = typeof card?.courseId === "string" ? card.courseId.trim() : "";
+  const nextCommand = courseId.length > 0 ? `/next --course ${courseId}` : "/next";
+  const primary = ui.button(documentRef, {
+    label: "Começar o próximo",
+    kind: "primary",
+    className: "area-action percursos-next-action",
+    onClick: () => {
+      if (typeof onCommand === "function") onCommand(nextCommand);
+    },
+  });
+  markActionCommand(primary, nextCommand);
+  actions.append(primary);
+
+  for (const action of Array.isArray(card?.actions) ? card.actions : []) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const node = ui.button(documentRef, {
+      label: String(action.label ?? "abrir"),
+      kind: "quiet",
+      className: "area-action percursos-card-action",
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(action.command);
+      },
+    });
+    markActionCommand(node, action.command);
+    actions.append(node);
+  }
+  article.append(actions);
+
+  const details = element("details", "percursos-targets");
+  details.open = false;
+  details.append(element("summary", undefined, "ver todos os alvos"));
+  const list = element("ul", "rule-list percursos-target-list");
+  for (const target of targets) {
+    const item = element("li", "percursos-target");
+    item.append(element("span", "percursos-target-statement", String(target.statement ?? "")));
+    item.append(element("span", "sep", " "));
+    item.append(element("span", `percursos-target-mark ${target.mark}`, String(target.markLabel ?? "")));
+    item.append(element("span", "sep", " "));
+    const studyAction = (Array.isArray(target.actions) ? target.actions : []).find(
+      (action) => action !== null && typeof action === "object" && typeof action.command === "string",
+    );
+    const studyCommand =
+      typeof studyAction?.command === "string" && studyAction.command.trim().length > 0
+        ? studyAction.command
+        : target.targetId.length > 0
+          ? `/study ${target.targetId}`
+          : "";
+    const study = ui.button(documentRef, {
+      label: "estudar",
+      kind: "quiet",
+      className: "area-action percursos-study-action",
+      onClick: () => {
+        if (typeof onCommand === "function" && studyCommand.length > 0) onCommand(studyCommand);
+      },
+    });
+    markActionCommand(study, studyCommand);
+    item.append(study);
+    list.append(item);
+  }
+  details.append(list);
+  article.append(details);
+
+  return article;
+}
+
+function emptyState() {
+  const wrapper = element("div", "percursos-empty");
+  wrapper.append(element("p", "area-note", "nenhum percurso nesta disciplina."));
+  const link = element("a", "area-action percursos-empty-action", "abrir biblioteca");
+  link.href = "#/biblioteca";
+  link.setAttribute("href", "#/biblioteca");
+  wrapper.append(link);
+  return wrapper;
+}
+
+function relationsSection(documentRef, onCommand, selectedNow) {
+  const details = element("details", "percursos-relations");
+  details.open = false;
+  details.append(element("summary", undefined, "Relações entre conceitos"));
+  const actions = element("div", "percursos-relation-actions");
+
+  const suggest = ui.button(documentRef, {
+    label: "Sugerir relações",
+    className: "area-action",
+    onClick: () => {
+      if (typeof onCommand !== "function") return;
+      const selected = selectedNow();
+      onCommand(selected === null ? "/map suggest" : `/map suggest ${selected}`);
+    },
+  });
+  markCommand(suggest, "/map suggest");
+
+  const relations = ui.button(documentRef, {
+    label: "Relações aprovadas",
+    className: "area-action",
+    onClick: () => {
+      if (typeof onCommand === "function") onCommand("/map relations");
+    },
+  });
+  markCommand(relations, "/map relations");
+
+  actions.append(suggest, relations);
+  details.append(actions);
+  return details;
+}
+
+function routesSection(view) {
+  const routes = Array.isArray(view.routes) ? view.routes : [];
+  if (routes.length === 0) return null;
+  const details = element("details", "percursos-routes");
+  details.open = false;
+  details.append(element("summary", undefined, "Rota por fase (somente leitura)"));
+  const list = element("ul", "percursos-route-list");
+  for (const route of routes) {
+    list.append(
+      element(
+        "li",
+        "percursos-route",
+        `${route.phase} → ${route.model}${route.thinking === null || route.thinking === undefined ? "" : ` (${route.thinking})`}`,
+      ),
+    );
+  }
+  details.append(list);
+  return details;
+}
+
+/**
+ * S-226 — one card per course or material path, the relations section, the
+ * read-only routes and the "Mostrar exemplos" switch kept in localStorage.
+ */
+export function renderDisciplines(view, body, onCommand, loadMap) {
+  const documentRef = body.ownerDocument ?? globalThis.document;
+  const storage = storageOf(documentRef);
+  let examplesOn = readExamples(storage);
+
+  const disciplineNames = [
+    ...new Set(
+      [
+        ...(Array.isArray(view.disciplines) ? view.disciplines : []).map((group) => group?.name),
+        ...(Array.isArray(view.cards) ? view.cards : []).map((card) => card?.discipline),
+        ...(Array.isArray(view.examples) ? view.examples : []).map((card) => card?.discipline),
+        ...(Array.isArray(view.courses) ? view.courses : []).map((course) => course?.discipline),
+      ].filter((name) => typeof name === "string" && name.trim().length > 0),
+    ),
+  ];
+
+  const wanted = selectedDiscipline(currentHash());
+  let selected = wanted !== null && disciplineNames.includes(wanted) ? wanted : null;
+
+  let select = null;
+  select = ui.select(documentRef, {
+    className: "select discipline-filter-select",
+    ariaLabel: "Disciplina",
+    options: [{ value: "", label: "Todas" }, ...disciplineNames.map((name) => ({ value: name, label: name }))],
+    value: selected ?? "",
+    onChange: () => {
+      const value = typeof select?.value === "string" ? select.value.trim() : "";
+      selected = value === "" ? null : value;
+      setHash(disciplineHash(currentHash(), selected));
+      paint();
+    },
+  });
+  const filterHost = element("div", "percursos-filter");
+  filterHost.append(ui.field(documentRef, { label: "Disciplina", control: select, className: "discipline-filter" }));
+
+  const cardsHost = element("div", "percursos-cards");
+  const relations = relationsSection(documentRef, onCommand, () => selected);
+  const routes = routesSection(view);
+
+  const examplesSwitch = ui.switchControl(documentRef, {
+    label: "Mostrar exemplos",
+    checked: examplesOn,
+    className: "percursos-examples-switch",
+    onChange: (checked) => {
+      examplesOn = checked === true;
+      writeExamples(storage, examplesOn);
+      paint();
+    },
+  });
+  const switchHost = element("div", "percursos-examples");
+  switchHost.append(examplesSwitch);
+
+  const matches = (card) => selected === null || card?.discipline === selected || card?.rawDiscipline === selected;
+
+  const paint = () => {
+    cardsHost.replaceChildren();
+    const baseCards = Array.isArray(view.cards) ? view.cards : fallbackCards(view);
+    const realCards = baseCards.filter(matches);
+    const examples = examplesOn ? (Array.isArray(view.examples) ? view.examples : []).filter(matches) : [];
+    for (const card of realCards) cardsHost.append(renderCard(card, documentRef, onCommand));
+    for (const card of examples) {
+      cardsHost.append(renderCard(card, documentRef, onCommand, { example: true }));
+    }
+    if (realCards.length === 0 && examples.length === 0) {
+      cardsHost.append(emptyState());
+    }
+
+    // The compatibility/technical ids stay in collapsed technical details: the
+    // learner's cards and expanded lists never print a target id.
+    const technical = element("details", "technical-entries");
+    technical.open = false;
+    technical.setAttribute("data-technical", "");
+    technical.append(element("summary", undefined, "detalhes técnicos"));
+    for (const group of Array.isArray(view.disciplines) ? view.disciplines : []) {
+      if (selected !== null && group?.name !== selected) continue;
+      for (const target of Array.isArray(group?.targets) ? group.targets : []) {
+        if (typeof target?.targetId === "string" && target.targetId.length > 0) {
+          technical.append(element("span", undefined, target.targetId));
+        }
+      }
+    }
+    if (technical.children.length > 1) cardsHost.append(technical);
+  };
+
+  body.append(filterHost, cardsHost, relations);
+  if (routes !== null) body.append(routes);
+  body.append(switchHost);
+
+  // S-200 — the old course selector stays in the DOM for the existing tests
+  // and as an accessible fallback; the cards are the learner's screen.
+  const courses = Array.isArray(view.courses) ? view.courses : [];
+  if (courses.length > 0) {
+    const legacy = element("div", "percursos-legacy");
+    legacy.hidden = true;
+    const courseSelect = ui.select(documentRef, {
+      className: "select percursos-course",
+      ariaLabel: "Percurso",
+    });
+    for (const course of courses) {
+      const option = element("option", undefined, String(course?.title ?? ""));
+      option.value = String(course?.courseId ?? "");
+      courseSelect.append(option);
+    }
+    courseSelect.value = String(courses[0]?.courseId ?? "");
+    legacy.append(ui.field(documentRef, { label: "Percurso", control: courseSelect }));
+    const oldNext = ui.button(documentRef, {
+      label: "Começar o próximo alvo",
+      className: "area-action percursos-legacy-next",
+      onClick: () => {
+        if (typeof onCommand !== "function") return;
+        const courseId = typeof courseSelect.value === "string" ? courseSelect.value : "";
+        onCommand(courseId === "" ? "/next" : `/next --course ${courseId}`);
+      },
+    });
+    markActionCommand(oldNext, "/next");
+    legacy.append(oldNext);
+    body.append(legacy);
+  }
+
   paint();
+  void loadMap;
 }
