@@ -241,7 +241,7 @@
 | S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | review | S-244 | false |
 | S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | running | S-242 | false |
 | S-248 | Selective retention: reading targets start as consultar; tutor picks ≤3 per chapter; learner confirms (ADR-023) | pending | S-244, S-245, S-247 | false |
-| S-249 | The chapter's pages actually appear while the source is open (renderSourceColumn was never wired) | running | S-222, S-231 | false |
+| S-249 | The chapter's pages actually appear while the source is open (renderSourceColumn was never wired) | review | S-222, S-231 | false |
 | S-250 | Conversation without machinery: button commands as labels, hidden kickoff, plain provider errors, one poll per change | pending | S-236, S-244 | false |
 | S-251 | /hoje test pinned to a clock: no failure between 23:55 and midnight (Windows job becomes required) | done |  | true |
 | S-252 | key-restart tests flaky on Windows (fake catalog answers early, or an unhandled set_model refusal) | done |  | true |
