@@ -23,6 +23,8 @@ import {
 const MAX_EDITAL_BYTES = 25_000_000;
 /** S-198 — the generic upload ceiling is 300 MB per file (ADR-019 decision 3). */
 export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
+/** S-230 — a listening transcript is at most 5 MB. */
+export const MAX_TRANSCRIPT_BYTES = 5 * 1024 * 1024;
 /** Base64 costs a third more; the JSON body is capped before decoding. */
 const MAX_UPLOAD_BODY_BYTES = Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 1024;
 /** S-198 — an inbox file older than this and unreferenced is removed at start. */
@@ -30,15 +32,39 @@ export const INBOX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** S-198 — the destination of a dropped file. */
 export const INBOX_FOLDER = "inbox";
 
-/** S-198 — the four footer kinds the generic upload route accepts. */
-export type UploadKind = "pdf" | "image" | "profile" | "ics";
+/** S-198/S-230 — the five footer kinds the generic upload route accepts. */
+export type UploadKind = "pdf" | "image" | "profile" | "ics" | "transcript";
 
 const UPLOAD_EXTENSIONS: Readonly<Record<UploadKind, readonly string[]>> = {
   pdf: [".pdf"],
   image: [".png", ".jpg", ".jpeg"],
   profile: [".json"],
   ics: [".ics"],
+  transcript: [".txt", ".srt", ".vtt"],
 };
+
+const UPLOAD_LIMITS: Readonly<Record<UploadKind, number>> = {
+  pdf: MAX_UPLOAD_BYTES,
+  image: MAX_UPLOAD_BYTES,
+  profile: MAX_UPLOAD_BYTES,
+  ics: MAX_UPLOAD_BYTES,
+  transcript: MAX_TRANSCRIPT_BYTES,
+};
+
+/** S-230 — the byte ceiling of one upload kind. */
+export function uploadLimitBytes(kind: UploadKind): number {
+  return UPLOAD_LIMITS[kind];
+}
+
+/** S-230 — a transcript must be strict UTF-8; decoding also strips a BOM. */
+function isValidUtf8(bytes: Buffer): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The kind when the request's `kind` and the name's extension agree, else null. */
 export function uploadKindFor(name: string, kind: string): UploadKind | null {
@@ -158,7 +184,7 @@ function decodeUpload(
   name: string,
   kind: string,
   base64: string,
-): { upload: DecodedUpload } | { error: "kind" | "name" | "data" | "size" } {
+): { upload: DecodedUpload } | { error: "kind" | "name" | "data" | "size" | "encoding"; limitMb?: number } {
   const uploadKind = uploadKindFor(name, kind);
   if (uploadKind === null) return { error: "kind" };
   const base = basename(name).trim();
@@ -166,7 +192,11 @@ function decodeUpload(
   if (base64.trim().length === 0) return { error: "data" };
   const bytes = Buffer.from(base64, "base64");
   if (bytes.length === 0) return { error: "data" };
-  if (bytes.length > MAX_UPLOAD_BYTES) return { error: "size" };
+  const limit = uploadLimitBytes(uploadKind);
+  if (bytes.length > limit) {
+    return { error: "size", limitMb: Math.round(limit / (1024 * 1024)) };
+  }
+  if (uploadKind === "transcript" && !isValidUtf8(bytes)) return { error: "encoding" };
   return { upload: { kind: uploadKind, name: base, bytes } };
 }
 
@@ -218,8 +248,13 @@ async function handleUpload(ctx: RouteContext): Promise<void> {
       case "kind":
         sendJson(res, 415, { error: "tipo de arquivo não aceito" });
         return;
-      case "size":
-        sendJson(res, 413, { error: "arquivo maior que 300 MB" });
+      case "size": {
+        const limitMb = decoded.limitMb ?? 300;
+        sendJson(res, 413, { error: `arquivo maior que ${limitMb} MB` });
+        return;
+      }
+      case "encoding":
+        sendJson(res, 400, { error: "a transcrição precisa estar em UTF-8" });
         return;
       case "data":
         sendJson(res, 400, { error: "base64 must be a non-empty base64 string" });

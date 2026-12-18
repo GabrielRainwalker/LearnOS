@@ -1,0 +1,120 @@
+/*
+ * S-230 — Idiomas layout, following the editorial lists of Livro.dc.html.
+ * Only spacing, alignment and structure live here; colour and type come from
+ * the S-253 tokens in app.css and the shared components in components.css.
+ */
+
+.area-section-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-section);
+  font-weight: 500;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.idiomas-header {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  justify-content: space-between;
+}
+
+.idiomas-session,
+.idiomas-vocabulary,
+.idiomas-listening-admin,
+.idiomas-video-admin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.idiomas-section-heading {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+}
+
+.idiomas-listening-list,
+.idiomas-video-list,
+.idiomas-session-list,
+.idiomas-word-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.idiomas-listening,
+.idiomas-video,
+.idiomas-block,
+.idiomas-word {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  justify-content: space-between;
+}
+
+.idiomas-listening-title,
+.idiomas-video-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+  min-width: 0;
+}
+
+.idiomas-empty {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+}
+
+.idiomas-empty-text {
+  margin: 0;
+}
+
+.idiomas-transcript-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.idiomas-transcript-drop {
+  align-items: center;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+  padding: var(--space-3);
+}
+
+.idiomas-transcript-drop-active {
+  border-color: var(--accent);
+}
+
+.idiomas-transcript-drop-title {
+  margin: 0;
+}
+
+.idiomas-transcript-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  position: relative;
+}
+
+.idiomas-transcript-status {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.idiomas-video-admin .field,
+.idiomas-listening-admin .field {
+  max-width: 44rem;
+}

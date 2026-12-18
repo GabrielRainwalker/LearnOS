@@ -10,6 +10,10 @@
  * appear with the block that supports the answer marked. The key and the
  * supporting quote live in `listening_keys` and only leave the database here,
  * after an attempt exists for the session.
+ *
+ * S-230 — a listening transcript reaches `/listening add` through the inbox
+ * upload (kind `transcript`), never a path typed in the form; this view stays
+ * read-only and carries no file path.
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 

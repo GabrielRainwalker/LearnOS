@@ -135,7 +135,55 @@ function commandArgument(value) {
 }
 
 function controlValue(control) {
-  return control !== null && typeof control.value === "string" ? control.value.trim() : "";
+  return control !== null && typeof control === "object" && typeof control.value === "string"
+    ? control.value.trim()
+    : "";
+}
+
+/** S-230 — the transcript upload kind and the three extensions it accepts. */
+export const TRANSCRIPT_KIND = "transcript";
+export const TRANSCRIPT_ACCEPT = ".txt,.srt,.vtt";
+
+export function transcriptUploadKind(name) {
+  const lower = String(name ?? "").toLowerCase();
+  if (lower.endsWith(".txt") || lower.endsWith(".srt") || lower.endsWith(".vtt")) return TRANSCRIPT_KIND;
+  return null;
+}
+
+function base64OfBytes(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** S-230 — sends a transcript through S-198's `/api/upload` and returns the inbox path. */
+export async function uploadTranscriptFile(file, documentRef = globalThis.document) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const token = tokenOf(documentRef?.defaultView ?? null);
+  const fetchFn = documentRef?.defaultView?.fetch ?? globalThis.fetch;
+  const headers = { "Content-Type": "application/json" };
+  if (token.length > 0) headers["X-Learning-OS-Token"] = token;
+  const response = await fetchFn("/api/upload", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name: file.name, kind: TRANSCRIPT_KIND, base64: base64OfBytes(bytes) }),
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const message =
+      payload !== null && typeof payload === "object" && typeof payload.error === "string"
+        ? payload.error
+        : `resposta ${response.status}`;
+    throw new Error(message);
+  }
+  return payload !== null && typeof payload === "object" && typeof payload.path === "string" ? payload.path : "";
 }
 
 function link(documentRef, label, href, className = "area-action") {
@@ -169,10 +217,10 @@ function sectionTitle(documentRef, text) {
 }
 
 /**
- * S-200 — "Listening": the segments and their items plus the form that sends
- * `/listening add`. The transcript is the path of a file the server can read;
- * dropping files waits for S-198's `/api/upload`, which this worker does not
- * have (S-198 is still in review).
+ * S-200/S-230 — "Listening": the segments and their items plus the form that
+ * sends `/listening add`. The transcript is uploaded as kind `transcript`
+ * through S-198's `/api/upload`; the inbox path goes into the command, never a
+ * typed file path.
  */
 export function renderListeningSection(view, body, onCommand, documentRef = globalThis.document) {
   const section = element(documentRef, "section", "idiomas-listening-admin");
@@ -183,20 +231,44 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
   );
   section.append(heading);
 
+  const url = ui.input(documentRef, { className: "input idiomas-listening-url", ariaLabel: "Link do trecho" });
+  const interval = ui.input(documentRef, {
+    className: "input idiomas-listening-interval",
+    placeholder: "00:45-02:30",
+    ariaLabel: "Intervalo do trecho",
+  });
+  const lang = ui.input(documentRef, { className: "input idiomas-listening-lang", value: "en", ariaLabel: "Idioma" });
+  const title = ui.input(documentRef, { className: "input idiomas-listening-title-input", ariaLabel: "Título" });
+
+  const focusUrl = () => {
+    if (typeof url.focus === "function") url.focus();
+    if (typeof url.scrollIntoView === "function") url.scrollIntoView();
+  };
+
   const segments = Array.isArray(view.listeningSegments) ? view.listeningSegments : [];
   if (segments.length === 0) {
-    section.append(element(documentRef, "p", "area-note", "nenhum trecho de escuta ainda."));
+    const empty = element(documentRef, "div", "idiomas-empty");
+    empty.append(element(documentRef, "p", "area-note idiomas-empty-text", "nenhum trecho de escuta ainda."));
+    empty.append(
+      ui.button(documentRef, {
+        label: "adicionar o primeiro trecho",
+        kind: "quiet",
+        className: "idiomas-first-action",
+        onClick: focusUrl,
+      }),
+    );
+    section.append(empty);
   }
-  const list = element(documentRef, "ul", "idiomas-listening-list");
+  const list = element(documentRef, "ul", "rule-list idiomas-listening-list");
   for (const segment of segments) {
-    const row = element(documentRef, "li", "idiomas-listening");
+    const row = element(documentRef, "li", "list-row idiomas-listening");
     row.setAttribute("data-segment", segment.segmentId);
-    row.append(element(documentRef, "strong", "idiomas-listening-title", segment.title));
+    row.append(element(documentRef, "strong", "list-row__title idiomas-listening-title", segment.title));
     row.append(
       element(
         documentRef,
         "span",
-        "area-note",
+        "list-row__meta area-note",
         `${segment.lang} · ${intervalText(segment.startSec, segment.endSec)} · ${segment.itemCount} item(ns)`,
       ),
     );
@@ -209,28 +281,99 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
   }
   section.append(list);
 
-  const url = ui.input(documentRef, { className: "input idiomas-listening-url", ariaLabel: "Link do trecho" });
-  const interval = ui.input(documentRef, {
-    className: "input idiomas-listening-interval",
-    placeholder: "00:45-02:30",
-    ariaLabel: "Intervalo do trecho",
-  });
-  const lang = ui.input(documentRef, { className: "input idiomas-listening-lang", value: "en", ariaLabel: "Idioma" });
+  let uploadedTranscript = "";
+  let uploadAttempted = false;
   const transcript = ui.input(documentRef, {
-    className: "input idiomas-listening-transcript-path",
-    ariaLabel: "Caminho da transcrição",
+    type: "file",
+    className: "input idiomas-listening-transcript-path visually-hidden",
+    ariaLabel: "Arquivo da transcrição",
   });
-  const title = ui.input(documentRef, { className: "input idiomas-listening-title-input", ariaLabel: "Título" });
+  transcript.accept = TRANSCRIPT_ACCEPT;
+  const status = element(documentRef, "p", "area-note idiomas-transcript-status", "");
+  status.hidden = true;
+  const setStatus = (message, error = false) => {
+    status.hidden = message.length === 0;
+    status.className = error ? "toast error idiomas-transcript-status" : "area-note idiomas-transcript-status";
+    status.textContent = message;
+  };
+  const handleTranscript = async (file) => {
+    if (file === null || file === undefined) return;
+    uploadAttempted = true;
+    if (transcriptUploadKind(file.name) === null) {
+      setStatus("tipo de arquivo não aceito", true);
+      return;
+    }
+    setStatus("enviando transcrição…");
+    try {
+      const path = await uploadTranscriptFile(file, documentRef);
+      if (path === "") {
+        setStatus("falha ao enviar a transcrição", true);
+        return;
+      }
+      uploadedTranscript = path;
+      setStatus("transcrição pronta");
+    } catch (error) {
+      setStatus(`falha ao enviar a transcrição: ${error instanceof Error ? error.message : String(error)}`, true);
+    }
+  };
+  const openTranscript = markCommand(
+    ui.button(documentRef, {
+      label: "Abrir arquivo",
+      kind: "secondary",
+      className: "area-action idiomas-transcript-open",
+      onClick: () => {
+        if (typeof transcript.click === "function") transcript.click();
+      },
+    }),
+    "/listening add",
+  );
+  transcript.addEventListener("change", () => {
+    const files = transcript.files;
+    const first = files !== undefined && files !== null ? files[0] : undefined;
+    void handleTranscript(first);
+  });
+
+  const transcriptField = element(documentRef, "div", "field idiomas-transcript-field");
+  transcriptField.append(element(documentRef, "span", "field__label", "Transcrição"));
+  const drop = element(documentRef, "div", "idiomas-transcript-drop");
+  const dropTitle = element(
+    documentRef,
+    "p",
+    "area-note idiomas-transcript-drop-title",
+    "Solte aqui a transcrição (.txt, .srt ou .vtt) ou abra o arquivo.",
+  );
+  const transcriptActions = element(documentRef, "div", "idiomas-transcript-actions");
+  transcriptActions.append(openTranscript, transcript, status);
+  drop.append(dropTitle, transcriptActions);
+  drop.addEventListener("dragover", (event) => {
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    if (typeof drop.classList?.add === "function") drop.classList.add("idiomas-transcript-drop-active");
+  });
+  drop.addEventListener("dragleave", () => {
+    if (typeof drop.classList?.remove === "function") drop.classList.remove("idiomas-transcript-drop-active");
+  });
+  drop.addEventListener("drop", (event) => {
+    if (typeof event?.preventDefault === "function") event.preventDefault();
+    if (typeof drop.classList?.remove === "function") drop.classList.remove("idiomas-transcript-drop-active");
+    const files = event?.dataTransfer?.files;
+    void handleTranscript(files !== undefined && files !== null ? files[0] : undefined);
+  });
+  transcriptField.append(drop);
 
   section.append(ui.field(documentRef, { label: "Link do trecho", control: url }));
   section.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
   section.append(ui.field(documentRef, { label: "Idioma", control: lang }));
-  section.append(ui.field(documentRef, { label: "Transcrição (caminho)", control: transcript }));
+  section.append(transcriptField);
   section.append(ui.field(documentRef, { label: "Título (opcional)", control: title }));
   section.append(
     commandButton(documentRef, "Adicionar trecho", "/listening add", () => {
-      const transcriptPath = controlValue(transcript);
+      const transcriptPath =
+        uploadedTranscript.length > 0 ? uploadedTranscript : uploadAttempted ? "" : controlValue(transcript);
       if (transcriptPath === "") return;
+      const transcriptArgument =
+        uploadedTranscript.length > 0
+          ? `"${uploadedTranscript.replaceAll('"', "'")}"`
+          : commandArgument(transcriptPath);
       const pieces = [
         "/listening add",
         commandArgument(controlValue(url)),
@@ -238,7 +381,7 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
         "--lang",
         commandArgument(controlValue(lang)),
         "--transcript",
-        commandArgument(transcriptPath),
+        transcriptArgument,
       ];
       if (controlValue(title) !== "") pieces.push("--title", commandArgument(controlValue(title)));
       onCommand(pieces.join(" "));
@@ -257,23 +400,6 @@ export function renderVideoSection(view, body, onCommand, documentRef = globalTh
   );
   section.append(heading);
 
-  const videos = Array.isArray(view.videos) ? view.videos : [];
-  if (videos.length === 0) {
-    section.append(element(documentRef, "p", "area-note", "nenhum segmento de vídeo ainda."));
-  }
-  const list = element(documentRef, "ul", "idiomas-video-list");
-  for (const video of videos) {
-    const row = element(documentRef, "li", "idiomas-video");
-    row.setAttribute("data-segment", video.segmentId);
-    row.append(element(documentRef, "strong", "idiomas-video-title", video.title));
-    row.append(
-      element(documentRef, "span", "area-note", `${intervalText(video.startSec, video.endSec)} · ${video.provenance}`),
-    );
-    row.append(commandButton(documentRef, "Abrir", "/video open", () => onCommand(`/video open ${video.segmentId}`)));
-    list.append(row);
-  }
-  section.append(list);
-
   const url = ui.input(documentRef, { className: "input idiomas-video-url", ariaLabel: "Link do vídeo" });
   const interval = ui.input(documentRef, {
     className: "input idiomas-video-interval",
@@ -285,6 +411,44 @@ export function renderVideoSection(view, body, onCommand, documentRef = globalTh
     className: "input idiomas-video-provenance",
     ariaLabel: "Procedência do vídeo",
   });
+
+  const focusUrl = () => {
+    if (typeof url.focus === "function") url.focus();
+    if (typeof url.scrollIntoView === "function") url.scrollIntoView();
+  };
+
+  const videos = Array.isArray(view.videos) ? view.videos : [];
+  if (videos.length === 0) {
+    const empty = element(documentRef, "div", "idiomas-empty");
+    empty.append(element(documentRef, "p", "area-note idiomas-empty-text", "nenhum segmento de vídeo ainda."));
+    empty.append(
+      ui.button(documentRef, {
+        label: "adicionar o primeiro vídeo",
+        kind: "quiet",
+        className: "idiomas-first-action",
+        onClick: focusUrl,
+      }),
+    );
+    section.append(empty);
+  }
+  const list = element(documentRef, "ul", "rule-list idiomas-video-list");
+  for (const video of videos) {
+    const row = element(documentRef, "li", "list-row idiomas-video");
+    row.setAttribute("data-segment", video.segmentId);
+    row.append(element(documentRef, "strong", "list-row__title idiomas-video-title", video.title));
+    row.append(
+      element(
+        documentRef,
+        "span",
+        "list-row__meta area-note",
+        `${intervalText(video.startSec, video.endSec)} · ${video.provenance}`,
+      ),
+    );
+    row.append(commandButton(documentRef, "Abrir", "/video open", () => onCommand(`/video open ${video.segmentId}`)));
+    list.append(row);
+  }
+  section.append(list);
+
   section.append(ui.field(documentRef, { label: "Link do vídeo", control: url }));
   section.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
   section.append(ui.field(documentRef, { label: "Título", control: title }));
@@ -348,14 +512,14 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
         : `cerca de ${view.minutes ?? 20} minutos · sem consulta durante as respostas`,
     ),
   );
-  const list = element(documentRef, "ul", "idiomas-session-list");
+  const list = element(documentRef, "ul", "rule-list idiomas-session-list");
   for (const block of view.session ?? []) {
-    const row = element(documentRef, "li", "idiomas-block");
-    row.append(element(documentRef, "span", "idiomas-row-label", block.label));
+    const row = element(documentRef, "li", "list-row idiomas-block");
+    row.append(element(documentRef, "span", "list-row__title idiomas-row-label", block.label));
     // S-187 — label and value are a row, never "LeituraCallister caps 4-5".
     row.append(
       element(documentRef, "span", "sep", " "),
-      element(documentRef, "span", "idiomas-row-value", block.detail),
+      element(documentRef, "span", "list-row__meta idiomas-row-value", block.detail),
     );
     if (typeof block.command === "string" && block.command !== "") {
       const action = block.kind === "vocabulary" ? "Revisar" : block.kind === "reading" ? "Ler" : "Ouvir";
@@ -372,9 +536,9 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
     element(documentRef, "dd", "idiomas-row-value", String(Number(view.vocabulary?.due ?? 0))),
   );
   vocabulary.append(sectionTitle(documentRef, "Vocabulário"), facts);
-  const words = element(documentRef, "ul", "idiomas-word-list");
+  const words = element(documentRef, "ul", "rule-list idiomas-word-list");
   for (const word of view.vocabulary?.words ?? []) {
-    const row = element(documentRef, "li", "idiomas-word");
+    const row = element(documentRef, "li", "list-row idiomas-word");
     row.append(element(documentRef, "span", "idiomas-word-text", word.text));
     if (word.origin === "mistake") {
       row.append(
