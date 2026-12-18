@@ -1386,8 +1386,13 @@ function openVideoEmbed(container, suggestion, documentRef) {
 
 /**
  * The source column: the chapter's page images while `study.current` says the
- * source is visible, "fonte fechada" and no image otherwise. Visibility is
+ * source is visible, "Livro fechado" and no image otherwise. Visibility is
  * already enforced by the source route; this only honors the view.
+ *
+ * S-249 — the first three pages load eagerly and the rest lazily, so opening a
+ * chapter does not request every page of a long chapter at once. A page that
+ * fails (403 when the source closed mid-load, or 404) is removed instead of
+ * leaving a broken image, and the note names the page.
  */
 export function renderSourceColumn(view, container, documentRef, options) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
@@ -1402,25 +1407,54 @@ export function renderSourceColumn(view, container, documentRef, options) {
   if (pages.length === 0) {
     host.hidden = true;
     container.append(host);
-    container.append(domElement(doc, "p", "study-source-note", "fonte fechada"));
+    const closedNote =
+      options !== null &&
+      options !== undefined &&
+      typeof options.closedNote === "string" &&
+      options.closedNote.length > 0
+        ? options.closedNote
+        : "Livro fechado · fonte fechada";
+    container.append(domElement(doc, "p", "study-source-note", closedNote));
     return;
   }
 
   host.hidden = false;
   const sourceId = view.source.sourceId;
-  for (const page of pages) {
+  const title = view.source.title ?? sourceId;
+  const baseNote = `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`;
+  const failed = [];
+  const note = domElement(doc, "p", "study-source-note", baseNote);
+  const updateNote = () => {
+    note.textContent =
+      failed.length === 0 ? baseNote : failed.map((page) => `Não consegui carregar a página ${page}`).join(" · ");
+  };
+
+  pages.forEach((page, index) => {
     const image = doc.createElement("img");
     image.className = "source-element";
     image.src = pageUrl(sourceId, page);
     image.alt = `página ${page} de ${sourceId}`;
-    image.loading = "eager";
+    const eager = index < 3;
+    image.loading = eager ? "eager" : "lazy";
+    image.setAttribute("loading", eager ? "eager" : "lazy");
+    image.addEventListener("error", () => {
+      if (typeof host.removeChild === "function" && image.parentNode === host) {
+        host.removeChild(image);
+      } else if (typeof image.remove === "function") {
+        image.remove();
+      }
+      if (Array.isArray(host.children)) {
+        const at = host.children.indexOf(image);
+        if (at !== -1) host.children.splice(at, 1);
+      }
+      if (!failed.includes(page)) {
+        failed.push(page);
+        updateNote();
+      }
+    });
     host.append(image);
-  }
-  container.append(host);
-  const title = view.source.title ?? sourceId;
-  container.append(
-    domElement(doc, "p", "study-source-note", `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`),
-  );
+  });
+  container.append(host, note);
 }
 
 /* — S-187: the composer's "+" menu — */
