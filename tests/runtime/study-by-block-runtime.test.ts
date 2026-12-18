@@ -179,6 +179,22 @@ function seedBook(rt: FakeRuntime): void {
   );
 }
 
+function seedReadOnlyBook(rt: FakeRuntime): void {
+  addSource(rt, SOURCE, 18);
+  const chapter = { ord: 1, title: "Capítulo sem perguntas", startPage: 1, endPage: 18, origin: "manual" as const };
+  rt.evidence.setChapters(SOURCE, [chapter]);
+  // The chapter already has catalog targets; no active questions exist yet, so
+  // the automatic plan splits all 18 pages into three read-only blocks of 6.
+  const kept: GeneratedItem[] = [keptItem("reconhecer", 1), keptItem("reconhecer", 2)];
+  const targets = chapterTargets(SOURCE, SOURCE_TITLE, chapter, kept, []);
+  mkdirSync(rt.paths.catalogDir, { recursive: true });
+  writeFileSync(
+    join(rt.paths.catalogDir, `${SOURCE}.${READING_ID}.json`),
+    mergeIntoOverlay(null, READING_ID, targets),
+    "utf8",
+  );
+}
+
 function seedRevisionBook(rt: FakeRuntime): void {
   const sourceId = "revisao";
   addSource(rt, sourceId, 16);
@@ -346,8 +362,18 @@ async function withRuntime(
   try {
     await run({ rt, study, stub });
   } finally {
-    store.close();
-    evidence.close();
+    for (const close of [
+      () => rt.store.close(),
+      () => rt.evidence.close(),
+      () => store.close(),
+      () => evidence.close(),
+    ]) {
+      try {
+        close();
+      } catch {
+        // A restart test already closed or replaced one of these handles.
+      }
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -493,6 +519,78 @@ describe("S-244 runtime — study by reading block", () => {
       assert.equal(rt.session.target.publicParameters["category"], "reconhecer");
       assert.equal(rt.session.target.publicParameters["itemId"], "livro-cap2-reconhecer-1");
       assert.equal(rt.session.harness.snapshot().phase, "Input");
+    });
+  });
+
+  it("three read-only blocks in a row are read in order and never repeat", async () => {
+    await withRuntime(async ({ rt, study, stub }) => {
+      seedReadOnlyBook(rt);
+      const seen: Array<{ index: number; startPage: number; endPage: number }> = [];
+      for (let turn = 0; turn < 3; turn++) {
+        await study.handler("livro", stub.ctx);
+        assert.ok(rt.session, stub.notifications.join("\n"));
+        const block = rt.session.target.publicParameters["block"] as Record<string, unknown>;
+        seen.push({
+          index: Number(block["index"]),
+          startPage: Number(block["startPage"]),
+          endPage: Number(block["endPage"]),
+        });
+        assert.equal(rt.session.harness.snapshot().phase, "Input");
+      }
+      assert.deepEqual(seen, [
+        { index: 0, startPage: 1, endPage: 6 },
+        { index: 1, startPage: 7, endPage: 12 },
+        { index: 2, startPage: 13, endPage: 18 },
+      ]);
+      assert.equal(rt.store.activeReadingPlan(SOURCE, 1)?.readThroughPage, 12);
+
+      const kickoffs = stub.sent.length;
+      await study.handler("livro", stub.ctx);
+      assert.equal(rt.store.activeReadingPlan(SOURCE, 1)?.readThroughPage, 18);
+      assert.equal(stub.sent.length, kickoffs, "the finished chapter never repeats a read-only block");
+      assert.match(stub.notifications.at(-1) ?? "", /todos os capítulos|concluído/);
+    });
+  });
+
+  it("read-only progress survives a restart", async () => {
+    await withRuntime(async ({ rt, study, stub }) => {
+      seedReadOnlyBook(rt);
+      await study.handler("livro", stub.ctx);
+      await study.handler("livro", stub.ctx);
+      assert.ok(rt.session, stub.notifications.join("\n"));
+      assert.equal(
+        (rt.session.target.publicParameters["block"] as Record<string, unknown>)["index"],
+        1,
+        "the second read-only block is now bound",
+      );
+      assert.equal(rt.store.activeReadingPlan(SOURCE, 1)?.readThroughPage, 6);
+
+      const learnerPath = rt.paths.learnerDb;
+      const evidencePath = rt.paths.evidenceDb;
+      rt.store.close();
+      rt.evidence.close();
+      rt.store = new SqliteLearnerStore(learnerPath);
+      rt.evidence = new SqliteEvidenceStore(evidencePath);
+      rt.session = null;
+
+      assert.equal(rt.store.activeReadingPlan(SOURCE, 1)?.readThroughPage, 6, "the read mark persisted");
+      await study.handler("livro", stub.ctx);
+      const session = (rt as FakeRuntime).session;
+      assert.ok(session, stub.notifications.join("\n"));
+      const block = session.target.publicParameters["block"] as Record<string, unknown>;
+      assert.equal(block["index"], 1, "after the restart the loop keeps the read-only block it reached, not block 1");
+      assert.equal(block["startPage"], 7);
+      assert.equal(block["endPage"], 12);
+      assert.equal(rt.store.activeReadingPlan(SOURCE, 1)?.readThroughPage, 6);
+
+      await study.handler("livro", stub.ctx);
+      const nextSession = (rt as FakeRuntime).session;
+      assert.ok(nextSession, stub.notifications.join("\n"));
+      const next = nextSession.target.publicParameters["block"] as Record<string, unknown>;
+      assert.equal(next["index"], 2, "the next study moves past the second block");
+      assert.equal(next["startPage"], 13);
+      assert.equal(next["endPage"], 18);
+      assert.equal(rt.store.activeReadingPlan(SOURCE, 1)?.readThroughPage, 12);
     });
   });
 

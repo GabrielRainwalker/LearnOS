@@ -33,7 +33,7 @@ export interface DomainPack {
   defaultSlots(retention: Target["retention"]): readonly SlotKind[];
 
   /** Instruction used when the model fails the single-order rule twice. */
-  canonicalInstruction(action: ActionKind, hint: HintLevel): string;
+  canonicalInstruction(action: ActionKind, hint: HintLevel, parameters?: Readonly<Record<string, unknown>>): string;
 
   /**
    * Produce an isomorphic item from the current one. The pack owns the

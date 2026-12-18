@@ -177,6 +177,8 @@ export interface ReadingPlanRecord {
   status: ReadingPlanStatus;
   /** The validator's reasons for a refused plan; empty otherwise. */
   refusal: string[];
+  /** How far the learner has read this chapter; read-only blocks up to here are done. */
+  readThroughPage: number;
   /** Optional alias of `refusal`, for callers naming `refusal_json`. */
   readonly refusalReasons?: string[];
   createdAt: string;
@@ -1371,7 +1373,7 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
   activeReadingPlan(sourceId: string, chapterOrd: number): ReadingPlanRecord | null {
     const row = this.db
       .prepare(
-        `SELECT source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, created_at
+        `SELECT source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, read_through_page, created_at
            FROM reading_plans
           WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
           ORDER BY version DESC
@@ -1379,6 +1381,27 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       )
       .get(sourceId, chapterOrd);
     return row ? hydrateReadingPlan(row) : null;
+  }
+
+  /**
+   * S-244 — records how far the learner has read a chapter, advancing only the
+   * active plan and never moving the mark backwards.
+   */
+  markReadThrough(sourceId: string, chapterOrd: number, page: number): void {
+    requireNonEmpty(sourceId, "sourceId");
+    if (!Number.isInteger(chapterOrd) || chapterOrd < 1) {
+      throw new Error(`reading plan needs chapterOrd as a positive integer, got ${chapterOrd}`);
+    }
+    if (!Number.isInteger(page) || page < 0) {
+      throw new Error(`read-through page must be a non-negative integer, got ${page}`);
+    }
+    this.db
+      .prepare(
+        `UPDATE reading_plans
+            SET read_through_page = MAX(COALESCE(read_through_page, 0), ?)
+          WHERE source_id = ? AND chapter_ord = ? AND status = 'active'`,
+      )
+      .run(page, sourceId, chapterOrd);
   }
 
   /**
@@ -1421,8 +1444,19 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     const reason = typeof input.reason === "string" && input.reason.trim() !== "" ? input.reason.trim() : null;
     const createdAt = new Date().toISOString();
     let version = 0;
+    let readThroughPage = 0;
 
     withTransaction(this.db, () => {
+      const previous = this.db
+        .prepare(
+          `SELECT read_through_page
+             FROM reading_plans
+            WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
+            ORDER BY version DESC
+            LIMIT 1`,
+        )
+        .get(input.sourceId, input.chapterOrd);
+      readThroughPage = previous === undefined ? 0 : Number(previous["read_through_page"] ?? 0);
       const maxRow = this.db
         .prepare(
           "SELECT COALESCE(MAX(version), 0) AS version FROM reading_plans WHERE source_id = ? AND chapter_ord = ?",
@@ -1441,8 +1475,9 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
       this.db
         .prepare(
           `INSERT INTO reading_plans
-             (source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json,
+              read_through_page, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.sourceId,
@@ -1453,13 +1488,14 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
           reason,
           status,
           status === "refused" ? JSON.stringify(refusal) : null,
+          readThroughPage,
           createdAt,
         );
     });
 
     const row = this.db
       .prepare(
-        `SELECT source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, created_at
+        `SELECT source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, read_through_page, created_at
            FROM reading_plans
           WHERE source_id = ? AND chapter_ord = ? AND version = ?`,
       )
@@ -1837,6 +1873,10 @@ function hydrateReadingPlan(row: Row): ReadingPlanRecord {
     reason: row["reason"] === null ? null : String(row["reason"]),
     status: String(row["status"]) as ReadingPlanStatus,
     refusal: rawRefusal === null ? [] : (JSON.parse(String(rawRefusal)) as string[]),
+    readThroughPage:
+      row["read_through_page"] === null || row["read_through_page"] === undefined
+        ? 0
+        : Number(row["read_through_page"]),
     createdAt: String(row["created_at"]),
   };
   // Alias for callers naming the parsed column; non-enumerable so records

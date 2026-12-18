@@ -320,18 +320,22 @@ function chapterProgress(
   const assigned = assignedPlan.blocks;
   const closingItemIds = assignedPlan.closingItemIds;
   const itemsById = new Map(items.map((item) => [item.itemId, item] as const));
-  const done = assigned.map((block) => blockDone(block.itemIds, attempts, itemsById));
 
-  // A read-only block with no items has nothing to answer: once it was bound
-  // (the active session names it), the next `/study` moves past it.
+  // S-244: moving past a read-only block remembers how far the learner read
+  // on the active plan, so the next `/study` (and a restart) sees it as done.
   const bound = boundBlockOf(rt.session?.target ?? null);
+  let readThroughPage = plan.readThroughPage;
   if (bound !== null && bound.sourceId === sourceId && bound.chapterOrd === chapter.ord) {
-    const index = bound.index;
-    const block = assigned[index];
-    if (block !== undefined && block.itemIds.length === 0 && block.readOnly && done[index] === false) {
-      done[index] = true;
+    const boundBlock = assigned[bound.index];
+    if (boundBlock !== undefined && boundBlock.readOnly && boundBlock.endPage > readThroughPage) {
+      rt.store.markReadThrough(sourceId, chapter.ord, boundBlock.endPage);
+      readThroughPage = boundBlock.endPage;
     }
   }
+
+  const done = assigned.map((block) =>
+    block.readOnly ? block.endPage <= readThroughPage : blockDone(block.itemIds, attempts, itemsById),
+  );
 
   const closingDone = closingItemIds.length === 0 || blockDone(closingItemIds, attempts, itemsById);
   return {

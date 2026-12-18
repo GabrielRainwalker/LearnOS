@@ -646,13 +646,7 @@ export class Harness {
           const r = raw as Record<string, unknown>;
           const replaced = validateTutorTurn({
             ...r,
-            instruction: (
-              this.pack.canonicalInstruction as (
-                action: TutorTurn["actionKind"],
-                hint: HintLevel,
-                parameters?: Readonly<Record<string, unknown>>,
-              ) => string
-            )(
+            instruction: this.pack.canonicalInstruction(
               r["actionKind"] as TutorTurn["actionKind"],
               (r["hintLevel"] as HintLevel) ?? "none",
               this.state.currentItem.publicParameters,

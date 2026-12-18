@@ -1162,6 +1162,7 @@ interface StudyPlanRow {
   origin: "auto" | "tutor";
   reason: string | null;
   blocks: PlannedBlock[];
+  readThroughPage: number;
 }
 
 interface StudyItemRow {
@@ -1218,7 +1219,7 @@ function readStudyPlanRow(learner: DatabaseSync | null, sourceId: string, chapte
   if (learner === null) return null;
   const row = learner
     .prepare(
-      `SELECT origin, reason, blocks_json
+      `SELECT origin, reason, blocks_json, read_through_page
          FROM reading_plans
         WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
         ORDER BY version DESC
@@ -1242,6 +1243,10 @@ function readStudyPlanRow(learner: DatabaseSync | null, sourceId: string, chapte
     origin: String(row["origin"]) === "tutor" ? "tutor" : "auto",
     reason: row["reason"] === null ? null : String(row["reason"]),
     blocks,
+    readThroughPage:
+      row["read_through_page"] === null || row["read_through_page"] === undefined
+        ? 0
+        : Number(row["read_through_page"]),
   };
 }
 
@@ -1417,23 +1422,18 @@ function studyCurrentView(
       origin: "auto",
       reason: null,
       blocks: autoPlan(chapter, planItems, readBlockFirstLines(evidence, sourceId, chapter)).blocks,
+      readThroughPage: 0,
     };
     planInfo = { origin: plan.origin, reason: plan.reason };
 
     const assignment = assignItems({ blocks: plan.blocks }, planItems);
     const itemsById = new Map(items.map((item) => [item.itemId, item] as const));
     const progress = readAttemptProgress(learner);
-    const done = assignment.blocks.map((block) => blockIsDone(block.itemIds, itemsById, progress));
+    const done = assignment.blocks.map((block) =>
+      block.readOnly ? block.endPage <= plan.readThroughPage : blockIsDone(block.itemIds, itemsById, progress),
+    );
     const currentIndex =
       boundBlock !== null ? boundBlock.index : assignment.blocks.findIndex((_block, index) => done[index] !== true);
-
-    if (boundBlock !== null) {
-      for (let index = 0; index < boundBlock.index && index < assignment.blocks.length; index++) {
-        if (assignment.blocks[index]?.itemIds.length === 0 && plan.blocks[index]?.readOnly === true) {
-          done[index] = true;
-        }
-      }
-    }
 
     blockLines = assignment.blocks.map((block, index) => {
       const itemIds = block.itemIds;
