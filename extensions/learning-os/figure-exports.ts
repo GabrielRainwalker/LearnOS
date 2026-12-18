@@ -22,7 +22,7 @@ export function exportsDir(figuresDir: string): string {
 
 /** Deletes every exported copy; idempotent and never touches the originals. */
 export function cleanupExports(figuresDir: string): void {
-  rmSync(exportsDir(figuresDir), { recursive: true, force: true });
+  rmSync(exportsDir(figuresDir), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 export interface Opener {
