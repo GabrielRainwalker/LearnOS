@@ -21,9 +21,10 @@ import { objectiveMet } from "../../src/core/policy.ts";
 import type { SlotKind, Target } from "../../src/core/types.ts";
 import { coverage } from "../../src/ingestion/coverage.ts";
 import { type LibraryGap, libraryGaps, type SourceSummary } from "../../src/ingestion/library-gaps.ts";
+import { DEFAULT_READING_ITEMS } from "../../src/ingestion/reading-items.ts";
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { FigureClass, SourceLanguage, SynthesisStatus } from "../../src/state/evidence-store.ts";
-import { readProfiles } from "./concursos.ts";
+import { readBuildEstimate, readProfiles } from "./concursos.ts";
 import type { HarnessState, ViewAction } from "./index.ts";
 import { isDemoTarget } from "./learner-filter.ts";
 import { withMaterialPatterns } from "./material-history.ts";
@@ -161,6 +162,13 @@ export interface MaterialCover {
   url: string;
 }
 
+/** S-247 — what "Preparar o livro" will ask the model for this material. */
+export interface MaterialPrepareState {
+  chapters: number;
+  calls: number;
+  estimateUsd: number | null;
+}
+
 /**
  * S-209 — one card on the shelf. The same entry opens the material page, so it
  * carries the chapter list, the pending questions and the figure gallery too.
@@ -181,6 +189,8 @@ export interface MaterialSourceLine {
   lastStudiedAt: string | null;
   /** S-242 — the cover choice, the page and the cover route. */
   cover: MaterialCover;
+  /** S-247 — offered when the chapters are confirmed and the material has no questions. */
+  prepare?: MaterialPrepareState | null;
   /** @deprecated S-209 field replaced by `cover`; kept optional for old fixtures. */
   coverUrl?: string | null;
   discipline: string | null;
@@ -347,11 +357,13 @@ export function materialsView(
   const closed = list.closed;
   const classified = evidence === null ? new Map<string, MaterialKind>() : readClassifiedKinds(evidence);
   const lastStudied = lastStudiedBySource(learner);
+  const preparePrices = preparePriceRates();
 
   const sources = list.sources.map((source): MaterialSourceLine => {
     const chapters = materialChapterLines(source.chapters);
     const main = chapters.filter((chapter) => !chapter.matter);
     const choice = readCoverChoice(learner, source.sourceId);
+    const prepare = prepareStateFor(source.itemCount, main, preparePrices);
     return {
       sourceId: source.sourceId,
       title: materialTitle(source.title, source.origin, source.sourceId),
@@ -362,6 +374,7 @@ export function materialsView(
       progress: source.progress,
       lastStudiedAt: lastStudied.get(source.sourceId) ?? null,
       cover: coverFor(source.sourceId, choice),
+      ...(prepare === null ? {} : { prepare }),
       discipline: source.discipline,
       chapters,
       reviewItems: source.reviewItems ?? [],
@@ -456,6 +469,33 @@ export function materialKind(mainChapters: number, blocks: number): MaterialKind
   if (mainChapters > 0) return "book";
   if (blocks > 0) return "apostila";
   return "other";
+}
+
+interface PreparePriceRates {
+  input: number | null;
+  output: number | null;
+}
+
+function preparePriceRates(): PreparePriceRates {
+  const estimate = readBuildEstimate();
+  return { input: estimate.inputPerMTok, output: estimate.outputPerMTok };
+}
+
+/** S-247 — the prepare offer exists only with confirmed chapters and no questions. */
+function prepareStateFor(
+  itemCount: number,
+  mainChapters: readonly MaterialChapterLine[],
+  prices: PreparePriceRates,
+): MaterialPrepareState | null {
+  if (itemCount > 0 || mainChapters.length === 0) return null;
+  const chapters = mainChapters.filter((chapter) => chapter.itemCount === 0).length;
+  if (chapters === 0) return null;
+  const calls = chapters * (DEFAULT_READING_ITEMS + 2);
+  const estimateUsd =
+    prices.input === null || prices.output === null
+      ? null
+      : (calls * 1500 * (prices.input + prices.output)) / 1_000_000;
+  return { chapters, calls, estimateUsd };
 }
 
 /** S-242 — the cover route of one material (page 1 by default, or the stored choice). */

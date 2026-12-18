@@ -17,6 +17,7 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
   // page's ⋯ menu offers it as "Limpar seções de sumário e índice".
   { command: "library", sub: "chapters", area: "biblioteca", control: "Dividir em capítulos", status: "web" },
   { command: "library", sub: "items", area: "biblioteca", control: "Gerar perguntas", status: "web" },
+  { command: "library", sub: "prepare", area: "biblioteca", control: "Preparar o livro", status: "web" },
   { command: "library", sub: "reextract", area: "biblioteca", control: "Reprocessar o texto", status: "web" },
   { command: "library", sub: "cover", area: "biblioteca", control: "Escolher a capa", status: "web" },
   { command: "coverage", sub: "", area: "biblioteca", control: "Ver a cobertura", status: "web" },
