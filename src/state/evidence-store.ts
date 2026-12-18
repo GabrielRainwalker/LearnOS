@@ -918,6 +918,31 @@ export class SqliteEvidenceStore {
   }
 
   /**
+   * S-244 — the first non-empty line of the first block on each page of a
+   * chapter. The automatic reading plan reads section-heading lines from this
+   * map to title its blocks; nothing here copies whole source text.
+   */
+  chapterBlockFirstLines(
+    sourceId: string,
+    chapter: number | { startPage: number; endPage: number; [key: string]: unknown },
+  ): Map<number, string> {
+    const spec =
+      typeof chapter === "number" ? this.chapters(sourceId).find((candidate) => candidate.ord === chapter) : chapter;
+    const lines = new Map<number, string>();
+    if (spec === undefined) return lines;
+    for (const block of this.listBlocks(sourceId)) {
+      const page = blockPageOf(block.blockId, block.locator);
+      if (page === null || page < spec.startPage || page > spec.endPage || lines.has(page)) continue;
+      const first = block.verbatim
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .find((line) => line !== "");
+      if (first !== undefined) lines.set(page, first);
+    }
+    return lines;
+  }
+
+  /**
    * S-138 — stores reading items, one transaction per batch. Every item is
    * validated before anything is written, so a bad batch changes nothing. A
    * re-run updates the item in place; a retired item stays retired, because
@@ -3441,6 +3466,18 @@ function hydrateProposal(row: Row): ProposalRecord {
     decidedAt: decidedAt === null || decidedAt === undefined ? null : String(decidedAt),
     helperModel: String(row["helper_model"]),
   };
+}
+
+function blockPageOf(blockId: string, locator: string): number | null {
+  const locatorPage = /^p\.?\s*(\d+)/iu.exec(locator.trim());
+  if (locatorPage?.[1] !== undefined) {
+    const page = Number(locatorPage[1]);
+    return Number.isSafeInteger(page) && page > 0 ? page : null;
+  }
+  const idPage = /^p(\d+)(?:[-_.]|$)/iu.exec(blockId.trim());
+  if (idPage?.[1] === undefined) return null;
+  const page = Number(idPage[1]);
+  return Number.isSafeInteger(page) && page > 0 ? page : null;
 }
 
 function requireNonEmpty(value: string, field: string): void {

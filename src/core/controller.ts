@@ -460,6 +460,29 @@ export class Harness {
   }
 
   /**
+   * S-244 — host-side act of binding a reading block: open the block for
+   * reading without waiting for a tutor turn. Allowed only from Target,
+   * Advance or Schedule, and only for a reading target; the phase rule still
+   * makes the source visible.
+   */
+  openReading(): void {
+    const phase = this.state.phase;
+    if (phase !== "Target" && phase !== "Advance" && phase !== "Schedule") {
+      throw new HarnessError(
+        "open_reading_not_allowed",
+        `openReading is not authorized in phase '${phase}' (allowed: Target, Advance, Schedule)`,
+      );
+    }
+    if (this.state.target.domainId !== "reading.generic") {
+      throw new HarnessError(
+        "not_reading_target",
+        `openReading is only for a reading target (got '${this.state.target.domainId}')`,
+      );
+    }
+    this.transition("Input");
+  }
+
+  /**
    * The learner produced something. Accepted only in a production phase, with
    * the source hidden and in the pack's format. Records the attempt with the
    * hint level in force; writes at most one slot.
@@ -626,6 +649,7 @@ export class Harness {
             instruction: this.pack.canonicalInstruction(
               r["actionKind"] as TutorTurn["actionKind"],
               (r["hintLevel"] as HintLevel) ?? "none",
+              this.state.currentItem.publicParameters,
             ),
           });
           if (replaced.ok) {

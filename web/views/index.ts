@@ -539,11 +539,40 @@ export interface ExamCurrentView {
   deadlineAt: string | null;
 }
 
+export interface StudyBlockView {
+  /** 0-based index of the block in the chapter plan. */
+  index: number;
+  /** Number of ordinary blocks in the plan. */
+  count: number;
+  startPage: number;
+  endPage: number;
+  title: string | null;
+  readOnly: boolean;
+  closing: boolean;
+}
+
+export interface StudyBlockLine {
+  index: number;
+  startPage: number;
+  endPage: number;
+  title: string | null;
+  questions: number;
+  answered: number;
+  correct: number;
+  state: "done" | "current" | "next";
+}
+
+export interface StudyPlanInfo {
+  origin: "auto" | "tutor";
+  reason: string | null;
+}
+
 /**
  * S-140 — what the web study flow needs, and nothing more. `item` appears only
  * while the source is closed; the key and the earlier attempt verdicts never
  * leave the store. `chapter` is the target's page range (metadata already shown
- * by the chapter list), never the chapter text.
+ * by the chapter list), never the chapter text. S-244 adds the bound reading
+ * block, the chapter's blocks and the plan origin: outline data only.
  */
 export interface StudyCurrentView {
   area: "study.current";
@@ -556,6 +585,12 @@ export interface StudyCurrentView {
   slots: { slot: string; filled: boolean }[];
   /** S-184 — the S-145 end screen, only once the phase is Gate. */
   fim: EstudarFimView | null;
+  /** S-244 — the bound block, or null for a target outside the reading loop. */
+  block: StudyBlockView | null;
+  /** S-244 — the chapter's plan blocks with derived progress. */
+  blocks: StudyBlockLine[];
+  /** S-244 — where the active plan came from, with the tutor's reason. */
+  plan: StudyPlanInfo | null;
 }
 
 export type View =

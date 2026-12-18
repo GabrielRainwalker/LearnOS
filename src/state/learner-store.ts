@@ -155,6 +155,48 @@ export interface VideoSuggestionQuery {
   attemptId?: string;
 }
 
+/** S-244 — a planned reading block as the learner store keeps it. */
+export interface ReadingPlanBlock {
+  startPage: number;
+  endPage: number;
+  title: string | null;
+  readOnly: boolean;
+}
+
+export type ReadingPlanOrigin = "auto" | "tutor";
+export type ReadingPlanStatus = "active" | "refused" | "superseded";
+
+/** S-244 — one stored plan or refused proposal; history is append-only. */
+export interface ReadingPlanRecord {
+  sourceId: string;
+  chapterOrd: number;
+  version: number;
+  origin: ReadingPlanOrigin;
+  blocks: ReadingPlanBlock[];
+  reason: string | null;
+  status: ReadingPlanStatus;
+  /** The validator's reasons for a refused plan; empty otherwise. */
+  refusal: string[];
+  /** How far the learner has read this chapter; read-only blocks up to here are done. */
+  readThroughPage: number;
+  /** Optional alias of `refusal`, for callers naming `refusal_json`. */
+  readonly refusalReasons?: string[];
+  createdAt: string;
+}
+
+/** What `recordReadingPlan` accepts; active plans supersede the previous one. */
+export interface ReadingPlanInput {
+  sourceId: string;
+  chapterOrd: number;
+  origin: ReadingPlanOrigin;
+  blocks: readonly ReadingPlanBlock[];
+  reason?: string | null;
+  status?: "active" | "refused";
+  refusal?: readonly string[];
+  /** Alias accepted for callers that name the parsed `refusal_json` field. */
+  refusalReasons?: readonly string[];
+}
+
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, resumed_after_pause, created_at";
 
@@ -1325,6 +1367,143 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     return hydrateVideoSuggestion(row);
   }
 
+  // ---- reading plans (S-244) ------------------------------------------------
+
+  /** The one active plan of a source chapter, or null when none was accepted. */
+  activeReadingPlan(sourceId: string, chapterOrd: number): ReadingPlanRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, read_through_page, created_at
+           FROM reading_plans
+          WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
+          ORDER BY version DESC
+          LIMIT 1`,
+      )
+      .get(sourceId, chapterOrd);
+    return row ? hydrateReadingPlan(row) : null;
+  }
+
+  /**
+   * S-244 — records how far the learner has read a chapter, advancing only the
+   * active plan and never moving the mark backwards.
+   */
+  markReadThrough(sourceId: string, chapterOrd: number, page: number): void {
+    requireNonEmpty(sourceId, "sourceId");
+    if (!Number.isInteger(chapterOrd) || chapterOrd < 1) {
+      throw new Error(`reading plan needs chapterOrd as a positive integer, got ${chapterOrd}`);
+    }
+    if (!Number.isInteger(page) || page < 0) {
+      throw new Error(`read-through page must be a non-negative integer, got ${page}`);
+    }
+    this.db
+      .prepare(
+        `UPDATE reading_plans
+            SET read_through_page = MAX(COALESCE(read_through_page, 0), ?)
+          WHERE source_id = ? AND chapter_ord = ? AND status = 'active'`,
+      )
+      .run(page, sourceId, chapterOrd);
+  }
+
+  /**
+   * Records a plan. An active plan supersedes the chapter's previous active
+   * plan and receives the next version; a refused proposal is kept with its
+   * reasons and leaves the active plan untouched.
+   */
+  recordReadingPlan(input: ReadingPlanInput): ReadingPlanRecord {
+    requireNonEmpty(input.sourceId, "sourceId");
+    if (!Number.isInteger(input.chapterOrd) || input.chapterOrd < 1) {
+      throw new Error(`reading plan needs chapterOrd as a positive integer, got ${input.chapterOrd}`);
+    }
+    if (input.origin !== "auto" && input.origin !== "tutor") {
+      throw new Error(`reading plan origin must be 'auto' or 'tutor', got '${String(input.origin)}'`);
+    }
+    const status = input.status ?? "active";
+    if (status !== "active" && status !== "refused") {
+      throw new Error(`reading plan status must be 'active' or 'refused', got '${String(status)}'`);
+    }
+    if (!Array.isArray(input.blocks)) throw new Error("reading plan needs a blocks array");
+    const blocks: ReadingPlanBlock[] = input.blocks.map((block, index) => {
+      if (!block || typeof block !== "object") throw new Error(`reading plan block ${index + 1} is invalid`);
+      if (!Number.isInteger(block.startPage) || !Number.isInteger(block.endPage) || block.endPage < block.startPage) {
+        throw new Error(`reading plan block ${index + 1} has invalid page bounds`);
+      }
+      if (typeof block.readOnly !== "boolean") {
+        throw new Error(`reading plan block ${index + 1} needs readOnly as a boolean`);
+      }
+      if (block.title !== null && typeof block.title !== "string") {
+        throw new Error(`reading plan block ${index + 1} needs title as a string or null`);
+      }
+      return {
+        startPage: block.startPage,
+        endPage: block.endPage,
+        title: block.title,
+        readOnly: block.readOnly,
+      };
+    });
+    const refusal = [...(input.refusal ?? input.refusalReasons ?? [])].map((reason) => String(reason));
+    const reason = typeof input.reason === "string" && input.reason.trim() !== "" ? input.reason.trim() : null;
+    const createdAt = new Date().toISOString();
+    let version = 0;
+    let readThroughPage = 0;
+
+    withTransaction(this.db, () => {
+      const previous = this.db
+        .prepare(
+          `SELECT read_through_page
+             FROM reading_plans
+            WHERE source_id = ? AND chapter_ord = ? AND status = 'active'
+            ORDER BY version DESC
+            LIMIT 1`,
+        )
+        .get(input.sourceId, input.chapterOrd);
+      readThroughPage = previous === undefined ? 0 : Number(previous["read_through_page"] ?? 0);
+      const maxRow = this.db
+        .prepare(
+          "SELECT COALESCE(MAX(version), 0) AS version FROM reading_plans WHERE source_id = ? AND chapter_ord = ?",
+        )
+        .get(input.sourceId, input.chapterOrd);
+      version = Number(maxRow?.["version"] ?? 0) + 1;
+      if (status === "active") {
+        this.db
+          .prepare(
+            `UPDATE reading_plans
+                SET status = 'superseded'
+              WHERE source_id = ? AND chapter_ord = ? AND status = 'active'`,
+          )
+          .run(input.sourceId, input.chapterOrd);
+      }
+      this.db
+        .prepare(
+          `INSERT INTO reading_plans
+             (source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json,
+              read_through_page, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.sourceId,
+          input.chapterOrd,
+          version,
+          input.origin,
+          JSON.stringify(blocks),
+          reason,
+          status,
+          status === "refused" ? JSON.stringify(refusal) : null,
+          readThroughPage,
+          createdAt,
+        );
+    });
+
+    const row = this.db
+      .prepare(
+        `SELECT source_id, chapter_ord, version, origin, blocks_json, reason, status, refusal_json, read_through_page, created_at
+           FROM reading_plans
+          WHERE source_id = ? AND chapter_ord = ? AND version = ?`,
+      )
+      .get(input.sourceId, input.chapterOrd, version);
+    if (!row) throw new Error("reading plan was not stored");
+    return hydrateReadingPlan(row);
+  }
+
   // ---- contest history (S-08) ---------------------------------------------
 
   saveContest(contest: Contest): void {
@@ -1675,6 +1854,40 @@ function hydrateVideoSuggestion(row: Row): VideoSuggestion {
     createdAt: String(row["created_at"]),
     decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
   };
+}
+
+function hydrateReadingPlan(row: Row): ReadingPlanRecord {
+  const rawBlocks = JSON.parse(String(row["blocks_json"])) as ReadingPlanBlock[];
+  const rawRefusal = row["refusal_json"];
+  const record: ReadingPlanRecord = {
+    sourceId: String(row["source_id"]),
+    chapterOrd: Number(row["chapter_ord"]),
+    version: Number(row["version"]),
+    origin: String(row["origin"]) as ReadingPlanOrigin,
+    blocks: rawBlocks.map((block) => ({
+      startPage: Number(block.startPage),
+      endPage: Number(block.endPage),
+      title: block.title === null ? null : String(block.title),
+      readOnly: block.readOnly === true,
+    })),
+    reason: row["reason"] === null ? null : String(row["reason"]),
+    status: String(row["status"]) as ReadingPlanStatus,
+    refusal: rawRefusal === null ? [] : (JSON.parse(String(rawRefusal)) as string[]),
+    readThroughPage:
+      row["read_through_page"] === null || row["read_through_page"] === undefined
+        ? 0
+        : Number(row["read_through_page"]),
+    createdAt: String(row["created_at"]),
+  };
+  // Alias for callers naming the parsed column; non-enumerable so records
+  // stay deep-equal to their plain shape.
+  Object.defineProperty(record, "refusalReasons", {
+    enumerable: false,
+    get(): string[] {
+      return record.refusal;
+    },
+  });
+  return record;
 }
 
 function requireNonEmpty(value: string, field: string): void {
