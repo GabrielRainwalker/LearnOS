@@ -47,6 +47,12 @@ function setAttributeSafe(node, name, value) {
   }
 }
 
+function removeAttributeSafe(node, name) {
+  if (node !== null && node !== undefined && typeof node.removeAttribute === "function") {
+    node.removeAttribute(name);
+  }
+}
+
 /** S-197 — the command the control sends, in the map's `data-command` form. */
 function markCommand(node, command) {
   if (typeof command === "string" && command.trim().length > 0) {
@@ -84,6 +90,45 @@ const IMAGE_INPUT = "image";
 /** S-148 — the opcional S-157 reads. Mirrors `web/config.ts`. */
 export const VIDEO_ON_DEMAND_KEY = "feature.videoOnDemand";
 export const VIDEO_ON_DEMAND_LABEL = "Vídeo sob demanda";
+
+/** S-228 — the nine Configurações sections, in the order of the V3.7 canvas. */
+export const CONFIG_SECTIONS = [
+  { id: "modelo", label: "Modelo e chaves" },
+  { id: "rotina", label: "Rotina" },
+  { id: "lembretes", label: "Lembretes" },
+  { id: "backup", label: "Backup" },
+  { id: "dois-computadores", label: "Dois computadores" },
+  { id: "orcamento", label: "Orçamento" },
+  { id: "perfis", label: "Perfis" },
+  { id: "recursos", label: "Recursos" },
+  { id: "sobre", label: "Sobre" },
+];
+
+const CONFIG_SECTION_ALIASES = {
+  "modelo-e-chaves": "modelo",
+  chaves: "modelo",
+  "dados-e-backups": "backup",
+  backups: "backup",
+  computadores: "dois-computadores",
+  orcamento: "orcamento",
+  "recursos-opcionais": "recursos",
+  opcionais: "recursos",
+  aparencia: "recursos",
+};
+
+function configHashOf(documentRef) {
+  const raw = documentRef?.defaultView?.location?.hash ?? globalThis.window?.location?.hash ?? "";
+  return typeof raw === "string" ? raw : "";
+}
+
+/** S-228 — `#/config/<secao>` opens that section; no hash opens Modelo e chaves. */
+export function configSectionFromHash(hash) {
+  const match = /^#\/config\/([^/?#]+)/u.exec(typeof hash === "string" ? hash : "");
+  if (match === null) return "modelo";
+  const raw = match[1].toLowerCase();
+  const slug = CONFIG_SECTION_ALIASES[raw] ?? raw;
+  return CONFIG_SECTIONS.some((section) => section.id === slug) ? slug : "modelo";
+}
 
 /** Brazilian week order used by `/routine`; Monday first. */
 const WEEK_DAYS = [
@@ -143,6 +188,49 @@ export function providerRows(providers) {
     if (existing.env === null && typeof provider.env === "string") existing.env = provider.env;
   }
   return [...rows.values()].sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/**
+ * S-228 — provider ids declared in `models.json` that still have no key. The
+ * catalog's `modelsJson.providers` is the source; `missing_provider` issues
+ * and `fromModelsJson` flags keep older payloads working.
+ */
+export function missingKeyProviders(catalog) {
+  if (catalog === null || typeof catalog !== "object") return [];
+  const providers = Array.isArray(catalog.providers) ? catalog.providers : [];
+  const configured = new Set();
+  for (const provider of providers) {
+    if (provider !== null && typeof provider === "object" && provider.keyConfigured === true) {
+      if (typeof provider.id === "string") configured.add(authProviderId(provider.id));
+    }
+  }
+  const check = catalog.modelsJson !== null && typeof catalog.modelsJson === "object" ? catalog.modelsJson : null;
+  const declared = [];
+  const add = (value) => {
+    if (typeof value !== "string") return;
+    const id = value.trim();
+    if (id.length === 0 || declared.includes(id)) return;
+    declared.push(id);
+  };
+  if (check !== null && Array.isArray(check.providers)) {
+    for (const id of check.providers) add(id);
+  }
+  if (check !== null && Array.isArray(check.issues)) {
+    for (const issue of check.issues) {
+      if (issue !== null && typeof issue === "object" && issue.kind === "missing_provider") add(issue.provider);
+    }
+  }
+  for (const provider of providers) {
+    if (provider !== null && typeof provider === "object" && provider.fromModelsJson === true) add(provider.id);
+  }
+  if (declared.length === 0) {
+    // Older fixtures carry only the provider rows; every unconfigured row is
+    // a candidate when there is no models.json metadata to narrow it down.
+    for (const provider of providers) {
+      if (provider !== null && typeof provider === "object" && provider.keyConfigured !== true) add(provider.id);
+    }
+  }
+  return declared.filter((id) => !configured.has(id) && !configured.has(authProviderId(id)));
 }
 
 /**
@@ -419,7 +507,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     });
     const save = ui.button(documentRef, {
       label: "Salvar e usar",
-      kind: "primary",
+      kind: "secondary",
       className: "model-key-save",
       onClick: () => {
         const value = typeof input.value === "string" ? input.value : "";
@@ -478,11 +566,11 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     });
     radios.set(group.id, row.control);
     // S-187 — the id once, in the technical line, never beside the provider.
-    row.append(domElement(documentRef, "span", "sep", " "), domElement(documentRef, "span", "model-id", group.id));
+    row.append(domElement(documentRef, "span", "sep", " "), domElement(documentRef, "code", "model-id", group.id));
     // S-179 — the catalog provider id stays visible next to every model.
     row.append(
       domElement(documentRef, "span", "sep", " "),
-      domElement(documentRef, "span", "model-provider-ids", group.providers.map((entry) => entry.provider).join(" · ")),
+      domElement(documentRef, "code", "model-provider-ids", group.providers.map((entry) => entry.provider).join(" · ")),
     );
     row.append(
       domElement(documentRef, "span", "sep", " "),
@@ -563,6 +651,14 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     }
     if (configuredShown === 0 && ordered.length === 0) {
       list.append(domElement(documentRef, "p", "area-note", "nenhum modelo encontrado."));
+      list.append(
+        ui.button(documentRef, {
+          label: "tentar de novo",
+          kind: "quiet",
+          className: "model-retry",
+          onClick: () => renderList(),
+        }),
+      );
     }
   };
 
@@ -827,31 +923,22 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     if (day === null || typeof day !== "object") continue;
     const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
     const key = typeof day.key === "string" && day.key.length > 0 ? day.key : fallback.key;
-    const row = domElement(documentRef, "div", "routine-day");
-    const startInput = markCommand(
-      ui.input(documentRef, {
-        type: "text",
-        className: "input routine-start",
-        value: typeof day.start === "string" ? day.start : "19:00",
-        placeholder: "HH:MM",
-      }),
-      "routine set",
+    const minutesValue = typeof day.minutes === "number" && Number.isFinite(day.minutes) ? day.minutes : 0;
+    const empty = minutesValue <= 0;
+    const row = domElement(documentRef, "div", empty ? "routine-day is-empty" : "routine-day");
+    const labelNode = domElement(
+      documentRef,
+      "span",
+      "routine-day-label",
+      typeof day.label === "string" ? day.label : key,
     );
-    const minutesInput = markCommand(
-      ui.input(documentRef, {
-        type: "number",
-        className: "input routine-minutes",
-        min: 0,
-        step: 5,
-        value: String(typeof day.minutes === "number" ? day.minutes : 0),
-      }),
-      "routine set",
-    );
+    const state = { startInput: null, minutesInput: null };
 
     const save = () => {
-      const minutes = Math.max(0, Math.round(Number(minutesInput.value)));
+      if (state.startInput === null || state.minutesInput === null) return null;
+      const minutes = Math.max(0, Math.round(Number(state.minutesInput.value)));
       if (!Number.isFinite(minutes)) return null;
-      const start = clockOf(startInput.value) ?? clockOf(day.start) ?? clockOf("19:00");
+      const start = clockOf(state.startInput.value) ?? clockOf(day.start) ?? clockOf("19:00");
       const formatted = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
       if (minutes <= 0) {
         onCommand(`/routine clear ${key}`);
@@ -863,19 +950,75 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
       return command;
     };
 
-    minutesInput.addEventListener("change", save);
-    startInput.addEventListener("change", save);
-    row.append(
-      domElement(documentRef, "span", "routine-day-label", typeof day.label === "string" ? day.label : key),
-      ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
-      ui.field(documentRef, { label: "Minutos", control: minutesInput, className: "routine-minutes-field" }),
-    );
+    const buildFields = () => {
+      const startInput = markCommand(
+        ui.input(documentRef, {
+          type: "text",
+          className: "input routine-start",
+          value: typeof day.start === "string" ? day.start : "19:00",
+          placeholder: "HH:MM",
+        }),
+        "routine set",
+      );
+      const minutesInput = markCommand(
+        ui.input(documentRef, {
+          type: "number",
+          className: "input routine-minutes",
+          min: 0,
+          step: 5,
+          value: String(minutesValue),
+        }),
+        "routine set",
+      );
+      minutesInput.addEventListener("change", save);
+      startInput.addEventListener("change", save);
+      state.startInput = startInput;
+      state.minutesInput = minutesInput;
+      return [
+        ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
+        ui.field(documentRef, { label: "Minutos", control: minutesInput, className: "routine-minutes-field" }),
+      ];
+    };
+
+    if (!empty) {
+      row.append(labelNode, ...buildFields());
+    } else {
+      // S-228 — a day without minutes is one quiet line until the learner edits it.
+      const edit = markCommand(
+        ui.button(documentRef, {
+          label: "editar",
+          kind: "quiet",
+          className: "routine-day__edit",
+          onClick: () => {
+            row.className = "routine-day routine-day--editing";
+            row.replaceChildren(labelNode, ...buildFields());
+          },
+        }),
+        "routine set",
+      );
+      row.append(
+        labelNode,
+        domElement(documentRef, "span", "sep", " · "),
+        domElement(documentRef, "span", "routine-day__empty", "sem estudo"),
+        domElement(documentRef, "span", "sep", " · "),
+        edit,
+      );
+    }
     grid.append(row);
-    days.set(key, { row, startInput, minutesInput, save });
+    days.set(key, {
+      row,
+      get startInput() {
+        return state.startInput;
+      },
+      get minutesInput() {
+        return state.minutesInput;
+      },
+      save,
+    });
   }
   container.append(grid);
 
-  const exceptions = domElement(documentRef, "ul", "routine-exceptions");
+  const exceptions = domElement(documentRef, "ul", "rule-list routine-exceptions");
   for (const entry of Array.isArray(view.exceptions) ? view.exceptions : []) {
     const text = typeof entry.text === "string" ? entry.text : "—";
     exceptions.append(domElement(documentRef, "li", "routine-exception-line", `${entry.date} · ${text}`));
@@ -984,7 +1127,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
     ),
   );
 
-  const list = domElement(documentRef, "ul", "backup-list");
+  const list = domElement(documentRef, "ul", "rule-list backup-list");
   const rows = new Map();
   const boxes = new Map();
 
@@ -1040,7 +1183,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
     row.append(
       domElement(
         documentRef,
-        "span",
+        "code",
         "backup-line",
         `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${record.createdAt} · ${record.reason}`,
       ),
@@ -1219,7 +1362,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
     const keepRemote = markCommand(
       ui.button(documentRef, {
         label: "Trazer o outro computador",
-        kind: "primary",
+        kind: "secondary",
         className: "sync-conflict-keep-remote",
         onClick: () => chooseConflict(conflictCommand("remote")),
       }),
@@ -1279,7 +1422,7 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
   }
 
   const profiles = Array.isArray(view.profiles) ? view.profiles : [];
-  const list = domElement(documentRef, "ul", "profile-list");
+  const list = domElement(documentRef, "ul", "rule-list profile-list");
   for (const profile of profiles) {
     if (profile === null || typeof profile !== "object") continue;
     const name = String(profile.name ?? "");
@@ -1399,6 +1542,16 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       `gasto: sessão US$ ${usd(usage.sessionUsd)} · hoje US$ ${usd(usage.dayUsd)} · mês US$ ${usd(usage.monthUsd)}`,
     ),
   );
+  const monthLimit = Number(limits.monthUsd ?? defaults.monthUsd);
+  const monthSpent = Number(usage.monthUsd);
+  container.append(
+    ui.progressBar(documentRef, {
+      className: "budget-spending",
+      label: "Gasto do mês",
+      value: Number.isFinite(monthLimit) && monthLimit > 0 && Number.isFinite(monthSpent) ? monthSpent / monthLimit : 0,
+      detail: `US$ ${usd(monthSpent)} de US$ ${usd(monthLimit)} no mês`,
+    }),
+  );
 
   const toolbar = domElement(documentRef, "div", "budget-toolbar");
   const saveButton = markCommand(
@@ -1445,31 +1598,52 @@ function usd(value) {
   return Number.isFinite(number) ? number.toFixed(2).replace(".", ",") : "—";
 }
 
-/** "Aparência": claro, escuro or igual ao sistema (S-142 `applyTheme`). */
+/** "Aparência": claro, escuro or igual ao sistema, as the V3.7 segmented control. */
 export function renderAppearanceSection(current, container, documentRef, handlers = {}) {
   container.replaceChildren();
-  const select = ui.select(documentRef, { className: "select theme-select" });
+  const normalizeChoice = (choice) => (choice === "light" || choice === "dark" ? choice : "system");
+  let active = normalizeChoice(current);
+  const group = domElement(documentRef, "div", "config-segmented");
+  setAttributeSafe(group, "role", "radiogroup");
+  setAttributeSafe(group, "aria-label", "Tema");
+  const buttons = new Map();
+
+  const paint = () => {
+    for (const [value, button] of buttons) {
+      const selected = value === active;
+      button.className = ["btn", "btn--quiet", "config-segmented__option", selected ? "is-active" : ""]
+        .filter((part) => part.length > 0)
+        .join(" ");
+      setAttributeSafe(button, "role", "radio");
+      setAttributeSafe(button, "aria-checked", selected ? "true" : "false");
+    }
+  };
+
+  const choose = (choice) => {
+    active = normalizeChoice(choice);
+    paint();
+    if (typeof handlers.theme === "function") handlers.theme(active);
+    else applyTheme(active, documentRef);
+    return active;
+  };
+
   for (const choice of [
     { value: "light", label: "claro" },
     { value: "dark", label: "escuro" },
     { value: "system", label: "igual ao sistema" },
   ]) {
-    const option = domElement(documentRef, "option", undefined, choice.label);
-    option.value = choice.value;
-    select.append(option);
+    const button = ui.button(documentRef, {
+      label: choice.label,
+      kind: "quiet",
+      className: "config-segmented__option",
+      onClick: () => choose(choice.value),
+    });
+    buttons.set(choice.value, button);
+    group.append(button);
   }
-  select.value = current === "light" || current === "dark" ? current : "system";
-
-  const choose = (choice) => {
-    const value = choice === "light" || choice === "dark" ? choice : "system";
-    select.value = value;
-    if (typeof handlers.theme === "function") handlers.theme(value);
-    else applyTheme(value, documentRef);
-    return value;
-  };
-  select.addEventListener("change", () => choose(select.value));
-  container.append(ui.field(documentRef, { label: "Tema", control: select }));
-  return { select, choose };
+  paint();
+  container.append(ui.field(documentRef, { label: "Tema", control: group }));
+  return { group, buttons, choose };
 }
 
 function currentTheme(documentRef) {
@@ -1814,6 +1988,8 @@ export function renderShutdownSection(container, documentRef, handlers = {}) {
     kind: "primary",
     className: "shutdown-app",
   });
+  // The product name's underscore is a wordmark, not an internal code.
+  setAttributeSafe(button, "data-technical", "");
 
   const stop = async () => {
     if (typeof handlers.shutdown === "function") {
@@ -1899,8 +2075,99 @@ export function renderModelsJsonCard(check, documentRef, handlers = {}) {
   return card;
 }
 
+/** S-228 — the links the "Sobre" section shows when the view carries none. */
+const SOBRE_DEFAULT_LINKS = [
+  {
+    label: "Plano V3.6",
+    href: "https://github.com/GabrielRainwalker/LearnOS/blob/develop/docs/plans/learning-os-v3.6.md",
+  },
+  {
+    label: "Guia de voz",
+    href: "https://github.com/GabrielRainwalker/LearnOS/blob/develop/docs/design/v3.7/voz.md",
+  },
+];
+
+function stringValue(...values) {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return "—";
+}
+
+function sobreLinksOf(data) {
+  const raw = Array.isArray(data.links) ? data.links : Array.isArray(data.docs) ? data.docs : [];
+  const links = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== "object") continue;
+    const label = typeof entry.label === "string" ? entry.label : "";
+    const href = typeof entry.href === "string" ? entry.href : typeof entry.url === "string" ? entry.url : "";
+    if (label.length > 0 && href.length > 0) links.push({ label, href });
+  }
+  return links.length > 0 ? links : SOBRE_DEFAULT_LINKS;
+}
+
 /**
- * The Configuração area: model picker, key rows, the V3.2 sections and the
+ * S-228 — "Sobre": version, commit, data folder (with "copiar caminho"), Pi
+ * and Node versions, and the links to the plan and the guide in `docs/`.
+ */
+export function renderSobreSection(view, container, documentRef, handlers = {}) {
+  container.replaceChildren();
+  const data = view !== null && typeof view === "object" ? view : {};
+  const version = stringValue(data.version);
+  const commit = stringValue(data.commit, data.commitShort);
+  const folder = stringValue(data.dataFolder, data.folder, data.dataDir);
+  const piVersion = stringValue(data.piVersion, data.pi);
+  const nodeVersion = stringValue(data.nodeVersion, data.node);
+
+  const copyPath = async () => {
+    if (typeof handlers.copyPath === "function") {
+      await handlers.copyPath(folder);
+      return;
+    }
+    const clipboard =
+      documentRef?.defaultView?.navigator?.clipboard ??
+      (typeof globalThis.navigator === "object" ? globalThis.navigator.clipboard : undefined);
+    if (clipboard === null || clipboard === undefined || typeof clipboard.writeText !== "function") return;
+    await clipboard.writeText(folder);
+  };
+  const copy = ui.button(documentRef, {
+    label: "copiar caminho",
+    kind: "secondary",
+    className: "sobre-copy",
+    onClick: () => {
+      Promise.resolve(copyPath()).catch(() => undefined);
+    },
+  });
+
+  const list = domElement(documentRef, "ul", "rule-list sobre-list");
+  const row = (label, value, extra) => {
+    const item = domElement(documentRef, "li", "sobre-row");
+    item.append(domElement(documentRef, "span", "sobre-label", label));
+    item.append(domElement(documentRef, "code", "sobre-value", value));
+    if (extra !== undefined && extra !== null) item.append(extra);
+    list.append(item);
+  };
+  row("versão", version);
+  row("commit", commit);
+  row("pasta de dados", folder, copy);
+  row("versão do Pi", piVersion);
+  row("versão do Node", nodeVersion);
+  container.append(list);
+
+  const links = domElement(documentRef, "p", "sobre-links");
+  const entries = sobreLinksOf(data);
+  entries.forEach((entry, index) => {
+    if (index > 0) links.append(domElement(documentRef, "span", "sep", " · "));
+    const link = domElement(documentRef, "a", "sobre-link", entry.label);
+    link.href = entry.href;
+    links.append(link);
+  });
+  container.append(links);
+  return { copy, links: entries };
+}
+
+/**
+ * The Configuração area: the nine V3.7 sections, model picker, key rows and the
  * optional feature toggles. Pure rendering; `boot()` supplies the fetch-backed
  * handlers. The key value only travels from the field to the handler.
  *
@@ -1920,26 +2187,98 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
         ? () => {}
         : (command) => void sendCommand(documentRef, live.token, command);
 
-  const modelsJsonCard = renderModelsJsonCard(data.modelsJson, documentRef, { copyPath: handlers.copyPath });
-  if (modelsJsonCard !== null) body.append(modelsJsonCard);
+  const layout = domElement(documentRef, "div", "config-layout");
+  const nav = domElement(documentRef, "nav", "config-nav");
+  setAttributeSafe(nav, "aria-label", "Seções");
+  const content = domElement(documentRef, "div", "config-content");
+  layout.append(nav, content);
+  body.append(layout);
 
-  const modelSection = domElement(documentRef, "section", "area-group config-block");
-  modelSection.append(domElement(documentRef, "h3", undefined, "Modelo do tutor"));
+  const navLinks = new Map();
+  const sections = new Map();
+  const activate = (requested) => {
+    const resolved = CONFIG_SECTIONS.some((section) => section.id === requested) ? requested : "modelo";
+    for (const [id, link] of navLinks) {
+      const selected = id === resolved;
+      link.className = selected ? "config-nav__link is-active" : "config-nav__link";
+      if (selected) setAttributeSafe(link, "aria-current", "true");
+      else removeAttributeSafe(link, "aria-current");
+    }
+    for (const [id, section] of sections) {
+      section.className = selectedClass(id === resolved);
+    }
+    return resolved;
+  };
+  const selectedClass = (selected) => (selected ? "config-section config-section--active" : "config-section");
+  for (const meta of CONFIG_SECTIONS) {
+    const link = domElement(documentRef, "a", "config-nav__link", meta.label);
+    link.href = `#/config/${meta.id}`;
+    link.addEventListener("click", (event) => {
+      if (event !== null && event !== undefined && typeof event.preventDefault === "function") event.preventDefault();
+      const view = documentRef?.defaultView;
+      if (view !== undefined && view !== null && view.location !== undefined) {
+        view.location.hash = `#/config/${meta.id}`;
+      } else if (typeof globalThis.window !== "undefined" && globalThis.window?.location !== undefined) {
+        globalThis.window.location.hash = `#/config/${meta.id}`;
+      }
+      activate(meta.id);
+      const target = sections.get(meta.id);
+      if (target !== undefined && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ block: "start" });
+      }
+    });
+    navLinks.set(meta.id, link);
+    nav.append(link);
+  }
+  const addSection = (id) => {
+    const meta = CONFIG_SECTIONS.find((section) => section.id === id) ?? { id, label: id };
+    const section = domElement(documentRef, "section", "config-section");
+    section.id = `config-${id}`;
+    const titleId = `config-${id}-title`;
+    const heading = domElement(documentRef, "h2", "config-section__title card__title", meta.label);
+    heading.id = titleId;
+    setAttributeSafe(section, "aria-labelledby", titleId);
+    const sectionBody = domElement(documentRef, "div", "config-section__body");
+    section.append(heading, sectionBody);
+    content.append(section);
+    sections.set(id, section);
+    return sectionBody;
+  };
+
+  // S-215/S-228 — the red card only for an invalid models.json; providers
+  // without a key are the quiet line inside Modelo e chaves.
+  const rawModelsJson = data.modelsJson !== null && typeof data.modelsJson === "object" ? data.modelsJson : null;
+  const invalidCheck =
+    rawModelsJson === null
+      ? null
+      : {
+          ...rawModelsJson,
+          issues: Array.isArray(rawModelsJson.issues)
+            ? rawModelsJson.issues.filter(
+                (issue) => issue !== null && typeof issue === "object" && issue.kind === "invalid_json",
+              )
+            : [],
+        };
+  const modelsJsonCard = renderModelsJsonCard(invalidCheck, documentRef, { copyPath: handlers.copyPath });
+  if (modelsJsonCard !== null) content.append(modelsJsonCard);
+
+  const modelSection = addSection("modelo");
+  modelSection.append(domElement(documentRef, "h3", "config-subheading", "Modelo do tutor"));
   const modelBody = domElement(documentRef, "div", "config-model");
   modelSection.append(modelBody);
   let model = renderModelPicker(modelBody, config, documentRef, handlers.model ?? {});
-  body.append(modelSection);
 
-  const keySection = domElement(documentRef, "section", "area-group config-block");
-  keySection.append(domElement(documentRef, "h3", undefined, "Chaves de API"));
+  const keysGroup = domElement(documentRef, "div", "config-keys");
+  keysGroup.append(domElement(documentRef, "h3", "config-subheading", "Chaves de API"));
   const keys = new Map();
-  if (providerList.length === 0)
-    keySection.append(domElement(documentRef, "p", "area-note", "nenhum provedor conhecido."));
+  if (providerList.length === 0) {
+    keysGroup.append(domElement(documentRef, "p", "area-note", "nenhum provedor conhecido."));
+  }
   for (const provider of providerList) {
     const row = renderKeyRow(provider, handlers.key ?? {}, documentRef);
     keys.set(String(provider.id), row);
     // S-187 — the list shows only providers that already have a key.
-    if (provider.keyConfigured === true) keySection.append(row.element);
+    if (provider.keyConfigured === true) keysGroup.append(row.element);
   }
 
   const missing = providerList.filter((provider) => provider.keyConfigured !== true);
@@ -1950,6 +2289,43 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   });
   const addPicker = domElement(documentRef, "div", "key-add-picker");
   addPicker.hidden = true;
+  const revealKeyRow = (providerId) => {
+    const row = keys.get(String(providerId)) ?? keys.get(authProviderId(String(providerId)));
+    if (row === undefined) return null;
+    addPicker.hidden = true;
+    if (row.element.parentNode === null || row.element.parentNode === undefined) {
+      if (typeof keysGroup.insertBefore === "function") keysGroup.insertBefore(row.element, addKey);
+      else keysGroup.append(row.element);
+    }
+    if (row.input !== undefined && row.input !== null && typeof row.input.focus === "function") row.input.focus();
+    return row;
+  };
+
+  const missingKeyIds = missingKeyProviders(data);
+  if (missingKeyIds.length > 0) {
+    const line = domElement(documentRef, "p", "area-note missing-key-line");
+    line.append(
+      domElement(
+        documentRef,
+        "span",
+        "missing-key-label",
+        `provedores no models.json sem chave: ${missingKeyIds.join(", ")}`,
+      ),
+    );
+    line.append(domElement(documentRef, "span", "sep", " "));
+    for (const providerId of missingKeyIds) {
+      const addButton = ui.button(documentRef, {
+        label: "adicionar chave",
+        kind: "quiet",
+        className: "missing-key-add",
+        onClick: () => revealKeyRow(providerId),
+      });
+      addButton.title = `adicionar chave para ${providerId}`;
+      line.append(addButton);
+    }
+    keysGroup.append(line);
+  }
+
   const picker = ui.combobox(documentRef, {
     placeholder: "buscar provedor",
     groups: [
@@ -1974,22 +2350,17 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       },
     ],
     onSelect: (item) => {
-      const row = keys.get(String(item.id));
-      if (row === undefined) return;
       addPicker.hidden = true;
-      if (row.element.parentNode === null || row.element.parentNode === undefined) {
-        if (typeof keySection.insertBefore === "function") keySection.insertBefore(row.element, addKey);
-        else keySection.append(row.element);
-      }
+      revealKeyRow(item.id);
     },
   });
   addPicker.append(picker);
   addKey.addEventListener("click", () => {
     addPicker.hidden = !addPicker.hidden;
   });
-  keySection.append(addKey, addPicker);
+  keysGroup.append(addKey, addPicker);
   if (missing.length === 0) addKey.hidden = true;
-  keySection.append(
+  keysGroup.append(
     domElement(
       documentRef,
       "p",
@@ -1997,81 +2368,86 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       "a chave é gravada apenas no auth.json local e nunca é exibida de volta.",
     ),
   );
-  body.append(keySection);
+  modelSection.append(keysGroup);
 
-  const routineSection = domElement(documentRef, "section", "area-group config-block");
-  routineSection.append(domElement(documentRef, "h3", undefined, "Rotina"));
-  const routineBody = domElement(documentRef, "div", "config-routine");
-  routineSection.append(routineBody);
-  body.append(routineSection);
-  const routine = renderRoutineSection(data.routine ?? null, routineBody, documentRef, { onCommand });
+  const routineBody = addSection("rotina");
+  const routineContainer = domElement(documentRef, "div", "config-routine");
+  routineBody.append(routineContainer);
+  const routine = renderRoutineSection(data.routine ?? null, routineContainer, documentRef, { onCommand });
 
-  const backupSection = domElement(documentRef, "section", "area-group config-block");
-  backupSection.append(domElement(documentRef, "h3", undefined, "Dados e backups"));
-  const backupBody = domElement(documentRef, "div", "config-backups");
-  backupSection.append(backupBody);
-  body.append(backupSection);
-  const backups = renderBackupsSection(data.backups ?? null, backupBody, documentRef, { onCommand });
+  const reminderBody = addSection("lembretes");
+  const reminderContainer = domElement(documentRef, "div", "config-reminders");
+  reminderBody.append(reminderContainer);
+  let reminders = renderRemindersSection(data.reminders ?? null, reminderContainer, documentRef, { onCommand });
 
-  const syncSection = domElement(documentRef, "section", "area-group config-block");
-  syncSection.append(domElement(documentRef, "h3", undefined, "Dois computadores"));
-  const syncBody = domElement(documentRef, "div", "config-sync");
-  syncSection.append(syncBody);
-  body.append(syncSection);
-  const sync = renderSyncSection(data.sync ?? null, syncBody, documentRef, { onCommand, save: handlers.sync?.save });
+  const backupBody = addSection("backup");
+  const backupContainer = domElement(documentRef, "div", "config-backups");
+  backupBody.append(backupContainer);
+  let backups = renderBackupsSection(data.backups ?? null, backupContainer, documentRef, { onCommand });
 
-  const appearanceSection = domElement(documentRef, "section", "area-group config-block");
-  appearanceSection.append(domElement(documentRef, "h3", undefined, "Aparência"));
+  const syncBody = addSection("dois-computadores");
+  const syncContainer = domElement(documentRef, "div", "config-sync");
+  syncBody.append(syncContainer);
+  let sync = renderSyncSection(data.sync ?? null, syncContainer, documentRef, {
+    onCommand,
+    save: handlers.sync?.save,
+  });
+
+  const budgetBody = addSection("orcamento");
+  const budgetContainer = domElement(documentRef, "div", "config-budget");
+  budgetBody.append(budgetContainer);
+  let budget = renderBudgetSection(data.budget ?? null, budgetContainer, documentRef, { onCommand });
+
+  const profileBody = addSection("perfis");
+  const profileContainer = domElement(documentRef, "div", "config-profiles");
+  profileBody.append(profileContainer);
+  let profiles = renderProfilesSection(data.profiles ?? null, profileContainer, documentRef, { onCommand });
+
+  const resourcesBody = addSection("recursos");
+  resourcesBody.append(domElement(documentRef, "h3", "config-subheading", "Aparência"));
   const appearanceBody = domElement(documentRef, "div", "config-appearance");
-  appearanceSection.append(appearanceBody);
-  body.append(appearanceSection);
+  resourcesBody.append(appearanceBody);
   const appearance = renderAppearanceSection(
     typeof data.theme === "string" ? data.theme : currentTheme(documentRef),
     appearanceBody,
     documentRef,
     { theme: handlers.theme },
   );
-
-  const budgetSection = domElement(documentRef, "section", "area-group config-block");
-  budgetSection.append(domElement(documentRef, "h3", undefined, "Orçamento"));
-  const budgetBody = domElement(documentRef, "div", "config-budget");
-  budgetSection.append(budgetBody);
-  body.append(budgetSection);
-  const budget = renderBudgetSection(data.budget ?? null, budgetBody, documentRef, { onCommand });
-
-  const profileSection = domElement(documentRef, "section", "area-group config-block");
-  profileSection.append(domElement(documentRef, "h3", undefined, "Perfis"));
-  const profileBody = domElement(documentRef, "div", "config-profiles");
-  profileSection.append(profileBody);
-  body.append(profileSection);
-  const profiles = renderProfilesSection(data.profiles ?? null, profileBody, documentRef, { onCommand });
-
-  const featureSection = domElement(documentRef, "section", "area-group config-block");
-  featureSection.append(domElement(documentRef, "h3", undefined, "Opcionais"));
+  resourcesBody.append(domElement(documentRef, "h3", "config-subheading", "Opcionais"));
   const featureBody = domElement(documentRef, "div", "config-features");
-  featureSection.append(featureBody);
-  body.append(featureSection);
+  resourcesBody.append(featureBody);
   const toggles = renderFeatureToggles(featureList, featureBody, documentRef, handlers.feature ?? {});
-
-  const shutdownSection = domElement(documentRef, "section", "area-group config-block");
-  shutdownSection.append(domElement(documentRef, "h3", undefined, "Sistema"));
+  resourcesBody.append(domElement(documentRef, "h3", "config-subheading", "Sistema"));
   const shutdownBody = domElement(documentRef, "div", "config-system");
-  shutdownSection.append(shutdownBody);
-  body.append(shutdownSection);
+  resourcesBody.append(shutdownBody);
   const shutdown = renderShutdownSection(shutdownBody, documentRef, { shutdown: handlers.shutdown });
+
+  const sobreBody = addSection("sobre");
+  const sobreContainer = domElement(documentRef, "div", "config-sobre");
+  sobreBody.append(sobreContainer);
+  let sobre = renderSobreSection(data.sobre ?? null, sobreContainer, documentRef, { copyPath: handlers.copyPath });
+
+  const current = activate(configSectionFromHash(configHashOf(documentRef)));
+  const activeSection = sections.get(current);
+  if (activeSection !== undefined && typeof activeSection.scrollIntoView === "function") {
+    activeSection.scrollIntoView({ block: "start" });
+  }
 
   const result = {
     model,
     keys,
     toggles,
     routine,
+    reminders,
     backups,
     sync,
     appearance,
     budget,
     profiles,
     shutdown,
+    sobre,
     modelsJsonCard,
+    sections,
   };
 
   if (live !== null) {
@@ -2103,45 +2479,61 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       refresh(
         "config.rotina",
         (payload) => {
-          result.routine = renderRoutineSection(payload, routineBody, documentRef, { onCommand });
+          result.routine = renderRoutineSection(payload, routineContainer, documentRef, { onCommand });
+          if (payload !== null && typeof payload === "object") {
+            if (payload.reminders !== undefined && payload.reminders !== null) {
+              reminders = renderRemindersSection(payload.reminders, reminderContainer, documentRef, { onCommand });
+              result.reminders = reminders;
+            }
+            if (payload.sobre !== undefined && payload.sobre !== null) {
+              sobre = renderSobreSection(payload.sobre, sobreContainer, documentRef, {
+                copyPath: handlers.copyPath,
+              });
+              result.sobre = sobre;
+            }
+          }
         },
-        routineBody,
+        routineContainer,
       );
     }
     if (data.backups === undefined || data.backups === null) {
       refresh(
         "config.backups",
         (payload) => {
-          result.backups = renderBackupsSection(payload, backupBody, documentRef, { onCommand });
+          backups = renderBackupsSection(payload, backupContainer, documentRef, { onCommand });
+          result.backups = backups;
         },
-        backupBody,
+        backupContainer,
       );
     }
     if (data.sync === undefined || data.sync === null) {
       refresh(
         "config.sync",
         (payload) => {
-          result.sync = renderSyncSection(payload, syncBody, documentRef, { onCommand, save: handlers.sync?.save });
+          sync = renderSyncSection(payload, syncContainer, documentRef, { onCommand, save: handlers.sync?.save });
+          result.sync = sync;
         },
-        syncBody,
+        syncContainer,
       );
     }
     if (data.budget === undefined || data.budget === null) {
       refresh(
         "config.orcamento",
         (payload) => {
-          result.budget = renderBudgetSection(payload, budgetBody, documentRef, { onCommand });
+          budget = renderBudgetSection(payload, budgetContainer, documentRef, { onCommand });
+          result.budget = budget;
         },
-        budgetBody,
+        budgetContainer,
       );
     }
     if (data.profiles === undefined || data.profiles === null) {
       refresh(
         "config.perfis",
         (payload) => {
-          result.profiles = renderProfilesSection(payload, profileBody, documentRef, { onCommand });
+          profiles = renderProfilesSection(payload, profileContainer, documentRef, { onCommand });
+          result.profiles = profiles;
         },
-        profileBody,
+        profileContainer,
       );
     }
   }

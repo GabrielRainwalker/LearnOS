@@ -1,0 +1,201 @@
+/*
+ * S-228 — Configurações layout. Colours and type come from the V3.7 tokens and
+ * components; this file only places the sticky section menu beside the main
+ * column and lays out the section rows.
+ */
+
+.config-layout {
+  align-items: start;
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: 180px minmax(0, 720px);
+}
+
+.config-nav {
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  position: sticky;
+  top: var(--space-5);
+}
+
+.config-nav__link {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  display: flex;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  text-decoration: none;
+}
+
+.config-nav__link:hover {
+  background: var(--hover);
+}
+
+.config-nav__link[aria-current="true"] {
+  background: var(--hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.config-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 720px;
+  min-width: 0;
+}
+
+.config-section {
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-top: var(--space-5);
+  scroll-margin-top: var(--space-5);
+}
+
+.config-section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.config-section__body,
+.config-section__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.config-subheading {
+  margin: 0;
+}
+
+.config-keys,
+.config-model,
+.config-routine,
+.config-reminders,
+.config-backups,
+.config-sync,
+.config-budget,
+.config-profiles,
+.config-appearance,
+.config-features,
+.config-system,
+.config-sobre {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.config-segmented {
+  background: var(--surface-muted);
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  width: max-content;
+}
+
+.config-segmented__option {
+  border: 0;
+  border-radius: var(--radius-sm);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+}
+
+.config-segmented__option.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.missing-key-line {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.missing-key-item {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.sobre-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.sobre-row {
+  align-items: baseline;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: 140px minmax(0, 1fr) auto;
+}
+
+.sobre-value {
+  overflow-wrap: anywhere;
+}
+
+.sobre-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.routine-day.is-empty {
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.routine-day__empty {
+  color: var(--text-muted);
+}
+
+.routine-day__edit {
+  margin-left: auto;
+  min-height: 44px;
+}
+
+@media (max-width: 1100px) {
+  .config-layout {
+    gap: var(--space-5);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .config-nav {
+    border-bottom: 1px solid var(--rule);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    order: -1;
+    position: static;
+  }
+
+  .config-nav__link {
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 0 var(--space-3);
+  }
+
+  .config-nav__link[aria-current="true"] {
+    background: transparent;
+    border-bottom-color: var(--accent);
+  }
+
+  .config-content {
+    max-width: none;
+  }
+}
