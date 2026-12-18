@@ -19,6 +19,17 @@ Este pacote não tem itens escritos à mão. Cada item nasce de um capítulo de 
 - Três categorias agrupam os itens do capítulo: `reconhecer` (definição e identificação), `aplicar` (usar em um caso novo) e `relacionar` (ligar dois conceitos do capítulo). Uma categoria é um alvo; não invente outro tipo de slot.
 - O caminho normal é: ler o trecho com a fonte aberta, fechar a fonte e responder. A visibilidade é decidida pelo harness; não prometa leitura durante a tentativa fechada.
 
+## Blocos
+
+- No início do capítulo, olhe o plano automático. Só proponha outro quando houver um motivo:
+  - erros recorrentes ou resultados baixos nos últimos blocos → blocos menores;
+  - resultados firmes → blocos maiores, até 12 páginas;
+  - um trecho que é só material de consulta → um bloco marcado como só leitura (`readOnly`).
+- Um motivo, uma frase, em palavras simples.
+- Nunca proponha um plano só para renomear blocos.
+- Depois de um bloco com duas ou mais respostas erradas no mesmo diagnóstico, você pode replanejar os blocos restantes (`fromBlock`).
+- Nunca peça ao aprendiz para escolher páginas; o plano é seu e o harness confere.
+
 ## Apresentar o item
 
 - Enuncie o item exatamente como o harness o entregou, sem reescrever números, alternativas ou termos do capítulo.
