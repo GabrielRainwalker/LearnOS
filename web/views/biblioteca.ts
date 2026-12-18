@@ -154,6 +154,13 @@ export interface MaterialChapterLine extends LibraryChapterLine {
   matter: boolean;
 }
 
+/** S-242 — the cover the shelf draws for one material. */
+export interface MaterialCover {
+  kind: "page" | "simple";
+  page: number;
+  url: string;
+}
+
 /**
  * S-209 — one card on the shelf. The same entry opens the material page, so it
  * carries the chapter list, the pending questions and the figure gallery too.
@@ -161,6 +168,8 @@ export interface MaterialChapterLine extends LibraryChapterLine {
 export interface MaterialSourceLine {
   sourceId: string;
   title: string;
+  /** S-242 — author line of the typographic cover when the material has one. */
+  author?: string;
   kind: MaterialKind;
   /** Visible only: page count is source material. */
   pages?: number;
@@ -170,8 +179,10 @@ export interface MaterialSourceLine {
   progress: { met: number; total: number };
   /** Newest attempt on any of this material's targets, ISO-8601, or null. */
   lastStudiedAt: string | null;
-  /** Page 1 through the existing page route; null while the source is hidden. */
-  coverUrl: string | null;
+  /** S-242 — the cover choice, the page and the cover route. */
+  cover: MaterialCover;
+  /** @deprecated S-209 field replaced by `cover`; kept optional for old fixtures. */
+  coverUrl?: string | null;
   discipline: string | null;
   /** Outline metadata, available with the source closed. */
   chapters: MaterialChapterLine[];
@@ -340,6 +351,7 @@ export function materialsView(
   const sources = list.sources.map((source): MaterialSourceLine => {
     const chapters = materialChapterLines(source.chapters);
     const main = chapters.filter((chapter) => !chapter.matter);
+    const choice = readCoverChoice(learner, source.sourceId);
     return {
       sourceId: source.sourceId,
       title: materialTitle(source.title, source.origin, source.sourceId),
@@ -349,7 +361,7 @@ export function materialsView(
       itemCount: source.itemCount,
       progress: source.progress,
       lastStudiedAt: lastStudied.get(source.sourceId) ?? null,
-      coverUrl: closed ? null : coverUrl(source.sourceId),
+      cover: coverFor(source.sourceId, choice),
       discipline: source.discipline,
       chapters,
       reviewItems: source.reviewItems ?? [],
@@ -372,49 +384,13 @@ export function materialsView(
 }
 
 /**
- * S-216 — the small words that are never acronyms when an all-caps title is
- * written in sentence case. Without this, "VECTORS AND KINEMATICS" would keep
- * "AND" in capitals because it is three letters long.
+ * S-242 — the short acronyms an all-caps title keeps. S-216 kept every 2–4
+ * letter token, which turned "NEWTON'S LAWS" into "Newton's LAWS"; only this
+ * small list survives now.
  */
-const SENTENCE_CASE_WORDS = new Set([
-  "a",
-  "ao",
-  "aos",
-  "as",
-  "com",
-  "da",
-  "das",
-  "de",
-  "do",
-  "dos",
-  "e",
-  "em",
-  "na",
-  "nas",
-  "no",
-  "nos",
-  "o",
-  "os",
-  "ou",
-  "para",
-  "por",
-  "que",
-  "um",
-  "uma",
-  "and",
-  "at",
-  "by",
-  "for",
-  "from",
-  "in",
-  "of",
-  "on",
-  "the",
-  "to",
-  "with",
-]);
+const KEPT_ACRONYMS = new Set(["SI", "DNA", "RNA", "PDF", "CPU", "GPU", "LED", "USB", "HTML", "SQL", "AC", "DC", "PH"]);
 
-/** `1 VECTORS AND KINEMATICS` → `1 Vectors and kinematics`; `SI`/`DNA` survive. */
+/** S-216/S-242 — `1 VECTORS AND KINEMATICS` → `1 Vectors and kinematics`; `SI`/`DNA` survive. */
 function sentenceCase(title: string): string {
   if (title.length === 0) return title;
   // Only an all-caps title is rewritten: a title the source already wrote in
@@ -429,7 +405,7 @@ function sentenceCase(title: string): string {
 function sentenceCaseWord(word: string, index: number): string {
   const core = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   const lower = word.toLocaleLowerCase("pt-BR");
-  const acronym = /^\p{Lu}{2,4}$/u.test(core) && !SENTENCE_CASE_WORDS.has(core.toLocaleLowerCase("pt-BR"));
+  const acronym = /^\p{Lu}+$/u.test(core) && KEPT_ACRONYMS.has(core.toLocaleUpperCase("pt-BR"));
   if (acronym) return word;
   if (index > 0) return lower;
   const [first, ...rest] = [...lower];
@@ -482,9 +458,35 @@ export function materialKind(mainChapters: number, blocks: number): MaterialKind
   return "other";
 }
 
-/** Page 1 through the existing gated page route (S-113). */
+/** S-242 — the cover route of one material (page 1 by default, or the stored choice). */
 export function coverUrl(sourceId: string): string {
-  return `/api/source/${encodeURIComponent(sourceId)}/page/1.png`;
+  return `/api/source/${encodeURIComponent(sourceId)}/cover.png`;
+}
+
+/** S-242 — reads `cover:<sourceId>` from the learner settings; missing means page 1. */
+function readCoverChoice(learner: DatabaseSync | null, sourceId: string): string {
+  if (learner === null) return "page:1";
+  try {
+    const row = learner.prepare("SELECT value FROM settings WHERE key = ?").get(`cover:${sourceId}`) as Row | undefined;
+    const raw = row?.["value"] === null || row?.["value"] === undefined ? "" : String(row["value"]).trim();
+    if (raw === "simple") return "simple";
+    const match = /^page:(\d+)$/u.exec(raw);
+    if (match?.[1] !== undefined) {
+      const page = Number(match[1]);
+      if (Number.isSafeInteger(page) && page >= 1) return `page:${page}`;
+    }
+  } catch {
+    // A profile without settings (or an unreadable one) keeps the default.
+  }
+  return "page:1";
+}
+
+function coverFor(sourceId: string, choice: string): MaterialCover {
+  const url = coverUrl(sourceId);
+  if (choice === "simple") return { kind: "simple", page: 1, url };
+  const match = /^page:(\d+)$/u.exec(choice);
+  const page = match?.[1] === undefined ? 1 : Math.max(1, Number(match[1]));
+  return { kind: "page", page, url };
 }
 
 /**

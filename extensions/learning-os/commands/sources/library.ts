@@ -32,6 +32,11 @@
  * S-233 adds `/library chapters <fonte> --prune`: front and back matter chapters
  * left over from an old outline are removed after confirmation, their reading
  * items are retired (never deleted) and attempts stay untouched. No model call.
+ *
+ * S-242 adds `/library cover <fonte> page <n>` and `/library cover <fonte> simple`:
+ * the per-material cover choice (`cover:<sourceId>` in the learner settings),
+ * validated against the material's page count. The cover route and the shelf
+ * read it.
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -226,7 +231,7 @@ export function register(rt: LearningOsRuntime): void {
       "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
       '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
       "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
-      "/library reextract <fonte>",
+      "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -254,6 +259,10 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (subcommand === "reextract") {
         handleReextract(rt, ctx, rest);
+        return;
+      }
+      if (subcommand === "cover") {
+        handleCover(rt, ctx, rest);
         return;
       }
       if (subcommand === "figures") {
@@ -315,10 +324,48 @@ const USAGE =
   'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
   "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
   '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
-  "/library reextract <fonte> — " +
+  "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple — " +
   "ou /library para listar as fontes.\n" +
   REVIEW_USAGE +
   `\n${READING_ITEMS_USAGE}`;
+
+/**
+ * S-242 — `/library cover <fonte> page <n>` or `simple`. The page is checked
+ * against the imported page count (or `pdfinfo` when the metadata is absent);
+ * an out-of-range page is refused and the previous choice stays.
+ */
+function handleCover(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: readonly string[]): void {
+  const [sourceId, mode, pageToken, ...extra] = tokens;
+  if (sourceId === undefined) {
+    ctx.ui.notify(USAGE, "error");
+    return;
+  }
+  const source = rt.evidence.getSource(sourceId);
+  if (!source) {
+    ctx.ui.notify(`fonte '${sourceId}' não encontrada no acervo.`, "error");
+    return;
+  }
+
+  if (mode === "simple" && pageToken === undefined && extra.length === 0) {
+    rt.store.setCoverChoice(sourceId, "simple");
+    ctx.ui.notify(`Capa de '${sourceId}' definida: capa simples.`, "info");
+    return;
+  }
+
+  if (mode === "page" && pageToken !== undefined && extra.length === 0) {
+    const page = Number(pageToken);
+    const pageCount = sourcePageCount(rt, sourceId, source.pages, []);
+    if (!Number.isInteger(page) || page < 1 || page > pageCount) {
+      ctx.ui.notify(`Página fora do material '${sourceId}': ${pageToken} (1-${pageCount}).`, "error");
+      return;
+    }
+    rt.store.setCoverChoice(sourceId, `page:${page}`);
+    ctx.ui.notify(`Capa de '${sourceId}' definida: página ${page}.`, "info");
+    return;
+  }
+
+  ctx.ui.notify(USAGE, "error");
+}
 
 /**
  * `/library classify`: without `--model` it uses the stored setting; without a

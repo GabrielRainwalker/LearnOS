@@ -42,7 +42,7 @@ const HELPER_CANCEL_TTL_MS = 30_000;
 const MAX_BODY_BYTES = 1_000_000;
 
 export type WebRouteAccess = "read" | "pi" | "config";
-export type WebRouteClosure = "gated" | "view" | "none";
+export type WebRouteClosure = "gated" | "view" | "none" | "cover";
 
 export interface WebRoute {
   method: "GET" | "POST" | "DELETE";

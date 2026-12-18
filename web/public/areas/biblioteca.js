@@ -119,7 +119,7 @@ function commandFamily(command, subcommands) {
   return subcommands.includes(second) ? `${first} ${second}` : first;
 }
 
-const LIBRARY_SUBCOMMANDS = ["import", "figures", "classify", "review", "chapters", "items", "reextract"];
+const LIBRARY_SUBCOMMANDS = ["import", "figures", "classify", "review", "chapters", "items", "reextract", "cover"];
 
 function actionButton(action, onCommand, primary = false) {
   return markCommand(
@@ -723,6 +723,8 @@ function sourceCard(source, onCommand, figureUrl, statusText, onCancel) {
     },
   );
   titleRow.append(menu);
+  // S-242 — the legacy library list keeps the cover choice control too.
+  titleRow.append(coverMenu(source, coverChoiceOf(source), onCommand));
 
   if (chapters.length > 0) {
     const list = element("ol", "library-chapters");
@@ -894,24 +896,188 @@ export function materialInitials(title) {
   return initials.length > 0 ? initials : "?";
 }
 
-function materialCover(source) {
+/** S-242 — the fixed six-colour palette of the simple cover. */
+export const COVER_PALETTE = ["#2f4858", "#33658a", "#5b4b8a", "#7a3e65", "#8a4b2f", "#3f6b4a"];
+
+/** S-242 — stable FNV-1a hash of the source id, picking one of the six colours. */
+export function materialCoverColor(sourceId) {
+  const text = String(sourceId ?? "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return COVER_PALETTE[(hash >>> 0) % COVER_PALETTE.length];
+}
+
+function coverChoiceOf(source) {
+  const cover = source?.cover;
+  const sourceId = String(source?.sourceId ?? "");
+  const fallbackUrl = `/api/source/${encodeURIComponent(sourceId)}/cover.png`;
+  if (cover !== null && typeof cover === "object" && (cover.kind === "page" || cover.kind === "simple")) {
+    const page = Number(cover.page);
+    return {
+      kind: cover.kind,
+      page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
+      url: typeof cover.url === "string" && cover.url.length > 0 ? cover.url : fallbackUrl,
+    };
+  }
+  // S-209 fixtures may still carry the old `coverUrl`; the page route moved to
+  // the cover route in S-242 and a missing cover defaults to page 1.
   if (typeof source?.coverUrl === "string" && source.coverUrl.length > 0) {
+    return { kind: "page", page: 1, url: source.coverUrl };
+  }
+  return { kind: "page", page: 1, url: fallbackUrl };
+}
+
+function simpleCover(source) {
+  const cover = element("div", "library-card-cover library-card-cover-simple");
+  cover.style.backgroundColor = materialCoverColor(source?.sourceId);
+  cover.style.color = "#ffffff";
+  cover.style.boxSizing = "border-box";
+  cover.style.display = "flex";
+  cover.style.flexDirection = "column";
+  cover.style.gap = "0.35rem";
+  cover.style.justifyContent = "center";
+  cover.style.padding = "0.75rem";
+  cover.setAttribute("aria-label", `capa de ${source?.title ?? "material"}`);
+
+  const title = element(
+    "span",
+    "library-card-cover-simple-title",
+    String(source?.title ?? source?.sourceId ?? "material"),
+  );
+  title.style.fontFamily = "var(--font-serif)";
+  title.style.fontSize = "1.05rem";
+  title.style.fontWeight = "600";
+  title.style.lineHeight = "1.25";
+  cover.append(title);
+
+  const author = typeof source?.author === "string" ? source.author.trim() : "";
+  if (author.length > 0) {
+    const line = element("span", "library-card-cover-simple-author", author);
+    line.style.fontFamily = "var(--font-serif)";
+    line.style.fontSize = "0.85rem";
+    line.style.fontStyle = "italic";
+    line.style.opacity = "0.9";
+    cover.append(line);
+  }
+  return cover;
+}
+
+function coverMenu(source, choice, onCommand) {
+  const menu = element("div", "library-cover-menu");
+  const panel = element("div", "library-cover-menu-panel");
+  panel.hidden = true;
+  panel.setAttribute("role", "menu");
+  panel.append(element("p", "library-cover-menu-title", "Capa"));
+
+  const toggle = ui.button(document, {
+    label: "⋯",
+    className: "area-action library-cover-toggle",
+    onClick: () => {
+      panel.hidden = !panel.hidden;
+    },
+  });
+  toggle.setAttribute("aria-label", "Opções da capa");
+
+  const close = () => {
+    panel.hidden = true;
+  };
+  const markSelected = (button, selected) => {
+    button.setAttribute("aria-pressed", selected ? "true" : "false");
+    if (selected) {
+      button.setAttribute("aria-checked", "true");
+      button.className = `${String(button.className ?? "")} selected`.trim();
+    }
+    return button;
+  };
+
+  const pageOne = markSelected(
+    ui.button(document, {
+      label: "Página 1 do PDF",
+      className: "area-action library-cover-choice",
+      onClick: () => {
+        close();
+        onCommand(`/library cover ${source.sourceId} page 1`);
+      },
+    }),
+    choice.kind === "page" && choice.page === 1,
+  );
+  const simple = markSelected(
+    ui.button(document, {
+      label: "Capa simples",
+      className: "area-action library-cover-choice",
+      onClick: () => {
+        close();
+        onCommand(`/library cover ${source.sourceId} simple`);
+      },
+    }),
+    choice.kind === "simple",
+  );
+  const otherPage = markSelected(
+    ui.button(document, {
+      label: "Usar outra página…",
+      className: "area-action library-cover-choice",
+      onClick: () => {
+        close();
+        const pages = Number(source?.pages);
+        if (!Number.isSafeInteger(pages) || pages < 1) return;
+        const ask = typeof window !== "undefined" && typeof window.prompt === "function" ? window.prompt : null;
+        if (ask === null) return;
+        const raw = ask.call(window, `Página da capa (1-${pages})`, String(choice.page));
+        if (raw === null || raw === undefined) return;
+        const page = Number(String(raw).trim());
+        if (!Number.isSafeInteger(page) || page < 1 || page > pages) return;
+        onCommand(`/library cover ${source.sourceId} page ${page}`);
+      },
+    }),
+    choice.kind === "page" && choice.page !== 1,
+  );
+  for (const entry of [pageOne, simple, otherPage]) markCommand(entry, "library cover");
+  panel.append(pageOne, simple, otherPage);
+  menu.append(toggle, panel);
+  return menu;
+}
+
+function materialCover(source, onCommand) {
+  const choice = coverChoiceOf(source);
+  const wrapper = element("div", "library-cover");
+  wrapper.style.position = "relative";
+  const host = element("div", "library-cover-host");
+  let notice = null;
+
+  const useSimple = (withNotice) => {
+    host.replaceChildren(simpleCover(source));
+    if (withNotice && notice === null) {
+      notice = element(
+        "p",
+        "area-note library-card-cover-notice",
+        "Não consegui ler a página 1, então usei a capa simples.",
+      );
+      wrapper.append(notice);
+    }
+  };
+
+  if (choice.kind === "simple") {
+    useSimple(false);
+  } else {
     const image = document.createElement("img");
     image.className = "library-card-cover";
-    image.src = withToken(source.coverUrl);
-    image.alt = `capa de ${source.title ?? "material"}`;
+    image.src = withToken(choice.url);
+    image.alt = `capa de ${source?.title ?? "material"}`;
     image.loading = "lazy";
-    return image;
+    image.addEventListener("error", () => useSimple(true));
+    host.append(image);
   }
-  // S-209/S-216 — with the source hidden there is no page to render: the same
-  // cover box, with the material's initials in place of an empty label.
-  const placeholder = element(
-    "div",
-    "library-card-cover library-card-cover-placeholder",
-    materialInitials(source?.title),
-  );
-  placeholder.setAttribute("aria-label", `capa de ${source?.title ?? "material"}`);
-  return placeholder;
+
+  const menu = coverMenu(source, choice, onCommand);
+  const toggle = menu.children[0];
+  toggle.style.position = "absolute";
+  toggle.style.right = "0.35rem";
+  toggle.style.top = "0.35rem";
+  wrapper.append(host, menu);
+  return wrapper;
 }
 
 function materialProgress(source) {
@@ -950,7 +1116,7 @@ function materialCard(source, onCommand) {
   );
   const studied = studyDateText(source?.lastStudiedAt);
   card.append(
-    materialCover(source),
+    materialCover(source, onCommand),
     head,
     meta,
     materialProgress(source),
