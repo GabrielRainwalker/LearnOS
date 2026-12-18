@@ -26,7 +26,7 @@ export interface HumanAnswer {
 
 export type HumanAnswers = Readonly<Record<string, HumanAnswer>>;
 
-/** All of H1-H16 scored (`concluida`) is not the same as the human UAT being approved. */
+/** All of H1-H17 scored (`concluida`) is not the same as the human UAT being approved. */
 export type HumanEvaluation = "pendente" | "concluida";
 
 /** The explicit, final human call, read from the `decisao` key of `human.json`. */
@@ -70,7 +70,7 @@ export interface HumanItemReport {
 export interface UatReport {
   generatedAt: string;
   meta: Record<string, unknown>;
-  /** Are all of H1-H16 scored? Says nothing about approval. */
+  /** Are all of H1-H17 scored? Says nothing about approval. */
   humanEvaluation: HumanEvaluation;
   /** The recorded human decision, or null while there is none. */
   humanDecision: HumanDecision | null;
@@ -216,7 +216,7 @@ export function scenarioHumanAnswered(
   return item ? validAnswer(answerForHumanItem(item, answers)) : false;
 }
 
-/** The short human block: H1–H16, scored 1–5. */
+/** The short human block: H1–H17, scored 1–5. */
 export function humanItemsReport(answers: HumanAnswers = {}, liveAvailable = false): HumanItemReport[] {
   return HUMAN_ITEMS.map((item) => {
     const answer = answerForHumanItem(item, answers);
@@ -255,7 +255,7 @@ export function humanItemsReport(answers: HumanAnswers = {}, liveAvailable = fal
   });
 }
 
-/** `concluida` when every human item is scored (and H1-H3 and H7-H16 have their live transcripts). */
+/** `concluida` when every human item is scored (and H1-H3 and H7-H17 have their live transcripts). */
 export function humanEvaluationStatus(answers: HumanAnswers = {}, liveAvailable = false): HumanEvaluation {
   return humanItemsReport(answers, liveAvailable).every((item) => item.status === "respondido")
     ? "concluida"
