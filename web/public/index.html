@@ -6,13 +6,64 @@
     <title>Learning_OS — web</title>
   </head>
   <body>
-    <nav id="menu" aria-label="Menu principal"></nav>
+    <nav id="menu" aria-label="Menu principal">
+      <div class="menu-wordmark" data-wordmark="Learning_OS">Learning<span class="menu-wordmark__accent">_</span>OS</div>
+      <div class="menu-group">
+        <div class="menu-group-label" id="menu-group-estudo">Estudo</div>
+        <div class="menu-group__links">
+          <a class="menu-link" href="#/inicio">Início</a>
+          <a class="menu-link" href="#/estudar">Estudar</a>
+          <a class="menu-link" href="#/revisoes">Revisões<span class="menu-badge" hidden></span></a>
+          <a class="menu-link" href="#/aprofundar">Aprofundar</a>
+        </div>
+      </div>
+      <div class="menu-group">
+        <div class="menu-group-label" id="menu-group-materiais">Materiais</div>
+        <div class="menu-group__links">
+          <a class="menu-link" href="#/biblioteca">Biblioteca</a>
+          <a class="menu-link" href="#/caderno">Caderno</a>
+        </div>
+      </div>
+      <div class="menu-group">
+        <div class="menu-group-label" id="menu-group-metas">Metas</div>
+        <div class="menu-group__links">
+          <a class="menu-link" href="#/concursos">Concursos</a>
+          <a class="menu-link" href="#/idiomas">Idiomas</a>
+          <a class="menu-link" href="#/percursos">Percursos</a>
+          <a class="menu-link" href="#/progresso">Progresso</a>
+        </div>
+      </div>
+      <div class="menu-spacer"></div>
+      <div class="menu-bottom">
+        <a class="menu-link menu-link-bottom" href="#/config">Configurações</a>
+      </div>
+      <div class="menu-footer">
+        <div class="menu-tutor" id="menu-tutor" aria-live="polite">
+          <span class="menu-tutor__name" id="menu-tutor-name">Tutor: Kimi K3</span>
+          <span class="menu-tutor__state" id="menu-tutor-state" hidden>· carregando</span>
+        </div>
+        <span
+          id="connection"
+          class="connection-dot"
+          aria-live="polite"
+          title="conectando…"
+          data-state="connecting"
+          >conectando…</span
+        >
+      </div>
+    </nav>
 
     <main id="main-column">
-      <header>
-        <h1>Learning_OS</h1>
-        <span id="connection" aria-live="polite">conectando…</span>
+      <header class="page-header">
+        <h1 id="page-title">Área</h1>
+        <p id="page-context" class="page-context"></p>
+        <button id="page-search" type="button" class="btn btn--secondary page-search" aria-label="Buscar ou pedir algo (Ctrl K)">
+          Buscar ou pedir algo <kbd class="page-search__key">Ctrl K</kbd>
+        </button>
+        <button id="context-toggle" type="button" class="btn btn--quiet context-toggle" aria-label="mostrar ou ocultar o contexto da área" title="mostrar ou ocultar o contexto da área" aria-expanded="false">Contexto</button>
       </header>
+
+      <section id="version-banner" class="notice notice--warning version-banner" role="status" hidden></section>
 
       <section id="conversation" aria-label="conversa" aria-live="polite"></section>
 
@@ -39,7 +90,7 @@
 
     <aside id="context-column" aria-label="Estado do estudo">
       <section class="widget" aria-label="estado do Learning_OS">
-        <h2>Learning_OS</h2>
+        <h2>Estado do estudo</h2>
         <div id="widget"></div>
       </section>
       <div id="toasts" aria-live="assertive"></div>
