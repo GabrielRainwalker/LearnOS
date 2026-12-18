@@ -35,7 +35,6 @@
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
@@ -461,10 +460,10 @@ async function handleChapters(
 /**
  * S-233 — removes front/back matter chapters after an S-180 confirm and retires
  * their active reading items. Chapter rows keep their `ord` because reading
- * items and generated targets are keyed by it; the store's `setChapters`
- * checks a contiguous sequence, so the removal is a narrow delete of exactly
- * the selected rows. Attempts and history are never touched, and there is no
- * model call.
+ * items and generated targets are keyed by it; `removeChapters` deletes exactly
+ * the selected rows and retires their items in one transaction, leaving every
+ * other `ord` untouched. Attempts and history are never touched, and there is
+ * no model call.
  */
 async function applyPrunedChapters(
   rt: LearningOsRuntime,
@@ -501,28 +500,16 @@ async function applyPrunedChapters(
   }
 
   try {
-    deleteChapterRows(
-      rt.paths.evidenceDb,
+    const result = rt.evidence.removeChapters(
       sourceId,
       matter.map((chapter) => chapter.ord),
     );
-    for (const item of activeItems) rt.evidence.retireReadingItem(item.itemId);
+    ctx.ui.notify(
+      `Seções removidas: ${result.chaptersRemoved}. Perguntas aposentadas: ${result.itemsRetired}.`,
+      "info",
+    );
   } catch (error) {
     ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
-    return;
-  }
-
-  ctx.ui.notify(`Seções removidas: ${matter.length}. Perguntas aposentadas: ${activeItems.length}.`, "info");
-}
-
-/** S-233 — deletes exactly the pruned chapter rows, keeping every other `ord`. */
-function deleteChapterRows(evidenceDb: string, sourceId: string, ords: readonly number[]): void {
-  const db = new DatabaseSync(evidenceDb);
-  try {
-    const placeholders = ords.map(() => "?").join(", ");
-    db.prepare(`DELETE FROM source_chapters WHERE source_id = ? AND ord IN (${placeholders})`).run(sourceId, ...ords);
-  } finally {
-    db.close();
   }
 }
 

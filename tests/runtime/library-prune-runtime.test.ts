@@ -8,37 +8,37 @@
  * call is made.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 
 import type { Attempt, ExerciseState, Target } from "../../src/core/types.ts";
+import { mergeIntoOverlay } from "../../src/ingestion/catalog-overlay.ts";
+import { chapterTargets, type GeneratedItem } from "../../src/ingestion/reading-items.ts";
+import { READING_ID } from "../../src/packs/reading/index.ts";
 import type { ReadingItemInput, SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import { SqliteEvidenceStore as Store } from "../../src/state/evidence-store.ts";
 import type { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 import { SqliteLearnerStore as LearnerStore } from "../../src/state/learner-store.ts";
+import { ensureProfile, type ProfilePaths, profilePaths } from "../../src/state/profiles.ts";
+import { loadView, type MaterialsView } from "../../web/views.ts";
 
 interface CommandDefinition {
   description?: string;
   handler(args: string | undefined, ctx: unknown): Promise<void>;
 }
 
-interface Paths {
-  learnerDb: string;
-  evidenceDb: string;
-  sourcesDir: string;
-  figuresDir: string;
-  catalogDir: string;
-}
-
 interface FakeRuntime {
-  pi: { registerCommand(name: string, definition: CommandDefinition): void };
-  paths: Paths;
+  pi: {
+    registerCommand(name: string, definition: CommandDefinition): void;
+    sendUserMessage(text: string): void;
+  };
+  paths: ProfilePaths;
   store: SqliteLearnerStore;
   evidence: SqliteEvidenceStore;
-  session: null;
+  session: { harness: { snapshot(): ExerciseState; closeSource(): void }; target: Target } | null;
   refreshUi(): void;
 }
 
@@ -105,32 +105,34 @@ function stubHelper(confirms = true): StubHelper {
 }
 
 function openRuntime(dir: string): FakeRuntime {
+  const paths = profilePaths(dir, "default");
+  ensureProfile(paths);
   return {
-    pi: { registerCommand: () => {} },
-    paths: {
-      learnerDb: join(dir, "learner.sqlite"),
-      evidenceDb: join(dir, "evidence.sqlite"),
-      sourcesDir: join(dir, "sources"),
-      figuresDir: join(dir, "figures"),
-      catalogDir: join(dir, "catalog"),
-    },
-    store: new LearnerStore(join(dir, "learner.sqlite")),
-    evidence: new Store(join(dir, "evidence.sqlite")),
+    pi: { registerCommand: () => {}, sendUserMessage: () => {} },
+    paths,
+    store: new LearnerStore(paths.learnerDb),
+    evidence: new Store(paths.evidenceDb),
     session: null,
     refreshUi: () => {},
   };
 }
 
-async function run(rt: FakeRuntime, helper: StubHelper, args: string): Promise<void> {
-  let registered: CommandDefinition | undefined;
-  rt.pi.registerCommand = (_name, definition) => {
-    registered = definition;
+async function loadCommand(rt: FakeRuntime, path: string, name: string): Promise<CommandDefinition> {
+  const commands = new Map<string, CommandDefinition>();
+  rt.pi.registerCommand = (commandName, definition) => {
+    commands.set(commandName, definition);
   };
-  const url = new URL("../../extensions/learning-os/commands/sources/library.ts", import.meta.url).href;
+  const url = new URL(`../../extensions/learning-os/${path}`, import.meta.url).href;
   const module = (await import(url)) as { register(runtime: unknown): void };
   module.register(rt);
-  assert.ok(registered, "the library command was registered");
-  await registered.handler(args, helper.ctx);
+  const definition = commands.get(name);
+  assert.ok(definition, `/${name} was registered`);
+  return definition;
+}
+
+async function run(rt: FakeRuntime, helper: StubHelper, args: string): Promise<void> {
+  const command = await loadCommand(rt, "commands/sources/library.ts", "library");
+  await command.handler(args, helper.ctx);
 }
 
 function readingItem(itemId: string, chapterOrd: number, prompt: string): ReadingItemInput {
@@ -224,6 +226,26 @@ function seedAttemptOnFrontMatter(rt: FakeRuntime): void {
     mode: "study",
   };
   rt.store.save(state);
+}
+
+/** Writes the S-139 overlay for what remains of chapter 3 after the prune. */
+function seedChapter3Target(rt: FakeRuntime): void {
+  const chapter = rt.evidence.chapters(SOURCE).find((candidate) => candidate.ord === 3);
+  assert.ok(chapter, "chapter 3 exists before the prune");
+  const kept: GeneratedItem[] = [1, 2].map((index) => ({
+    kind: "short",
+    category: "reconhecer",
+    prompt: `O que é um vetor (${index})?`,
+    key: { kind: "short", answer: "resposta" },
+    citations: [{ blockId: "b-1", quote: "texto da fonte" }],
+  }));
+  const targets = chapterTargets(SOURCE, "An Introduction to Mechanics", chapter, kept, []);
+  mkdirSync(rt.paths.catalogDir, { recursive: true });
+  writeFileSync(
+    join(rt.paths.catalogDir, `${SOURCE}.${READING_ID}.json`),
+    mergeIntoOverlay(null, READING_ID, targets),
+    "utf8",
+  );
 }
 
 function usageRows(learnerDb: string): Array<Record<string, unknown>> {
@@ -328,6 +350,59 @@ describe("S-233 runtime — /library chapters --prune", () => {
 
       assert.equal(helper.calls, 0, "the prune helper never calls a model");
       assert.deepEqual(usageRows(rt.paths.learnerDb), [], "the usage ledger stays empty");
+    });
+  });
+
+  it("prune removes chapters and retires their questions in one transaction", async () => {
+    await withBook(async ({ rt, helper }) => {
+      const beforeChapters = rt.evidence.chapters(SOURCE);
+      const beforeItems = rt.evidence.readingItems({ sourceId: SOURCE });
+      const db = new DatabaseSync(rt.paths.evidenceDb);
+      try {
+        db.exec(
+          `CREATE TRIGGER fail_retire BEFORE UPDATE OF status ON reading_items
+           WHEN NEW.status = 'retired'
+           BEGIN
+             SELECT RAISE(ABORT, 'forced retirement failure');
+           END`,
+        );
+      } finally {
+        db.close();
+      }
+
+      await run(rt, helper, `chapters ${SOURCE} --prune`);
+
+      assert.equal(helper.confirms.length, 1, "the prune was confirmed");
+      assert.deepEqual(rt.evidence.chapters(SOURCE), beforeChapters, "the chapter delete rolled back");
+      assert.deepEqual(rt.evidence.readingItems({ sourceId: SOURCE }), beforeItems, "no question was retired");
+    });
+  });
+
+  it("after a prune the remaining chapters keep their ord and are still listed and studied", async () => {
+    await withBook(async ({ rt, helper }) => {
+      seedChapter3Target(rt);
+      await run(rt, helper, `chapters ${SOURCE} --prune`);
+
+      assert.deepEqual(
+        rt.evidence.chapters(SOURCE).map((chapter) => chapter.ord),
+        [3, 4],
+        "the remaining chapters keep their ord",
+      );
+
+      const view = loadView(rt.paths, "materials") as unknown as MaterialsView;
+      const listed = view.sources[0]?.chapters ?? [];
+      assert.deepEqual(
+        listed.map((chapter) => chapter.ord),
+        [3, 4],
+        "the Biblioteca list reads the remaining chapters by ord",
+      );
+      assert.equal(view.sources[0]?.chapterCount, 2);
+
+      const study = await loadCommand(rt, "commands/study.ts", "study");
+      await study.handler(`${SOURCE} --chapter 3`, helper.ctx);
+      assert.ok(rt.session, "the remaining chapter is still found and studied");
+      assert.equal(rt.session.target.targetId, "livro-cap3-reconhecer");
+      assert.equal(rt.session.target.publicParameters["chapterOrd"], 3);
     });
   });
 });
