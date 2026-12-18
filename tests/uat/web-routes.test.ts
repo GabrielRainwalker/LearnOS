@@ -423,6 +423,8 @@ function concretize(pattern: string): string {
   switch (pattern) {
     case "/api/source/:sourceId/page/:page.png":
       return `/api/source/${SOURCE_ID}/page/1.png`;
+    case "/api/source/:sourceId/cover.png":
+      return `/api/source/${SOURCE_ID}/cover.png`;
     case "/api/figure/:assetId":
       return `/api/figure/${ASSET_ID}`;
     case "/api/view/map":

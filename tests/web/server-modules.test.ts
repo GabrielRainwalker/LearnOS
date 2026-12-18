@@ -59,7 +59,7 @@ describe("S-221 — server modules", () => {
         assert.equal(typeof entry.handler, "function", "route has a handler");
         assert.equal(typeof entry.classification, "object", "route has a classification");
         assert.ok(["read", "pi", "config"].includes(entry.classification.access));
-        assert.ok(["gated", "view", "none"].includes(entry.classification.closure));
+        assert.ok(["gated", "view", "none", "cover"].includes(entry.classification.closure));
       }
     }
     for (const route of WEB_ROUTES) {

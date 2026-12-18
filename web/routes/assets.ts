@@ -2,18 +2,34 @@
  * S-221 — static assets, source pages, figures/crops, notebook export, KaTeX
  * and fonts.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { figureVisible, type PromptFigureVisibility } from "../../src/core/policy.ts";
+import { pdfPageCount, popplerTool } from "../../src/ingestion/poppler.ts";
+import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import { readSimulation } from "../views/index.ts";
-import { notebookClosed, type RouteContext, type RouteEntry, sendJson, visibilityOf } from "./session.ts";
+import {
+  notebookClosed,
+  type RouteContext,
+  type RouteEntry,
+  sendJson,
+  visibilityOf,
+  WEB_STATE_STALE_MS,
+  type WebState,
+} from "./session.ts";
 
 const PAGE_ROUTE_PATTERN = /^\/api\/source\/([^/]+)\/page\/(\d+)\.png$/;
+const COVER_ROUTE_PATTERN = /^\/api\/source\/([^/]+)\/cover\.png$/;
 const FIGURE_ROUTE_PATTERN = /^\/api\/figure\/([^/]+)$/;
+const COVER_MAX_WIDTH = 360;
+const COVER_RENDER_TIMEOUT_MS = 30_000;
+const COVER_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 const KATEX_PREFIX = "/vendor/katex/";
 const KATEX_DIST = fileURLToPath(new URL("../../node_modules/katex/dist/", import.meta.url));
@@ -453,6 +469,191 @@ async function requireVisible(ctx: RouteContext): Promise<boolean> {
   return false;
 }
 
+/**
+ * S-242 — the settings row `cover:<sourceId>` holds `page:<n>` or `simple`.
+ * The route only needs the page; `simple` keeps page 1 as the fallback image.
+ */
+function coverPageChoice(learnerDbPath: string, sourceId: string): number {
+  if (!existsSync(learnerDbPath)) return 1;
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(learnerDbPath, { readOnly: true });
+    const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(`cover:${sourceId}`) as
+      | Record<string, unknown>
+      | undefined;
+    const raw = row === undefined ? "" : String(row["value"] ?? "").trim();
+    const match = /^page:(\d+)$/u.exec(raw);
+    if (match?.[1] !== undefined) {
+      const page = Number(match[1]);
+      if (Number.isSafeInteger(page) && page >= 1) return page;
+    }
+    return 1;
+  } catch {
+    return 1;
+  } finally {
+    db?.close();
+  }
+}
+
+function targetSourceIdsFromJson(raw: unknown): string[] {
+  try {
+    const target = JSON.parse(String(raw)) as { sourceIds?: unknown };
+    return Array.isArray(target.sourceIds)
+      ? target.sourceIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** S-242 — the sourceIds of the exercise target the fresh web state is bound to. */
+function boundTargetSourceIds(learnerDbPath: string, state: WebState): string[] {
+  if (!existsSync(learnerDbPath)) return [];
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(learnerDbPath, { readOnly: true });
+    if (state.sessionId !== null) {
+      const row = db.prepare("SELECT target_json FROM exercises WHERE session_id = ?").get(state.sessionId) as
+        | Record<string, unknown>
+        | undefined;
+      if (row !== undefined) return targetSourceIdsFromJson(row["target_json"]);
+    }
+    if (state.targetId !== null) {
+      const rows = db.prepare("SELECT target_json FROM exercises ORDER BY updated_at DESC, session_id").all() as Record<
+        string,
+        unknown
+      >[];
+      for (const row of rows) {
+        try {
+          const target = JSON.parse(String(row["target_json"])) as { targetId?: unknown };
+          if (target.targetId === state.targetId) return targetSourceIdsFromJson(row["target_json"]);
+        } catch {
+          // Malformed rows are skipped; the catalog fallback still runs.
+        }
+      }
+    }
+    return [];
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+  }
+}
+
+function catalogTargetSourceIds(ctx: RouteContext, targetId: string): string[] {
+  try {
+    const catalog = loadCatalogSet(join(ctx.profileDir, "catalog"));
+    const target = catalog.targets.find((candidate) => candidate.targetId === targetId);
+    return target?.sourceIds === undefined ? [] : [...target.sourceIds];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * S-242 — the `cover` closure: only a fresh web state that hides the source
+ * *and* binds a target naming it makes the route answer 404. No session,
+ * another material or a stale state all keep their covers.
+ */
+async function coverRefused(ctx: RouteContext, sourceId: string): Promise<boolean> {
+  const state = await ctx.readState();
+  if (state === null) return false;
+  if (state.sourceVisibility !== "hidden") return false;
+  const updated = Date.parse(state.updatedAt);
+  if (!Number.isFinite(updated) || Date.now() - updated > WEB_STATE_STALE_MS) return false;
+  if (state.sessionId === null) return false;
+  let sourceIds = boundTargetSourceIds(ctx.learnerDbPath, state);
+  if (sourceIds.length === 0 && state.targetId !== null) {
+    sourceIds = catalogTargetSourceIds(ctx, state.targetId);
+  }
+  return sourceIds.includes(sourceId);
+}
+
+function coverCachePath(ctx: RouteContext, sourceId: string, pdfPath: string, page: number): string {
+  const key = createHash("sha256")
+    .update(pdfPath)
+    .update("\0")
+    .update(sourceId)
+    .update("\0")
+    .update(String(page))
+    .digest("hex")
+    .slice(0, 24);
+  return join(ctx.profileDir, "covers", `${key}.png`);
+}
+
+/** S-242 — renders at most 360 px wide into `<profile>/covers/`, or null on failure. */
+function renderCover(ctx: RouteContext, sourceId: string, pdfPath: string, page: number): string | null {
+  const target = coverCachePath(ctx, sourceId, pdfPath, page);
+  if (existsSync(target)) return target;
+  try {
+    if (page < 1 || page > pdfPageCount(pdfPath)) return null;
+  } catch {
+    return null;
+  }
+
+  const directory = join(ctx.profileDir, "covers");
+  try {
+    mkdirSync(directory, { recursive: true });
+  } catch {
+    return null;
+  }
+  const prefix = join(directory, `render-${randomBytes(8).toString("hex")}`);
+  const produced = `${prefix}.png`;
+  const result = spawnSync(
+    popplerTool("pdftoppm"),
+    [
+      "-png",
+      "-f",
+      String(page),
+      "-l",
+      String(page),
+      "-singlefile",
+      "-scale-to-x",
+      String(COVER_MAX_WIDTH),
+      "-scale-to-y",
+      "-1",
+      pdfPath,
+      prefix,
+    ],
+    { encoding: "utf8", maxBuffer: COVER_MAX_OUTPUT_BYTES, timeout: COVER_RENDER_TIMEOUT_MS },
+  );
+  if (result.error !== undefined || result.status !== 0 || !existsSync(produced)) {
+    rmSync(produced, { force: true });
+    return null;
+  }
+  try {
+    renameSync(produced, target);
+  } catch {
+    rmSync(produced, { force: true });
+    return existsSync(target) ? target : null;
+  }
+  return target;
+}
+
+async function serveCover(ctx: RouteContext, match: RegExpExecArray): Promise<void> {
+  const sourceId = safeSegment(match[1] ?? "");
+  if (sourceId === null) {
+    sendJson(ctx.res, 404, { error: "not found" });
+    return;
+  }
+  if (await coverRefused(ctx, sourceId)) {
+    sendJson(ctx.res, 404, { error: "not found" });
+    return;
+  }
+  const pdfPath = join(ctx.sourcesDir, sourceId, "original.pdf");
+  if (!existsSync(pdfPath)) {
+    sendJson(ctx.res, 404, { error: "not found" });
+    return;
+  }
+  const page = coverPageChoice(ctx.learnerDbPath, sourceId);
+  const rendered = renderCover(ctx, sourceId, pdfPath, page);
+  if (rendered === null) {
+    sendJson(ctx.res, 404, { error: "not found" });
+    return;
+  }
+  await sendFile(ctx.res, rendered, "image/png");
+}
+
 async function servePage(ctx: RouteContext, match: RegExpExecArray): Promise<void> {
   const sourceId = safeSegment(match[1] ?? "");
   const page = Number(match[2]);
@@ -546,6 +747,15 @@ async function handlePage(ctx: RouteContext): Promise<void> {
   await servePage(ctx, match);
 }
 
+async function handleCover(ctx: RouteContext): Promise<void> {
+  const match = COVER_ROUTE_PATTERN.exec(ctx.url.pathname);
+  if (match === null) {
+    sendJson(ctx.res, 404, { error: "not found" });
+    return;
+  }
+  await serveCover(ctx, match);
+}
+
 async function handleFigure(ctx: RouteContext): Promise<void> {
   const match = FIGURE_ROUTE_PATTERN.exec(ctx.url.pathname);
   if (match === null) {
@@ -604,6 +814,12 @@ async function handleStatic(ctx: RouteContext): Promise<void> {
 }
 
 export const routes: readonly RouteEntry[] = [
+  {
+    method: "GET",
+    match: "/api/source/:sourceId/cover.png",
+    handler: handleCover,
+    classification: { access: "read", closure: "cover" },
+  },
   {
     method: "GET",
     match: "/api/source/:sourceId/page/:page.png",

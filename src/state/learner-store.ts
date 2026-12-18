@@ -206,6 +206,15 @@ const VIDEO_SUGGESTION_COLUMNS =
 /** Settings key of the course chosen by the learner (S-62). */
 const CHOSEN_COURSE_KEY = "chosen_course";
 
+/** S-242 — per-material cover choice, stored under `cover:<sourceId>`. */
+const COVER_KEY_PREFIX = "cover:";
+
+/** The cover choice the shelf and the cover route share: `page:<n>` or `simple`. */
+export type CoverChoice = `page:${number}` | "simple";
+
+/** Structured cover choice accepted by `setCoverChoice`. */
+export type CoverChoiceInput = CoverChoice | { kind: "page"; page: number } | { kind: "simple" };
+
 /** Budget settings (S-80); a missing key means the default of that period. */
 const BUDGET_SESSION_KEY = "budget.sessionUsd";
 const BUDGET_MONTH_KEY = "budget.monthUsd";
@@ -713,6 +722,27 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(CHOSEN_COURSE_KEY, courseId);
+  }
+
+  /**
+   * S-242 — the cover choice of one material. Missing or malformed values fall
+   * back to page 1; `simple` asks the shelf for the typographic cover.
+   */
+  coverChoice(sourceId: string): CoverChoice {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = ?").get(`${COVER_KEY_PREFIX}${sourceId}`);
+    return row === undefined ? "page:1" : parseCoverChoice(String(row["value"]));
+  }
+
+  /** S-242 — stores `simple` or `page:<n>` for one material. */
+  setCoverChoice(sourceId: string, choice: CoverChoiceInput): void {
+    requireNonEmpty(sourceId, "sourceId");
+    const value = normalizeCoverChoice(choice);
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(`${COVER_KEY_PREFIX}${sourceId}`, value);
   }
 
   /** S-131: the known optional features and whether the learner enabled each. */
@@ -1888,6 +1918,34 @@ function hydrateReadingPlan(row: Row): ReadingPlanRecord {
     },
   });
   return record;
+}
+
+/** S-242 — reads a stored cover value; malformed text means the default page 1. */
+export function parseCoverChoice(value: string | null | undefined): CoverChoice {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (text === "simple") return "simple";
+  const match = /^page:(\d+)$/u.exec(text);
+  if (match?.[1] !== undefined) {
+    const page = Number(match[1]);
+    if (Number.isSafeInteger(page) && page >= 1) return `page:${page}`;
+  }
+  return "page:1";
+}
+
+function normalizeCoverChoice(choice: CoverChoiceInput): CoverChoice {
+  if (typeof choice === "string") {
+    if (choice === "simple") return "simple";
+    const match = /^page:(\d+)$/u.exec(choice);
+    if (match?.[1] !== undefined) {
+      const page = Number(match[1]);
+      if (Number.isSafeInteger(page) && page >= 1) return `page:${page}`;
+    }
+  } else if (choice.kind === "simple") {
+    return "simple";
+  } else if (choice.kind === "page" && Number.isSafeInteger(choice.page) && choice.page >= 1) {
+    return `page:${choice.page}`;
+  }
+  throw new Error(`invalid cover choice: ${JSON.stringify(choice)}`);
 }
 
 function requireNonEmpty(value: string, field: string): void {

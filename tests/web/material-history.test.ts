@@ -406,7 +406,7 @@ function materialSource(): MaterialSourceLine {
     itemCount: 4,
     progress: { met: 0, total: 3 },
     lastStudiedAt: "2026-12-05T10:00:00.000Z",
-    coverUrl: null,
+    cover: { kind: "page", page: 1, url: "/api/source/livro-a/cover.png" },
     discipline: null,
     chapters: [],
     reviewItems: [],

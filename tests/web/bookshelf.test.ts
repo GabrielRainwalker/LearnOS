@@ -78,7 +78,7 @@ function materialSource(overrides: Partial<MaterialSourceLine> = {}): MaterialSo
     itemCount: 12,
     progress: { met: 1, total: 2 },
     lastStudiedAt: "2026-12-12T12:00:00.000Z",
-    coverUrl: "/api/source/livro-a/page/1.png",
+    cover: { kind: "page", page: 1, url: "/api/source/livro-a/cover.png" },
     discipline: "Ciência de dados",
     chapters: [chapter(1, "1. Introdução"), chapter(2, "2. Árvores")],
     reviewItems: [],
@@ -101,7 +101,7 @@ function materialsView(overrides: Partial<MaterialsView> = {}): MaterialsView {
         discipline: "Física",
         pages: 120,
         lastStudiedAt: "2026-12-10T12:00:00.000Z",
-        coverUrl: "/api/source/livro-b/page/1.png",
+        cover: { kind: "page", page: 1, url: "/api/source/livro-b/cover.png" },
         chapters: [chapter(1, "1. Movimento")],
         progress: { met: 0, total: 1 },
       }),
@@ -317,15 +317,27 @@ describe("S-209 — Biblioteca as a bookshelf", () => {
 
       const hidden = loadView(paths, "materials") as unknown as MaterialsView;
       assert.equal(hidden.closed, true, "a profile without visible harness state fails closed");
-      assert.equal(hidden.sources[0]?.coverUrl, null, "the view never names a page while closed");
+      assert.deepEqual(
+        hidden.sources[0]?.cover,
+        { kind: "page", page: 1, url: "/api/source/livro-a/cover.png" },
+        "the view names the cover route and the route decides the closure",
+      );
       assert.equal(hidden.sources[0]?.figureList, undefined, "no figure list while closed");
 
       const library = await loadLibrary();
       const dom = setup("#/biblioteca");
       const shelf = dom.document.createElement("div");
       library.renderLibrary(hidden, shelf, () => {});
-      assert.equal(allNodes(shelf).filter((node) => node.tag === "img").length, 0, "the shelf shows no page");
-      assert.equal(nodesWithClass(shelf, "library-card-cover-placeholder").length, 1, "a neutral placeholder stays");
+      assert.equal(
+        allNodes(shelf).filter((node) => node.tag === "img").length,
+        1,
+        "the shelf still points at the cover route",
+      );
+      assert.equal(
+        nodesWithClass(shelf, "library-card-cover-placeholder").length,
+        0,
+        "the initials placeholder is gone",
+      );
 
       dom.window.location.hash = "#/biblioteca/livro-a";
       const page = dom.document.createElement("div");
@@ -370,12 +382,23 @@ describe("S-209 — Biblioteca as a bookshelf", () => {
     const dom = setup("#/biblioteca");
     const library = await loadLibrary();
     const body = dom.document.createElement("div");
-    library.renderLibrary(materialsView({ sources: [materialSource({ coverUrl: null })] }), body, () => {});
+    library.renderLibrary(
+      materialsView({
+        sources: [
+          materialSource({
+            cover: { kind: "simple", page: 1, url: "/api/source/livro-a/cover.png" },
+          }),
+        ],
+      }),
+      body,
+      () => {},
+    );
 
-    const placeholder = nodesWithClass(body, "library-card-cover-placeholder")[0];
-    assert.ok(placeholder !== undefined, "a hidden source still has a cover box");
-    assert.equal(placeholder.textContent, "ED", "the material's initials replace 'sem capa'");
-    assert.ok(!body.textContent.includes("sem capa"), "the placeholder no longer says sem capa");
+    const simple = nodesWithClass(body, "library-card-cover-simple")[0];
+    assert.ok(simple !== undefined, "the simple cover keeps the cover box");
+    assert.ok(simple.classList.contains("library-card-cover"), "and the S-216 height limit");
+    assert.match(simple.textContent, /Estruturas de dados/);
+    assert.ok(!body.textContent.includes("sem capa"), "the cover no longer says sem capa");
   });
 
   it("a chapter shows one number and a sentence-case title", async () => {
