@@ -215,7 +215,7 @@
 | S-219 | Plain words in Progresso: diagnosis labels and comma money (re-scoped 2026-12-14) | done | — | false |
 | S-220 | Split the web client: app.js becomes an entry point, shell modules, per-area CSS, design-rule test helper | done | — | false |
 | S-221 | Split the web server: route modules, view registry, command map per area, learner filter | done | — | false |
-| S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | review | S-220, S-253 | false |
+| S-222 | The shell: one-line header, no empty banner, side column useful or hidden, design rules written down | done | S-220, S-253 | false |
 | S-224 | Início: one clear next step, a real week, a routine invitation, no demo content | pending | S-220, S-221, S-222, S-253 | false |
 | S-225 | Revisões: titles and dates people read, clear actions, no demo content | pending | S-220, S-221, S-222, S-253 | false |
 | S-226 | Percursos: course cards with progress and the next step | pending | S-220, S-221, S-222, S-253 | false |
@@ -234,7 +234,7 @@
 | S-239 | Plain pt-BR in background jobs, hooks, widget and tutor tools | pending | S-236, S-231, S-246, S-248 | true |
 | S-240 | Plain pt-BR in study, data and course commands | pending | S-236, S-244, S-250 | true |
 | S-241 | Plain pt-BR in the web client and views (slot names, client errors) | pending | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233, S-243, S-245, S-247, S-248 | false |
-| S-242 | Bookshelf covers: page 1 through a cover route, simple cover on failure or by choice | review | S-221, S-233 | false |
+| S-242 | Bookshelf covers: page 1 through a cover route, simple cover on failure or by choice | done | S-221, S-233 | false |
 | S-243 | Where Estudar opens (session, today's study, last material); Início routes reviews to Revisões | pending | S-224, S-225, S-232, S-242 | false |
 | S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | done | S-221, S-231, S-234 | false |
 | S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | pending | S-244, S-243, S-222, S-249 | false |
