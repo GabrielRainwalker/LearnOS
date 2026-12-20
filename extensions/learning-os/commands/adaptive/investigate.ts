@@ -17,13 +17,13 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { endExploration } from "./explore.ts";
 
 export const INVESTIGATE_COMMAND = "investigate";
 
-const USAGE =
-  "Uso: /investigate <pergunta> | /investigate status | /investigate close | /investigate prediction. A investigação não preenche slot.";
+const USAGE = usage("/investigate <pergunta> | /investigate status | /investigate close | /investigate prediction");
 
 interface SessionMessage {
   role?: unknown;
@@ -93,8 +93,8 @@ export function readExpectedSolutionNote(ctx: ExtensionContext | undefined, inve
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("investigate", {
     description:
-      "Investigação (PBL): pergunta, primeira solução antes de qualquer crítica, crítica, revisão e avaliação em quatro estados. " +
-      "Não preenche slot. /investigate <pergunta> | status | close | prediction.",
+      "Investigação guiada: pergunta, primeira solução antes da crítica, crítica, revisão e avaliação. " +
+      "Conta como prática, não como domínio.",
     handler: async (args, ctx) => {
       const requested = (args ?? "").trim();
       if (requested === "status") {
@@ -122,14 +122,19 @@ function start(rt: LearningOsRuntime, ctx: ExtensionContext, question: string): 
   // The same closure rule as /explore: an investigation is not a way around a
   // pending closed attempt.
   if (rt.session && rt.session.harness.snapshot().sourceVisibility === "hidden") {
-    ctx.ui.notify("Learning_OS: termine ou feche a tentativa antes de investigar.", "error");
+    ctx.ui.notify("Ainda há uma tentativa aberta — termine ou feche a tentativa antes de investigar.", "error");
     return;
   }
 
   const active = rt.store.activeInvestigation();
   if (active) {
     ctx.ui.notify(
-      `Learning_OS: já há uma investigação aberta (${active.question}); use /investigate status ou /investigate close.`,
+      notice(
+        "Já há uma investigação aberta.",
+        `Investigação em aberto: ${active.question}`,
+        action("Ver a investigação", "/investigate status"),
+        action("Encerrar a investigação", "/investigate close"),
+      ),
       "error",
     );
     return;
@@ -144,18 +149,18 @@ function start(rt: LearningOsRuntime, ctx: ExtensionContext, question: string): 
     endExploration(rt);
     rt.refreshUi(ctx);
     ctx.ui.notify(
-      `Learning_OS: investigação aberta — ${investigation.question}\nEscreva sua primeira solução quando estiver pronto.`,
+      notice("Investigação aberta.", investigation.question, "Escreva sua primeira solução quando estiver pronto."),
       "info",
     );
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${(error as Error).message}`, "error");
+    ctx.ui.notify(notice("Não consegui abrir a investigação.", technical((error as Error).message)), "error");
   }
 }
 
 function show(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   const investigation = rt.store.activeInvestigation();
   if (!investigation) {
-    ctx.ui.notify("Learning_OS: nenhuma investigação aberta.", "info");
+    ctx.ui.notify("Nenhuma investigação aberta.", "info");
     return;
   }
   const entries = rt.store.listInvestigationEntries(investigation.investigationId);
@@ -175,17 +180,17 @@ function show(rt: LearningOsRuntime, ctx: ExtensionContext): void {
 function close(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   const investigation = rt.store.activeInvestigation();
   if (!investigation) {
-    ctx.ui.notify("Learning_OS: nenhuma investigação aberta.", "info");
+    ctx.ui.notify("Nenhuma investigação aberta.", "info");
     return;
   }
 
   const result = rt.store.closeInvestigation(investigation.investigationId, new Date().toISOString());
   if (!result.ok) {
-    ctx.ui.notify(`Learning_OS: ${result.errors.join("; ")}`, "error");
+    ctx.ui.notify(notice("Não consegui encerrar a investigação.", technical(result.errors.join("; "))), "error");
     return;
   }
   rt.refreshUi(ctx);
-  ctx.ui.notify("Learning_OS: investigação encerrada.", "info");
+  ctx.ui.notify("Investigação encerrada.", "info");
 }
 
 /**
@@ -196,7 +201,11 @@ function close(rt: LearningOsRuntime, ctx: ExtensionContext): void {
 function showPrediction(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   if (rt.store.activeInvestigation()) {
     ctx.ui.notify(
-      "Learning_OS: a previsão do tutor fica oculta enquanto a investigação corre; encerre com /investigate close para lê-la.",
+      notice(
+        "A previsão do tutor fica oculta enquanto a investigação corre.",
+        "Encerre a investigação para lê-la.",
+        action("Encerrar a investigação", "/investigate close"),
+      ),
       "error",
     );
     return;
@@ -207,15 +216,18 @@ function showPrediction(rt: LearningOsRuntime, ctx: ExtensionContext): void {
     .filter((investigation) => investigation.phase === "closed")
     .reverse();
   if (closed.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhuma investigação encerrada.", "info");
+    ctx.ui.notify("Nenhuma investigação encerrada.", "info");
     return;
   }
 
   for (const investigation of closed) {
     const prediction = readExpectedSolutionNote(ctx, investigation.investigationId);
     if (prediction === null) continue;
-    ctx.ui.notify(`Previsão do tutor (${investigation.investigationId}):\n${prediction}`, "info");
+    ctx.ui.notify(
+      notice("Previsão do tutor:", prediction, technical(`investigação: ${investigation.investigationId}`)),
+      "info",
+    );
     return;
   }
-  ctx.ui.notify("Learning_OS: nenhuma previsão registrada nesta investigação.", "info");
+  ctx.ui.notify("Nenhuma previsão registrada nesta investigação.", "info");
 }

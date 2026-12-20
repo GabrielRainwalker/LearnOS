@@ -4,9 +4,10 @@
  * Exploration is not pedagogical state: it lives in memory only, never in
  * SQLite, and it disappears on restart. `/explore` detaches the loaded exercise
  * (its state is already in SQLite, invariant 6) and `/study-resume` brings it
- * back. It is refused while the source is hidden, so it never becomes a way
- * around closure (decision E4).
+ * back. /explore stop returns to the guided tutor. It is refused while the
+ * source is hidden, so it never becomes a way around closure (decision E4).
  */
+import { action, notice } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const EXPLORE_COMMAND = "explore";
@@ -38,18 +39,18 @@ export function register(rt: LearningOsRuntime): void {
   if (rt.exploring === undefined) rt.exploring = null;
 
   rt.pi.registerCommand("explore", {
-    description: "Conversa livre sem exercício ativo: /explore [tema]. Use /explore stop para voltar ao tutor guiado.",
+    description: "Conversa livre sem exercício ativo, com um tema opcional.",
     handler: async (args, ctx) => {
       const requested = (args ?? "").trim();
 
       if (requested === "stop") {
         if (!isExploring(rt)) {
-          ctx.ui.notify("Learning_OS: você não está no modo exploração.", "info");
+          ctx.ui.notify("Você não está no modo exploração.", "info");
           return;
         }
         endExploration(rt);
         rt.refreshUi(ctx);
-        ctx.ui.notify("Learning_OS: modo estudo — tutor guiado. Use /study para um alvo.", "info");
+        ctx.ui.notify(notice("Modo estudo — tutor guiado.", action("Escolher um conteúdo", "/study")), "info");
         return;
       }
 
@@ -57,7 +58,7 @@ export function register(rt: LearningOsRuntime): void {
       // shortcut around closure, and a hidden source always means an attempt
       // or a decision still pending.
       if (rt.session && rt.session.harness.snapshot().sourceVisibility === "hidden") {
-        ctx.ui.notify("Learning_OS: termine ou feche a tentativa antes de explorar.", "error");
+        ctx.ui.notify("Ainda há uma tentativa aberta — termine ou feche a tentativa antes de explorar.", "error");
         return;
       }
 
@@ -70,7 +71,7 @@ export function register(rt: LearningOsRuntime): void {
         ...(requested === "" ? {} : { topic: requested }),
       };
       rt.refreshUi(ctx);
-      ctx.ui.notify("Learning_OS: modo exploração — /explore stop para voltar.", "info");
+      ctx.ui.notify(notice("Modo exploração ativo.", action("Voltar ao tutor guiado", "/explore stop")), "info");
     },
   });
 }

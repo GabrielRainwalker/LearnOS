@@ -6,18 +6,18 @@
  * the `helper.rubric` setting like the other helpers.
  */
 
+import { notice, technical, usage } from "../../notice.ts";
 import { gradeWrittenAnswer, writeRubricModel } from "../../rubric-helper.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const RUBRIC_COMMAND = "rubric";
 
-const USAGE = "Uso: /rubric <rubrica> | /rubric --model <provedor/modelo>.";
+const USAGE = usage("/rubric <rubrica> | /rubric --model <provedor/modelo>");
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("rubric", {
     description:
-      "Avaliação formativa da sua última resposta escrita por um helper, com rubrica — nunca preenche slot. " +
-      "/rubric <rubrica> | /rubric --model <provedor/modelo>.",
+      "Avaliação formativa da sua última resposta escrita, com rubrica — conta como prática, não como domínio.",
     handler: async (args, ctx) => {
       const tokens = (args ?? "").trim().split(/\s+/).filter(Boolean);
       if (tokens.length === 0) {
@@ -28,11 +28,17 @@ export function register(rt: LearningOsRuntime): void {
       if (tokens[0] === "--model") {
         const value = tokens[1];
         if (tokens.length !== 2 || value === undefined) {
-          ctx.ui.notify("Uso: /rubric --model <provedor/modelo>", "error");
+          ctx.ui.notify(usage("/rubric --model <provedor/modelo>"), "error");
           return;
         }
         writeRubricModel(rt.paths.learnerDb, value);
-        ctx.ui.notify(`modelo de rubrica: ${value} (setting helper.rubric).`, "info");
+        ctx.ui.notify(
+          notice(
+            "Modelo da correção automática atualizado.",
+            technical(`modelo: ${value}; configuração: helper.rubric`),
+          ),
+          "info",
+        );
         return;
       }
 
@@ -43,10 +49,7 @@ export function register(rt: LearningOsRuntime): void {
       }
 
       const result = await gradeWrittenAnswer(rt, ctx, rubricId);
-      ctx.ui.notify(
-        result.kind === "ok" ? result.message : `Learning_OS: ${result.message}`,
-        result.kind === "ok" ? "info" : "error",
-      );
+      ctx.ui.notify(result.message, result.kind === "ok" ? "info" : "error");
     },
   });
 }

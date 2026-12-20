@@ -28,8 +28,7 @@ export const PORTFOLIO_COMMAND = "portfolio";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("portfolio", {
-    description:
-      "Mostrar as investigações encerradas, os alvos concluídos e as contagens de hábitos observados, contestáveis — /portfolio",
+    description: "Mostrar as investigações encerradas, os conteúdos concluídos e as contagens de hábitos observados.",
     handler: async (_args, ctx) => {
       ctx.ui.notify(report(rt), "info");
     },

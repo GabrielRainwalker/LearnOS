@@ -8,6 +8,7 @@ import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import { getPack } from "../../../../src/packs/registry.ts";
 import { syncGaps } from "../../gaps-sync.ts";
+import { action, notice, technical } from "../../notice.ts";
 import { type LearningOsRuntime, suspendIdleExercise } from "../../runtime.ts";
 import { type MissedQuestionResolution, missedQuestionResolution, TUTOR_EXPLANATION_LABEL } from "./exam.ts";
 
@@ -15,13 +16,15 @@ export const REMEDIATE_COMMAND = "remediate";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("remediate", {
-    description:
-      "Abrir uma remediação derivada de uma lacuna aberta: /remediate [skill]. O reteste é fechado e sem ajuda.",
+    description: "Abrir uma remediação derivada de uma lacuna aberta. O reteste é fechado e sem ajuda.",
     handler: async (args, ctx) => {
       suspendIdleExercise(rt, ctx);
       // Like /next: leaving a closed attempt is not a shortcut around closure.
       if (rt.session?.harness.phase === "ClosedAttempt") {
-        ctx.ui.notify("Learning_OS: termine ou feche a tentativa antes de seguir para outro alvo.", "error");
+        ctx.ui.notify(
+          "Ainda há uma tentativa aberta — termine ou feche a tentativa antes de seguir para outro alvo.",
+          "error",
+        );
         return;
       }
 
@@ -29,7 +32,7 @@ export function register(rt: LearningOsRuntime): void {
         const catalog = loadCatalogSet(rt.paths.catalogDir);
         const gaps = syncGaps(rt);
         if (gaps.length === 0) {
-          ctx.ui.notify("Learning_OS: nenhuma lacuna aberta.", "info");
+          ctx.ui.notify("Nenhuma lacuna aberta.", "info");
           return;
         }
 
@@ -37,7 +40,10 @@ export function register(rt: LearningOsRuntime): void {
         const gap = requested === "" ? onlyGap(gaps, ctx) : gaps.find((candidate) => candidate.skill === requested);
         if (!gap) {
           if (requested === "") return;
-          ctx.ui.notify(`Learning_OS: nenhuma lacuna aberta em ${requested}.`, "info");
+          ctx.ui.notify(
+            notice("Não encontrei lacuna aberta nessa habilidade.", technical(`habilidade: ${requested}`)),
+            "info",
+          );
           return;
         }
 
@@ -48,7 +54,10 @@ export function register(rt: LearningOsRuntime): void {
           const missed = missedQuestionResolution(rt, gap.skill);
           if (missed === null) {
             ctx.ui.notify(
-              `Learning_OS: nenhum alvo do catálogo exercita ${gap.skill} e não há questão diagnóstica para remediar.`,
+              notice(
+                "Não encontrei um conteúdo do catálogo nem uma questão diagnóstica para essa habilidade.",
+                technical(`habilidade: ${gap.skill}`),
+              ),
               "error",
             );
             return;
@@ -74,7 +83,7 @@ export function register(rt: LearningOsRuntime): void {
         startTarget(rt, ctx, plan.derived);
         const sessionId = rt.session?.harness.snapshot().sessionId;
         if (sessionId === undefined) {
-          ctx.ui.notify("Learning_OS: não foi possível abrir a remediação.", "error");
+          ctx.ui.notify("Não consegui abrir a remediação.", "error");
           return;
         }
 
@@ -87,7 +96,7 @@ export function register(rt: LearningOsRuntime): void {
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+        ctx.ui.notify(notice("Não consegui abrir a remediação.", technical(message)), "error");
       }
     },
   });
@@ -97,10 +106,11 @@ export function register(rt: LearningOsRuntime): void {
 function onlyGap(gaps: readonly Gap[], ctx: ExtensionContext): Gap | undefined {
   if (gaps.length === 1) return gaps[0];
 
-  const rows = gaps.map(
-    (gap) => `  ${gap.skill} · ${gap.diagnosis} · ${gap.attempts.length} tentativas em ${gap.sessions} sessões`,
+  const rows = gaps.map((gap) =>
+    technical(`${gap.skill} · ${gap.diagnosis} · ${gap.attempts.length} tentativas em ${gap.sessions} sessões`),
   );
-  ctx.ui.notify(`Learning_OS: várias lacunas abertas — use /remediate <skill>:\n${rows.join("\n")}`, "info");
+  const actions = gaps.map((gap, index) => action(`Remediar a lacuna ${index + 1}`, `/remediate ${gap.skill}`));
+  ctx.ui.notify(notice("Várias lacunas abertas. Escolha uma para remediar.", ...actions, ...rows), "info");
   return undefined;
 }
 
@@ -162,10 +172,11 @@ function questionRemediationText(missed: MissedQuestionResolution, gap: Gap): st
     missed.official === null
       ? `Sem gabarito comentado oficial: conduza a resolução com a sua própria explicação, marcada "${TUTOR_EXPLANATION_LABEL}".`
       : `Resolução oficial (padrão de resposta): ${missed.official}. Percorra a resolução oficial passo a passo.`;
-  return [
-    `Learning_OS: remediação da questão ${missed.questionId} — a habilidade ${gap.skill} não tem alvo no catálogo.`,
+  return notice(
+    "A remediação da questão está pronta.",
     `Questão que você errou: ${missed.statement}${options === "" ? "" : ` Alternativas: ${options}`}`,
     resolution,
-    'Diga "entendi" quando terminar; esta remediação não preenche slot.',
-  ].join("\n");
+    technical(`questão: ${missed.questionId}; habilidade: ${gap.skill}`),
+    'Diga "entendi" quando terminar; esta remediação conta como prática, não como domínio.',
+  );
 }

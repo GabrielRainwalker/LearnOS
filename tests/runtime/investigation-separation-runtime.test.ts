@@ -449,7 +449,7 @@ describe("S-107 runtime — the prediction never reaches the evaluating turn", (
       );
 
       await investigate.handler("close", session.ui);
-      assert.equal(session.notifications.at(-1), "Learning_OS: investigação encerrada.");
+      assert.equal(session.notifications.at(-1), "Investigação encerrada.");
 
       await investigate.handler("prediction", session.ui);
       const shown = session.notifications.at(-1) ?? "";

@@ -13,11 +13,12 @@ import { type ExamGap, type ExamItemResult, type ExamResult, rulesFrom } from ".
 import { formatPaceReport, paceReport } from "../../../../src/core/pace.ts";
 import { formatProgress, summarizeProgress } from "../../../../src/core/progress.ts";
 import { type Recurrence, recurring } from "../../../../src/core/recurrence.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const PROGRESS_COMMAND = "progress";
 
-const USAGE = "Uso: /progress [--skill <id>] [--bank <id>]";
+const USAGE_SYNOPSIS = "/progress [--skill <id>] [--bank <id>]";
 
 interface ParsedProgress {
   skill: string | null;
@@ -28,12 +29,11 @@ interface ParsedProgress {
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("progress", {
     description:
-      "Mostra o desempenho nos simulados por habilidade e por banco e os diagnósticos recorrentes como " +
-      "hipóteses — /progress [--skill <id>] [--bank <id>]",
+      "Mostra o desempenho nos simulados por habilidade e por banco e os diagnósticos recorrentes como hipóteses.",
     handler: async (args, ctx) => {
       const parsed = parseProgressArgs(args ?? "");
       if (parsed.error !== null) {
-        ctx.ui.notify(`${parsed.error}\n${USAGE}`, "error");
+        ctx.ui.notify(parsed.error, "error");
         return;
       }
 
@@ -106,7 +106,10 @@ function showSkillItems(ctx: ExtensionContext, results: readonly ExamResult[], s
   }
 
   if (lines.length === 0) {
-    ctx.ui.notify(`nenhuma questão de simulado para a habilidade '${skill}'`, "info");
+    ctx.ui.notify(
+      notice("Nenhuma questão de simulado para essa habilidade.", technical(`habilidade: ${skill}`)),
+      "info",
+    );
     return;
   }
   ctx.ui.notify(lines.join("\n"), "info");
@@ -148,7 +151,7 @@ function simulationPaceLines(rt: LearningOsRuntime, results: readonly ExamResult
 
   const weights = sectionWeightsOf(rt, newest.profileId);
   const report = paceReport(newest, weights);
-  return [`Pace do último simulado (${newest.submittedAt.slice(0, 10)}):`, ...formatPaceReport(report)];
+  return [`Ritmo do último simulado (${newest.submittedAt.slice(0, 10)}):`, ...formatPaceReport(report)];
 }
 
 /** The confirmed S-152 section weights of a profile, or undefined when it has none. */
@@ -193,17 +196,21 @@ function parseProgressArgs(args: string): ParsedProgress {
     const token = tokens[index] ?? "";
     if (token === "--skill") {
       const value = (tokens[++index] ?? "").trim();
-      if (value === "") return { skill, bankId, error: "--skill exige uma habilidade" };
+      if (value === "") return { skill, bankId, error: usage("/progress --skill <id>") };
       skill = value;
       continue;
     }
     if (token === "--bank") {
       const value = (tokens[++index] ?? "").trim();
-      if (value === "") return { skill, bankId, error: "--bank exige um banco" };
+      if (value === "") return { skill, bankId, error: usage("/progress --bank <id>") };
       bankId = value;
       continue;
     }
-    return { skill, bankId, error: `opção desconhecida '${token}'` };
+    return {
+      skill,
+      bankId,
+      error: notice("Não reconheci essa opção.", technical(`opção: ${token}`), usage(USAGE_SYNOPSIS)),
+    };
   }
 
   return { skill, bankId, error: null };
