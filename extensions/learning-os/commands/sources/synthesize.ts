@@ -8,22 +8,24 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import { parseHelperModel } from "../../classify-helper.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { synthesizeTarget, writeSynthesisModel } from "../../synthesis-helper.ts";
 import { tokenize } from "./library.ts";
 
 export const SYNTHESIZE_COMMAND = "synthesize";
 
-const USAGE =
-  "Uso: /synthesize <alvo> [--model <provedor/modelo>] — " +
-  "rascunha uma síntese a partir dos blocos das fontes do alvo; " +
-  "/synthesize --model <provedor/modelo> define o modelo do helper (setting helper.synthesize).";
+const USAGE = usage(
+  "/synthesize <alvo> [--model <provedor/modelo>] — " +
+    "rascunha uma síntese a partir dos blocos das fontes do alvo; " +
+    "/synthesize --model <provedor/modelo> define o modelo da síntese.",
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("synthesize", {
     description:
-      "Rascunha uma síntese multifonte do alvo com um helper, cita blocos reais e " +
-      "guarda como versão draft para /approve-synthesis. --model define o modelo do helper.",
+      "Rascunha uma síntese multifonte do objetivo, cita blocos reais e " +
+      "guarda como rascunho para revisão. --model define o modelo.",
     handler: async (args, ctx) => {
       await handleSynthesize(rt, ctx, tokenize(args ?? ""));
     },
@@ -52,7 +54,7 @@ async function handleSynthesize(
       continue;
     }
     if (token.startsWith("--")) {
-      ctx.ui.notify(`Opção inválida: ${token}\n${USAGE}`, "error");
+      ctx.ui.notify(notice(`Opção inválida: ${token}.`, USAGE), "error");
       return;
     }
     if (targetId !== undefined) {
@@ -64,12 +66,19 @@ async function handleSynthesize(
 
   if (model !== undefined) {
     if (parseHelperModel(model) === null) {
-      ctx.ui.notify(`Modelo inválido: '${model}'. Use <provedor/modelo>.\n${USAGE}`, "error");
+      ctx.ui.notify(notice("Não entendi esse modelo.", technical(`modelo: ${model}`), USAGE), "error");
       return;
     }
     writeSynthesisModel(rt.paths.learnerDb, model);
     if (targetId === undefined) {
-      ctx.ui.notify(`Modelo do helper de síntese definido: ${model}. Use /synthesize <alvo>.`, "info");
+      ctx.ui.notify(
+        notice(
+          "Modelo da síntese definido.",
+          action("Rascunhar uma síntese", "/synthesize <alvo>"),
+          technical(`modelo: ${model}`),
+        ),
+        "info",
+      );
       return;
     }
   }

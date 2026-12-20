@@ -19,15 +19,17 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { figureVisible } from "../../../../src/core/policy.ts";
 import type { FigureAsset } from "../../../../src/state/evidence-store.ts";
 import { openExport } from "../../figure-exports.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { currentQuestionId } from "../adaptive/exam.ts";
 
 export const FIGURE_COMMAND = "figure";
 
-const USAGE =
-  "Uso: /figure <id da figura> — abre a figura original no visualizador do sistema. " +
-  "/figure approve <id> [nota] — aprova a figura como estímulo da questão atual (só com a fonte aberta). " +
-  "/figure revoke <id> — retira a aprovação.";
+const USAGE = usage(
+  "/figure <id da figura> — abre a figura original no visualizador do sistema. " +
+    "/figure approve <id> [nota] — aprova a figura como estímulo da questão atual (só com a fonte aberta). " +
+    "/figure revoke <id> — retira a aprovação.",
+);
 
 /** Which assets the learner approved, for `/library figures`; set by `register`. */
 let approvalLookup: ((assetId: string) => boolean) | null = null;
@@ -148,7 +150,7 @@ export function register(rt: LearningOsRuntime): void {
         ctx.ui.notify(`${figureClassLabel(asset)} · ${asset.locator ?? "—"}`, "info");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Learning_OS: não foi possível abrir a figura (${message}).`, "error");
+        ctx.ui.notify(notice("Não consegui abrir a figura.", technical(message)), "error");
       }
     },
   });
@@ -183,7 +185,7 @@ function handleApprove(
     else rt.evidence.approveStimulus(assetId, note);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: não foi possível aprovar a figura (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui aprovar a figura.", technical(message)), "error");
     return;
   }
   ctx.ui.notify(`figura '${assetId}' aprovada como estímulo${note === "" ? "" : ` · ${note}`}`, "info");

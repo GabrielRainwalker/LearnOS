@@ -47,6 +47,7 @@ import type {
 import { checkBudget, refusalNotice } from "../../budget-gate.ts";
 import { parseHelperModel } from "../../classify-helper.ts";
 import { completeWithLimits, HELPER_CUT_MESSAGE, messageOutcome } from "../../helper-call.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import { blockPage } from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import {
@@ -60,9 +61,18 @@ import { tokenize } from "./library.ts";
 
 export const DEEPEN_COMMAND = "deepen";
 
-const USAGE =
-  "Uso: /deepen <alvo> [--sources a,b] [--model <provedor/modelo>] | /deepen status [<alvo>] | " +
-  "/deepen practice [<alvo>] — a síntese comparada só abre para assuntos fluentes com os slots preenchidos.";
+const USAGE = usage(
+  "/deepen <alvo> [--sources a,b] [--model <provedor/modelo>] | /deepen status [<alvo>] | " +
+    "/deepen practice [<alvo>] — a síntese comparada só abre para assuntos fluentes.",
+);
+
+const SLOT_LABELS: Record<SlotKind, string> = {
+  closed_production: "responder sem o livro",
+  distinction: "distinguir exemplos",
+  new_item_execution: "aplicar em um caso novo",
+  unlabelled_selection: "escolher o método",
+  later_retrieval: "lembrar em outro dia",
+};
 
 type DeepenMode = "synthesize" | "status" | "practice";
 
@@ -88,7 +98,7 @@ export function register(rt: LearningOsRuntime): void {
 async function handle(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: readonly string[]): Promise<void> {
   const parsed = parseDeepenArgs(tokens);
   if (parsed.invalid !== undefined) {
-    ctx.ui.notify(`Opção inválida: ${parsed.invalid}\n${USAGE}`, "error");
+    ctx.ui.notify(notice(`Opção inválida: ${parsed.invalid}.`, USAGE), "error");
     return;
   }
 
@@ -99,18 +109,27 @@ async function handle(rt: LearningOsRuntime, ctx: ExtensionCommandContext, token
 
   if (parsed.mode === "synthesize" && parsed.targetId === undefined && parsed.model !== undefined) {
     if (parseHelperModel(parsed.model) === null) {
-      ctx.ui.notify(`Modelo inválido: '${parsed.model}'. Use <provedor/modelo>.\n${USAGE}`, "error");
+      ctx.ui.notify(notice("Não entendi esse modelo.", technical(`modelo: ${parsed.model}`), USAGE), "error");
       return;
     }
     writeSynthesisModel(rt.paths.learnerDb, parsed.model);
-    ctx.ui.notify(`Modelo do helper de síntese definido: ${parsed.model}. Use /deepen <alvo>.`, "info");
+    ctx.ui.notify(
+      notice(
+        "Modelo da síntese definido.",
+        action("Aprofundar este objetivo", "/deepen <alvo>"),
+        technical(`modelo: ${parsed.model}`),
+      ),
+      "info",
+    );
     return;
   }
 
   const target = resolveTarget(rt, parsed.targetId);
   if (target === null) {
     ctx.ui.notify(
-      parsed.targetId === undefined ? USAGE : `Learning_OS: alvo '${parsed.targetId}' não encontrado no catálogo.`,
+      parsed.targetId === undefined
+        ? USAGE
+        : notice("Não encontrei esse objetivo nos seus materiais.", technical(`objetivo pedido: ${parsed.targetId}`)),
       "error",
     );
     return;
@@ -118,7 +137,7 @@ async function handle(rt: LearningOsRuntime, ctx: ExtensionCommandContext, token
 
   if (parsed.model !== undefined) {
     if (parseHelperModel(parsed.model) === null) {
-      ctx.ui.notify(`Modelo inválido: '${parsed.model}'. Use <provedor/modelo>.\n${USAGE}`, "error");
+      ctx.ui.notify(notice("Não entendi esse modelo.", technical(`modelo: ${parsed.model}`), USAGE), "error");
       return;
     }
     writeSynthesisModel(rt.paths.learnerDb, parsed.model);
@@ -194,14 +213,16 @@ function filledSlots(rt: LearningOsRuntime, targetId: string): readonly SlotKind
   return rt.store.filledSlotsByTarget().get(targetId) ?? [];
 }
 
-/** The refusal text names the retention or the missing slots, never a score. */
+/** The refusal text names the retention or the missing steps, never a score. */
 function lockReason(target: Target, filled: readonly SlotKind[]): string {
   if (target.retention !== "fluente") {
-    return `assunto bloqueado: o Aprofundar só libera assuntos fluentes (este tem retenção '${target.retention}').`;
+    return "assunto bloqueado: o Aprofundar só libera assuntos já fluentes.";
   }
   const missing = target.requiredSlots.filter((slot) => slot !== "later_retrieval" && !filled.includes(slot));
   if (missing.length > 0) {
-    return `assunto bloqueado: faltam os slots ${missing.join(", ")} para o assunto ficar fluente.`;
+    return `assunto bloqueado: faltam etapas para o assunto ficar fluente (${missing
+      .map((slot) => SLOT_LABELS[slot])
+      .join(", ")}).`;
   }
   return "assunto bloqueado: o assunto ainda não está fluente.";
 }
@@ -218,7 +239,7 @@ async function runSynthesis(
   }
   if (rt.session && rt.session.harness.snapshot().sourceVisibility === "hidden") {
     ctx.ui.notify(
-      "fonte fechada — a síntese comparada lê blocos; reabra a fonte antes de /deepen. Nada foi sintetizado.",
+      "fonte fechada — a síntese comparada lê blocos; reabra a fonte antes de continuar. Nada foi sintetizado.",
       "error",
     );
     return;
@@ -231,8 +252,11 @@ async function runSynthesis(
   }
   if (gathered.sources.length < 2) {
     ctx.ui.notify(
-      `faltam fontes para comparar: o alvo tem ${gathered.sources.length} fonte(s) com blocos. ` +
-        "Adicione outras com --sources a,b ou procure livros e artigos com /sources find.",
+      notice(
+        `Faltam fontes para comparar: este objetivo tem ${gathered.sources.length} fonte(s) com blocos.`,
+        "Adicione outras com --sources a,b ou procure livros e artigos.",
+        action("Procurar fontes", "/sources find"),
+      ),
       "error",
     );
     return;
@@ -251,7 +275,11 @@ async function runSynthesis(
   const model = ctx.modelRegistry.find(configured.provider, configured.modelId);
   if (!model) {
     ctx.ui.notify(
-      `modelo '${setting}' não está disponível; configure outro com /deepen --model <provedor/modelo>.`,
+      notice(
+        "O modelo configurado não está disponível.",
+        action("Definir outro modelo", "/deepen --model <provedor/modelo>"),
+        technical(`modelo: ${setting}`),
+      ),
       "error",
     );
     return;
@@ -302,7 +330,7 @@ async function runSynthesis(
     }
     text = outcome.text;
   } catch (error) {
-    ctx.ui.notify(`a síntese comparada parou (${messageOf(error)}).`, "error");
+    ctx.ui.notify(notice("A síntese comparada parou.", technical(messageOf(error))), "error");
     return;
   }
 
@@ -311,7 +339,7 @@ async function runSynthesis(
 
   if (parsed.statements.length === 0) {
     ctx.ui.notify(
-      `nenhuma afirmação válida: ${dropped.count} descartadas${dropped.text}, custo US$ ${formatUsd(costUsd)}. ` +
+      `Nenhuma afirmação válida: ${dropped.count} descartadas${dropped.text}, custo US$ ${formatUsd(costUsd)}. ` +
         "Nada foi armazenado.",
       "error",
     );
@@ -330,14 +358,17 @@ async function runSynthesis(
       helperModel: `${configured.provider}/${configured.modelId}`,
     });
     ctx.ui.notify(
-      `síntese comparada v${draft.version}: ${statements.length} afirmações ` +
-        `(${countKinds(parsed.statements)}), ${dropped.count} descartadas${dropped.text}, ` +
-        `custo US$ ${formatUsd(costUsd)} — abra e aprove com /approve-synthesis ${draft.synthesisId}.`,
+      notice(
+        `Síntese comparada v${draft.version}: ${statements.length} afirmações ` +
+          `(${countKinds(parsed.statements)}), ${dropped.count} descartadas${dropped.text}, ` +
+          `custo US$ ${formatUsd(costUsd)}.`,
+        action("Revisar o rascunho", `/approve-synthesis ${draft.synthesisId}`),
+      ),
       "info",
     );
   } catch (error) {
     ctx.ui.notify(
-      `não foi possível armazenar o rascunho (${messageOf(error)}) — custo US$ ${formatUsd(costUsd)}.`,
+      notice(`Não consegui guardar o rascunho — custo US$ ${formatUsd(costUsd)}.`, technical(messageOf(error))),
       "error",
     );
   }
@@ -357,7 +388,12 @@ function gatherSources(rt: LearningOsRuntime, target: Target, requested: readonl
   const sources: CompareSource[] = [];
   for (const sourceId of ids) {
     const stored = rt.evidence.getSource(sourceId);
-    if (stored === null) return { sources, invalid: `Learning_OS: fonte '${sourceId}' não encontrada no acervo.` };
+    if (stored === null) {
+      return {
+        sources,
+        invalid: notice("Não encontrei essa fonte no acervo.", technical(`fonte: ${sourceId}`)),
+      };
+    }
     const blocks = rt.evidence.listBlocks(sourceId);
     if (blocks.length === 0) continue;
     const meta: SourceMeta = {
@@ -385,8 +421,8 @@ function showStatus(rt: LearningOsRuntime, ctx: ExtensionCommandContext, request
   if (target === null) {
     ctx.ui.notify(
       requested === undefined
-        ? "Use /deepen status <alvo> — nenhum exercício atual."
-        : `Learning_OS: alvo '${requested}' não encontrado no catálogo.`,
+        ? notice("Nenhum exercício atual.", action("Ver o andamento", "/deepen status <alvo>"))
+        : notice("Não encontrei esse objetivo nos seus materiais.", technical(`objetivo pedido: ${requested}`)),
       "error",
     );
     return;
@@ -394,7 +430,13 @@ function showStatus(rt: LearningOsRuntime, ctx: ExtensionCommandContext, request
 
   const versions = rt.evidence.listSyntheses(target.targetId);
   if (versions.length === 0) {
-    ctx.ui.notify(`sem síntese comparada para '${target.targetId}'; crie uma com /deepen ${target.targetId}.`, "info");
+    ctx.ui.notify(
+      notice(
+        `Ainda não há síntese comparada para '${target.targetId}'.`,
+        action("Criar a síntese comparada", `/deepen ${target.targetId}`),
+      ),
+      "info",
+    );
     return;
   }
 
@@ -405,7 +447,7 @@ function showStatus(rt: LearningOsRuntime, ctx: ExtensionCommandContext, request
     const statuses = new Map(rt.evidence.statementStatuses(version).map((status) => [status.claimId, status]));
     const flagged = [...statuses.values()].filter((status) => status.flagged).length;
     lines.push(
-      `v${version.version} · ${version.status}${flagged > 0 ? ` · ${flagged} marcada(s)` : ""} · ` +
+      `v${version.version} · ${synthesisStatusLabel(version.status)}${flagged > 0 ? ` · ${flagged} marcada(s)` : ""} · ` +
         `${version.statements.length} afirmações · ${version.synthesisId}`,
     );
     if (hidden) {
@@ -419,13 +461,13 @@ function showStatus(rt: LearningOsRuntime, ctx: ExtensionCommandContext, request
       lines.push(`  ${index + 1}. [${kind}] ${statement.text} — ${status} · ${locators.join("; ") || "—"}`);
     });
     if (version.status === "draft") {
-      lines.push(`  abra e aprove: /approve-synthesis ${version.synthesisId} --confirm`);
-      lines.push(`  revise antes: /approve-synthesis ${version.synthesisId}`);
+      lines.push(action("Aprovar a síntese", `/approve-synthesis ${version.synthesisId} --confirm`));
+      lines.push(action("Revisar o rascunho", `/approve-synthesis ${version.synthesisId}`));
     }
   }
 
-  lines.push(`refazer com as fontes novas: /deepen ${target.targetId}`);
-  lines.push(`praticar o que é novo: /deepen practice ${target.targetId}`);
+  lines.push(action("Refazer com as fontes novas", `/deepen ${target.targetId}`));
+  lines.push(action("Praticar o que é novo", `/deepen practice ${target.targetId}`));
   ctx.ui.notify(lines.join("\n"), "info");
 }
 
@@ -433,7 +475,10 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
   const version = rt.evidence.latestApproved(target.targetId);
   if (version === null) {
     ctx.ui.notify(
-      `sem síntese aprovada para '${target.targetId}': abra e aprove a síntese comparada antes de praticar.`,
+      notice(
+        `Ainda não há síntese aprovada para '${target.targetId}'.`,
+        "Aprove a síntese comparada antes de praticar.",
+      ),
       "error",
     );
     return;
@@ -446,7 +491,7 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
   const added = version.sourceIds.filter((sourceId) => sourceId !== base);
   if (added.length === 0) {
     ctx.ui.notify(
-      "a síntese aprovada não tem fontes novas — nada novo para praticar. " +
+      "A síntese aprovada não tem fontes novas — nada novo para praticar. " +
         "Adicione fontes com --sources e refaça a síntese.",
       "info",
     );
@@ -455,7 +500,7 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
 
   const cited = citedAddedBlocks(rt, version, new Set(added));
   if (cited.length === 0) {
-    ctx.ui.notify("a síntese aprovada não cita blocos das fontes novas; nada foi gerado.", "error");
+    ctx.ui.notify("A síntese aprovada não cita blocos das fontes novas; nada foi gerado.", "error");
     return;
   }
 
@@ -468,7 +513,11 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
   const model = ctx.modelRegistry.find(configured.provider, configured.modelId);
   if (!model) {
     ctx.ui.notify(
-      `modelo '${setting}' não está disponível; configure outro com /deepen --model <provedor/modelo>.`,
+      notice(
+        "O modelo configurado não está disponível.",
+        action("Definir outro modelo", "/deepen --model <provedor/modelo>"),
+        technical(`modelo: ${setting}`),
+      ),
       "error",
     );
     return;
@@ -592,12 +641,12 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
   }
 
   for (let index = 0; index < parsed.invalid; index += 1) {
-    discarded.push({ prompt: "(resposta ilegível do helper)", reason: "invalid" });
+    discarded.push({ prompt: "(resposta ilegível do modelo)", reason: "invalid" });
   }
 
   if (accepted.length === 0) {
     ctx.ui.notify(
-      `prática: nenhum item válido — ${discarded.length} descartados${droppedSummary(discarded).text}, ` +
+      `Prática: nenhum item válido — ${discarded.length} descartados${droppedSummary(discarded).text}, ` +
         `custo US$ ${formatUsd(costUsd)}.`,
       "error",
     );
@@ -615,12 +664,15 @@ async function runPractice(rt: LearningOsRuntime, ctx: ExtensionCommandContext, 
   const dropped = droppedSummary(discarded);
   const targetNote =
     targets.length === 0
-      ? "os itens ficaram gravados; ainda não há alvos de prática para /study"
-      : `estude com /study ${targets[0]}`;
+      ? "Os itens ficaram gravados; ainda não há objetivos de prática para estudar."
+      : action("Estudar o que é novo", `/study ${targets[0]}`);
   ctx.ui.notify(
-    `prática: ${accepted.length} item(ns) só sobre o que as fontes novas acrescentam, ` +
-      `${discarded.length} descartados${dropped.text}, custo US$ ${formatUsd(costUsd)}; ` +
-      `${targetNote} — a fonte fica fechada durante a tentativa.`,
+    notice(
+      `Prática: ${accepted.length} item(ns) só sobre o que as fontes novas acrescentam, ` +
+        `${discarded.length} descartados${dropped.text}, custo US$ ${formatUsd(costUsd)}.`,
+      targetNote,
+      "A fonte fica fechada durante a tentativa.",
+    ),
     "info",
   );
 }
@@ -777,10 +829,18 @@ function droppedSummary(dropped: readonly { reason: string }[]): { count: number
 }
 
 function noModelMessage(): string {
-  return (
-    "nenhum modelo de síntese configurado; defina com " +
-    "/deepen --model <provedor/modelo> (setting helper.synthesize). Nenhuma chamada foi feita."
+  return notice(
+    "Nenhum modelo de síntese configurado.",
+    action("Definir o modelo", "/deepen --model <provedor/modelo>"),
+    technical("configuração: helper.synthesize"),
+    "Nenhuma chamada foi feita.",
   );
+}
+
+function synthesisStatusLabel(status: SynthesisVersion["status"]): string {
+  if (status === "draft") return "rascunho";
+  if (status === "approved") return "aprovada";
+  return "rejeitada";
 }
 
 function messageOf(error: unknown): string {

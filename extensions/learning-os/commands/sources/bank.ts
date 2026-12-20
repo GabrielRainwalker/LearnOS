@@ -48,16 +48,18 @@ import {
 } from "../../../../src/state/evidence-store.ts";
 import { runBankBuild } from "../../bank-build.ts";
 import { runBankGenerate } from "../../bank-generate.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
 export const BANK_COMMAND = "bank";
 
-const USAGE =
-  "Uso: /bank import <arquivo.json> [--replace] — /bank show <id> — /bank remove <id> — " +
-  "/bank regions <id> [--prova <pdf>] — " +
-  "/bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] — " +
-  "/bank generate --like <banco|perfil> --n <n> — ou /bank para listar os bancos importados.";
+const USAGE = usage(
+  "/bank import <arquivo.json> [--replace] — /bank show <id> — /bank remove <id> — " +
+    "/bank regions <id> [--prova <pdf>] — " +
+    "/bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] — " +
+    "/bank generate --like <banco|perfil> --n <n> — ou /bank para listar os bancos importados.",
+);
 
 const KIND_LABELS: Record<QuestionKind, string> = {
   multiple_choice: "múltipla escolha",
@@ -154,7 +156,7 @@ function onlyArgument(tokens: readonly string[]): string | undefined {
 function listBanks(rt: LearningOsRuntime, ctx: ExtensionCommandContext): void {
   const banks = rt.evidence.listBanks();
   if (banks.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhum banco de questões importado.", "info");
+    ctx.ui.notify("Nenhum banco de questões importado.", "info");
     return;
   }
   ctx.ui.notify(banks.map(formatBankLine).join("\n"), "info");
@@ -167,17 +169,14 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     json = readFileSync(bankPath, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: não foi possível ler '${path}' (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui ler o arquivo do banco.", technical(`${path}: ${message}`)), "error");
     return;
   }
 
   const { bank, problems } = parseBankFile(json);
   if (problems.length > 0) {
     const count = bank.questions.length === 1 ? "1 questão lida" : `${bank.questions.length} questões lidas`;
-    ctx.ui.notify(
-      `Learning_OS: banco recusado — ${count}, ${problems.length} problema(s):\n- ${problems.join("\n- ")}`,
-      "error",
-    );
+    ctx.ui.notify(`banco recusado — ${count}, ${problems.length} problema(s):\n- ${problems.join("\n- ")}`, "error");
     return;
   }
 
@@ -187,7 +186,7 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
   const plan = planBankFigures(bank, bankPath, rt.paths?.figuresDir ?? "");
   if (plan.problems.length > 0) {
     ctx.ui.notify(
-      `Learning_OS: banco recusado — ${plan.problems.length} problema(s) nas figuras:\n- ${plan.problems.join("\n- ")}`,
+      `banco recusado — ${plan.problems.length} problema(s) nas figuras:\n- ${plan.problems.join("\n- ")}`,
       "error",
     );
     return;
@@ -197,7 +196,14 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
   // before anything is stored when the profile does not exist.
   const profileId = plan.bank.profileId;
   if (profileId !== undefined && rt.evidence.getProfile(profileId) === null) {
-    ctx.ui.notify(`Learning_OS: banco recusado — o perfil '${profileId}' não existe. Use /concurso add.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não encontrei esse concurso.",
+        action("Ver concursos", "/concurso list"),
+        technical(`concurso pedido: ${profileId}`),
+      ),
+      "error",
+    );
     return;
   }
 
@@ -218,17 +224,14 @@ function importBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     const questions = stored.questionCount === 1 ? "1 questão" : `${stored.questionCount} questões`;
     const figures = plan.assets.length === 0 ? "" : ` · ${plan.assets.length} figura(s)`;
     const verb = replace ? "substituído" : "importado";
-    ctx.ui.notify(
-      `Learning_OS: banco '${stored.bankId}' ${verb} · ${questions}${figures} · chaves guardadas à parte.`,
-      "info",
-    );
+    ctx.ui.notify(`banco '${stored.bankId}' ${verb} · ${questions}${figures} · chaves guardadas à parte.`, "info");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!replace && error instanceof EvidenceError && error.code === "bank_exists") {
-      ctx.ui.notify(`Learning_OS: banco recusado (${message}). use --replace para substituir.`, "error");
+      ctx.ui.notify(`banco recusado (${message}). use --replace para substituir.`, "error");
       return;
     }
-    ctx.ui.notify(`Learning_OS: banco recusado (${message}).`, "error");
+    ctx.ui.notify(`banco recusado (${message}).`, "error");
   }
 }
 
@@ -408,16 +411,18 @@ export async function runBankRegions(
   const bankId = args.bankId;
   const bank = rt.evidence.getBank(bankId);
   if (bank === null) {
-    ctx.ui.notify(`Learning_OS: banco '${bankId}' não existe.`, "error");
+    ctx.ui.notify(`banco '${bankId}' não existe.`, "error");
     return;
   }
 
   const pdfPath = resolveBankPdf(rt, bankId, args.prova);
   if (pdfPath === null) {
     ctx.ui.notify(
-      `Learning_OS: o PDF da prova de '${bankId}' não é conhecido. ` +
-        "Envie-o pela rota de upload do edital e rode /bank regions " +
-        `${bankId} --prova <arquivo>.`,
+      notice(
+        `Não encontrei o PDF da prova de '${bankId}'.`,
+        "Envie o arquivo pela tela do edital ou indique o caminho.",
+        action("Gerar recortes", `/bank regions ${bankId} --prova <arquivo>`),
+      ),
       "error",
     );
     return;
@@ -427,7 +432,7 @@ export async function runBankRegions(
   try {
     entries = findQuestionRegions(parseBboxLayout(pdfToBboxLayout(pdfPath)));
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: não consegui ler o PDF da prova (${messageOf(error)}).`, "error");
+    ctx.ui.notify(notice("Não consegui ler o PDF da prova.", technical(messageOf(error))), "error");
     return;
   }
 
@@ -448,7 +453,7 @@ export async function runBankRegions(
   }
   if (regions.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: nenhum cabeçalho de questão foi encontrado no PDF de '${bankId}'; nenhum recorte foi gerado.`,
+      `Nenhum cabeçalho de questão foi encontrado no PDF de '${bankId}'; nenhum recorte foi gerado.`,
       "error",
     );
     return;
@@ -479,12 +484,15 @@ export async function runBankRegions(
   try {
     for (const asset of assets) rt.evidence.addAsset(asset);
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: os recortes foram gerados, mas não registrados (${messageOf(error)}).`, "error");
+    ctx.ui.notify(
+      notice("Os recortes foram gerados, mas não consegui registrá-los.", technical(messageOf(error))),
+      "error",
+    );
     return;
   }
   writeBankRegionsJson(rt, bankId, regions);
   const count = assets.length === 1 ? "1 recorte" : `${assets.length} recortes`;
-  ctx.ui.notify(`Learning_OS: banco '${bankId}' · ${count} gerado(s) no perfil · nenhuma chamada ao modelo.`, "info");
+  ctx.ui.notify(`banco '${bankId}' · ${count} gerado(s) no perfil · nenhuma chamada ao modelo.`, "info");
 }
 
 /** `--prova`, the build's `args_json.prova`, or the S-166 upload folder. */
@@ -581,7 +589,7 @@ function bankJsonPath(rt: LearningOsRuntime, bankId: string): string | null {
 function showBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, bankId: string): void {
   const bank = rt.evidence.getBank(bankId);
   if (bank === null) {
-    ctx.ui.notify(`Learning_OS: banco '${bankId}' não existe.`, "error");
+    ctx.ui.notify(`banco '${bankId}' não existe.`, "error");
     return;
   }
 
@@ -609,12 +617,12 @@ function showBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, bankId: s
 async function removeBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, bankId: string): Promise<void> {
   const bank = rt.evidence.getBank(bankId);
   if (bank === null) {
-    ctx.ui.notify(`Learning_OS: banco '${bankId}' não existe.`, "error");
+    ctx.ui.notify(`banco '${bankId}' não existe.`, "error");
     return;
   }
   if (activeSimulationUsesBank(rt, bankId)) {
     ctx.ui.notify(
-      `Learning_OS: o banco '${bankId}' está em uso por um simulado em andamento — entregue o simulado antes de removê-lo.`,
+      `o banco '${bankId}' está em uso por um simulado em andamento — entregue o simulado antes de removê-lo.`,
       "error",
     );
     return;
@@ -626,7 +634,7 @@ async function removeBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, b
       "Os simulados já registrados continuam legíveis.",
   );
   if (!confirmed) {
-    ctx.ui.notify("Learning_OS: remoção cancelada.", "info");
+    ctx.ui.notify("Remoção cancelada.", "info");
     return;
   }
 
@@ -635,10 +643,10 @@ async function removeBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, b
     // S-124: the copied figures belonged to the bank; unlink and delete them.
     if (rt.paths?.figuresDir) rmSync(bankFiguresDir(rt.paths.figuresDir, bankId), { recursive: true, force: true });
     const questions = removed.questions === 1 ? "1 questão" : `${removed.questions} questões`;
-    ctx.ui.notify(`Learning_OS: banco '${bankId}' removido · ${questions}.`, "info");
+    ctx.ui.notify(`banco '${bankId}' removido · ${questions}.`, "info");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: banco não removido (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui remover o banco.", technical(message)), "error");
   }
 }
 

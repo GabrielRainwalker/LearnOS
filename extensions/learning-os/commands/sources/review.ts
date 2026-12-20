@@ -32,12 +32,14 @@ import type { Target } from "../../../../src/core/types.ts";
 import { mergeIntoOverlay } from "../../../../src/ingestion/catalog-overlay.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import type { ProposalRecord } from "../../../../src/state/evidence-store.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
-export const REVIEW_USAGE =
-  "Uso: /library review <fonte> | /library review <fonte> approve | " +
-  "/library review <fonte> reject [motivo] | " +
-  "/library review <fonte> edit <statement|skills|deps|discipline> <valor>";
+export const REVIEW_USAGE = usage(
+  "/library review <fonte> | /library review <fonte> approve | " +
+    "/library review <fonte> reject [motivo] | " +
+    "/library review <fonte> edit <statement|skills|deps|discipline> <valor>",
+);
 
 const EDITABLE_FIELDS = ["statement", "skills", "deps", "discipline"] as const;
 type EditableField = (typeof EDITABLE_FIELDS)[number];
@@ -51,7 +53,7 @@ export function handleReview(rt: LearningOsRuntime, ctx: ExtensionContext, token
   }
 
   if (rt.evidence.getSource(sourceId) === null) {
-    ctx.ui.notify(`Learning_OS: fonte '${sourceId}' não encontrada no acervo.`, "error");
+    ctx.ui.notify(notice("Não encontrei essa fonte no acervo.", technical(`fonte: ${sourceId}`)), "error");
     return;
   }
 
@@ -133,15 +135,17 @@ function approve(rt: LearningOsRuntime, ctx: ExtensionContext, proposal: Proposa
     const existing = existsSync(filePath) ? readFileSync(filePath, "utf8") : null;
     candidate = mergeIntoOverlay(existing, target.domainId, [target]);
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: não foi possível aprovar (${messageOf(error)}).`, "error");
+    ctx.ui.notify(notice("Não consegui aprovar a proposta.", technical(messageOf(error))), "error");
     return;
   }
 
   const problem = validationProblem(rt.paths.catalogDir, fileName, candidate);
   if (problem !== null) {
     ctx.ui.notify(
-      `Learning_OS: não foi possível aprovar — o catálogo ficou inválido (${problem}). ` +
-        "Nada foi escrito; a proposta continua pendente.",
+      notice(
+        "Não consegui aprovar: o catálogo ficou inválido. Nada foi escrito; a proposta continua pendente.",
+        technical(problem),
+      ),
       "error",
     );
     return;
@@ -151,12 +155,15 @@ function approve(rt: LearningOsRuntime, ctx: ExtensionContext, proposal: Proposa
     mkdirSync(rt.paths.catalogDir, { recursive: true });
     writeFileSync(filePath, candidate, "utf8");
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: não foi possível escrever '${filePath}' (${messageOf(error)}).`, "error");
+    ctx.ui.notify(
+      notice("Não consegui escrever o arquivo do catálogo.", technical(`${filePath}: ${messageOf(error)}`)),
+      "error",
+    );
     return;
   }
 
   rt.evidence.setProposalStatus(proposal.proposalId, "approved");
-  ctx.ui.notify(`Proposta '${target.targetId}' aprovada em ${fileName}.`, "info");
+  ctx.ui.notify(notice("Proposta aprovada.", technical(`objetivo: ${target.targetId} · arquivo: ${fileName}`)), "info");
   showNext(rt, ctx, proposal.sourceId);
 }
 
@@ -208,7 +215,7 @@ function reject(
   }
 
   rt.evidence.setProposalStatus(proposal.proposalId, "rejected");
-  ctx.ui.notify(`Proposta '${proposal.target.targetId}' rejeitada.`, "info");
+  ctx.ui.notify(notice("Proposta rejeitada.", technical(`objetivo: ${proposal.target.targetId}`)), "info");
   showNext(rt, ctx, proposal.sourceId);
 }
 

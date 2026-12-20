@@ -13,17 +13,16 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import type { VideoSegment, VideoSegmentInput } from "../../../../src/state/evidence-store.ts";
 import { openUrl } from "../../figure-exports.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
 export const VIDEO_COMMAND = "video";
 
-const USAGE = [
-  "Uso:",
-  '  /video add <url> <mm:ss>-<mm:ss> --title "<título>" --prov "<procedência>" [--target <id>]',
-  "  /video [<alvo>]",
-  "  /video open <segmento>",
-].join("\n");
+const USAGE = usage(
+  '/video add <url> <mm:ss>-<mm:ss> --title "<título>" --prov "<procedência>" [--target <id>] | ' +
+    "/video [<alvo>] | /video open <segmento>",
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("video", {
@@ -81,10 +80,10 @@ function addSegment(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens:
   try {
     const knownTargetIds = loadCatalogSet(rt.paths.catalogDir).targets.map((target) => target.targetId);
     const stored = rt.evidence.addVideoSegment(input, knownTargetIds);
-    ctx.ui.notify(`Learning_OS: segmento ${stored.segmentId} adicionado · ${formatSegmentLine(stored)}`, "info");
+    ctx.ui.notify(`segmento ${stored.segmentId} adicionado · ${formatSegmentLine(stored)}`, "info");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: segmento recusado (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui adicionar o segmento.", technical(message)), "error");
   }
 }
 
@@ -147,7 +146,7 @@ export function formatVideoTime(totalSeconds: number): string {
 /** One listing line: id, title, interval, the link itself and its provenance. */
 export function formatSegmentLine(segment: VideoSegment): string {
   const interval = `${formatVideoTime(segment.startSec)}-${formatVideoTime(segment.endSec)}`;
-  const targets = segment.targetIds.length > 0 ? ` · alvos: ${segment.targetIds.join(", ")}` : "";
+  const targets = segment.targetIds.length > 0 ? ` · objetivos: ${segment.targetIds.join(", ")}` : "";
   return `${segment.segmentId} · ${segment.title} · ${interval} · ${segment.url} · ${segment.provenance}${targets}`;
 }
 
@@ -159,8 +158,8 @@ function listSegments(rt: LearningOsRuntime, ctx: ExtensionCommandContext, token
   const targetId = tokens[0];
   const segments = rt.evidence.listVideoSegments(targetId);
   if (segments.length === 0) {
-    const scope = targetId === undefined ? "" : ` para o alvo '${targetId}'`;
-    ctx.ui.notify(`Learning_OS: nenhum segmento de vídeo${scope}.`, "info");
+    const scope = targetId === undefined ? "" : ` para o objetivo '${targetId}'`;
+    ctx.ui.notify(`Nenhum segmento de vídeo${scope}.`, "info");
     return;
   }
   ctx.ui.notify(segments.map(formatSegmentLine).join("\n"), "info");
@@ -175,7 +174,7 @@ function openSegment(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens
 
   const segment = rt.evidence.getVideoSegment(segmentId);
   if (segment === null) {
-    ctx.ui.notify(`Learning_OS: segmento '${segmentId}' não encontrado.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse segmento.", technical(`segmento: ${segmentId}`)), "error");
     return;
   }
 
@@ -189,10 +188,10 @@ function openSegment(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens
   const link = videoLink(segment);
   try {
     openUrl(link);
-    ctx.ui.notify(`Learning_OS: abrindo ${segment.title} · ${link}`, "info");
+    ctx.ui.notify(`Abrindo ${segment.title} · ${link}`, "info");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: não foi possível abrir o vídeo (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui abrir o vídeo.", technical(message)), "error");
   }
 }
 

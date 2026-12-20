@@ -44,17 +44,17 @@ import {
   listeningKeyResolver,
   type SqliteEvidenceStore,
 } from "../../../../src/state/evidence-store.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatVideoTime, parseInterval } from "./video.ts";
 
 export const LISTENING_COMMAND = "listening";
 
-const USAGE = [
-  "Uso:",
-  '  /listening add <url> <mm:ss>-<mm:ss> --lang <código> --transcript <arquivo> [--title "<título>"] [--level B1]',
-  "  /listening items <trecho> [--n 4]",
-  "  /listening [<idioma>]",
-].join("\n");
+const USAGE = usage(
+  '/listening add <url> <mm:ss>-<mm:ss> --lang <código> --transcript <arquivo> [--title "<título>"] [--level B1] | ' +
+    "/listening items <trecho> [--n 4] | " +
+    "/listening [<idioma>]",
+);
 
 /** Hosts whose official embed is accepted for a listening segment (S-155). */
 const ACCEPTED_VIDEO_HOSTS: ReadonlySet<string> = new Set([
@@ -342,12 +342,12 @@ function addSegment(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens:
   try {
     transcript = readFileSync(parsed.transcript, "utf8");
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: não foi possível ler a transcrição (${messageOf(error)}).`, "error");
+    ctx.ui.notify(notice("Não consegui ler a transcrição.", technical(messageOf(error))), "error");
     return;
   }
   const blocks = parseTranscript(transcript);
   if (blocks.length === 0) {
-    ctx.ui.notify("Learning_OS: a transcrição está vazia; nada foi importado.", "error");
+    ctx.ui.notify("A transcrição está vazia; nada foi importado.", "error");
     return;
   }
 
@@ -387,12 +387,12 @@ function addSegment(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens:
     };
     const stored = rt.evidence.addListeningSegment(input);
     ctx.ui.notify(
-      `Learning_OS: trecho ${stored.segmentId} adicionado · ${stored.title} · ` +
+      `trecho ${stored.segmentId} adicionado · ${stored.title} · ` +
         `${formatVideoTime(stored.startSec)}-${formatVideoTime(stored.endSec)} · ${blocks.length} blocos de transcrição.`,
       "info",
     );
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: trecho recusado (${messageOf(error)}).`, "error");
+    ctx.ui.notify(notice("Não consegui adicionar o trecho.", technical(messageOf(error))), "error");
   }
 }
 
@@ -449,13 +449,13 @@ function addItems(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: r
   }
   const segment = rt.evidence.getListeningSegment(segmentId);
   if (segment === null) {
-    ctx.ui.notify(`Learning_OS: trecho '${segmentId}' não encontrado.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse trecho.", technical(`trecho: ${segmentId}`)), "error");
     return;
   }
 
   const blocks = rt.evidence.listBlocks(segment.transcriptSourceId);
   if (blocks.length === 0) {
-    ctx.ui.notify(`Learning_OS: o trecho '${segmentId}' não tem transcrição; nada foi gerado.`, "error");
+    ctx.ui.notify(`O trecho '${segmentId}' não tem transcrição; nada foi gerado.`, "error");
     return;
   }
 
@@ -477,13 +477,13 @@ function addItems(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: r
   try {
     stored = rt.evidence.addListeningItems(inputs).map((item) => ({ itemId: item.itemId, prompt: item.prompt }));
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: não foi possível gravar os itens (${messageOf(error)}).`, "error");
+    ctx.ui.notify(notice("Não consegui gravar os itens.", technical(messageOf(error))), "error");
     return;
   }
 
   if (stored.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: nenhum item novo para '${segmentId}'; ` +
+      `Nenhum item novo para '${segmentId}'; ` +
         `${discarded.length} descartado(s)${discarded.length > 0 ? `: ${discardReasons(discarded)}` : ""}.`,
       "info",
     );
@@ -497,12 +497,18 @@ function addItems(rt: LearningOsRuntime, ctx: ExtensionCommandContext, tokens: r
       stored.map((item) => item.itemId),
     );
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: os itens foram gravados, mas o overlay de alvos não (${messageOf(error)}).`, "error");
+    ctx.ui.notify(
+      notice(
+        "Os itens foram gravados, mas não consegui registrar os objetivos de prática.",
+        technical(messageOf(error)),
+      ),
+      "error",
+    );
     return;
   }
 
   const lines = [
-    `Learning_OS: ${stored.length} item(ns) de escuta em '${segment.title}' (${segment.lang}).`,
+    `${stored.length} item(ns) de escuta em '${segment.title}' (${segment.lang}).`,
     ...stored.map((item) => `${item.itemId} · ${item.prompt}`),
   ];
   if (discarded.length > 0) lines.push(`Descartados: ${discardReasons(discarded)}.`);
@@ -580,7 +586,7 @@ function listSegments(rt: LearningOsRuntime, ctx: ExtensionCommandContext, token
   const segments = rt.evidence.listListeningSegments(lang === undefined ? {} : { lang });
   if (segments.length === 0) {
     const scope = lang === undefined ? "" : ` em '${lang}'`;
-    ctx.ui.notify(`Learning_OS: nenhum trecho de escuta${scope}.`, "info");
+    ctx.ui.notify(`Nenhum trecho de escuta${scope}.`, "info");
     return;
   }
   ctx.ui.notify(segments.map(formatSegmentLine).join("\n"), "info");

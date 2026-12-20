@@ -21,18 +21,20 @@ import { READING_CATEGORIES, READING_ID, type ReadingCategory } from "../../../.
 import { EvidenceError, type ExamRuleOrigin, type QuestionBankSummary } from "../../../../src/state/evidence-store.ts";
 import { runFromEdital } from "../../bank-build.ts";
 import { proposeExamRulesForProfile } from "../../exam-rules-propose.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
 export const CONCURSO_COMMAND = "concurso";
 
-const USAGE =
-  "Uso: /concurso add <arquivo.json> [--replace] — /concurso from-edital <pdf> [--id <perfil>] — " +
-  "/concurso from-edital review <id> — /concurso from-edital accept <id> [--remove <skill>] — " +
-  "/concurso list — /concurso show <id> — /concurso link <perfil> <banco> — " +
-  "/concurso study <perfil> <skill> — " +
-  "/concurso rules propose <perfil> [notas] — /concurso rules confirm <perfil> [<regra> …] — " +
-  "/concurso rules show <perfil>.";
+const USAGE = usage(
+  "/concurso add <arquivo.json> [--replace] — /concurso from-edital <pdf> [--id <perfil>] — " +
+    "/concurso from-edital review <id> — /concurso from-edital accept <id> [--remove <skill>] — " +
+    "/concurso list — /concurso show <id> — /concurso link <perfil> <banco> — " +
+    "/concurso study <perfil> <skill> — " +
+    "/concurso rules propose <perfil> [notas] — /concurso rules confirm <perfil> [<regra> …] — " +
+    "/concurso rules show <perfil>.",
+);
 
 const KIND_LABELS: Record<ExamProfileSection["kind"], string> = {
   multiple_choice: "múltipla escolha",
@@ -128,16 +130,13 @@ function addProfile(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     json = readFileSync(absolute, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: não foi possível ler '${path}' (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui ler o arquivo do concurso.", technical(`${path}: ${message}`)), "error");
     return;
   }
 
   const { profile, problems } = parseProfileFile(json);
   if (problems.length > 0) {
-    ctx.ui.notify(
-      `Learning_OS: perfil recusado — ${problems.length} problema(s):\n- ${problems.join("\n- ")}`,
-      "error",
-    );
+    ctx.ui.notify(`perfil recusado — ${problems.length} problema(s):\n- ${problems.join("\n- ")}`, "error");
     return;
   }
 
@@ -145,24 +144,26 @@ function addProfile(rt: LearningOsRuntime, ctx: ExtensionCommandContext, path: s
     const stored = replace ? rt.evidence.replaceProfile(profile) : rt.evidence.addProfile(profile);
     const sections = stored.sections.length === 1 ? "1 seção" : `${stored.sections.length} seções`;
     ctx.ui.notify(
-      `Learning_OS: perfil '${stored.profileId}' ${replace ? "substituído" : "adicionado"} · ` +
-        `${sections} · ${stored.durationMinutes} min.`,
+      notice(
+        `Perfil de prova ${replace ? "substituído" : "adicionado"} · ${sections} · ${stored.durationMinutes} min.`,
+        technical(`perfil: ${stored.profileId}`),
+      ),
       "info",
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!replace && error instanceof EvidenceError && error.code === "profile_exists") {
-      ctx.ui.notify(`Learning_OS: perfil recusado (${message}). use --replace para substituir.`, "error");
+      ctx.ui.notify(`perfil recusado (${message}). use --replace para substituir.`, "error");
       return;
     }
-    ctx.ui.notify(`Learning_OS: perfil não guardado (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui guardar o perfil de prova.", technical(message)), "error");
   }
 }
 
 function listProfiles(rt: LearningOsRuntime, ctx: ExtensionCommandContext): void {
   const profiles = rt.evidence.listProfiles();
   if (profiles.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhum perfil de prova guardado.", "info");
+    ctx.ui.notify("Nenhum perfil de prova guardado.", "info");
     return;
   }
   const banks = rt.evidence.listBanks();
@@ -174,13 +175,21 @@ function listProfiles(rt: LearningOsRuntime, ctx: ExtensionCommandContext): void
       `${questions} questão(ões) · ${profile.durationMinutes} min · bancos: ${linked}`
     );
   });
-  ctx.ui.notify(`Learning_OS: perfis de prova\n${lines.join("\n")}`, "info");
+  ctx.ui.notify(`Perfis de prova\n${lines.join("\n")}`, "info");
+}
+
+function missingProfile(profileId: string): string {
+  return notice(
+    "Não encontrei esse concurso.",
+    action("Ver concursos", "/concurso list"),
+    technical(`concurso pedido: ${profileId}`),
+  );
 }
 
 function showProfile(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profileId: string): void {
   const profile = rt.evidence.getProfile(profileId);
   if (profile === null) {
-    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    ctx.ui.notify(missingProfile(profileId), "error");
     return;
   }
   ctx.ui.notify(formatProfile(profile, rt.evidence.listBanks()), "info");
@@ -190,7 +199,8 @@ function showProfile(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profil
 export function formatProfile(profile: ExamProfile, banks: readonly QuestionBankSummary[]): string {
   const linked = banks.filter((bank) => bank.profileId === profile.profileId).map((bank) => bank.bankId);
   const lines = [
-    `Learning_OS: perfil '${profile.profileId}' — ${profile.title}`,
+    `Perfil de prova — ${profile.title}`,
+    technical(`perfil: ${profile.profileId}`),
     `Banca: ${profile.board} · Ano: ${profile.year}${profile.examDate === undefined ? "" : ` · Data: ${profile.examDate}`}`,
     `Tempo: ${profile.durationMinutes} min · Opções por questão: ${profile.optionsPerQuestion}`,
     "Seções:",
@@ -214,29 +224,33 @@ export function formatProfile(profile: ExamProfile, banks: readonly QuestionBank
 
 /** `/concurso rules propose|confirm|show` (S-152). */
 async function runRules(rt: LearningOsRuntime, ctx: ExtensionCommandContext, args: readonly string[]): Promise<void> {
-  const [action, profileId, ...rest] = args;
-  if (action === undefined || profileId === undefined) {
+  const [step, profileId, ...rest] = args;
+  if (step === undefined || profileId === undefined) {
     ctx.ui.notify(USAGE, "error");
     return;
   }
 
-  if (action === "propose") {
+  if (step === "propose") {
     const result = await proposeExamRulesForProfile(rt, ctx, profileId, rest.join(" "));
-    ctx.ui.notify(`Learning_OS: ${result.message}`, result.kind === "ok" ? "info" : "error");
+    ctx.ui.notify(result.message, result.kind === "ok" ? "info" : "error");
     return;
   }
 
-  if (action === "confirm") {
+  if (step === "confirm") {
     try {
       const confirmed = rt.evidence.confirmExamRules(profileId, rest);
       if (confirmed.length === 0) {
-        ctx.ui.notify(`Learning_OS: nenhuma regra pendente para confirmar no perfil '${profileId}'.`, "info");
+        ctx.ui.notify(
+          notice("Nenhuma regra pendente para confirmar neste concurso.", technical(`concurso: ${profileId}`)),
+          "info",
+        );
         return;
       }
       const drafts = rt.evidence.listExamRules(profileId, { status: "draft" }).length;
       const lines = [
-        `Learning_OS: ${plural(confirmed.length, "regra confirmada", "regras confirmadas")} no perfil '${profileId}'` +
-          (drafts === 0 ? " · simulado pode usar as regras." : ` · ${drafts} rascunho(s) restante(s).`),
+        `${capitalize(plural(confirmed.length, "regra confirmada", "regras confirmadas"))} neste concurso` +
+          (drafts === 0 ? " · o simulado pode usar as regras." : ` · ${drafts} rascunho(s) restante(s).`),
+        technical(`concurso: ${profileId}`),
         ...confirmed.map(
           (rule) => `- ${rule.key} = ${formatRuleValue(rule.value)} · origem: ${originLabel(rule.origin)}`,
         ),
@@ -244,12 +258,12 @@ async function runRules(rt: LearningOsRuntime, ctx: ExtensionCommandContext, arg
       ctx.ui.notify(lines.join("\n"), "info");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      ctx.ui.notify(`Learning_OS: regras não confirmadas (${message}).`, "error");
+      ctx.ui.notify(notice("Não consegui confirmar as regras.", technical(message)), "error");
     }
     return;
   }
 
-  if (action === "show") {
+  if (step === "show") {
     showRules(rt, ctx, profileId);
     return;
   }
@@ -259,27 +273,35 @@ async function runRules(rt: LearningOsRuntime, ctx: ExtensionCommandContext, arg
 
 function showRules(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profileId: string): void {
   if (rt.evidence.getProfile(profileId) === null) {
-    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    ctx.ui.notify(missingProfile(profileId), "error");
     return;
   }
   const rules = rt.evidence.listExamRules(profileId);
   if (rules.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: nenhuma regra proposta para '${profileId}'. Use /concurso rules propose ${profileId}.`,
+      notice(
+        "Ainda não há regras propostas para este concurso.",
+        action("Propor regras", `/concurso rules propose ${profileId}`),
+        technical(`concurso: ${profileId}`),
+      ),
       "info",
     );
     return;
   }
   const confirmed = rules.filter((rule) => rule.status === "confirmed").length;
   const lines = [
-    `Learning_OS: regras do perfil '${profileId}' — ${confirmed} confirmada(s), ` +
-      `${rules.length - confirmed} rascunho(s)`,
+    `Regras do concurso — ${confirmed} confirmada(s), ${rules.length - confirmed} rascunho(s)`,
+    technical(`concurso: ${profileId}`),
     ...rules.map((rule) => {
       const status = rule.status === "confirmed" ? "confirmada" : "rascunho";
       return `- ${rule.key} = ${formatRuleValue(rule.value)} · origem: ${originLabel(rule.origin)} · ${status}`;
     }),
   ];
   ctx.ui.notify(lines.join("\n"), "info");
+}
+
+function capitalize(text: string): string {
+  return text.length === 0 ? text : `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
 }
 
 function originLabel(origin: ExamRuleOrigin): string {
@@ -321,14 +343,17 @@ export async function concursoStudy(
 
   const profile = rt.evidence.getProfile(profileId);
   if (profile === null) {
-    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    ctx.ui.notify(missingProfile(profileId), "error");
     return;
   }
   const knowledge = profile.knowledge.find((object) => object.skill === skill);
   if (knowledge === undefined) {
     const known = profile.knowledge.map((object) => object.skill).join(", ");
     ctx.ui.notify(
-      `Learning_OS: '${skill}' não é um objeto do edital '${profileId}'. Objetos: ${known === "" ? "—" : known}.`,
+      notice(
+        "Esse assunto não faz parte deste concurso.",
+        technical(`concurso: ${profileId} · assunto: ${skill} · objetos: ${known === "" ? "—" : known}`),
+      ),
       "error",
     );
     return;
@@ -452,30 +477,34 @@ function namesSkill(target: Target, skill: string): boolean {
 
 /** The two next steps when nothing covers the object, in the learner's words. */
 function studySuggestions(profile: ExamProfile, skill: string, coverage: readonly SkillReadingSource[]): string {
-  const find = `/sources find "${skill}" --profile ${profile.profileId}`;
   if (coverage.length === 0) {
-    return (
-      `Learning_OS: nenhuma fonte aprovada cobre '${skill}' ainda.\n` +
-      `- Procure uma fonte: ${find} --mode suggest (ou --mode search quando o provedor oferecer).`
+    return notice(
+      `Nenhuma fonte aprovada cobre '${skill}' ainda.`,
+      action("Procurar uma fonte", `/sources find "${skill}" --profile ${profile.profileId} --mode suggest`),
+      action("Buscar na web", `/sources find "${skill}" --profile ${profile.profileId} --mode search`),
+      technical(`concurso: ${profile.profileId}`),
     );
   }
 
   const first = coverage[0];
   const chapters = first?.chapters.join(", ") ?? "1";
-  const generate = `/library items ${first?.sourceId ?? ""} --chapter ${first?.chapters[0] ?? 1}`;
-  return (
-    `Learning_OS: nenhum item de leitura cobre '${skill}' ainda.\n` +
-    `- Gere os itens do capítulo: ${generate} (capítulos: ${chapters}).\n` +
-    `- Ou procure outra fonte: ${find}`
+  return notice(
+    `Nenhum item de leitura cobre '${skill}' ainda.`,
+    action(
+      "Gerar os itens do capítulo",
+      `/library items ${first?.sourceId ?? ""} --chapter ${first?.chapters[0] ?? 1}`,
+    ),
+    action("Procurar outra fonte", `/sources find "${skill}" --profile ${profile.profileId}`),
+    technical(`capítulos: ${chapters} · concurso: ${profile.profileId}`),
   );
 }
 
 function linkBank(rt: LearningOsRuntime, ctx: ExtensionCommandContext, profileId: string, bankId: string): void {
   try {
     rt.evidence.linkBank(profileId, bankId);
-    ctx.ui.notify(`Learning_OS: banco '${bankId}' ligado ao perfil '${profileId}'.`, "info");
+    ctx.ui.notify(notice("Banco ligado ao concurso.", technical(`banco: ${bankId} · concurso: ${profileId}`)), "info");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: banco não ligado (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui ligar o banco.", technical(message)), "error");
   }
 }
