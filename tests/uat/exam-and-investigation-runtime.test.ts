@@ -702,14 +702,14 @@ describe("S-109 — V2.5 in uat:auto", () => {
       assert.match(notifications.at(-1) ?? "", /resultado: inconclusiva/);
 
       await command(commands, "investigate").handler("close", ctx);
-      assert.equal(notifications.at(-1), "Learning_OS: investigação encerrada.");
+      assert.equal(notifications.at(-1), "Investigação encerrada.");
       const closed = rt.store.getInvestigation(id);
       assert.equal(closed?.phase, "closed");
       assert.equal(closed?.outcome, "inconclusiva");
       assert.ok(closed?.closedAt);
 
       await command(commands, "investigate").handler("prediction", ctx);
-      assert.equal(notifications.at(-1), `Previsão do tutor (${id}):\n${PREDICTION}`);
+      assert.equal(notifications.at(-1), `Previsão do tutor:\n${PREDICTION}\n⋯ investigação: ${id}`);
     });
   });
 

@@ -6,7 +6,7 @@ export const USAGE_COMMAND = "usage";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("usage", {
-    description: "Mostrar o uso do modelo: sessão, hoje e mês — /usage",
+    description: "Mostrar o uso do modelo na sessão, hoje e no mês.",
     handler: async (_args, ctx) => {
       const timeZone = learnerTimeZone();
       const now = new Date().toISOString();

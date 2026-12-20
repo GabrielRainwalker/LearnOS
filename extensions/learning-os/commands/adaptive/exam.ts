@@ -48,6 +48,7 @@ import { examSimulationPack } from "../../../../src/packs/exam-simulation.ts";
 import type { QuestionBankSummary, QuestionFigure, QuestionMeta } from "../../../../src/state/evidence-store.ts";
 import { captureExamPanel, startExamClock, stopExamClock } from "../../exam-clock.ts";
 import { cleanupExports } from "../../figure-exports.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import { formatRubricReport, gradeAnswer, loadRubric } from "../../rubric-helper.ts";
 import { type LearningOsRuntime, suspendIdleExercise } from "../../runtime.ts";
 
@@ -56,13 +57,18 @@ export const EXAM_COMMAND = "exam";
 const DEFAULT_N = 10;
 const DEFAULT_MINUTES = 30;
 const ANSWER_RECORDED = "[resposta registrada]";
-const USAGE =
-  "Uso: /exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] [--diagnostic] — " +
-  "/exam --profile <perfil> [--min <minutos>] [--diagnostic] monta o simulado no formato do edital — " +
-  "/exam durante o simulado mostra o progresso; /exam submit entrega; /exam regrade [<examId>|last] " +
-  "corrige as discursivas pendentes; /exam history [--bank <id>] [--n 20] lista os simulados; " +
-  "/exam report <examId|prefix|last> repete um relatório — no treino diagnóstico: " +
-  "/exam confirm confirma o diagnóstico, /exam contest <diagnóstico> contesta, /exam next retoma.";
+const DIAGNOSIS_TEXT: Readonly<Record<Diagnosis, string>> = {
+  sem_modelo: "não sabia o conceito",
+  sem_acesso: "não lembrei na hora",
+  sem_execucao: "sabia, errei a execução",
+  sem_selecao: "não reconheci o que a questão pedia",
+};
+const USAGE = usage(
+  "/exam <banco> [--n 10] [--min 30] [--skills a,b] [--kind objetiva|discursiva|todas] [--diagnostic] | " +
+    "/exam --profile <perfil> [--min <minutos>] [--diagnostic] | " +
+    "/exam submit | /exam regrade [<examId>|last] | /exam history [--bank <id>] [--n 20] | " +
+    "/exam report <examId|prefix|last> | /exam confirm | /exam contest <diagnóstico> | /exam next retoma o treino",
+);
 
 type ExamKind = "multiple_choice" | "discursive";
 
@@ -108,8 +114,8 @@ export function register(rt: LearningOsRuntime): void {
 
   rt.pi.registerCommand("exam", {
     description:
-      "Inicia um simulado cronometrado a partir de um banco de questões (sem dica nem diagnóstico até a entrega) " +
-      "e mostra o relatório depois de /exam submit.",
+      "Inicia um simulado cronometrado a partir de um banco de questões, sem dica nem diagnóstico até a entrega, " +
+      "e mostra o relatório ao final.",
     handler: async (args, ctx) => {
       suspendIdleExercise(rt, ctx);
       const raw = (args ?? "").trim();
@@ -165,7 +171,7 @@ export function register(rt: LearningOsRuntime): void {
         startExam(rt, ctx, parsed);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+        ctx.ui.notify(notice("Não consegui iniciar o simulado.", technical(message)), "error");
       }
     },
   });
@@ -275,6 +281,16 @@ function diagnosticSelection(
   return selectDiagnosticQuestions(questions);
 }
 
+function activeExamNotice(diagnostic: boolean): string {
+  return diagnostic
+    ? notice(
+        "Treino diagnóstico em andamento.",
+        action("Próxima questão", "/exam next"),
+        action("Encerrar o treino", "/exam submit"),
+      )
+    : notice("Simulado em andamento.", action("Entregar o simulado", "/exam submit"));
+}
+
 /** The lines a start notice adds for skipped questions; none when all were kept. */
 function selectionNotice(selection: DiagnosticFigureSelection | null): string[] {
   return selection === null || selection.notice === null ? [] : [selection.notice];
@@ -289,18 +305,20 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
 
   const bank = rt.evidence.getBank(bankId);
   if (bank === null) {
-    ctx.ui.notify(`Learning_OS: banco '${bankId}' não existe. Importe com /bank import.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não encontrei esse banco de questões.",
+        action("Importar um banco", "/bank import"),
+        technical(`banco: ${bankId}`),
+      ),
+      "error",
+    );
     return;
   }
 
   const active = rt.session;
   if (active !== null && examRunning(active.harness.snapshot())) {
-    ctx.ui.notify(
-      active.harness.snapshot().mode === "diagnostic_training"
-        ? "Learning_OS: treino diagnóstico em andamento — /exam next retoma ou /exam submit encerra."
-        : "Learning_OS: simulado em andamento — /exam submit para entregar.",
-      "error",
-    );
+    ctx.ui.notify(activeExamNotice(active.harness.snapshot().mode === "diagnostic_training"), "error");
     return;
   }
 
@@ -319,8 +337,8 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
     const skipped = selectionNotice(selection)[0];
     ctx.ui.notify(
       skipped === undefined
-        ? `Learning_OS: o banco '${bankId}' não tem questões compatíveis com os filtros pedidos.`
-        : `Learning_OS: ${skipped}. Nenhuma questão disponível para o treino diagnóstico.`,
+        ? notice("Esse banco não tem questões compatíveis com os filtros pedidos.", technical(`banco: ${bankId}`))
+        : notice(skipped, "Nenhuma questão disponível para o treino diagnóstico."),
       "error",
     );
     return;
@@ -373,7 +391,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
   if (diagnostic) {
     ctx.ui.notify(
       [
-        `Learning_OS: ${examTitle(bank)} · treino diagnóstico · ${drawn.length} questão(ões) · sem cronômetro.`,
+        `${examTitle(bank)} · treino diagnóstico · ${drawn.length} questão(ões) · sem cronômetro.`,
         ...selectionNotice(selection),
       ].join("\n") + (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
       "info",
@@ -381,7 +399,7 @@ function startExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: ParsedE
     return;
   }
   ctx.ui.notify(
-    `Learning_OS: ${examTitle(bank)} · ${drawn.length} questão(ões) · ${parsed.minutes} min.` +
+    `${examTitle(bank)} · ${drawn.length} questão(ões) · ${parsed.minutes} min.` +
       (first === undefined ? "" : `\n${promptWithFigures(rt, first, 0, drawn.length)}`),
     "info",
   );
@@ -397,25 +415,31 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   if (profileId === null) return;
   const profile = rt.evidence.getProfile(profileId);
   if (profile === null) {
-    ctx.ui.notify(`Learning_OS: perfil '${profileId}' não existe. Use /concurso list.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não encontrei esse concurso.",
+        action("Ver concursos", "/concurso list"),
+        technical(`concurso pedido: ${profileId}`),
+      ),
+      "error",
+    );
     return;
   }
 
   const active = rt.session;
   if (active !== null && examRunning(active.harness.snapshot())) {
-    ctx.ui.notify(
-      active.harness.snapshot().mode === "diagnostic_training"
-        ? "Learning_OS: treino diagnóstico em andamento — /exam next retoma ou /exam submit encerra."
-        : "Learning_OS: simulado em andamento — /exam submit para entregar.",
-      "error",
-    );
+    ctx.ui.notify(activeExamNotice(active.harness.snapshot().mode === "diagnostic_training"), "error");
     return;
   }
 
   const linked = rt.evidence.listBanks().filter((bank) => bank.profileId === profileId);
   if (linked.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: o perfil '${profileId}' não tem bancos ligados. Use /concurso link <perfil> <banco>.`,
+      notice(
+        "Esse concurso ainda não tem banco de questões ligado.",
+        action("Ligar um banco", "/concurso link"),
+        technical(`concurso: ${profileId}; uso: /concurso link <perfil> <banco>`),
+      ),
       "error",
     );
     return;
@@ -427,7 +451,10 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   const drawn = drawProfileExam(profile, all, seed, { allowGenerated });
   if (drawn.questionIds.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: os bancos ligados ao perfil '${profileId}' não têm questões compatíveis com o formato.`,
+      notice(
+        "Os bancos ligados a esse concurso não têm questões compatíveis com o formato.",
+        technical(`concurso: ${profileId}`),
+      ),
       "error",
     );
     return;
@@ -437,7 +464,7 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   const questionIds = selection === null ? drawn.questionIds : selection.kept.map((question) => question.questionId);
   if (questionIds.length === 0) {
     const skipped = selectionNotice(selection)[0] ?? "nenhuma questão exibível";
-    ctx.ui.notify(`Learning_OS: ${skipped}. Nenhuma questão disponível para o treino diagnóstico.`, "error");
+    ctx.ui.notify(notice(skipped, "Nenhuma questão disponível para o treino diagnóstico."), "error");
     return;
   }
 
@@ -496,8 +523,8 @@ function startProfileExam(rt: LearningOsRuntime, ctx: ExtensionContext, parsed: 
   const first = rt.evidence.getQuestion(questionIds[0] ?? "");
   const lines = [
     diagnostic
-      ? `Learning_OS: ${profile.title} · treino diagnóstico · ${questionIds.length} questão(ões) · sem cronômetro.`
-      : `Learning_OS: ${profile.title} · ${questionIds.length} questão(ões) · ${minutes} min.`,
+      ? `${profile.title} · treino diagnóstico · ${questionIds.length} questão(ões) · sem cronômetro.`
+      : `${profile.title} · ${questionIds.length} questão(ões) · ${minutes} min.`,
     ...warnings,
     ...(diagnostic ? selectionNotice(selection) : []),
   ];
@@ -532,7 +559,7 @@ function shortfallWarnings(
     const section = profile.sections.find((item) => item.id === shortfall.sectionId);
     const label = section?.label ?? shortfall.sectionId;
     const noun = section?.kind === "discursive" ? "discursivas" : "objetivas";
-    return `Learning_OS: atenção — seção ${label}: faltam ${shortfall.missing} ${noun} nos bancos ligados.`;
+    return `Atenção — seção ${label}: faltam ${shortfall.missing} ${noun} nos bancos ligados.`;
   });
 }
 
@@ -576,7 +603,7 @@ export function restoreExam(rt: LearningOsRuntime, ctx: ExtensionContext): "none
     const deadline = snapshot.deadlineAt;
     harness.submitExam(deadline === null || deadline === undefined ? undefined : new Date(deadline));
     cleanupExamExports(rt);
-    ctx.ui.notify("Learning_OS: o tempo do simulado esgotou enquanto o Pi estava fechado — simulado entregue.", "info");
+    ctx.ui.notify("O simulado terminou enquanto o Pi estava fechado — ele foi entregue.", "info");
     void showReport(rt, ctx);
     rt.refreshUi(ctx);
     return "submitted";
@@ -617,12 +644,11 @@ function notifyResumed(rt: LearningOsRuntime, ctx: ExtensionContext, snapshot: E
   const line = `simulado retomado: q ${index}/${total} · ${clock} restantes`;
   const current = view?.questions[answered];
   if (current !== undefined) {
-    ctx.ui.notify(`Learning_OS: ${line}\n${promptWithFigures(rt, current, answered, total)}`, "info");
+    ctx.ui.notify(notice(line, promptWithFigures(rt, current, answered, total)), "info");
     return;
   }
-  const tail =
-    total > 0 && answered >= total ? "\nTodas as questões respondidas — /exam submit para ver o resultado." : "";
-  ctx.ui.notify(`Learning_OS: ${line}${tail}`, "info");
+  const tail = total > 0 && answered >= total ? action("Ver o resultado", "/exam submit") : null;
+  ctx.ui.notify(tail === null ? line : notice(line, "Todas as questões respondidas.", tail), "info");
 }
 
 async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
@@ -642,26 +668,23 @@ async function showProgressOrReport(rt: LearningOsRuntime, ctx: ExtensionContext
   }
   if (deadlinePassed(snapshot)) {
     finishExam(rt);
-    ctx.ui.notify("Learning_OS: tempo esgotado — simulado entregue.", "info");
+    ctx.ui.notify("Simulado entregue: tempo esgotado.", "info");
     await showReport(rt, ctx);
     return;
   }
 
   const view = examView(rt);
   if (view === null) {
-    ctx.ui.notify("Learning_OS: o banco deste simulado não está mais disponível.", "error");
+    ctx.ui.notify("O banco deste simulado não está mais disponível.", "error");
     return;
   }
   const line = examProgressText(snapshot) ?? `simulado: ${view.questions.length} questões`;
   const current = view.questions[snapshot.attempts.length];
   if (current === undefined) {
-    ctx.ui.notify(`Learning_OS: ${line}\nTodas as questões respondidas — /exam submit para ver o resultado.`, "info");
+    ctx.ui.notify(notice(line, "Todas as questões respondidas.", action("Ver o resultado", "/exam submit")), "info");
     return;
   }
-  ctx.ui.notify(
-    `Learning_OS: ${line}\n${promptWithFigures(rt, current, snapshot.attempts.length, view.questions.length)}`,
-    "info",
-  );
+  ctx.ui.notify(notice(line, promptWithFigures(rt, current, snapshot.attempts.length, view.questions.length)), "info");
 }
 
 /** `/exam history [--bank <id>] [--n 20]`: one durable line per simulation. */
@@ -669,7 +692,7 @@ function showHistory(rt: LearningOsRuntime, ctx: ExtensionContext, args: string)
   const { bankId, limit } = parseHistoryArgs(args);
   const results = rt.store.listExamResults(bankId === undefined ? { limit } : { limit, bankId });
   if (results.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhum simulado registrado.", "info");
+    ctx.ui.notify("Nenhum simulado registrado.", "info");
     return;
   }
   const lines = results.map((result) => {
@@ -679,7 +702,7 @@ function showHistory(rt: LearningOsRuntime, ctx: ExtensionContext, args: string)
       `pendentes: ${result.pending} · ${formatExamClock(elapsed)} · ${result.examId.slice(0, 8)}`
     );
   });
-  ctx.ui.notify(`Learning_OS: simulados\n${lines.join("\n")}`, "info");
+  ctx.ui.notify(`Histórico de simulados\n${lines.join("\n")}`, "info");
 }
 
 function parseHistoryArgs(args: string): { bankId?: string; limit: number } {
@@ -711,7 +734,7 @@ function showStoredReport(rt: LearningOsRuntime, ctx: ExtensionContext, selector
     selector === "last" ? (rt.store.listExamResults({ limit: 1 })[0]?.examId ?? null) : resolveExamId(rt, selector);
   const result = examId === null ? null : rt.store.getExamResult(examId);
   if (result === null) {
-    ctx.ui.notify(`Learning_OS: simulado '${selector}' não encontrado.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse simulado.", technical(`simulado: ${selector}`)), "error");
     return;
   }
   ctx.ui.notify(withRegradeFooter(result), "info");
@@ -731,7 +754,10 @@ function resolveExamId(rt: LearningOsRuntime, selector: string): string | null {
  */
 async function regradeExam(rt: LearningOsRuntime, ctx: ExtensionContext, selector: string): Promise<void> {
   if (examBeforeSubmission(rt)) {
-    ctx.ui.notify("Learning_OS: simulado em andamento — /exam submit antes de corrigir.", "error");
+    ctx.ui.notify(
+      notice("Simulado em andamento. Entregue antes de corrigir.", action("Entregar o simulado", "/exam submit")),
+      "error",
+    );
     return;
   }
 
@@ -740,13 +766,13 @@ async function regradeExam(rt: LearningOsRuntime, ctx: ExtensionContext, selecto
     name === "last" ? (rt.store.listExamResults({ limit: 1 })[0]?.examId ?? null) : resolveExamId(rt, name);
   const result = examId === null ? null : rt.store.getExamResult(examId);
   if (result === null) {
-    ctx.ui.notify(`Learning_OS: simulado '${name}' não encontrado.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse simulado.", technical(`simulado: ${name}`)), "error");
     return;
   }
 
   const pending = result.items.filter((item) => item.kind === "discursive" && item.outcome === "pending");
   if (pending.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhuma resposta discursiva pendente neste simulado.", "info");
+    ctx.ui.notify("Nenhuma resposta discursiva pendente neste simulado.", "info");
     return;
   }
 
@@ -754,7 +780,7 @@ async function regradeExam(rt: LearningOsRuntime, ctx: ExtensionContext, selecto
   const previous = rt.session;
   const session = examSessionFor(rt, result.examId);
   if (session === null) {
-    ctx.ui.notify("Learning_OS: não foi possível reabrir este simulado para corrigir.", "error");
+    ctx.ui.notify("Não consegui reabrir este simulado para corrigir.", "error");
     return;
   }
 
@@ -787,7 +813,7 @@ async function regradeExam(rt: LearningOsRuntime, ctx: ExtensionContext, selecto
   rt.store.updateExamResult(result);
   const summary = `avaliadas: ${graded} · pendentes: ${result.pending}`;
   ctx.ui.notify(
-    [`Learning_OS: correção — ${result.examId}`, ...lines, summary].join("\n"),
+    [notice("Correção do simulado.", technical(`simulado: ${result.examId}`)), ...lines, summary].join("\n"),
     graded > 0 ? "info" : "error",
   );
 }
@@ -817,7 +843,7 @@ function withRegradeFooter(result: ExamResult): string {
 async function submitAndReport(rt: LearningOsRuntime, ctx: ExtensionContext): Promise<void> {
   const session = rt.session;
   if (!session) {
-    ctx.ui.notify("Learning_OS: não há simulado em andamento para entregar.", "info");
+    ctx.ui.notify("Não há simulado em andamento para entregar.", "info");
     return;
   }
   const snapshot = session.harness.snapshot();
@@ -826,7 +852,7 @@ async function submitAndReport(rt: LearningOsRuntime, ctx: ExtensionContext): Pr
     return;
   }
   if (snapshot.mode !== "exam_simulation") {
-    ctx.ui.notify("Learning_OS: não há simulado em andamento para entregar.", "info");
+    ctx.ui.notify("Não há simulado em andamento para entregar.", "info");
     return;
   }
   finishExam(rt);
@@ -885,7 +911,7 @@ async function buildReport(
   const view = examView(rt);
   if (view === null) {
     return {
-      text: "Learning_OS: resultado indisponível — o banco deste simulado não está mais disponível.",
+      text: "Resultado indisponível — o banco deste simulado não está mais disponível.",
       result: null,
     };
   }
@@ -986,7 +1012,7 @@ async function buildReport(
   // S-168: where the time went, from the same seconds the result stores.
   const pace = paceReport(result, rules?.sectionWeights);
   const text = [
-    `Learning_OS: resultado do simulado — ${examTitle(bank, profile)}`,
+    `Este é o resultado do simulado — ${examTitle(bank, profile)}`,
     ...rows,
     ...gradeLines,
     `Acertos: ${score.correct}/${score.total} respondidas · pendentes: ${pending} · ` +
@@ -1191,7 +1217,7 @@ function ensureHooks(rt: LearningOsRuntime): void {
     if (event.toolName !== "study_status") return undefined;
     return {
       block: true,
-      reason: "Learning_OS: simulado em andamento — o estado estruturado abre depois da entrega.",
+      reason: "Simulado em andamento — o estado estruturado abre depois da entrega.",
     };
   });
 }
@@ -1218,19 +1244,19 @@ async function handleInput(
 
   if (deadlinePassed(snapshot)) {
     finishExam(rt);
-    ctx.ui.notify("Learning_OS: tempo esgotado — a resposta não foi registrada e o simulado foi entregue.", "error");
+    ctx.ui.notify("Simulado entregue: tempo esgotado — a resposta não foi registrada.", "error");
     await showReport(rt, ctx);
     return { action: "handled" };
   }
 
   const view = examView(rt);
   if (view === null) {
-    ctx.ui.notify("Learning_OS: o banco deste simulado não está mais disponível.", "error");
+    ctx.ui.notify("O banco deste simulado não está mais disponível.", "error");
     return { action: "handled" };
   }
   const answered = snapshot.attempts.length;
   if (answered >= view.questions.length) {
-    ctx.ui.notify("Learning_OS: todas as questões já foram respondidas — /exam submit para ver o resultado.", "info");
+    ctx.ui.notify(notice("Todas as questões já foram respondidas.", action("Ver o resultado", "/exam submit")), "info");
     return { action: "handled" };
   }
 
@@ -1243,12 +1269,12 @@ async function handleInput(
   } catch (error) {
     if (error instanceof HarnessError && error.code === "exam_time_over") {
       finishExam(rt);
-      ctx.ui.notify("Learning_OS: tempo esgotado — a resposta não foi registrada e o simulado foi entregue.", "error");
+      ctx.ui.notify("Simulado entregue: tempo esgotado — a resposta não foi registrada.", "error");
       await showReport(rt, ctx);
       return { action: "handled" };
     }
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: resposta não registrada (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui registrar a resposta.", technical(message)), "error");
     return { action: "handled" };
   }
 
@@ -1257,10 +1283,13 @@ async function handleInput(
   const nextQuestion = view.questions[next.attempts.length];
   const progress = `resposta ${next.attempts.length}/${view.questions.length} registrada`;
   if (nextQuestion === undefined) {
-    ctx.ui.notify(`Learning_OS: ${echo} (${progress}). /exam submit para ver o resultado.`, "info");
+    ctx.ui.notify(notice(`${echo} (${progress}).`, action("Ver o resultado", "/exam submit")), "info");
   } else {
     ctx.ui.notify(
-      `Learning_OS: ${echo} (${progress}).\n${promptWithFigures(rt, nextQuestion, next.attempts.length, view.questions.length)}`,
+      notice(
+        `${echo} (${progress}).`,
+        promptWithFigures(rt, nextQuestion, next.attempts.length, view.questions.length),
+      ),
       "info",
     );
   }
@@ -1432,7 +1461,7 @@ async function handleDiagnosticInput(
   const { parameters, diagnostic } = context;
 
   if (diagnostic.done === true) {
-    ctx.ui.notify("Learning_OS: treino diagnóstico encerrado — /exam submit repete o resultado.", "info");
+    ctx.ui.notify(notice("Treino diagnóstico encerrado.", action("Ver o resultado", "/exam submit")), "info");
     return { action: "handled" };
   }
   if (diagnostic.phase === "diagnose") {
@@ -1450,7 +1479,7 @@ async function handleDiagnosticInput(
   const questionId = diagnostic.current;
   const question = questionId === null ? null : questionById(rt, questionId);
   if (questionId === null || question === null) {
-    ctx.ui.notify("Learning_OS: o treino diagnóstico não tem questão atual.", "error");
+    ctx.ui.notify("O treino diagnóstico não tem questão atual.", "error");
     return { action: "handled" };
   }
 
@@ -1460,7 +1489,7 @@ async function handleDiagnosticInput(
     session.harness.submitAttempt(text);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: resposta não registrada (${message}).`, "error");
+    ctx.ui.notify(notice("Não consegui registrar a resposta.", technical(message)), "error");
     return { action: "handled" };
   }
 
@@ -1475,21 +1504,29 @@ async function handleDiagnosticInput(
   return { action: "handled" };
 }
 
-const REMEDIATION_HINT =
-  "Learning_OS: remediação — abra a lacuna com /remediate <habilidade> e depois /exam next para o reteste.";
+const REMEDIATION_HINT = notice(
+  "Abra a remediação para seguir ao reteste.",
+  action("Abrir a remediação", "/remediate"),
+  action("Próxima questão", "/exam next"),
+);
 
 /** S-190 — a question-based remediation kept the diagnostic session and is open. */
 function hasOpenRemediation(rt: LearningOsRuntime, sessionId: string): boolean {
   return rt.store.listRemediations().some((entry) => entry.status === "open" && entry.sessionId === sessionId);
 }
 
-function notifyDiagnosisPrompt(ctx: ExtensionContext, proposed: Diagnosis): void {
-  ctx.ui.notify(
-    `Learning_OS: pausa diagnóstica — diagnóstico proposto: ${proposed}. ` +
-      "Confirme com /exam confirm ou conteste com " +
-      "/exam contest <sem_modelo|sem_acesso|sem_execucao|sem_selecao>.",
-    "info",
+function diagnosisPrompt(proposed: Diagnosis): string {
+  return notice(
+    "Chegou a pausa diagnóstica: confira o diagnóstico desta questão.",
+    `Diagnóstico proposto: ${DIAGNOSIS_TEXT[proposed]}.`,
+    action("Concordo", "/exam confirm"),
+    action("Discordo", "/exam contest"),
+    action("Próxima questão", "/exam next"),
   );
+}
+
+function notifyDiagnosisPrompt(ctx: ExtensionContext, proposed: Diagnosis): void {
+  ctx.ui.notify(diagnosisPrompt(proposed), "info");
 }
 
 /** Advances to the next diagnostic step and tells the learner exactly what it is. */
@@ -1506,7 +1543,7 @@ function runDiagnosticStep(
   const missed = diagnostic.current;
   const missedSkill = missed === null ? "" : questionSkill(rt, missed);
   const step = nextDiagnosticStep(diagnostic, bank);
-  const prefix = echo === undefined ? "" : `Learning_OS: ${echo}. `;
+  const prefix = echo === undefined ? "" : `${echo}. `;
   const skippedRetest = previousPhase === "remediate" && step.kind !== "retest";
 
   switch (step.kind) {
@@ -1515,9 +1552,19 @@ function runDiagnosticStep(
       diagnostic.current = step.questionId;
       saveDiagnostic(rt, session, diagnostic);
       const note = skippedRetest
-        ? `\nReteste pulado: o banco não tem outra questão marcada com esta habilidade (${missedSkill}).`
+        ? notice(
+            "Reteste pulado: o banco não tem outra questão para esta habilidade.",
+            technical(`habilidade: ${missedSkill}`),
+          )
         : "";
-      notifyDiagnosticQuestion(rt, ctx, parameters, diagnostic, step.questionId, `${prefix}${note}`);
+      notifyDiagnosticQuestion(
+        rt,
+        ctx,
+        parameters,
+        diagnostic,
+        step.questionId,
+        note === "" ? prefix : `${prefix}${note}`,
+      );
       return;
     }
     case "diagnose": {
@@ -1525,10 +1572,12 @@ function runDiagnosticStep(
       diagnostic.current = step.questionId;
       diagnostic.proposed = proposeDiagnosis(session.harness.snapshot());
       saveDiagnostic(rt, session, diagnostic);
+      const proposed = diagnostic.proposed ?? "sem_execucao";
       ctx.ui.notify(
-        `${prefix === "" ? "Learning_OS: " : prefix}pausa diagnóstica — ${step.skill}. ` +
-          `Diagnóstico proposto: ${diagnostic.proposed}. Confirme com /exam confirm ou conteste com ` +
-          "/exam contest <sem_modelo|sem_acesso|sem_execucao|sem_selecao>.",
+        notice(
+          prefix === "" ? diagnosisPrompt(proposed) : `${prefix}${diagnosisPrompt(proposed)}`,
+          technical(`habilidade: ${step.skill}`),
+        ),
         "info",
       );
       return;
@@ -1553,8 +1602,11 @@ function runDiagnosticStep(
       const index = diagnostic.asked.length;
       const total = Math.max(parameters.n, index + 1);
       ctx.ui.notify(
-        `${prefix}\nLearning_OS: reteste sem ajuda, fonte fechada — ${skillLine}.` +
-          (question === null ? "" : `\n${promptWithFigures(rt, question, index, total)}`),
+        notice(
+          `${prefix}Reteste sem ajuda, com a fonte fechada.`,
+          technical(`habilidade: ${skillLine}`),
+          ...(question === null ? [] : [promptWithFigures(rt, question, index, total)]),
+        ),
         "info",
       );
       return;
@@ -1575,13 +1627,13 @@ function notifyDiagnosticQuestion(
 ): void {
   const question = questionById(rt, questionId);
   if (question === null) {
-    ctx.ui.notify(`${prefix}\nLearning_OS: a questão atual não está mais no banco.`, "error");
+    ctx.ui.notify(notice(`${prefix}A questão atual não está mais no banco.`), "error");
     return;
   }
   const index = diagnostic.asked.length;
   const total = Math.max(parameters.n, index + 1);
-  const head = `${prefix}\nLearning_OS: treino diagnóstico — questão ${index + 1}/${total}`;
-  ctx.ui.notify(`${head}\n${promptWithFigures(rt, question, index, total)}`, "info");
+  const head = `${prefix}Treino diagnóstico — questão ${index + 1}/${total}`;
+  ctx.ui.notify(notice(head, promptWithFigures(rt, question, index, total)), "info");
 }
 
 /** `/exam confirm`: the proposed diagnosis is accepted, the remediation opens. */
@@ -1590,7 +1642,7 @@ function confirmDiagnosis(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   if (context === null) return;
   const { session, diagnostic } = context;
   if (diagnostic.phase !== "diagnose") {
-    ctx.ui.notify("Learning_OS: não há diagnóstico pendente.", "info");
+    ctx.ui.notify("Não há diagnóstico pendente.", "info");
     return;
   }
   const diagnosis = diagnostic.proposed ?? proposeDiagnosis(session.harness.snapshot());
@@ -1603,11 +1655,18 @@ function contestDiagnosis(rt: LearningOsRuntime, ctx: ExtensionContext, value: s
   if (context === null) return;
   const { session, diagnostic } = context;
   if (diagnostic.phase !== "diagnose") {
-    ctx.ui.notify("Learning_OS: não há diagnóstico pendente.", "info");
+    ctx.ui.notify("Não há diagnóstico pendente.", "info");
     return;
   }
   if (!DIAGNOSES.includes(value as Diagnosis)) {
-    ctx.ui.notify(`Learning_OS: diagnóstico inválido '${value}'. Use um de: ${DIAGNOSES.join(", ")}.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Esse diagnóstico inválido não foi aceito. Escolha uma destas opções:",
+        ...DIAGNOSES.map((diagnosis) => action(DIAGNOSIS_TEXT[diagnosis], `/exam contest ${diagnosis}`)),
+        technical(`diagnóstico informado: ${value}`),
+      ),
+      "error",
+    );
     return;
   }
   recordGap(rt, ctx, session, diagnostic, value as Diagnosis, "contestado");
@@ -1647,8 +1706,12 @@ function recordGap(
     });
   }
   ctx.ui.notify(
-    `Learning_OS: diagnóstico ${label}: ${diagnosis} — ${skill}. ` +
-      `Abra a remediação com /remediate ${skill} e depois /exam next para o reteste.`,
+    notice(
+      `Diagnóstico ${label}: ${DIAGNOSIS_TEXT[diagnosis]}.`,
+      action("Abrir a remediação", `/remediate ${skill}`),
+      action("Próxima questão", "/exam next"),
+      technical(`habilidade: ${skill}; diagnóstico: ${diagnosis}`),
+    ),
     "info",
   );
 }
@@ -1680,12 +1743,12 @@ function currentDiagnostic(
 } | null {
   const session = diagnosticSession(rt);
   if (session === null) {
-    ctx.ui.notify("Learning_OS: não há treino diagnóstico em andamento.", "info");
+    ctx.ui.notify("Não há treino diagnóstico em andamento.", "info");
     return null;
   }
   const context = diagnosticState(session);
   if (context === null) {
-    ctx.ui.notify("Learning_OS: o estado do treino diagnóstico não está disponível.", "error");
+    ctx.ui.notify("O estado do treino diagnóstico não está disponível.", "error");
     return null;
   }
   return { session, ...context };
@@ -1746,7 +1809,7 @@ function notifyDiagnosticResumed(rt: LearningOsRuntime, ctx: ExtensionContext): 
   if (context === null) return;
   const { parameters, diagnostic } = context;
   if (diagnostic.done === true) {
-    ctx.ui.notify("Learning_OS: treino diagnóstico encerrado — /exam submit repete o resultado.", "info");
+    ctx.ui.notify(notice("Treino diagnóstico encerrado.", action("Ver o resultado", "/exam submit")), "info");
     return;
   }
   if (diagnostic.phase === "diagnose") {
@@ -1754,7 +1817,15 @@ function notifyDiagnosticResumed(rt: LearningOsRuntime, ctx: ExtensionContext): 
     return;
   }
   if (diagnostic.phase === "remediate") {
-    ctx.ui.notify(`Learning_OS: treino diagnóstico retomado. ${REMEDIATION_HINT}`, "info");
+    ctx.ui.notify(
+      notice(
+        "O treino diagnóstico retomado continua de onde parou.",
+        "Abra a remediação para seguir ao reteste.",
+        action("Abrir a remediação", "/remediate"),
+        action("Próxima questão", "/exam next"),
+      ),
+      "info",
+    );
     return;
   }
   if (diagnostic.current !== null) {
@@ -1762,8 +1833,10 @@ function notifyDiagnosticResumed(rt: LearningOsRuntime, ctx: ExtensionContext): 
     const total = Math.max(parameters.n, index + 1);
     const question = questionById(rt, diagnostic.current);
     ctx.ui.notify(
-      `Learning_OS: treino diagnóstico retomado — questão ${index + 1}/${total}` +
-        (question === null ? "" : `\n${promptWithFigures(rt, question, index, total)}`),
+      notice(
+        `O treino diagnóstico retomado continua na questão ${index + 1}/${total}.`,
+        ...(question === null ? [] : [promptWithFigures(rt, question, index, total)]),
+      ),
       "info",
     );
   }
@@ -1782,13 +1855,13 @@ function finishDiagnostic(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   }
   const result = buildDiagnosticResult(rt, session, parameters, diagnostic);
   if (result !== null) rt.store.recordExamResult(result);
-  ctx.ui.notify(result?.reportText ?? "Learning_OS: treino diagnóstico encerrado.", "info");
+  ctx.ui.notify(result?.reportText ?? "Treino diagnóstico encerrado.", "info");
   rt.refreshUi(ctx);
 }
 
 function showDiagnosticReport(rt: LearningOsRuntime, ctx: ExtensionContext, examId: string): void {
   const stored = rt.store.getExamResult(examId);
-  ctx.ui.notify(stored?.reportText ?? "Learning_OS: nenhum resultado de treino diagnóstico registrado.", "info");
+  ctx.ui.notify(stored?.reportText ?? "Nenhum resultado de treino diagnóstico registrado.", "info");
 }
 
 function buildDiagnosticResult(
@@ -1846,7 +1919,7 @@ function buildDiagnosticResult(
     return `${index + 1}. ${question.questionId} · ${outcome}`;
   });
   const text = [
-    "Learning_OS: treino diagnóstico — sem cronômetro",
+    "Treino diagnóstico — sem cronômetro",
     ...rows,
     ...(gapLines.length === 0 ? ["Lacunas: nenhuma"] : ["Lacunas:", ...gapLines]),
     `Acertos: ${score.correct}/${score.total} respondidas · não respondidas: ${questions.filter((q) => q.answer === null).length}`,
@@ -1897,7 +1970,7 @@ function armDeadline(rt: LearningOsRuntime, ctx: ExtensionContext, deadlineAt: s
     const snapshot = session.harness.snapshot();
     if (snapshot.mode !== "exam_simulation" || snapshot.submittedAt !== null) return;
     finishExam(rt);
-    ctx.ui.notify("Learning_OS: tempo esgotado — simulado entregue.", "info");
+    ctx.ui.notify("Simulado entregue: tempo esgotado.", "info");
     void showReport(rt, ctx);
   }, delay);
   timer.unref();
@@ -1926,7 +1999,7 @@ function examTitle(bank: QuestionBankSummary | null, profile?: ExamProfile | nul
   const board = bank.board === undefined ? "banca não informada" : bank.board;
   const year = bank.year === undefined ? "" : ` ${bank.year}`;
   const notice = bank.notice === undefined ? "" : ` · ${bank.notice.title}`;
-  return `${origin} · ${bank.bankId} · ${board}${year}${notice}`;
+  return `${origin} · ${board}${year}${notice}`;
 }
 
 function recordedAnswerEcho(question: ExamQuestionMeta | undefined, answer: string): string {
@@ -1968,7 +2041,7 @@ function questionPrompt(
   const options = (question.options ?? []).map((option, position) => `${optionLetter(position)}) ${option}`).join("\n");
   // S-124: a stimulus figure is part of the item (ADR-014); the prompt names it
   // and `/figure` opens only the current question's figures during the exam.
-  const figureLines = figures.map((figure) => `Figura: /figure ${figure.assetId}`);
+  const figureLines = figures.map((figure) => action("Figura", `/figure ${figure.assetId}`));
   return [
     `Questão ${index + 1}/${total} (${kind}) — ${question.statement}${options === "" ? "" : `\n${options}`}`,
     ...figureLines,

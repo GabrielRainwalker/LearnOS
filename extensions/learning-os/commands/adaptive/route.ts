@@ -13,14 +13,29 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { isThinkingLevel, PHASES, parseModelId, type Route } from "../../../../src/core/routing.ts";
 import type { Phase } from "../../../../src/core/types.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import { readRouting, routingLine, writeRouting } from "../../routing.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const ROUTE_COMMAND = "route";
 
+const PHASE_LABELS: Readonly<Record<Phase, string>> = {
+  Target: "objetivo",
+  Input: "resposta inicial",
+  ClosedAttempt: "tentativa fechada",
+  Diagnose: "diagnóstico",
+  Intervene: "intervenção",
+  Vary: "caso novo",
+  ModelSelect: "seleção de modelo",
+  Gate: "decisão",
+  Schedule: "agenda",
+  Advance: "avanço",
+  Prerequisite: "pré-requisito",
+};
+
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("route", {
-    description: "Roteamento por fase: /route, /route set <Fase> <provedor/modelo> [thinking], /route clear [<Fase>]",
+    description: "Roteamento de modelo por etapa da sessão.",
     handler: async (args, ctx) => {
       const tokens = (args ?? "").trim().split(/\s+/).filter(Boolean);
       if (tokens.length === 0) {
@@ -37,38 +52,47 @@ export function register(rt: LearningOsRuntime): void {
         clearRoute(rt, ctx, tokens);
         return;
       }
-      usage(ctx);
+      showUsage(ctx);
     },
   });
 }
 
 function setRoute(rt: LearningOsRuntime, ctx: ExtensionContext, tokens: readonly string[]): void {
   if (tokens.length < 3 || tokens.length > 4) {
-    usage(ctx);
+    showUsage(ctx);
     return;
   }
 
   const phase = phaseOf(tokens[1] ?? "");
   if (phase === null) {
-    ctx.ui.notify(`Learning_OS: fase desconhecida '${tokens[1] ?? ""}'.`, "error");
+    ctx.ui.notify(notice("Não reconheci essa etapa da sessão.", technical(`etapa: ${tokens[1] ?? ""}`)), "error");
     return;
   }
 
   const value = tokens[2] ?? "";
   const ref = parseModelId(value);
   if (ref === null) {
-    ctx.ui.notify("Learning_OS: use o modelo como <provedor/modelo>.", "error");
+    ctx.ui.notify("O modelo precisa estar no formato provedor/modelo.", "error");
     return;
   }
   const model = ctx.modelRegistry.find(ref.provider, ref.modelId);
   if (!model) {
-    ctx.ui.notify(`Learning_OS: modelo '${value}' não está no registro do Pi; rota não alterada.`, "error");
+    ctx.ui.notify(
+      notice("Não encontrei esse modelo no registro do Pi; a rota não foi alterada.", technical(`modelo: ${value}`)),
+      "error",
+    );
     return;
   }
 
   const thinking = tokens[3];
   if (thinking !== undefined && !isThinkingLevel(thinking)) {
-    ctx.ui.notify(`Learning_OS: thinking desconhecido '${thinking}'; use off, minimal, low, medium ou high.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Nível de raciocínio desconhecido. Escolha entre off, minimal, low, medium ou high.",
+        technical(`thinking: ${thinking}`),
+      ),
+      "error",
+    );
     return;
   }
 
@@ -77,12 +101,12 @@ function setRoute(rt: LearningOsRuntime, ctx: ExtensionContext, tokens: readonly
   routing[phase] = route;
   writeRouting(rt.paths.learnerDb, routing);
   rt.refreshUi(ctx);
-  ctx.ui.notify(`Learning_OS: rota ${phase} → ${route.model}${route.thinking ? ` (${route.thinking})` : ""}.`, "info");
+  ctx.ui.notify(notice("Rota atualizada.", technical(`etapa: ${phase}; ${label(route)}`)), "info");
 }
 
 function clearRoute(rt: LearningOsRuntime, ctx: ExtensionContext, tokens: readonly string[]): void {
   if (tokens.length > 2) {
-    usage(ctx);
+    showUsage(ctx);
     return;
   }
 
@@ -90,35 +114,37 @@ function clearRoute(rt: LearningOsRuntime, ctx: ExtensionContext, tokens: readon
   if (tokens.length === 1) {
     writeRouting(rt.paths.learnerDb, {});
     rt.refreshUi(ctx);
-    ctx.ui.notify("Learning_OS: todas as rotas removidas.", "info");
+    ctx.ui.notify("Todas as rotas removidas.", "info");
     return;
   }
 
   const phase = phaseOf(tokens[1] ?? "");
   if (phase === null) {
-    ctx.ui.notify(`Learning_OS: fase desconhecida '${tokens[1] ?? ""}'.`, "error");
+    ctx.ui.notify(notice("Não reconheci essa etapa da sessão.", technical(`etapa: ${tokens[1] ?? ""}`)), "error");
     return;
   }
   if (routing[phase] === undefined) {
-    ctx.ui.notify(`Learning_OS: ${phase} não tinha rota.`, "info");
+    ctx.ui.notify(notice("Essa etapa não tinha rota.", technical(`etapa: ${phase}`)), "info");
     return;
   }
   delete routing[phase];
   writeRouting(rt.paths.learnerDb, routing);
   rt.refreshUi(ctx);
-  ctx.ui.notify(`Learning_OS: rota de ${phase} removida.`, "info");
+  ctx.ui.notify(notice("A rota dessa etapa foi removida.", technical(`etapa: ${phase}`)), "info");
 }
 
 function show(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   const routing = readRouting(rt.paths.learnerDb);
-  const lines = ["Roteamento por fase:"];
+  const lines = ["Roteamento por etapa da sessão:"];
+  const details: string[] = [];
   for (const phase of PHASES) {
     const route = routing[phase];
-    lines.push(`${phase}: ${route === undefined ? "—" : label(route)}`);
+    lines.push(`${PHASE_LABELS[phase]}: ${route === undefined ? "sem rota" : "rota definida"}`);
+    if (route !== undefined) details.push(technical(`${PHASE_LABELS[phase]} · ${label(route)}`));
   }
   const active = routingLine(rt, ctx);
   if (active !== null) lines.push(active);
-  ctx.ui.notify(lines.join("\n"), "info");
+  ctx.ui.notify(notice(lines.join("\n"), ...details), "info");
 }
 
 function label(route: Route): string {
@@ -131,9 +157,6 @@ function phaseOf(value: string): Phase | null {
   return PHASES.find((phase) => phase.toLowerCase() === wanted) ?? null;
 }
 
-function usage(ctx: ExtensionContext): void {
-  ctx.ui.notify(
-    "Learning_OS: use /route, /route set <Fase> <provedor/modelo> [thinking] ou /route clear [<Fase>].",
-    "error",
-  );
+function showUsage(ctx: ExtensionContext): void {
+  ctx.ui.notify(usage("/route, /route set <Fase> <provedor/modelo> [thinking] ou /route clear [<Fase>]"), "error");
 }

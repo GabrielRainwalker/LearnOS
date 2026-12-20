@@ -16,6 +16,7 @@ import { objectiveMet } from "../../../../src/core/policy.ts";
 import type { Course, SlotKind, Target } from "../../../../src/core/types.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import { syncGaps } from "../../gaps-sync.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import { suggestConceptRelations } from "../../relations-suggest.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
@@ -25,8 +26,7 @@ const LEGEND = "✓ cumprido, · aberto, ⚠ lacuna";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("map", {
-    description:
-      "Árvore de pré-requisitos e relações: /map [--course <id> | --discipline <nome>], /map suggest [<disciplina>] ou /map relations [approve|reject <id>]",
+    description: "Árvore de pré-requisitos e relações entre os conteúdos.",
     handler: async (args, ctx) => {
       const raw = (args ?? "").trim();
       if (isSubcommand(raw, "suggest")) {
@@ -50,7 +50,7 @@ function isSubcommand(raw: string, name: string): boolean {
 async function runTree(rt: LearningOsRuntime, ctx: ExtensionContext, args: string): Promise<void> {
   const requested = parseMapArgs(args);
   if (requested.error !== null) {
-    ctx.ui.notify(`Learning_OS: ${requested.error}`, "error");
+    ctx.ui.notify(requested.error, "error");
     return;
   }
 
@@ -62,7 +62,13 @@ async function runTree(rt: LearningOsRuntime, ctx: ExtensionContext, args: strin
     if (requested.discipline !== null) {
       const selection = catalog.targets.filter((target) => target.discipline === requested.discipline);
       if (selection.length === 0) {
-        ctx.ui.notify(`Learning_OS: a disciplina '${requested.discipline}' não tem alvos no catálogo.`, "info");
+        ctx.ui.notify(
+          notice(
+            "Essa disciplina ainda não tem conteúdos no catálogo.",
+            technical(`disciplina: ${requested.discipline}`),
+          ),
+          "info",
+        );
         return;
       }
       notifyMap(ctx, `disciplina '${requested.discipline}'`, selection, marks);
@@ -77,7 +83,10 @@ async function runTree(rt: LearningOsRuntime, ctx: ExtensionContext, args: strin
 
     const course = catalog.courses.find((candidate) => candidate.courseId === courseId);
     if (!course) {
-      ctx.ui.notify(`Learning_OS: percurso '${courseId}' não existe.\n${noCourseMessage(catalog.courses)}`, "error");
+      ctx.ui.notify(
+        notice("Não encontrei esse percurso.", technical(`percurso: ${courseId}`), noCourseMessage(catalog.courses)),
+        "error",
+      );
       return;
     }
 
@@ -90,7 +99,7 @@ async function runTree(rt: LearningOsRuntime, ctx: ExtensionContext, args: strin
     notifyMap(ctx, `percurso '${course.courseId}'`, selection, marks);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: ${message}`, "error");
+    ctx.ui.notify(notice("Não consegui montar o mapa.", technical(message)), "error");
   }
 }
 
@@ -98,7 +107,7 @@ async function runTree(rt: LearningOsRuntime, ctx: ExtensionContext, args: strin
 async function runSuggest(rt: LearningOsRuntime, ctx: ExtensionContext, args: string): Promise<void> {
   const discipline = args === "" ? undefined : tokenize(args).join(" ");
   const result = await suggestConceptRelations(rt, ctx, discipline);
-  ctx.ui.notify(`Learning_OS: ${result.message}`, result.kind === "ok" ? "info" : "error");
+  ctx.ui.notify(result.message, result.kind === "ok" ? "info" : "error");
 }
 
 /**
@@ -115,19 +124,29 @@ async function runRelations(rt: LearningOsRuntime, ctx: ExtensionContext, args: 
 
   const [decision, relationId, ...extra] = tokens;
   if ((decision !== "approve" && decision !== "reject") || relationId === undefined || extra.length > 0) {
-    ctx.ui.notify("Learning_OS: use /map relations [approve|reject <id>].", "error");
+    ctx.ui.notify(usage("/map relations [approve|reject <id>]"), "error");
     return;
   }
 
   const relation = rt.evidence.getConceptRelation(relationId);
   if (relation === null) {
-    ctx.ui.notify(`Learning_OS: relação '${relationId}' não existe. Use /map relations para listar.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não encontrei essa relação.",
+        action("Ver as relações", "/map relations"),
+        technical(`relação: ${relationId}`),
+      ),
+      "error",
+    );
     return;
   }
 
   if (decision === "reject") {
     const decided = rt.evidence.rejectConceptRelation(relationId);
-    ctx.ui.notify(`Learning_OS: relação ${decided.relationId} recusada; ela não será proposta de novo.`, "info");
+    ctx.ui.notify(
+      notice("Relação recusada; ela não será proposta de novo.", technical(`relação: ${decided.relationId}`)),
+      "info",
+    );
     return;
   }
 
@@ -136,7 +155,13 @@ async function runRelations(rt: LearningOsRuntime, ctx: ExtensionContext, args: 
     const catalog = loadCatalogSet(rt.paths.catalogDir, approved);
     const known = new Set(catalog.targets.map((target) => target.targetId));
     if (!known.has(relation.from) || !known.has(relation.to)) {
-      ctx.ui.notify("Learning_OS: a relação nomeia um alvo que não existe no catálogo; nada foi aprovado.", "error");
+      ctx.ui.notify(
+        notice(
+          "Essa relação aponta para um conteúdo que não está no catálogo; nada foi aprovado.",
+          technical(`relação: ${relation.from} → ${relation.to}`),
+        ),
+        "error",
+      );
       return;
     }
 
@@ -145,17 +170,23 @@ async function runRelations(rt: LearningOsRuntime, ctx: ExtensionContext, args: 
     );
     if (relation.kind === "prerequisite" && wouldCycle(deps, relation.from, relation.to)) {
       ctx.ui.notify(
-        `Learning_OS: relação ${relation.relationId} recusada — '${relation.from}' antes de '${relation.to}' criaria um ciclo.`,
+        notice(
+          "Relação recusada: ela criaria um ciclo.",
+          technical(`relação: ${relation.relationId}; ${relation.from} antes de ${relation.to}`),
+        ),
         "error",
       );
       return;
     }
 
     const decided = rt.evidence.approveConceptRelation(relationId, { deps });
-    ctx.ui.notify(`Learning_OS: relação ${decided.relationId} aprovada; os pré-requisitos já contam.`, "info");
+    ctx.ui.notify(
+      notice("Relação aprovada; os pré-requisitos já contam.", technical(`relação: ${decided.relationId}`)),
+      "info",
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: ${message}`, "error");
+    ctx.ui.notify(notice("Não consegui salvar essa decisão.", technical(message)), "error");
   }
 }
 
@@ -173,22 +204,28 @@ const RELATION_STATUS_LABEL: Record<ConceptRelation["status"], string> = {
 
 function notifyRelations(ctx: ExtensionContext, relations: readonly ConceptRelation[]): void {
   if (relations.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhuma relação sugerida. Use /map suggest [<disciplina>] para propor.", "info");
+    ctx.ui.notify(notice("Nenhuma relação sugerida.", action("Propor relações", "/map suggest")), "info");
     return;
   }
-  const lines = relations.map((relation) => {
+  const lines = relations.map((relation, index) => {
     const quote = relation.quote === undefined ? WITHOUT_QUOTE_TEXT : `«${relation.quote}»`;
     return (
-      `  ${relation.relationId} · ${relation.from} → ${relation.to} · ` +
-      `${RELATION_KIND_LABEL[relation.kind]} · ${RELATION_STATUS_LABEL[relation.status]}\n` +
+      `  ${index + 1}. ${RELATION_KIND_LABEL[relation.kind]} · ${RELATION_STATUS_LABEL[relation.status]}\n` +
       `    ${relation.justification} · ${quote}`
     );
   });
-  ctx.ui.notify(
-    `Learning_OS: relações sugeridas\n${lines.join("\n")}\n` +
-      "Use /map relations approve <id> ou /map relations reject <id>.",
-    "info",
+  const details = relations.map((relation) =>
+    technical(`relação ${relation.relationId}: ${relation.from} → ${relation.to}`),
   );
+  const actions = relations.flatMap((relation, index) =>
+    relation.status !== "proposed"
+      ? []
+      : [
+          action(`Aprovar a relação ${index + 1}`, `/map relations approve ${relation.relationId}`),
+          action(`Recusar a relação ${index + 1}`, `/map relations reject ${relation.relationId}`),
+        ],
+  );
+  ctx.ui.notify(notice("Relações sugeridas", lines.join("\n"), ...actions, ...details), "info");
 }
 
 const WITHOUT_QUOTE_TEXT = "sem citação";
@@ -224,7 +261,7 @@ function notifyMap(
   marks: ReadonlyMap<string, MapMark>,
 ): void {
   const tree = renderMap(buildMap(selection, marks));
-  ctx.ui.notify(`Learning_OS: árvore da ${label} (${LEGEND})\n${tree}`, "info");
+  ctx.ui.notify(`Árvore da ${label} (${LEGEND})\n${tree}`, "info");
 }
 
 interface MapArgs {
@@ -273,7 +310,7 @@ function parseMapArgs(args: string): MapArgs {
     if (token === "--course") {
       const value = tokens[i + 1];
       if (value === undefined || value.startsWith("--")) {
-        return { courseId: null, discipline: null, error: "informe o percurso: /map --course <id>." };
+        return { courseId: null, discipline: null, error: usage("/map --course <id>") };
       }
       courseId = value;
       i += 1;
@@ -282,7 +319,7 @@ function parseMapArgs(args: string): MapArgs {
     if (token === "--discipline") {
       const value = tokens[i + 1];
       if (value === undefined || value.startsWith("--")) {
-        return { courseId: null, discipline: null, error: "informe a disciplina: /map --discipline <nome>." };
+        return { courseId: null, discipline: null, error: usage("/map --discipline <nome>") };
       }
       discipline = value;
       i += 1;
@@ -291,7 +328,11 @@ function parseMapArgs(args: string): MapArgs {
     return {
       courseId: null,
       discipline: null,
-      error: `opção desconhecida '${token ?? ""}'; use /map [--course <id> | --discipline <nome>].`,
+      error: notice(
+        "Não reconheci essa opção.",
+        technical(`opção: ${token ?? ""}`),
+        usage("/map [--course <id> | --discipline <nome>]"),
+      ),
     };
   }
 
@@ -299,7 +340,7 @@ function parseMapArgs(args: string): MapArgs {
     return {
       courseId: null,
       discipline: null,
-      error: "use apenas um de --course ou --discipline.",
+      error: notice("Escolha apenas um percurso ou uma disciplina.", technical("uso: --course ou --discipline")),
     };
   }
 
@@ -307,7 +348,7 @@ function parseMapArgs(args: string): MapArgs {
 }
 
 function noCourseMessage(courses: readonly Course[]): string {
-  if (courses.length === 0) return "Learning_OS: não há percursos no catálogo.";
+  if (courses.length === 0) return "Ainda não há percursos no catálogo.";
   const listing = courses.map((course) => `  ${course.courseId} · ${course.title} (${course.discipline})`).join("\n");
-  return `Learning_OS: escolha um percurso com /map --course <id>:\n${listing}`;
+  return notice("Escolha um percurso para abrir o mapa.", technical(listing), technical("Uso: /map --course <id>"));
 }

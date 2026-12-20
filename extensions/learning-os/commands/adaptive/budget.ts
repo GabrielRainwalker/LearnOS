@@ -10,14 +10,14 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { DEFAULT_LIMITS, formatLimit, formatUsd } from "../../../../src/core/budget.ts";
 import { budgetStatus } from "../../budget-gate.ts";
+import { usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const BUDGET_COMMAND = "budget";
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("budget", {
-    description:
-      "Ver ou ajustar o orçamento: /budget, /budget set session <usd>, /budget set month <usd>, /budget reset",
+    description: "Ver ou ajustar o limite de gasto da sessão e do mês.",
     handler: async (args, ctx) => {
       const tokens = (args ?? "").trim().split(/\s+/).filter(Boolean);
       if (tokens.length === 0) {
@@ -29,18 +29,18 @@ export function register(rt: LearningOsRuntime): void {
         return;
       }
       if (tokens[0] !== "set" || tokens.length !== 3) {
-        usage(ctx);
+        showUsage(ctx);
         return;
       }
 
       const period = tokens[1];
       if (period !== "session" && period !== "month") {
-        usage(ctx);
+        showUsage(ctx);
         return;
       }
       const value = parseUsd(tokens[2] ?? "");
       if (value === null) {
-        ctx.ui.notify("Learning_OS: orçamento inválido; use um número ≥ 0 (0 = sem limite).", "error");
+        ctx.ui.notify("O valor do limite precisa ser um número maior ou igual a 0 (0 = sem limite).", "error");
         return;
       }
 
@@ -60,7 +60,7 @@ export function register(rt: LearningOsRuntime): void {
 
       const label = period === "session" ? "da sessão" : "do mês";
       const shown = value > 0 ? `US$ ${formatLimit(value)}` : "sem limite";
-      ctx.ui.notify(`Learning_OS: orçamento ${label}: ${shown}.`, "info");
+      ctx.ui.notify(`Limite de gasto ${label}: ${shown}.`, "info");
     },
   });
 }
@@ -73,7 +73,7 @@ function show(rt: LearningOsRuntime, ctx: ExtensionContext): void {
     .at(-1);
 
   const lines = [
-    "Orçamento:",
+    "Limite de gasto:",
     `sessão: US$ ${formatUsd(status.spent.sessionUsd)} de ${limitLabel(status.limits.sessionUsd)}`,
     `mês: US$ ${formatUsd(status.spent.monthUsd)} de ${limitLabel(status.limits.monthUsd)}`,
     last === undefined
@@ -88,11 +88,8 @@ function limitLabel(value: number): string {
   return value > 0 ? `US$ ${formatLimit(value)}` : "sem limite";
 }
 
-function usage(ctx: ExtensionContext): void {
-  ctx.ui.notify(
-    "Learning_OS: use /budget set session <usd>, /budget set month <usd> (0 = sem limite) ou /budget reset.",
-    "error",
-  );
+function showUsage(ctx: ExtensionContext): void {
+  ctx.ui.notify(usage("/budget, /budget set session <usd>, /budget set month <usd> ou /budget reset"), "error");
 }
 
 /**
@@ -115,7 +112,7 @@ function restoreDefaults(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   rt.refreshUi(ctx);
 
   ctx.ui.notify(
-    `Learning_OS: orçamento restaurado — sessão: US$ ${formatLimit(previous.sessionUsd)} -> ` +
+    `Limites de gasto restaurados — sessão: US$ ${formatLimit(previous.sessionUsd)} -> ` +
       `US$ ${formatLimit(DEFAULT_LIMITS.sessionUsd)}; mês: US$ ${formatLimit(previous.monthUsd)} -> ` +
       `US$ ${formatLimit(DEFAULT_LIMITS.monthUsd)}.`,
     "info",

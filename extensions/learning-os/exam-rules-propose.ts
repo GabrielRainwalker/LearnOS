@@ -24,6 +24,7 @@ import type {
 } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** The helper reads at most this many edital blocks in one call. */
@@ -53,21 +54,28 @@ export async function proposeExamRulesForProfile(
 ): Promise<ExamRulesProposalOutcome> {
   const profile = rt.evidence.getProfile(profileId);
   if (profile === null) {
-    return outcome("unknown_profile", `perfil '${profileId}' não existe. Use /concurso list.`);
+    return outcome(
+      "unknown_profile",
+      notice(
+        "Não encontrei esse concurso.",
+        action("Ver concursos", "/concurso list"),
+        technical(`concurso pedido: ${profileId}`),
+      ),
+    );
   }
 
   const model = ctx.model;
   if (model === undefined) {
     return outcome(
       "no_model",
-      "nenhum modelo auxiliar disponível para propor regras; escolha um modelo na sessão. Nenhuma chamada foi feita.",
+      "Nenhum modelo está disponível para propor regras; escolha um modelo na sessão. Nenhuma chamada foi feita.",
     );
   }
 
   // The budget is decided before the call, as for every helper (S-80).
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) {
-    return outcome("budget", `${refusalNotice(decision)} — nenhuma regra foi proposta.`);
+    return outcome("budget", notice(refusalNotice(decision), "— nenhuma regra foi proposta."));
   }
 
   const prompt = buildExamRulesPrompt(rt, profileId, profile.title, notes);
@@ -99,7 +107,10 @@ export async function proposeExamRulesForProfile(
     });
   } catch (error) {
     return {
-      ...outcome("error", `a proposta falhou (${messageOf(error)}) — nada foi armazenado.`),
+      ...outcome(
+        "error",
+        notice("Não consegui propor as regras.", technical(`erro: ${messageOf(error)}`), "Nada foi armazenado."),
+      ),
       costUsd,
     };
   }
@@ -109,7 +120,10 @@ export async function proposeExamRulesForProfile(
     proposals = proposalList(text);
   } catch (error) {
     return {
-      ...outcome("error", `a proposta não veio em JSON válido (${messageOf(error)}) — nada foi armazenado.`),
+      ...outcome(
+        "error",
+        notice("A resposta não veio em JSON válido.", technical(`erro: ${messageOf(error)}`), "Nada foi armazenado."),
+      ),
       costUsd,
     };
   }
@@ -250,15 +264,20 @@ function proposalList(text: string): unknown[] {
     if (Array.isArray(list)) return list;
     return [parsed];
   }
-  throw new Error("o helper não devolveu uma lista JSON");
+  throw new Error("a resposta não trouxe uma lista JSON");
 }
 
 function proposalReport(profileId: string, stored: number, dropped: readonly ExamRuleRejection[]): string {
-  const head = stored === 0 ? "nenhuma regra guardada em rascunho" : `${stored} regra(s) guardada(s) em rascunho`;
-  const tail = "— confirme com /concurso rules confirm " + profileId + ".";
-  if (dropped.length === 0) return `${head} ${tail}`;
-  const reasons = dropped.map((drop) => `${drop.key} (${drop.reason})`).join(", ");
-  return `${head}; ${dropped.length} descartada(s): ${reasons} ${tail}`;
+  const head =
+    stored === 0
+      ? "Nenhuma regra guardada em rascunho."
+      : `${stored} ${stored === 1 ? "regra guardada" : "regras guardadas"} em rascunho.`;
+  const extras = [action("Confirmar as regras", `/concurso rules confirm ${profileId}`)];
+  if (dropped.length > 0) {
+    const reasons = dropped.map((drop) => `${drop.key} (${drop.reason})`).join(", ");
+    extras.push(technical(`${dropped.length} descartada(s): ${reasons}`));
+  }
+  return notice(head, ...extras);
 }
 
 function assistantText(content: readonly { type: string; text?: string }[]): string {
