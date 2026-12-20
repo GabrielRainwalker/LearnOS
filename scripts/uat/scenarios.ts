@@ -4,7 +4,7 @@
  * One entry per automatable checklist step of
  * `LEARN_OS/Learning_OS_v2_UAT_Checklist.md`. `tests` names the exact `it(...)`
  * of `tests/runtime` or `tests/uat` that proves the step; the runner never
- * invents a second assertion language. A `human` item (H1–H16) keeps the
+ * invents a second assertion language. A `human` item (H1–H17) keeps the
  * scenario `pendente_humano` even when every mapped test passed.
  */
 
@@ -22,14 +22,14 @@ export interface UatScenario {
 }
 
 export interface UatHumanItem {
-  /** H1–H16. */
+  /** H1–H17. */
   id: string;
   title: string;
-  /** H1–H3 and H7–H16 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
+  /** H1–H3 and H7–H17 read the transcripts of `uat:live` (S-37); H4–H6 are the real TUI. */
   requiresLive: boolean;
 }
 
-/** The sixteen human items of the UAT report, scored 1–5. */
+/** The seventeen human items of the UAT report, scored 1–5. */
 export const HUMAN_ITEMS: readonly UatHumanItem[] = [
   {
     id: "H1",
@@ -114,6 +114,12 @@ export const HUMAN_ITEMS: readonly UatHumanItem[] = [
     id: "H16",
     title:
       "Dois livros e um concurso no mesmo dia: estante, página de cada material, histórico separado, Estudar continua cada um do seu ponto, padrões básicos juntos em Progresso",
+    requiresLive: true,
+  },
+  {
+    id: "H17",
+    title:
+      "Um dia com a V3.6: cabeçalho de uma linha, Início com um próximo passo claro, Revisões e Percursos sem códigos, Configurações por seções com preço do modelo, treino parado suspenso sozinho, trocar de livro sem misturar a conversa",
     requiresLive: true,
   },
 ];
@@ -989,6 +995,42 @@ export const SCENARIOS: readonly UatScenario[] = [
     id: "25.5",
     title: "25.5 Com a fonte de A fechada, o histórico de A não mostra o texto da pergunta nem a chave",
     tests: ["25.5 with A's source hidden A's history shows no reading prompt and no key"],
+  },
+  // S-235 — V3.6 checklist, section 26. The S-222, S-224…S-233, S-219 and S-234
+  // proofs are re-asserted in `tests/uat/v3-6.test.ts` under the exact names of
+  // this spec. The model is scripted and every data dir is temporary. H17 stays
+  // human.
+  {
+    id: "26.1",
+    title: "26.1 Todas as áreas renderizam com vistas de fixture e passam as regras de design",
+    tests: ["26.1 every area renders with fixture views and passes the design rules"],
+  },
+  {
+    id: "26.2",
+    title: "26.2 Nenhum alvo de demonstração em Início, Percursos, Revisões e Aprofundar sem Mostrar exemplos",
+    tests: ["26.2 no demo target appears in Início, Percursos, Revisões and Aprofundar unless Mostrar exemplos is on"],
+  },
+  {
+    id: "26.3",
+    title: "26.3 Tentativa fechada parada há 13 h é suspensa; retomar contamina o item e o acerto não preenche slot",
+    tests: [
+      "26.3 a closed attempt idle for 13 h is suspended at session start and resuming taints the item so a correct answer fills no slot",
+    ],
+  },
+  {
+    id: "26.4",
+    title: "26.4 Abrir o material A e depois B chama new_session uma vez e o pedido de B não leva as mensagens de A",
+    tests: ["26.4 opening material A then B calls new_session once and B's tutor request carries no A messages"],
+  },
+  {
+    id: "26.5",
+    title: "26.5 Configurações mostra o preço de um modelo do models.json com custo",
+    tests: ["26.5 Configurações shows the price of a models.json model with cost"],
+  },
+  {
+    id: "26.6",
+    title: "26.6 A limpeza remove capítulos de pré/pós-texto e aposenta seus itens; tentativas ficam",
+    tests: ["26.6 prune removes front-matter chapters and retires their items while attempts stay"],
   },
   {
     id: "X.cmd",
