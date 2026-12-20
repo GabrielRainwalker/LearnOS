@@ -16,6 +16,7 @@ const math = await import(`../math.js${MODULE_SUFFIX}`);
 const ui = await import(`../ui.js${MODULE_SUFFIX}`);
 const uiDialog = await import(`../ui-dialog.js${MODULE_SUFFIX}`);
 const widgetCard = await import(`../widget-card.js${MODULE_SUFFIX}`);
+const noticeFormat = await import(`./notice-format.js${MODULE_SUFFIX}`);
 
 export const assistantError = estudar.assistantError;
 export const errorHint = estudar.errorHint;
@@ -266,10 +267,18 @@ export function roleLabel(role) {
  * One view message as an article. It keeps the module's own label table, so a
  * system notice says "sistema"; every other piece comes from `estudar.js`.
  */
-export function renderMessage(message, documentRef) {
+export function renderMessage(message, documentRef, onCommand) {
   const rendered = estudar.renderMessage(message, documentRef);
   const who = whoNode(rendered.element);
   if (who !== null) who.textContent = roleLabel(message !== null && typeof message === "object" ? message.role : null);
+  if (
+    message !== null &&
+    typeof message === "object" &&
+    message.role === "system" &&
+    (message.error === null || message.error === undefined)
+  ) {
+    renderNoticeBody(rendered.body, typeof message.text === "string" ? message.text : "", documentRef, onCommand);
+  }
   return rendered;
 }
 
@@ -285,6 +294,45 @@ export function renderPlainText(body, text, documentRef) {
     node.textContent = line;
     body.append(node);
   }
+}
+
+/**
+ * S-236 — a notice shows its sentence, one quiet button per action line and,
+ * when present, a closed "Detalhes técnicos" block. Every text node goes
+ * through `textContent`; clicking a button sends the line's command through
+ * `onCommand`, which the chat wires to the same send path as the palette.
+ */
+export function renderNoticeBody(body, text, documentRef, onCommand) {
+  const parsed = noticeFormat.parseNotice(text);
+  if (parsed.text.length > 0) renderPlainText(body, parsed.text, documentRef);
+  else body.replaceChildren();
+  for (const entry of parsed.actions) {
+    const button = ui.button(documentRef, {
+      label: entry.label,
+      kind: "quiet",
+      className: "notice-action",
+      onClick: () => {
+        if (typeof onCommand === "function" && entry.command.length > 0) onCommand(entry.command);
+      },
+    });
+    body.append(button);
+  }
+  if (parsed.details.length > 0) {
+    const details = documentRef.createElement("details");
+    details.className = "notice-details";
+    details.open = false;
+    const summary = documentRef.createElement("summary");
+    summary.textContent = "Detalhes técnicos";
+    details.append(summary);
+    for (const detail of parsed.details) {
+      const line = documentRef.createElement("p");
+      line.className = "notice-detail";
+      line.textContent = detail;
+      details.append(line);
+    }
+    body.append(details);
+  }
+  return parsed;
 }
 
 function whoNode(article) {
@@ -419,8 +467,8 @@ export function clearSeenNotices(runtime) {
 }
 
 /** A view message as an article; the system notice keeps its level class. */
-export function renderMessageWithLevel(message, documentRef) {
-  const rendered = renderMessage(message, documentRef);
+export function renderMessageWithLevel(message, documentRef, onCommand) {
+  const rendered = renderMessage(message, documentRef, onCommand);
   if (message !== null && typeof message === "object" && typeof message.level === "string") {
     rendered.element.classList.add("system-notice", `level-${message.level}`);
   }
@@ -602,12 +650,18 @@ export function mountChat(runtime) {
     body.className = "body";
     article.append(who, body);
 
+    const text = transcriptText(message, runtime.state.sourceVisibility);
     if (message.error !== null && message.error !== undefined) {
       renderMessageBody(body, message, document);
+    } else if (message.role === "system" && (message.plain === true || typeof message.level === "string")) {
+      if (typeof message.level === "string") article.classList.add("system-notice", `level-${message.level}`);
+      renderNoticeBody(body, text, document, (command) => {
+        if (typeof runtime.send === "function") void runtime.send(command);
+      });
     } else if (message.plain === true) {
-      renderPlainText(body, transcriptText(message, runtime.state.sourceVisibility), document);
+      renderPlainText(body, text, document);
     } else {
-      markdown.renderMarkdown(body, transcriptText(message, runtime.state.sourceVisibility), document);
+      markdown.renderMarkdown(body, text, document);
       renderMathBlocks(body, document);
     }
     return article;

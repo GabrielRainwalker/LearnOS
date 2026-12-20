@@ -1,0 +1,14 @@
+{
+  "extensions/learning-os/commands/adaptive/budget.ts": 11,
+  "extensions/learning-os/commands/adaptive/exam.ts": 74,
+  "extensions/learning-os/commands/adaptive/explore.ts": 7,
+  "extensions/learning-os/commands/adaptive/investigate.ts": 18,
+  "extensions/learning-os/commands/adaptive/map.ts": 23,
+  "extensions/learning-os/commands/adaptive/portfolio.ts": 1,
+  "extensions/learning-os/commands/adaptive/progress.ts": 1,
+  "extensions/learning-os/commands/adaptive/remediate.ts": 8,
+  "extensions/learning-os/commands/adaptive/route.ts": 8,
+  "extensions/learning-os/commands/adaptive/rubric.ts": 2,
+  "extensions/learning-os/commands/adaptive/usage-command.ts": 1,
+  "extensions/learning-os/exam-rules-propose.ts": 3
+}
