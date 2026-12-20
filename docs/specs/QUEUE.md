@@ -237,7 +237,7 @@
 | S-242 | Bookshelf covers: page 1 through a cover route, simple cover on failure or by choice | done | S-221, S-233 | false |
 | S-243 | Where Estudar opens (session, today's study, last material); Início routes reviews to Revisões | done | S-224, S-225, S-232, S-242 | false |
 | S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | done | S-221, S-231, S-234 | false |
-| S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | pending | S-244, S-243, S-222, S-249 | false |
+| S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | running | S-244, S-243, S-222, S-249 | false |
 | S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | done | S-244 | false |
 | S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | done | S-242 | false |
 | S-248 | Selective retention: reading targets start as consultar; tutor picks ≤3 per chapter; learner confirms (ADR-023) | pending | S-244, S-245, S-247 | false |
