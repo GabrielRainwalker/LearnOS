@@ -30,6 +30,131 @@ export const SOURCE_MASK = "trecho da fonte (fechado)";
 /** S-184 — the internals stay behind this label, off by default. */
 export const TECHNICAL_LABEL = "detalhes técnicos";
 
+/** S-250 — the leading zero-width marker the extension puts on tutor kickoffs. */
+export const KICKOFF_MARKER = "\u200B";
+
+/** S-250 — the quiet action of every provider-error sentence. */
+export const PROVIDER_ERROR_ACTION = { label: "Configurações", command: "#/config" };
+
+/** S-250 — the provider failure kind that drives both the sentence and the header. */
+export function providerErrorKind(raw) {
+  const text = typeof raw === "string" ? raw : String(raw ?? "");
+  const lower = text.toLowerCase();
+  if (
+    /\b(?:401|403)\b/u.test(text) ||
+    /unauthori[sz]ed|forbidden|authentication|invalid[ _-]?api[ _-]?key|chave[^.\n]*inv[áa]lida/iu.test(text)
+  ) {
+    return "key";
+  }
+  const has402 = /\b402\b/u.test(text);
+  const has429 = /\b429\b/u.test(text);
+  const quota = /insufficient|quota|balance|saldo/iu.test(text);
+  if (has402 || (has429 && quota)) return "balance";
+  if (has429) return "rate";
+  if (
+    /\b5\d\d\b/u.test(text) ||
+    /network|fetch failed|econn|enotfound|etimedout|timed?[ _-]?out|timeout|connection|socket|offline|unreachable|\bdns\b|aborted/iu.test(
+      lower,
+    )
+  ) {
+    return "down";
+  }
+  return "unknown";
+}
+
+/** S-250 — masks account and organisation ids, including inside technical details. */
+export function maskSensitiveIds(text) {
+  return String(text ?? "")
+    .replace(/\b(org|ak)-[A-Za-z0-9][A-Za-z0-9._-]*/gu, "$1-…")
+    .replace(/\b(sk)-[A-Za-z0-9][A-Za-z0-9._-]*/gu, "$1-…");
+}
+
+function providerNameOf(provider, raw) {
+  if (typeof provider === "string" && provider.trim().length > 0) return provider.trim();
+  const lower = String(raw ?? "").toLowerCase();
+  for (const candidate of ["moonshotai", "moonshot", "openai", "anthropic", "deepseek", "google", "openrouter"]) {
+    if (lower.includes(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * S-250 — one provider failure as the learner reads it: a plain pt-BR sentence,
+ * a quiet Configurações action and the masked raw text behind details.
+ */
+export function providerErrorPresentation(error, provider = null, options = {}) {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    Array.isArray(error.details) &&
+    error.action !== null &&
+    typeof error.action === "object" &&
+    typeof error.kind === "string"
+  ) {
+    return {
+      kind: error.kind,
+      sentence: typeof error.message === "string" ? error.message : String(error.sentence ?? ""),
+      action: { ...error.action },
+      details: error.details.slice(),
+      raw: typeof error.raw === "string" ? error.raw : "",
+    };
+  }
+  const raw =
+    typeof error === "string"
+      ? error
+      : error !== null && typeof error === "object" && typeof error.message === "string"
+        ? error.message
+        : "";
+  const kind = providerErrorKind(raw);
+  const name = providerNameOf(provider, raw);
+  const subject = name ?? "seu provedor";
+  let sentence;
+  if (kind === "key") {
+    sentence = `A chave de ${subject} foi recusada. Confira em Configurações › Tutor.`;
+  } else if (kind === "balance") {
+    sentence = `A conta de ${subject} está sem saldo. Recarregue ou escolha outro modelo em Configurações.`;
+  } else if (kind === "rate") {
+    sentence = "Muitas chamadas seguidas. Espere um minuto e tente de novo.";
+  } else if (kind === "down") {
+    sentence =
+      name === null
+        ? "Seu provedor não respondeu. Tente de novo em instantes."
+        : `${name} não respondeu. Tente de novo em instantes.`;
+  } else {
+    sentence = "O tutor não conseguiu responder.";
+  }
+  const masked = maskSensitiveIds(raw);
+  const details = [];
+  if (masked.trim().length > 0) details.push(masked);
+  const legacyHint =
+    options !== null && typeof options === "object" && typeof error?.hint === "string" ? error.hint.trim() : "";
+  if (
+    options !== null &&
+    typeof options === "object" &&
+    options.includeLegacyHint === true &&
+    legacyHint.length > 0 &&
+    !details.includes(legacyHint)
+  ) {
+    details.push(legacyHint);
+  }
+  return { kind, sentence, action: { ...PROVIDER_ERROR_ACTION }, details, raw: masked };
+}
+
+function providerErrorNoticeText(presentation) {
+  const lines = [presentation.sentence];
+  if (presentation.action !== null && typeof presentation.action === "object") {
+    lines.push(`${noticeFormat.ACTION_MARK}${presentation.action.label}: ${presentation.action.command}`);
+  }
+  for (const detail of presentation.details ?? []) {
+    lines.push(`${noticeFormat.DETAIL_MARK}${detail}`);
+  }
+  return lines.join("\n");
+}
+
+function renderProviderErrorBody(body, presentation, documentRef, onCommand) {
+  return renderNoticeBody(body, providerErrorNoticeText(presentation), documentRef, onCommand);
+}
+
 /**
  * S-185 — the harness writes the rendered instruction into the accepted
  * `tutor_turn` result's structured `details`. The page reads that field, so an
@@ -61,7 +186,10 @@ export function carryMessageDetails(state, record) {
   const message = record.message;
   if (message === null || typeof message !== "object") return state;
   const details = message.details;
-  if (details === null || typeof details !== "object") return state;
+  const hasDetails = details !== null && typeof details === "object";
+  const provider = typeof message.provider === "string" && message.provider.trim().length > 0 ? message.provider : null;
+  const model = typeof message.model === "string" && message.model.trim().length > 0 ? message.model : null;
+  if (!hasDetails && provider === null && model === null) return state;
   const role = viewRole(message.role);
   const messages = state !== null && typeof state === "object" && Array.isArray(state.messages) ? state.messages : [];
   const last = messages[messages.length - 1];
@@ -69,7 +197,12 @@ export function carryMessageDetails(state, record) {
     return state;
   }
   const next = messages.slice();
-  next[messages.length - 1] = { ...last, details };
+  next[messages.length - 1] = {
+    ...last,
+    ...(hasDetails ? { details } : {}),
+    ...(provider !== null ? { provider } : {}),
+    ...(model !== null ? { model } : {}),
+  };
   return { ...state, messages: next };
 }
 
@@ -150,8 +283,30 @@ export function learnerTextWithoutNotices(message) {
 /** S-185 — "Novo item (isomorfo): sourceId = …" is an internal line. */
 const NEW_ITEM_NOTICE = /^Novo item \([^)]*\):/u;
 
-function systemNoticePtBr(text) {
-  return NEW_ITEM_NOTICE.test(text) ? "nova pergunta do mesmo capítulo" : null;
+/** S-250 — "Exercício <id> retomado (fase Target)." is an internal line. */
+const RESUME_NOTICE = /^(?:Learning_OS:\s*)?Exerc[ií]cio\s+(\S+)\s+retomado\s+\(fase\s+([^)]+)\)\.?\s*$/u;
+
+function chapterLabelFromTargetId(targetId) {
+  const match = /(?:^|[-_])cap(?:itulo)?[-_]?(\d+)(?:$|[-_])/iu.exec(String(targetId ?? ""));
+  if (match?.[1] !== undefined) return `Capítulo ${Number(match[1])}`;
+  return "onde você parou";
+}
+
+function systemNoticePtBr(text, context = null) {
+  if (NEW_ITEM_NOTICE.test(text)) return "nova pergunta do mesmo capítulo";
+  const resume = RESUME_NOTICE.exec(String(text ?? "").trim());
+  if (resume !== null) {
+    const fromContext =
+      context !== null &&
+      typeof context === "object" &&
+      typeof context.chapterTitle === "string" &&
+      context.chapterTitle.trim().length > 0
+        ? context.chapterTitle.trim()
+        : null;
+    const chapter = fromContext ?? chapterLabelFromTargetId(resume[1]);
+    return `Voltando a: ${chapter}`;
+  }
+  return null;
 }
 
 /**
@@ -178,10 +333,11 @@ function echoRepeatsLater(messages, index) {
  * Internal attempt/schedule lines become pt-BR notices; their originals stay in
  * the technical list.
  */
-export function learnerTranscript(state) {
+export function learnerTranscript(state, context = null) {
   const messages = state !== null && typeof state === "object" && Array.isArray(state.messages) ? state.messages : [];
   const visible = [];
   const technical = [];
+  const actionEchoes = [];
   const accepted = messages.some(
     (message) =>
       message !== null &&
@@ -193,6 +349,30 @@ export function learnerTranscript(state) {
   messages.forEach((message, index) => {
     if (message === null || typeof message !== "object") return;
     if (message.role === "learner") {
+      // S-250 — a slash command from a button is an action line, never a VOCÊ bubble.
+      if (typeof message.text === "string" && actionEchoes.length > 0) {
+        const at = actionEchoes.indexOf(message.text);
+        if (at !== -1) {
+          actionEchoes.splice(at, 1);
+          return;
+        }
+      }
+      if (typeof message.text === "string" && message.text.startsWith(KICKOFF_MARKER)) {
+        const details = message.details;
+        const text = message.text.slice(KICKOFF_MARKER.length);
+        technical.push({ ...message, text, ...(details ? { details } : {}), plain: true });
+        return;
+      }
+      // S-250 — the extension's tutor kickoff is machinery, not the learner talking.
+      if (
+        message.details !== null &&
+        typeof message.details === "object" &&
+        message.details.learningOsKickoff === true
+      ) {
+        const text = typeof message.text === "string" ? message.text : "";
+        technical.push({ ...message, text, plain: true });
+        return;
+      }
       // S-185 — one entry per message: the S-181 echo and the transcript record
       // are the same line, so the record wins when it arrives.
       if (message.echo === true && echoRepeatsLater(messages, index)) return;
@@ -208,9 +388,22 @@ export function learnerTranscript(state) {
       technical.push({ ...message, plain: true });
       return;
     }
+    if (message.role === "action") {
+      const label = typeof message.text === "string" ? message.text.trim() : "";
+      if (label.length === 0) return;
+      if (typeof message.command === "string" && message.command.length > 0) actionEchoes.push(message.command);
+      visible.push({ ...message, text: label, plain: true, quiet: true });
+      return;
+    }
     const text = typeof message.text === "string" ? message.text : "";
-    if (message.role === "system" && !text.includes("<learning_os_state>")) {
-      const translated = systemNoticePtBr(text);
+    if (message.role === "system") {
+      if (text.includes("<learning_os_state>")) {
+        technical.push(message);
+        return;
+      }
+      // S-250 — an empty system record is not a bubble.
+      if (text.trim().length === 0) return;
+      const translated = systemNoticePtBr(text, context);
       if (translated !== null) {
         technical.push({ ...message, plain: true });
         visible.push({
@@ -224,6 +417,18 @@ export function learnerTranscript(state) {
         return;
       }
       visible.push({ ...message, plain: true });
+      return;
+    }
+    if (message.role === "tutor" && message.error !== null && message.error !== undefined) {
+      const presentation = providerErrorPresentation(message.error, message.provider, { includeLegacyHint: false });
+      visible.push({
+        ...message,
+        role: "tutor",
+        text: presentation.sentence,
+        plain: true,
+        streaming: false,
+        error: { ...presentation, message: presentation.sentence, hint: null },
+      });
       return;
     }
     if (message.role === "tutor" && !accepted) {
@@ -256,7 +461,7 @@ export function transcriptText(message, sourceVisibility) {
   return text;
 }
 /** S-181 — the system's own messages are labelled in pt-BR, not "system". */
-const ROLE_LABELS = { learner: "você", tutor: "tutor", system: "sistema" };
+const ROLE_LABELS = { learner: "você", tutor: "tutor", system: "sistema", action: "ação" };
 
 export function roleLabel(role) {
   if (typeof role === "string" && Object.hasOwn(ROLE_LABELS, role)) return ROLE_LABELS[role];
@@ -278,6 +483,9 @@ export function renderMessage(message, documentRef, onCommand) {
     (message.error === null || message.error === undefined)
   ) {
     renderNoticeBody(rendered.body, typeof message.text === "string" ? message.text : "", documentRef, onCommand);
+  } else if (message !== null && typeof message === "object" && message.error !== null && message.error !== undefined) {
+    const presentation = providerErrorPresentation(message.error, message.provider, { includeLegacyHint: true });
+    renderProviderErrorBody(rendered.body, presentation, documentRef, onCommand);
   }
   return rendered;
 }
@@ -360,6 +568,26 @@ export function echoLearnerCommand(state, text) {
     // S-185 — the echo is flagged so the transcript can drop it once Pi's own
     // record of the same message arrives.
     messages: [...state.messages, { role: "learner", text: command, streaming: false, error: null, echo: true }],
+  };
+}
+
+/** S-250 — a button's command is a quiet action line carrying the button's label. */
+export function echoActionCommand(state, label, command = null) {
+  if (typeof label !== "string" || label.trim().length === 0) return state;
+  return {
+    ...state,
+    messages: [
+      ...state.messages,
+      {
+        role: "action",
+        text: label.trim(),
+        ...(typeof command === "string" && command.length > 0 ? { command } : {}),
+        streaming: false,
+        error: null,
+        quiet: true,
+        plain: true,
+      },
+    ],
   };
 }
 
@@ -635,6 +863,22 @@ export function mountChat(runtime) {
     return roleLabel(role);
   };
 
+  /** S-250 — a notice action either navigates to an area or sends its command. */
+  const runChatAction = (command) => {
+    if (typeof command === "string" && command.startsWith("#/")) {
+      try {
+        if (window !== null && window !== undefined && window.location !== undefined) {
+          window.location.hash = command;
+        }
+      } catch {
+        // A navigation failure leaves the page intact.
+      }
+      if (typeof runtime.showArea === "function" && command.startsWith("#/config")) void runtime.showArea("config");
+      return;
+    }
+    if (typeof runtime.send === "function") void runtime.send(command);
+  };
+
   /**
    * S-184 — one transcript entry. Visible text is markdown rendered with
    * `textContent`; source-bearing entries are replaced while the source is
@@ -642,7 +886,8 @@ export function mountChat(runtime) {
    */
   const renderTranscriptEntry = (message, technical) => {
     const article = document.createElement("article");
-    article.className = `message ${message.role}${technical ? " technical" : ""}${message.error ? " error" : ""}`;
+    const quiet = message.role === "action" || message.quiet === true ? " quiet" : "";
+    article.className = `message ${message.role}${technical ? " technical" : ""}${message.error ? " error" : ""}${quiet}`;
     const who = document.createElement("div");
     who.className = "who";
     who.textContent = technical ? technicalLabel(message.role) : roleLabel(message.role);
@@ -652,13 +897,12 @@ export function mountChat(runtime) {
 
     const text = transcriptText(message, runtime.state.sourceVisibility);
     if (message.error !== null && message.error !== undefined) {
-      renderMessageBody(body, message, document);
+      const presentation = providerErrorPresentation(message.error, message.provider, { includeLegacyHint: true });
+      renderProviderErrorBody(body, presentation, document, runChatAction);
     } else if (message.role === "system" && (message.plain === true || typeof message.level === "string")) {
       if (typeof message.level === "string") article.classList.add("system-notice", `level-${message.level}`);
-      renderNoticeBody(body, text, document, (command) => {
-        if (typeof runtime.send === "function") void runtime.send(command);
-      });
-    } else if (message.plain === true) {
+      renderNoticeBody(body, text, document, runChatAction);
+    } else if (message.role === "action" || message.plain === true) {
       renderPlainText(body, text, document);
     } else {
       markdown.renderMarkdown(body, text, document);
@@ -783,11 +1027,90 @@ export function mountDialogs(runtime) {
   return { dialogs, loadPendingDialogs };
 }
 
+/** S-250 — the label a clicked button contributes to the quiet action line. */
+function actionLabelForButton(node) {
+  if (node === null || node === undefined) return "ação";
+  let label = "";
+  if (typeof node.getAttribute === "function") {
+    const aria = node.getAttribute("aria-label");
+    if (typeof aria === "string" && aria.trim().length > 0) label = aria.trim();
+  }
+  if (label.length === 0) label = String(node.textContent ?? "").trim();
+  if (label.length === 0 && typeof node.title === "string" && node.title.trim().length > 0) label = node.title.trim();
+  if (label.length === 0) label = "ação";
+  if (label === "Estudar" && typeof node.closest === "function" && typeof node.querySelector === "function") {
+    const row = node.closest(".library-chapter");
+    if (row !== null && row !== undefined) {
+      const line = row.querySelector(".library-chapter-line");
+      const chapter = line === null || line === undefined ? "" : String(line.textContent ?? "").trim();
+      if (chapter.length > 0) {
+        const short = chapter.split(" · ").slice(0, 2).join(" · ");
+        if (short.length > 0) return `Estudar · ${short}`;
+      }
+    }
+  }
+  return label;
+}
+
+const capturedActionDocuments = new WeakSet();
+
 /**
  * S-181/S-211 — the composer's cancel button, input send/echo and local notices.
  */
 export function mountInput(runtime) {
   const { document, token, form } = runtime;
+  let pendingAction = null;
+  const composer = { pending: false };
+
+  // S-250 — any button created in this document reports its label before its
+  // click handler runs; send() turns that into a quiet action line.
+  if (
+    document !== null &&
+    document !== undefined &&
+    typeof document.createElement === "function" &&
+    !capturedActionDocuments.has(document)
+  ) {
+    capturedActionDocuments.add(document);
+    const originalCreateElement = document.createElement;
+    document.createElement = function patchedCreateElement(tag, ...args) {
+      const node = originalCreateElement.call(this, tag, ...args);
+      if (
+        String(tag).toLowerCase() === "button" &&
+        node !== null &&
+        node !== undefined &&
+        typeof node.addEventListener === "function"
+      ) {
+        const originalAddEventListener = node.addEventListener;
+        node.addEventListener = function patchedButtonAddEventListener(type, listener, options) {
+          if (type === "click" && typeof listener === "function") {
+            return originalAddEventListener.call(
+              this,
+              "click",
+              function capturedButtonClick(event) {
+                pendingAction = { label: actionLabelForButton(node), at: Date.now() };
+                composer.pending = false;
+                return listener.call(this, event);
+              },
+              options,
+            );
+          }
+          return originalAddEventListener.call(this, type, listener, options);
+        };
+      }
+      return node;
+    };
+  }
+
+  // S-250 — only text submitted in the composer is the learner's message.
+  if (form !== null && form !== undefined && typeof form.addEventListener === "function") {
+    form.addEventListener("submit", () => {
+      composer.pending = true;
+      pendingAction = null;
+      Promise.resolve().then(() => {
+        composer.pending = false;
+      });
+    });
+  }
 
   const notifyLocally = (message, type) => {
     runtime.state = applyPiRecord(runtime.state, {
@@ -838,10 +1161,22 @@ export function mountInput(runtime) {
   };
   runtime.abortRun = abortRun;
 
-  const send = async (text) => {
-    // S-181 — the command is the learner's message; it appears before the result.
+  const send = async (text, options = null) => {
+    const fromComposer =
+      (options !== null && typeof options === "object" && options.composer === true) || composer.pending === true;
+    composer.pending = false;
+    const action =
+      !fromComposer && pendingAction !== null && Date.now() - pendingAction.at <= 15_000 ? pendingAction : null;
+    pendingAction = null;
+    // S-181 — text from the composer is the learner's message; a button command
+    // is a quiet action line before the result (S-250).
     // S-192 — answering, resuming or closing a stale session is activity again.
     if (runtime.idleSessionView !== null) runtime.session.rememberSession(runtime.idleSessionView);
+    const echoFor = (state) => {
+      if (fromComposer) return echoLearnerCommand(state, text);
+      if (action !== null) return echoActionCommand(state, action.label, text);
+      return state;
+    };
     // S-211 — the echo belongs to the open material's conversation, not to the
     // global stream another material would show.
     if (runtime.studyMaterialId !== null) {
@@ -849,10 +1184,16 @@ export function mountInput(runtime) {
       runtime.materialStreams = runtime.storeMaterialStream(
         runtime.materialStreams,
         runtime.studyMaterialId,
-        echoLearnerCommand(stream, text),
+        echoFor(stream),
       );
     } else {
-      runtime.state = echoLearnerCommand(runtime.state, text);
+      runtime.state = echoFor(runtime.state);
+    }
+    if (
+      typeof runtime.noteExamEvent === "function" &&
+      /^\/(?:exam|contest-decide)\b/u.test(String(text ?? "").trim())
+    ) {
+      runtime.noteExamEvent();
     }
     runtime.render();
     cancelButton.hidden = false;
@@ -885,10 +1226,81 @@ export function mountInput(runtime) {
 }
 
 /**
+ * S-250 — a balance or key failure becomes the header's model-chip state; a
+ * later successful assistant call clears it.
+ */
+export function noteProviderOutcome(runtime, record) {
+  if (
+    record === null ||
+    typeof record !== "object" ||
+    record.type !== "message_end" ||
+    record.message === null ||
+    typeof record.message !== "object" ||
+    record.message.role !== "assistant"
+  ) {
+    return;
+  }
+  const message = record.message;
+  const raw = typeof message.errorMessage === "string" ? message.errorMessage : "";
+  const failed = message.stopReason === "error" || raw.trim().length > 0;
+  const current = runtime.headerState !== null && typeof runtime.headerState === "object" ? runtime.headerState : {};
+  const refresh = () => {
+    if (
+      runtime.header !== null &&
+      runtime.header !== undefined &&
+      typeof runtime.header.updateModelChip === "function"
+    ) {
+      runtime.header.updateModelChip();
+    } else if (typeof runtime.updateHeaderChrome === "function") {
+      runtime.updateHeaderChrome();
+    }
+  };
+  if (failed) {
+    const kind = providerErrorKind(raw);
+    if (kind === "balance" || kind === "key") {
+      runtime.headerState = {
+        ...current,
+        modelState: kind === "balance" ? "sem saldo" : "chave recusada",
+      };
+      refresh();
+    }
+    return;
+  }
+  const succeeded =
+    message.stopReason === undefined ||
+    message.stopReason === "stop" ||
+    message.stopReason === "toolUse" ||
+    message.stopReason === "length";
+  const stale =
+    typeof current.modelState === "string" &&
+    (current.modelState.includes("sem saldo") || current.modelState.includes("chave recusada"));
+  if (succeeded && stale) {
+    const next = { ...current };
+    delete next.modelState;
+    runtime.headerState = next;
+    refresh();
+  }
+}
+
+function isExamEventRecord(record) {
+  if (record === null || typeof record !== "object") return false;
+  if (typeof record.type === "string" && record.type.toLowerCase().startsWith("exam")) return true;
+  return (
+    record.type === "extension_ui_request" &&
+    record.method === "notify" &&
+    typeof record.message === "string" &&
+    /simulado|treino diagn[oó]stico|exame/iu.test(record.message)
+  );
+}
+
+/**
  * S-142 — the SSE stream, its per-event handlers and the initial widget snapshot.
  */
 export function attachStream(runtime) {
   const { token } = runtime;
+  // S-250 — drop the material wrapper's sequential page refresh; the core
+  // refresh loads the pages in the same coalesced cycle.
+  if (typeof runtime.refreshStudyCore === "function") runtime.refreshStudy = runtime.refreshStudyCore;
   const stream = new EventSource(`/api/events?t=${encodeURIComponent(token)}`);
   stream.addEventListener("open", () => {
     runtime.setConnection("conectado");
@@ -909,6 +1321,8 @@ export function attachStream(runtime) {
     ) {
       clearSeenNotices(runtime);
     }
+    noteProviderOutcome(runtime, record);
+    if (isExamEventRecord(record) && typeof runtime.noteExamEvent === "function") runtime.noteExamEvent();
     if (uiDialog.isDialogRequest(record)) runtime.dialogs.enqueue(record);
     // S-203 — `/scan` answers with a notify carrying the transcription; that is
     // what the confirm/edit/discard card shows, not a command hint.

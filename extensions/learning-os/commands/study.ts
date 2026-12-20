@@ -123,7 +123,7 @@ export function startTarget(
   rt.session = { harness: Harness.begin(pack, rt.store, sessionId, target), target };
   rt.refreshUi(ctx);
   rt.pi.sendUserMessage(
-    `Novo alvo ${target.targetId} (${target.retention}): ${target.statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
+    `${KICKOFF_MARKER}Novo alvo ${target.targetId} (${target.retention}): ${target.statement}\nPacote: ${pack.label}. Comece pela orientação: qual é a pergunta condutora e qual bloco ler primeiro?`,
   );
 }
 

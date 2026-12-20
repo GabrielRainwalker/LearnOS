@@ -187,6 +187,90 @@ export function createRouter(runtime) {
   const { document, window, token } = runtime;
   const form = runtime.form;
 
+  // S-250 — one coalesced poll per state change: concurrent refreshes share the
+  // in-flight study.current / exam.current answer, and a 409 on exam.current is
+  // remembered as "no exam" until an exam event arrives.
+  const baseFetchForViews =
+    typeof runtime.fetch === "function" ? runtime.fetch.bind(runtime) : (input, init) => fetch(input, init);
+  const tokenHeaders = { headers: { "X-Learning-OS-Token": token } };
+  const responseFacade = (promise) =>
+    Promise.resolve(promise).then((response) => {
+      let jsonPromise = null;
+      let textPromise = null;
+      return {
+        ok: response?.ok === true,
+        status: Number(response?.status) || 0,
+        json: () => {
+          if (jsonPromise === null) {
+            jsonPromise = Promise.resolve().then(() => (typeof response?.json === "function" ? response.json() : null));
+          }
+          return jsonPromise;
+        },
+        text: () => {
+          if (textPromise === null) {
+            textPromise = Promise.resolve().then(() =>
+              typeof response?.text === "function" ? response.text() : JSON.stringify({}),
+            );
+          }
+          return textPromise;
+        },
+      };
+    });
+  let sharedStudyInFlight = null;
+  let sharedExamInFlight = null;
+  let examNoExam = false;
+  const syntheticResponse = (status, payload) =>
+    responseFacade(
+      Promise.resolve({
+        ok: false,
+        status,
+        json: async () => payload,
+        text: async () => JSON.stringify(payload),
+      }),
+    );
+  const requestStudyCurrent = (input = "/api/view/study.current", init = tokenHeaders) => {
+    if (sharedStudyInFlight !== null) return sharedStudyInFlight;
+    sharedStudyInFlight = responseFacade(baseFetchForViews(input, init)).finally(() => {
+      sharedStudyInFlight = null;
+    });
+    return sharedStudyInFlight;
+  };
+  const requestExamCurrent = () => {
+    if (examNoExam) return syntheticResponse(409, {});
+    if (sharedExamInFlight !== null) return sharedExamInFlight;
+    sharedExamInFlight = responseFacade(baseFetchForViews("/api/view/exam.current", tokenHeaders))
+      .then((response) => {
+        if (response.status === 409) examNoExam = true;
+        return response;
+      })
+      .finally(() => {
+        sharedExamInFlight = null;
+      });
+    return sharedExamInFlight;
+  };
+  const noteExamEvent = () => {
+    examNoExam = false;
+  };
+  runtime.noteExamEvent = noteExamEvent;
+  runtime.fetch = (input, init) => {
+    const rawUrl =
+      typeof input === "string"
+        ? input
+        : typeof input?.url === "string"
+          ? input.url
+          : typeof input?.href === "string"
+            ? input.href
+            : "";
+    let path = rawUrl;
+    try {
+      path = new URL(rawUrl, "http://127.0.0.1").pathname;
+    } catch {
+      // Keep the raw string when it is not a parseable URL.
+    }
+    if (path === "/api/view/study.current") return requestStudyCurrent(input, init);
+    return baseFetchForViews(input, init);
+  };
+
   let lastExamId = null;
   let examQuestionIndex = 0;
   let examClockTimer = null;
@@ -470,6 +554,7 @@ export function createRouter(runtime) {
     runtime.sessionDetached = false;
     window.location.hash = SESSION_HASH;
     showSessionChrome(view);
+    noteExamEvent();
     void refreshStudy();
     void refreshExam();
   };
@@ -489,115 +574,135 @@ export function createRouter(runtime) {
    * S-145 end screen replaces it. A reading error only hides the host: the
    * chat keeps working with whatever Pi already sent.
    */
-  const refreshStudy = async () => {
-    try {
-      // S-186: a diagnostic training is pinned here too, like an S-184 item.
-      const diagnosticResponse = await fetch("/api/view/exam.current", {
-        headers: { "X-Learning-OS-Token": token },
-      });
-      if (diagnosticResponse.ok) {
-        const diagnosticView = await diagnosticResponse.json();
-        if (
-          diagnosticView !== null &&
-          typeof diagnosticView === "object" &&
-          diagnosticView.mode === "diagnostic" &&
-          typeof diagnosticView.examId === "string"
-        ) {
-          runtime.session.observeSession(diagnosticView);
-          if (runtime.session.sessionIsIdle(diagnosticView)) {
-            // S-192 — a day-old training is not "being studied" on every area:
-            // the side panel offers retomar/encerrar instead of a pinned prompt.
-            runtime.idleSessionView = diagnosticView;
-            runtime.activeSessionView = null;
-            runtime.studyActive = false;
-            runtime.studyHost.hidden = true;
-            runtime.studyHost.replaceChildren();
-            runtime.render();
-            return;
-          }
-          if (runtime.idleSessionView !== null) {
-            runtime.idleSessionView = null;
-            runtime.renderContext();
-          }
-          // S-194 — a training belongs to Concursos. Estudar and the overview
-          // show the "continuar treino" card instead of the pinned question.
-          runtime.activeSessionView = diagnosticView;
-          if (runtime.sessionDetached) {
-            runtime.studyActive = false;
-            showContinueTraining(diagnosticView);
+  let studyRefreshPromise = null;
+  const performStudyRefresh = async () => {
+    const hasPages = typeof runtime.refreshStudyPages === "function";
+    const studyPromise = hasPages ? requestStudyCurrent() : null;
+    if (studyPromise !== null) void studyPromise.catch(() => undefined);
+    const pagesPromise = hasPages ? Promise.resolve().then(() => runtime.refreshStudyPages()) : Promise.resolve();
+    const core = (async () => {
+      try {
+        // S-186: a diagnostic training is pinned here too, like an S-184 item.
+        const diagnosticResponse = await requestExamCurrent();
+        if (diagnosticResponse.ok) {
+          const diagnosticView = await diagnosticResponse.json();
+          if (
+            diagnosticView !== null &&
+            typeof diagnosticView === "object" &&
+            diagnosticView.mode === "diagnostic" &&
+            typeof diagnosticView.examId === "string"
+          ) {
+            runtime.session.observeSession(diagnosticView);
+            if (runtime.session.sessionIsIdle(diagnosticView)) {
+              // S-192 — a day-old training is not "being studied" on every area:
+              // the side panel offers retomar/encerrar instead of a pinned prompt.
+              runtime.idleSessionView = diagnosticView;
+              runtime.activeSessionView = null;
+              runtime.studyActive = false;
+              runtime.studyHost.hidden = true;
+              runtime.studyHost.replaceChildren();
+              runtime.render();
+              return;
+            }
+            if (runtime.idleSessionView !== null) {
+              runtime.idleSessionView = null;
+              runtime.renderContext();
+            }
+            // S-194 — a training belongs to Concursos. Estudar and the overview
+            // show the "continuar treino" card instead of the pinned question.
+            runtime.activeSessionView = diagnosticView;
+            if (runtime.sessionDetached) {
+              runtime.studyActive = false;
+              showContinueTraining(diagnosticView);
+              runtime.renderWidget();
+              return;
+            }
+            showSessionChrome(diagnosticView);
+            estudar.renderDiagnosticPinned(
+              diagnosticView,
+              runtime.studyHost,
+              document,
+              (command) => void runtime.send(command),
+              {
+                figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
+                pageUrl: (sourceId, page) =>
+                  runtime.sourceUrl(`/api/source/${encodeURIComponent(sourceId)}/page/${encodeURIComponent(page)}.png`),
+              },
+            );
+            runtime.studyHost.hidden = false;
+            runtime.studyActive = true;
             runtime.renderWidget();
             return;
           }
-          showSessionChrome(diagnosticView);
-          estudar.renderDiagnosticPinned(
-            diagnosticView,
-            runtime.studyHost,
-            document,
-            (command) => void runtime.send(command),
-            {
-              figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
-              pageUrl: (sourceId, page) =>
-                runtime.sourceUrl(`/api/source/${encodeURIComponent(sourceId)}/page/${encodeURIComponent(page)}.png`),
-            },
-          );
-          runtime.studyHost.hidden = false;
-          runtime.studyActive = true;
+        }
+        if (runtime.activeSessionView !== null && runtime.activeSessionView.mode === "diagnostic") {
+          runtime.activeSessionView = null;
+          runtime.sessionDetached = false;
+        }
+        const response = studyPromise !== null ? await studyPromise : await requestStudyCurrent();
+        if (!response.ok) {
+          runtime.studyActive = false;
+          runtime.studyHost.hidden = true;
+          runtime.studyHost.replaceChildren();
           runtime.renderWidget();
           return;
         }
-      }
-      if (runtime.activeSessionView !== null && runtime.activeSessionView.mode === "diagnostic") {
-        runtime.activeSessionView = null;
-        runtime.sessionDetached = false;
-      }
-      const response = await fetch("/api/view/study.current", {
-        headers: { "X-Learning-OS-Token": token },
-      });
-      if (!response.ok) {
+        const view = await response.json();
+        if (runtime.idleSessionView !== null) {
+          runtime.idleSessionView = null;
+          runtime.renderContext();
+        }
+        if (view !== null && typeof view === "object" && view.phase === "Gate" && view.fim !== null) {
+          if (view.fim.visible === true) {
+            estudar.renderFim(view.fim, runtime.studyHost, document, (command) => void runtime.send(command));
+            runtime.studyHost.hidden = false;
+            runtime.studyActive = false;
+            runtime.renderWidget();
+            return;
+          }
+        }
+        if (view !== null && typeof view === "object" && (view.phase === "ClosedAttempt" || view.phase === "Vary")) {
+          estudar.renderPinnedItem(view, runtime.studyHost, document, (letter) => void runtime.send(letter));
+          runtime.studyActive = true;
+          runtime.renderWidget();
+          for (const node of runtime.studyHost.querySelectorAll(".study-pinned-prompt, .study-option")) {
+            const text = node.textContent;
+            if (typeof text === "string" && text.includes("$")) {
+              node.replaceChildren(math.renderMath(text, document));
+            }
+          }
+          return;
+        }
         runtime.studyActive = false;
         runtime.studyHost.hidden = true;
         runtime.studyHost.replaceChildren();
         runtime.renderWidget();
-        return;
-      }
-      const view = await response.json();
-      if (runtime.idleSessionView !== null) {
-        runtime.idleSessionView = null;
-        runtime.renderContext();
-      }
-      if (view !== null && typeof view === "object" && view.phase === "Gate" && view.fim !== null) {
-        if (view.fim.visible === true) {
-          estudar.renderFim(view.fim, runtime.studyHost, document, (command) => void runtime.send(command));
-          runtime.studyHost.hidden = false;
-          runtime.studyActive = false;
-          runtime.renderWidget();
-          return;
-        }
-      }
-      if (view !== null && typeof view === "object" && (view.phase === "ClosedAttempt" || view.phase === "Vary")) {
-        estudar.renderPinnedItem(view, runtime.studyHost, document, (letter) => void runtime.send(letter));
-        runtime.studyActive = true;
+      } catch {
+        runtime.studyActive = false;
+        runtime.studyHost.hidden = true;
+        runtime.studyHost.replaceChildren();
         runtime.renderWidget();
-        for (const node of runtime.studyHost.querySelectorAll(".study-pinned-prompt, .study-option")) {
-          const text = node.textContent;
-          if (typeof text === "string" && text.includes("$")) {
-            node.replaceChildren(math.renderMath(text, document));
-          }
-        }
-        return;
       }
-      runtime.studyActive = false;
-      runtime.studyHost.hidden = true;
-      runtime.studyHost.replaceChildren();
-      runtime.renderWidget();
-    } catch {
-      runtime.studyActive = false;
-      runtime.studyHost.hidden = true;
-      runtime.studyHost.replaceChildren();
-      runtime.renderWidget();
+    })();
+    try {
+      await core;
+    } finally {
+      try {
+        await pagesPromise;
+      } catch {
+        // The optional page column never blocks the conversation refresh.
+      }
     }
   };
+  const refreshStudy = () => {
+    if (studyRefreshPromise !== null) return studyRefreshPromise;
+    studyRefreshPromise = performStudyRefresh().finally(() => {
+      studyRefreshPromise = null;
+    });
+    return studyRefreshPromise;
+  };
   runtime.refreshStudy = refreshStudy;
+  runtime.refreshStudyCore = refreshStudy;
 
   const loadMap = async (courseId, container, onCommand) => {
     try {
@@ -778,11 +883,10 @@ export function createRouter(runtime) {
     });
   };
 
-  const refreshExam = async () => {
+  let examRefreshPromise = null;
+  const performExamRefresh = async () => {
     try {
-      const response = await fetch("/api/view/exam.current", {
-        headers: { "X-Learning-OS-Token": token },
-      });
+      const response = await requestExamCurrent();
       if (response.ok) {
         const view = await response.json();
         if (view !== null && typeof view === "object" && typeof view.examId === "string") {
@@ -829,6 +933,16 @@ export function createRouter(runtime) {
     } catch {
       hideExamCard();
     }
+  };
+  const refreshExam = (options = null) => {
+    if (options === true || (options !== null && typeof options === "object" && options.examEvent === true)) {
+      noteExamEvent();
+    }
+    if (examRefreshPromise !== null) return examRefreshPromise;
+    examRefreshPromise = performExamRefresh().finally(() => {
+      examRefreshPromise = null;
+    });
+    return examRefreshPromise;
   };
   runtime.refreshExam = refreshExam;
 
@@ -1063,6 +1177,7 @@ export function createRouter(runtime) {
     showContinueTraining,
     refreshStudy,
     refreshExam,
+    noteExamEvent,
     route,
     scan,
     showScanCard,
