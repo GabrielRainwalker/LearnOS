@@ -57,6 +57,128 @@ export const AREA_CONTEXT = {
 };
 
 /**
+ * S-245 — normalizes a state wrapper or a StudyCurrentView into the study view
+ * the side column reads: `blocks`, `block` and `plan`.
+ */
+function studyViewOf(value) {
+  if (value === null || typeof value !== "object") return null;
+  if (Array.isArray(value.blocks) || (value.block !== null && typeof value.block === "object")) return value;
+  for (const key of ["studyCurrent", "studyView", "study"]) {
+    const candidate = value[key];
+    if (candidate !== null && typeof candidate === "object") {
+      if (Array.isArray(candidate.blocks) || (candidate.block !== null && typeof candidate.block === "object")) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function nodeWith(doc, tag, className, text) {
+  const node = doc.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function blockProgressText(line) {
+  const questions = Math.max(0, Number(line?.questions) || 0);
+  if (line?.state === "done") {
+    const correct = Math.max(0, Number(line?.correct) || 0);
+    return `${correct} de ${questions} ${questions === 1 ? "certa" : "certas"}`;
+  }
+  return `${questions} ${questions === 1 ? "pergunta" : "perguntas"}`;
+}
+
+function blockStateMark(state) {
+  if (state === "done") return "✓";
+  if (state === "current") return "→";
+  return "○";
+}
+
+/**
+ * S-245 — the side column's "Blocos deste capítulo" list. One row per block,
+ * its state mark (✓/→/○), title or "Páginas X–Y", page range and progress,
+ * the plan origin under the title, and the closing step last. Outline data
+ * only; no prompt, key or source text.
+ */
+export function renderChapterBlocks(viewOrState, container, documentRef) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  if (container === null || container === undefined || typeof container.replaceChildren !== "function") {
+    return null;
+  }
+  container.replaceChildren();
+  const view = studyViewOf(viewOrState);
+  const lines = view !== null && Array.isArray(view.blocks) ? view.blocks : [];
+  const block = view !== null && view.block !== null && typeof view.block === "object" ? view.block : null;
+  if (view === null || (lines.length === 0 && block === null)) return null;
+
+  const section = nodeWith(doc, "section", "study-blocks");
+  section.append(nodeWith(doc, "h2", "study-blocks-title", "Blocos deste capítulo"));
+  const plan = view.plan !== null && typeof view.plan === "object" ? view.plan : null;
+  const origin = plan?.origin === "tutor" ? "Blocos definidos pelo tutor para você" : "Blocos do plano automático";
+  section.append(nodeWith(doc, "p", "study-blocks-origin", origin));
+  if (typeof plan?.reason === "string" && plan.reason.trim().length > 0) {
+    section.append(nodeWith(doc, "p", "study-blocks-reason", plan.reason.trim()));
+  }
+
+  const list = nodeWith(doc, "ol", "study-blocks-list");
+  let allDone = lines.length > 0;
+  for (const line of lines) {
+    if (line === null || typeof line !== "object") continue;
+    const state = line.state === "done" ? "done" : line.state === "current" ? "current" : "next";
+    if (state !== "done") allDone = false;
+    const row = nodeWith(
+      doc,
+      "li",
+      `study-block-row study-block-row--${state}${state === "current" ? " current" : ""}`,
+    );
+    if (state === "current") row.setAttribute("aria-current", "step");
+    const mark = nodeWith(doc, "span", "study-block-mark", blockStateMark(state));
+    mark.setAttribute("aria-hidden", "true");
+    const text = nodeWith(doc, "span", "study-block-text");
+    const startPage = Number(line.startPage);
+    const endPage = Number(line.endPage);
+    const rawTitle = typeof line.title === "string" ? line.title.trim() : "";
+    const title = rawTitle.length > 0 ? rawTitle : `Páginas ${startPage}–${endPage}`;
+    text.append(nodeWith(doc, "strong", "study-block-title", title));
+    const meta = `pp. ${startPage}–${endPage} · ${blockProgressText(line)}`;
+    text.append(nodeWith(doc, "span", "study-block-meta", meta));
+    row.append(mark, text);
+    list.append(row);
+  }
+
+  const alreadyClosing =
+    lines.length > 0 &&
+    (lines[lines.length - 1]?.closing === true ||
+      (block !== null && lines[lines.length - 1]?.index >= block.count) ||
+      String(lines[lines.length - 1]?.title ?? "").trim() === "Fechamento do capítulo");
+  if (lines.length > 0 && !alreadyClosing) {
+    const closingState = block?.closing === true || allDone ? "current" : "next";
+    const row = nodeWith(
+      doc,
+      "li",
+      `study-block-row study-block-row--${closingState}${closingState === "current" ? " current" : ""}`,
+    );
+    if (closingState === "current") row.setAttribute("aria-current", "step");
+    const mark = nodeWith(doc, "span", "study-block-mark", blockStateMark(closingState));
+    mark.setAttribute("aria-hidden", "true");
+    const text = nodeWith(doc, "span", "study-block-text");
+    text.append(nodeWith(doc, "strong", "study-block-title", "Fechamento do capítulo"));
+    text.append(nodeWith(doc, "span", "study-block-meta", "perguntas que ligam os blocos"));
+    row.append(mark, text);
+    list.append(row);
+  }
+  section.append(list);
+  container.append(section);
+  return section;
+}
+
+/** Plausible aliases for callers naming the blocks list after the area. */
+export const renderStudyBlocks = renderChapterBlocks;
+export const renderBlocksList = renderChapterBlocks;
+
+/**
  * The context the design shows while a target is open: the harness status (phase,
  * visibility, hint and slots) plus the widget lines (target and chapter). Every
  * other area gets a short explanation, so the column is never empty.
@@ -163,6 +285,24 @@ export function plainContextForArea(area, state = {}) {
     };
   }
   if (area === "estudar") {
+    const study = studyViewOf(state);
+    if (study !== null && study.block !== null && typeof study.block === "object" && Array.isArray(study.blocks)) {
+      const plan = study.plan !== null && typeof study.plan === "object" ? study.plan : null;
+      const lines = [
+        "Blocos deste capítulo",
+        plan?.origin === "tutor" ? "Blocos definidos pelo tutor para você" : "Blocos do plano automático",
+      ];
+      if (typeof plan?.reason === "string" && plan.reason.trim().length > 0) lines.push(plan.reason.trim());
+      for (const line of study.blocks) {
+        if (line === null || typeof line !== "object") continue;
+        const rawTitle = typeof line.title === "string" ? line.title.trim() : "";
+        const title = rawTitle.length > 0 ? rawTitle : `Páginas ${Number(line.startPage)}–${Number(line.endPage)}`;
+        const mark = blockStateMark(line.state);
+        const stateLine = line.state === "done" || line.state === "current" ? ` · ${blockProgressText(line)}` : "";
+        lines.push(`${mark} ${title} · pp. ${Number(line.startPage)}–${Number(line.endPage)}${stateLine}`);
+      }
+      return { title: "Blocos deste capítulo", lines };
+    }
     const lines = widgetCard
       .plainPanel(state)
       .lines.map((line) =>
@@ -190,9 +330,36 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
     return container;
   }
   container.replaceChildren();
-  if (state?.sessionActive === true) return container;
-
   const documentRef = doc ?? globalThis.document;
+  // S-245 — the reading loop's side column lists the chapter's blocks.
+  if (area === "estudar" && state?.sessionActive !== true) {
+    const study = studyViewOf(state);
+    if (
+      study !== null &&
+      study.block !== null &&
+      typeof study.block === "object" &&
+      Array.isArray(study.blocks) &&
+      study.blocks.length > 0
+    ) {
+      const section = renderChapterBlocks(study, container, documentRef);
+      if (section !== null) return container;
+    }
+  }
+  if (state?.sessionActive === true) {
+    const study = area === "estudar" ? studyViewOf(state) : null;
+    if (
+      study !== null &&
+      study.block !== null &&
+      typeof study.block === "object" &&
+      Array.isArray(study.blocks) &&
+      study.blocks.length > 0
+    ) {
+      const section = renderChapterBlocks(study, container, documentRef);
+      if (section !== null) return container;
+    }
+    return container;
+  }
+
   const context = plainContextForArea(area, state);
   const card = ui.card(documentRef, { title: context.title, className: "context-area" });
   for (const line of context.lines) {
@@ -329,7 +496,101 @@ export function createContextColumnController(runtime) {
     }
     return apply();
   };
-  const controller = { apply, toggle, resetChoice, area: () => area };
+  let blocksHost = null;
+  let blocksColumn = null;
+  let blocksRequest = 0;
+  let blocksInFlight = false;
+  let blocksAgain = false;
+  try {
+    const doc = runtime?.document ?? globalThis.document;
+    const column = typeof doc?.getElementById === "function" ? doc.getElementById("context-column") : null;
+    blocksColumn = column ?? null;
+    if (column !== null && column !== undefined && typeof doc?.createElement === "function") {
+      blocksHost = typeof doc.getElementById === "function" ? doc.getElementById("study-blocks-host") : null;
+      if (blocksHost === null) {
+        blocksHost = doc.createElement("section");
+        blocksHost.id = "study-blocks-host";
+        blocksHost.className = "study-blocks-host";
+        blocksHost.setAttribute("aria-label", "Blocos deste capítulo");
+        blocksHost.hidden = true;
+        if (typeof column.prepend === "function") column.prepend(blocksHost);
+        else if (typeof column.insertBefore === "function") column.insertBefore(blocksHost, column.firstChild ?? null);
+        else column.append(blocksHost);
+      }
+    }
+  } catch {
+    blocksHost = null;
+  }
+  const hideBlocks = () => {
+    if (blocksHost === null) return;
+    blocksHost.hidden = true;
+    if (typeof blocksHost.replaceChildren === "function") blocksHost.replaceChildren();
+  };
+  const loadBlocks = async () => {
+    if (
+      blocksHost === null ||
+      runtime?.currentArea !== "estudar" ||
+      runtime?.studyMaterialId === null ||
+      runtime?.studyMaterialId === undefined
+    ) {
+      hideBlocks();
+      return;
+    }
+    if (blocksInFlight) {
+      blocksAgain = true;
+      return;
+    }
+    blocksInFlight = true;
+    const requestId = ++blocksRequest;
+    try {
+      const request = typeof runtime.fetch === "function" ? runtime.fetch : fetch;
+      const headers = {};
+      if (typeof runtime.token === "string" && runtime.token.length > 0) headers["X-Learning-OS-Token"] = runtime.token;
+      const response = await request("/api/view/study.current", { headers });
+      if (requestId !== blocksRequest) return;
+      if (!response.ok) {
+        hideBlocks();
+        return;
+      }
+      const view = await response.json();
+      if (requestId !== blocksRequest) return;
+      const study = studyViewOf(view);
+      if (
+        study !== null &&
+        study.block !== null &&
+        typeof study.block === "object" &&
+        Array.isArray(study.blocks) &&
+        study.blocks.length > 0
+      ) {
+        const section = renderChapterBlocks(study, blocksHost, runtime?.document ?? globalThis.document);
+        blocksHost.hidden = section === null;
+        if (section !== null && blocksColumn !== null) {
+          const storedChoice = readContextColumnChoice(contextStorage(runtime), "estudar");
+          if (storedChoice !== false) blocksColumn.hidden = false;
+        }
+      } else {
+        hideBlocks();
+      }
+    } catch {
+      hideBlocks();
+    } finally {
+      blocksInFlight = false;
+      if (blocksAgain) {
+        blocksAgain = false;
+        void loadBlocks();
+      }
+    }
+  };
+  runtime.refreshChapterBlocks = loadBlocks;
+  if (typeof runtime.renderContext === "function") {
+    const baseRenderContext = runtime.renderContext;
+    runtime.renderContext = () => {
+      baseRenderContext();
+      void loadBlocks();
+    };
+  }
+
+  const controller = { apply, toggle, resetChoice, area: () => area, refreshBlocks: loadBlocks };
   runtime.contextColumn = controller;
   return controller;
 }
