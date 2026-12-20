@@ -24,6 +24,7 @@ import type {
   SqliteEvidenceStore,
 } from "../../../../src/state/evidence-store.ts";
 import { budgetStatus, checkBudget, refusalNotice } from "../../budget-gate.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import {
   type FoundSource,
@@ -47,10 +48,11 @@ export interface SourcesCommandDependencies {
   fetch?: typeof globalThis.fetch;
 }
 
-const USAGE =
-  "Uso: /sources find <assunto> [--mode suggest|search] [--profile <perfil>] [--max-usd <valor>] | " +
-  "/sources candidates [<assunto>] | /sources approve <id> | /sources reject <id> — " +
-  "sugerir usa o modelo auxiliar e não acessa a web; buscar exige busca nativa no provedor ativo.";
+const USAGE = usage(
+  "/sources find <assunto> [--mode suggest|search] [--profile <perfil>] [--max-usd <valor>] | " +
+    "/sources candidates [<assunto>] | /sources approve <id> | /sources reject <id> — " +
+    "sugerir usa o modelo auxiliar e não acessa a web; buscar exige busca nativa no provedor ativo.",
+);
 
 export function register(rt: LearningOsRuntime, dependencies: SourcesCommandDependencies = {}): void {
   rt.pi.registerCommand("sources", {
@@ -105,7 +107,7 @@ async function handleFind(
 ): Promise<void> {
   const parsed = parseFindArgs(tokens);
   if (parsed.invalid !== undefined) {
-    ctx.ui.notify(`Opção inválida: ${parsed.invalid}\n${USAGE}`, "error");
+    ctx.ui.notify(notice(`Opção inválida: ${parsed.invalid}.`, USAGE), "error");
     return;
   }
   if (parsed.subject === "") {
@@ -113,22 +115,32 @@ async function handleFind(
     return;
   }
   if (parsed.profileId !== undefined && rt.evidence.getProfile(parsed.profileId) === null) {
-    ctx.ui.notify(`Learning_OS: perfil '${parsed.profileId}' não existe. Use /concurso list.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não encontrei esse concurso.",
+        action("Ver concursos", "/concurso list"),
+        technical(`concurso pedido: ${parsed.profileId}`),
+      ),
+      "error",
+    );
     return;
   }
 
   const activeModel = ctx.model as unknown as WebSearchModel | undefined;
   if (parsed.mode === "search" && !webSearchAvailable(activeModel)) {
     ctx.ui.notify(
-      "web_search_unavailable: busca na web indisponível — o modelo do provedor ativo não declara " +
-        `compat.webSearch: true. Use /sources find "${parsed.subject}" --mode suggest para receber sugestões sem acessar a web.`,
+      notice(
+        "Não consegui buscar na web: busca na web indisponível neste provedor.",
+        action("Receber sugestões sem acessar a web", `/sources find "${parsed.subject}" --mode suggest`),
+        technical("motivo: web_search_unavailable · compat.webSearch: true"),
+      ),
       "error",
     );
     return;
   }
 
   if (parsed.maxUsd === 0) {
-    ctx.ui.notify("limite de US$ 0.00: nenhuma busca foi feita.", "error");
+    ctx.ui.notify(`Limite de gasto de US$ ${formatUsd(0)}: nenhuma busca foi feita.`, "error");
     return;
   }
 
@@ -155,12 +167,15 @@ async function handleFind(
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof SourceFinderError && error.code === "web_search_unavailable") {
       ctx.ui.notify(
-        `${message}. Use /sources find "${parsed.subject}" --mode suggest para receber sugestões sem a web.`,
+        notice(
+          message,
+          action("Receber sugestões sem acessar a web", `/sources find "${parsed.subject}" --mode suggest`),
+        ),
         "error",
       );
       return;
     }
-    ctx.ui.notify(`Learning_OS: a busca falhou (${message}); nenhum candidato foi guardado.`, "error");
+    ctx.ui.notify(notice("A busca falhou; nenhum candidato foi guardado.", technical(message)), "error");
     return;
   }
 
@@ -194,7 +209,7 @@ async function handleFind(
 function limitNote(maxUsd: number, spentUsd: number): string {
   if (spentUsd <= maxUsd) return "";
   return (
-    `limite de US$ ${formatUsd(maxUsd)} atingido nesta busca (custo US$ ${formatUsd(spentUsd)}); ` +
+    `Limite de US$ ${formatUsd(maxUsd)} atingido nesta busca (custo US$ ${formatUsd(spentUsd)}); ` +
     "não haverá nova chamada."
   );
 }
@@ -277,23 +292,29 @@ async function handleApprove(
   if (candidateId === undefined) return;
   const candidate = rt.evidence.getSourceCandidate(candidateId);
   if (candidate === null) {
-    ctx.ui.notify(`Learning_OS: candidato '${candidateId}' não encontrado.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse candidato.", technical(`candidato: ${candidateId}`)), "error");
     return;
   }
   if (candidate.status === "rejected") {
-    ctx.ui.notify(`Learning_OS: o candidato '${candidateId}' foi recusado; recusas não são revertidas.`, "error");
+    ctx.ui.notify(
+      notice("Esse candidato já foi recusado; recusas não são revertidas.", technical(`candidato: ${candidateId}`)),
+      "error",
+    );
     return;
   }
   if (candidate.status === "approved") {
-    ctx.ui.notify(`Learning_OS: o candidato '${candidateId}' já foi aprovado.`, "info");
+    ctx.ui.notify(notice("Esse candidato já foi aprovado.", technical(`candidato: ${candidateId}`)), "info");
     return;
   }
 
   const decided = rt.evidence.decideSourceCandidate(candidateId, "approved");
   if (!isDirectPdfUrl(decided.url)) {
     ctx.ui.notify(
-      `Candidato '${decided.candidateId}' aprovado como entrada de lista de leitura. ` +
-        "Baixe o arquivo por conta própria e importe com /library import.",
+      notice(
+        `Candidato '${decided.candidateId}' aprovado como entrada de lista de leitura.`,
+        "Baixe o arquivo por conta própria e importe.",
+        action("Importar o arquivo", "/library import"),
+      ),
       "info",
     );
     return;
@@ -309,8 +330,12 @@ async function handleApprove(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     ctx.ui.notify(
-      `Candidato '${decided.candidateId}' aprovado, mas o download falhou: ${message}. ` +
-        "A entrada ficou na lista de leitura; importe o arquivo à mão com /library import.",
+      notice(
+        `Candidato '${decided.candidateId}' aprovado, mas o download falhou.`,
+        "A entrada ficou na lista de leitura; importe o arquivo à mão.",
+        action("Importar o arquivo", "/library import"),
+        technical(message),
+      ),
       "error",
     );
   }
@@ -331,7 +356,7 @@ function handleReject(rt: LearningOsRuntime, ctx: ExtensionCommandContext, token
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: ${message}`, "error");
+    ctx.ui.notify(notice("Não consegui recusar o candidato.", technical(message)), "error");
   }
 }
 

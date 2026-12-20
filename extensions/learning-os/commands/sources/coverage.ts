@@ -10,19 +10,20 @@
 import type { Course, Target } from "../../../../src/core/types.ts";
 import { type CoverageReport, coverage } from "../../../../src/ingestion/coverage.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const COVERAGE_COMMAND = "coverage";
 
-const USAGE = "Uso: /coverage [--course <id>]";
+const USAGE = usage("/coverage [--course <id>]");
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("coverage", {
-    description: "Compara o catálogo com o corpus importado e lista as lacunas de cobertura: /coverage [--course <id>]",
+    description: "Compara o catálogo com o corpus importado e lista as lacunas de cobertura.",
     handler: async (args, ctx) => {
       const requested = parseCoverageArgs(args ?? "");
       if (requested.error !== null) {
-        ctx.ui.notify(`Learning_OS: ${requested.error}\n${USAGE}`, "error");
+        ctx.ui.notify(notice(requested.error, USAGE), "error");
         return;
       }
 
@@ -32,7 +33,7 @@ export function register(rt: LearningOsRuntime): void {
         // stays whole, so `unusedSources` means "unused by this course".
         const selection = selectTargets(catalog.targets, catalog.courses, requested.courseId);
         if (selection.error !== null) {
-          ctx.ui.notify(`Learning_OS: ${selection.error}`, "error");
+          ctx.ui.notify(selection.error, "error");
           return;
         }
 
@@ -43,7 +44,7 @@ export function register(rt: LearningOsRuntime): void {
         ctx.ui.notify(formatCoverageReport(coverage({ targets: selection.targets }, sources), selection.label), "info");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+        ctx.ui.notify(notice("Não consegui gerar a cobertura.", technical(message)), "error");
       }
     },
   });
@@ -63,13 +64,16 @@ function parseCoverageArgs(args: string): CoverageArgs {
     if (token === "--course") {
       const value = tokens[index + 1];
       if (value === undefined || value.startsWith("--")) {
-        return { courseId: null, error: "informe o percurso: /coverage --course <id>." };
+        return { courseId: null, error: "Informe qual percurso considerar." };
       }
       courseId = value;
       index += 1;
       continue;
     }
-    return { courseId: null, error: `opção desconhecida '${token ?? ""}'; use /coverage [--course <id>].` };
+    return {
+      courseId: null,
+      error: notice("Não entendi essa opção.", technical(`opção: ${token ?? ""}`)),
+    };
   }
 
   return { courseId, error: null };
@@ -87,7 +91,16 @@ function selectTargets(targets: readonly Target[], courses: readonly Course[], c
 
   const course = courses.find((candidate) => candidate.courseId === courseId);
   if (course === undefined) {
-    return { targets: [], label: null, error: `percurso '${courseId}' não existe.\n${courseList(courses)}` };
+    return {
+      targets: [],
+      label: null,
+      error: notice(
+        "Não encontrei esse percurso.",
+        courseList(courses),
+        action("Ver percursos", "/coverage [--course <id>]"),
+        technical(`percurso pedido: ${courseId}`),
+      ),
+    };
   }
 
   const byId = new Map(targets.map((target) => [target.targetId, target]));
@@ -101,20 +114,20 @@ function selectTargets(targets: readonly Target[], courses: readonly Course[], c
 }
 
 function courseList(courses: readonly Course[]): string {
-  if (courses.length === 0) return "Learning_OS: não há percursos no catálogo.";
-  return `Learning_OS: escolha um percurso com /coverage --course <id>:\n${courses
-    .map((course) => `  ${course.courseId} · ${course.title} (${course.discipline})`)
-    .join("\n")}`;
+  if (courses.length === 0) return "Não há percursos no catálogo.";
+  return notice(
+    "Percursos disponíveis:",
+    technical(courses.map((course) => `${course.courseId} · ${course.title} (${course.discipline})`).join(" · ")),
+  );
 }
 
 /** The four lists, one per line, with `nenhum`/`nenhuma` for an empty list. */
 export function formatCoverageReport(report: CoverageReport, label: string | null): string {
-  const heading =
-    label === null ? "Learning_OS: cobertura do catálogo" : `Learning_OS: cobertura do catálogo — ${label}`;
+  const heading = label === null ? "Cobertura do catálogo" : `Cobertura do catálogo — ${label}`;
   const missing = report.missingSources.map((pair) => `${pair.targetId} → ${pair.sourceId}`);
   return [
     heading,
-    `Alvos sem fontes: ${list(report.targetsWithoutSources, "nenhum")}`,
+    `Objetivos sem fontes: ${list(report.targetsWithoutSources, "nenhum")}`,
     `Fontes não importadas: ${list(missing, "nenhuma")}`,
     `Habilidades sem cobertura: ${list(report.uncoveredSkills, "nenhuma")}`,
     `Fontes importadas sem uso: ${list(report.unusedSources, "nenhuma")}`,

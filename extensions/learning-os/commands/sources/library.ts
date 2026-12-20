@@ -53,15 +53,11 @@ import { loadSourceCorpus } from "../../../../src/ingestion/source-pages.ts";
 import type { FigureAsset, SqliteEvidenceStore } from "../../../../src/state/evidence-store.ts";
 import { proposeChapters } from "../../chapters-helper.ts";
 import { classifySource, parseHelperModel, writeHelperModel } from "../../classify-helper.ts";
-import {
-  READING_ITEMS_USAGE,
-  READING_PREPARE_USAGE,
-  runLibraryPrepare,
-  runReadingItems,
-} from "../../reading-generate.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
+import { runLibraryPrepare, runReadingItems } from "../../reading-generate.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { formatFigureLines } from "./figure.ts";
-import { handleReview, REVIEW_USAGE } from "./review.ts";
+import { handleReview } from "./review.ts";
 
 export const LIBRARY_COMMAND = "library";
 
@@ -230,14 +226,8 @@ export function register(rt: LearningOsRuntime): void {
       "Importa um PDF como fonte (blocos verbatim, páginas e hash), lista as fontes, " +
       "lista as figuras de uma fonte, classifica uma fonte em propostas pendentes, " +
       "revê essas propostas uma a uma, define os capítulos de uma fonte, gera os itens " +
-      "de um capítulo, prepara o livro inteiro ou reextrai o texto de uma fonte já importada: " +
-      '/library [import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."]] | ' +
-      "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
-      "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
-      '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
-      "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
-      "/library prepare <fonte> [--chapters 3-7] [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
-      "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple",
+      "de um capítulo, prepara o livro inteiro, reextrai o texto de uma fonte já importada " +
+      "e escolhe a capa de um material.",
     handler: async (args, ctx) => {
       const tokens = tokenize(args ?? "");
       if (tokens.length === 0) {
@@ -324,21 +314,21 @@ export function register(rt: LearningOsRuntime): void {
         ctx.ui.notify(reportMessage(report), "info");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+        ctx.ui.notify(notice("Não consegui importar o PDF.", technical(message)), "error");
       }
     },
   });
 }
 
-const USAGE =
-  'Uso: /library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
-  "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
-  '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
-  "/library prepare <fonte> [--chapters 3-7] | " +
-  "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple — " +
-  "ou /library para listar as fontes.\n" +
-  REVIEW_USAGE +
-  `\n${READING_ITEMS_USAGE}\n${READING_PREPARE_USAGE}`;
+const USAGE = usage(
+  '/library import <arquivo.pdf> [--id x] [--title "..."] [--edition "..."] | ' +
+    "/library figures <fonte> | /library classify <fonte> [--model <provedor/modelo>] | " +
+    "/library review <fonte> [approve | reject [motivo] | edit <campo> <valor>] | " +
+    '/library chapters <fonte> [--auto | --set "1|título|1-18" ... | --prune] | ' +
+    "/library items <fonte> --chapter <n> [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
+    "/library prepare <fonte> [--chapters 3-7] [--n 12] [--model <provedor/modelo>] [--max-usd 1] | " +
+    "/library reextract <fonte> | /library cover <fonte> page <n> | /library cover <fonte> simple",
+);
 
 /**
  * S-242 — `/library cover <fonte> page <n>` or `simple`. The page is checked
@@ -422,7 +412,14 @@ async function handleClassify(
     }
     writeHelperModel(rt.paths.learnerDb, model);
     if (sourceId === undefined) {
-      ctx.ui.notify(`Modelo do helper de classificação definido: ${model}. Use /library classify <fonte>.`, "info");
+      ctx.ui.notify(
+        notice(
+          "Modelo de classificação definido.",
+          action("Classificar uma fonte", "/library classify <fonte>"),
+          technical(`modelo: ${model}`),
+        ),
+        "info",
+      );
       return;
     }
   }
@@ -567,7 +564,7 @@ async function applyPrunedChapters(
       "info",
     );
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui remover as seções.", technical(errorMessage(error))), "error");
   }
 }
 
@@ -642,7 +639,7 @@ function saveChapters(
   try {
     rt.evidence.setChapters(sourceId, chapters);
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${error instanceof Error ? error.message : String(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui guardar os capítulos.", technical(errorMessage(error))), "error");
     return;
   }
   ctx.ui.notify(message, "info");
@@ -709,7 +706,7 @@ function handleReextract(rt: LearningOsRuntime, ctx: ExtensionCommandContext, to
     }
     extracted = blocksFromExtraction(layout, () => pdfToText(pdfPath));
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui reextrair o texto da fonte.", technical(errorMessage(error))), "error");
     return;
   }
 
@@ -736,7 +733,7 @@ function handleReextract(rt: LearningOsRuntime, ctx: ExtensionCommandContext, to
       .map((item) => ({ ...item, citations: citations.get(item.itemId) ?? item.citations }));
     if (keptItems.length > 0) rt.evidence.addReadingItems(keptItems);
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${errorMessage(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui guardar o texto reextraído.", technical(errorMessage(error))), "error");
     return;
   }
 

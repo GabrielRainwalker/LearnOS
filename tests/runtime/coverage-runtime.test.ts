@@ -153,8 +153,8 @@ describe("S-97 runtime — /coverage", () => {
 
       const message = ui.notifications.at(-1) ?? "";
       const lines = message.split("\n");
-      assert.equal(lines[0], `Learning_OS: cobertura do catálogo — percurso '${COURSE_ID}'`);
-      assert.ok(lines.includes("Alvos sem fontes: nenhum"), "the course target has an imported source");
+      assert.equal(lines[0], `Cobertura do catálogo — percurso '${COURSE_ID}'`);
+      assert.ok(lines.includes("Objetivos sem fontes: nenhum"), "the course target has an imported source");
       assert.ok(lines.includes("Fontes não importadas: nenhuma"));
       assert.ok(lines.includes("Habilidades sem cobertura: nenhuma"), "bragg-law is covered by the sourced target");
       assert.ok(lines.includes("Fontes importadas sem uso: nenhuma"), "the course references manual-xrd");

@@ -10,18 +10,20 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
 import type { SynthesisVersion } from "../../../../src/state/evidence-store.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const SYNTHESIS_COMMAND = "synthesis";
 
-const USAGE =
-  "Uso: /synthesis [<alvo>] — mostra a versão aprovada mais recente da síntese; a fonte precisa estar aberta.";
+const USAGE = usage(
+  "/synthesis [<alvo>] — mostra a versão aprovada mais recente da síntese; a fonte precisa estar aberta.",
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("synthesis", {
     description:
-      "Mostra a versão aprovada mais recente da síntese de um alvo, com status e locais; " +
-      "recusada enquanto a fonte está fechada. Sem alvo, usa o exercício atual.",
+      "Mostra a versão aprovada mais recente da síntese de um objetivo, com status e locais; " +
+      "recusada enquanto a fonte está fechada. Sem objetivo, usa o exercício atual.",
     handler: async (args, ctx) => {
       await handleSynthesis(rt, ctx, tokenize(args ?? ""));
     },
@@ -36,7 +38,7 @@ export function synthesisText(rt: LearningOsRuntime, version: SynthesisVersion):
   const statuses = new Map(
     rt.evidence.statementStatuses(version).map((status) => [status.claimId, status.supportStatus]),
   );
-  const lines = [`Síntese ${version.synthesisId} (v${version.version}, alvo ${version.targetId}) — aprovada.`];
+  const lines = [`Síntese ${version.synthesisId} (v${version.version}, objetivo ${version.targetId}) — aprovada.`];
   version.statements.forEach((statement, index) => {
     const locators = statement.evidence.map((reference) => {
       const block = rt.evidence.getBlock(reference.sourceId, reference.blockId);
@@ -63,20 +65,26 @@ async function handleSynthesis(
     return;
   }
   if (!rt.session) {
-    ctx.ui.notify("sem sessão de estudo ativa: abra um alvo com /study.", "error");
+    ctx.ui.notify(notice("Não há sessão de estudo ativa.", action("Abrir um objetivo", "/study")), "error");
     return;
   }
 
   const state = rt.session.harness.snapshot();
   if (state.sourceVisibility === "hidden") {
-    ctx.ui.notify(`a fonte está fechada (fase ${state.phase}): abra a fonte para ler a síntese aprovada.`, "error");
+    ctx.ui.notify(
+      notice(
+        "A fonte está fechada nesta etapa da sessão; abra a fonte para ler a síntese aprovada.",
+        technical(`etapa: ${state.phase}`),
+      ),
+      "error",
+    );
     return;
   }
 
   const targetId = tokens[0] ?? state.target.targetId;
   const version = rt.evidence.latestApproved(targetId);
   if (version === null) {
-    ctx.ui.notify("sem síntese aprovada", "info");
+    ctx.ui.notify("Nenhuma síntese aprovada.", "info");
     return;
   }
 

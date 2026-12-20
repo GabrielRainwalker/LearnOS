@@ -17,6 +17,7 @@ import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
 import type { SynthesisStatementStatus, SynthesisVersion } from "../../../../src/state/evidence-store.ts";
 import { EvidenceError } from "../../../../src/state/evidence-store.ts";
 import { appendNote } from "../../../../src/state/notebook.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { tokenize } from "./library.ts";
 
@@ -25,11 +26,12 @@ export const REJECT_SYNTHESIS_COMMAND = "reject-synthesis";
 
 const FLAGGED_REFUSAL = "a versão tem afirmações marcadas; revise e use --accept-flagged";
 
-const USAGE =
-  "Uso: /approve-synthesis [<síntese> [--confirm [--accept-flagged]]] | " +
-  "/reject-synthesis <síntese> <motivo> — " +
-  "sem id lista os rascunhos; com id mostra as afirmações (texto, status e locais); " +
-  "--confirm aprova a versão inteira e a congela.";
+const USAGE = usage(
+  "/approve-synthesis [<síntese> [--confirm [--accept-flagged]]] | " +
+    "/reject-synthesis <síntese> <motivo> — " +
+    "sem id lista os rascunhos; com id mostra as afirmações (texto, status e locais); " +
+    "--confirm aprova a versão inteira e a congela.",
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("approve-synthesis", {
@@ -63,7 +65,7 @@ async function handleApprove(
 ): Promise<void> {
   const parsed = parseApproveArgs(tokens);
   if (parsed.invalid !== undefined) {
-    ctx.ui.notify(`Opção inválida: ${parsed.invalid}\n${USAGE}`, "error");
+    ctx.ui.notify(notice(`Opção inválida: ${parsed.invalid}.`, USAGE), "error");
     return;
   }
 
@@ -77,7 +79,7 @@ async function handleApprove(
   }
 
   if (parsed.acceptFlagged && !parsed.confirm) {
-    ctx.ui.notify(`--accept-flagged só vale com --confirm.\n${USAGE}`, "error");
+    ctx.ui.notify(notice("--accept-flagged só vale com --confirm.", USAGE), "error");
     return;
   }
 
@@ -135,7 +137,7 @@ function showDrafts(rt: LearningOsRuntime, ctx: ExtensionCommandContext): void {
   if (sourceHidden(rt)) lines.push("A fonte está fechada: abra a fonte para revisar.");
 
   const first = versions[0];
-  if (first) lines.push(`Revise com /approve-synthesis ${first.synthesisId}.`);
+  if (first) lines.push(action("Revisar o rascunho", `/approve-synthesis ${first.synthesisId}`));
   ctx.ui.notify(lines.join("\n"), "info");
 }
 
@@ -160,7 +162,7 @@ function draftTargetIds(rt: LearningOsRuntime): string[] {
 function showVersion(rt: LearningOsRuntime, ctx: ExtensionCommandContext, synthesisId: string): void {
   const version = rt.evidence.getSynthesis(synthesisId);
   if (version === null) {
-    ctx.ui.notify(`síntese '${synthesisId}' não encontrada.`, "error");
+    ctx.ui.notify(notice("Não encontrei essa síntese.", technical(`síntese: ${synthesisId}`)), "error");
     return;
   }
 
@@ -169,8 +171,8 @@ function showVersion(rt: LearningOsRuntime, ctx: ExtensionCommandContext, synthe
   const marked = countFlagged(statuses);
 
   const lines = [
-    `Síntese ${synthesisId} (v${version.version}, alvo ${version.targetId}) — ` +
-      `${version.status}, ${version.statements.length} ` +
+    `Síntese ${synthesisId} (v${version.version}, objetivo ${version.targetId}) — ` +
+      `${synthesisStatusLabel(version.status)}, ${version.statements.length} ` +
       `${version.statements.length === 1 ? "afirmação" : "afirmações"} ` +
       `(${marked} ${marked === 1 ? "marcada" : "marcadas"}).`,
   ];
@@ -193,13 +195,13 @@ function showVersion(rt: LearningOsRuntime, ctx: ExtensionCommandContext, synthe
 
   if (version.status === "draft") {
     lines.push("Decidir a versão inteira:");
-    lines.push(`  /approve-synthesis ${synthesisId} --confirm`);
+    lines.push(action("Aprovar a versão", `/approve-synthesis ${synthesisId} --confirm`));
     if (marked > 0) {
-      lines.push(`  /approve-synthesis ${synthesisId} --confirm --accept-flagged`);
+      lines.push(action("Aprovar mesmo com marcações", `/approve-synthesis ${synthesisId} --confirm --accept-flagged`));
     }
-    lines.push(`  /reject-synthesis ${synthesisId} <motivo>`);
+    lines.push(action("Rejeitar a versão", `/reject-synthesis ${synthesisId} <motivo>`));
   } else {
-    lines.push(`Esta versão já foi decidida (${version.status}) e está congelada.`);
+    lines.push(`Esta versão já foi decidida (${synthesisStatusLabel(version.status)}) e está congelada.`);
   }
 
   ctx.ui.notify(lines.join("\n"), "info");
@@ -213,7 +215,7 @@ function approve(
 ): void {
   const version = rt.evidence.getSynthesis(synthesisId);
   if (version === null) {
-    ctx.ui.notify(`síntese '${synthesisId}' não encontrada.`, "error");
+    ctx.ui.notify(notice("Não encontrei essa síntese.", technical(`síntese: ${synthesisId}`)), "error");
     return;
   }
   if (version.status !== "draft") {
@@ -249,7 +251,7 @@ async function handleReject(
 
   const version = rt.evidence.getSynthesis(synthesisId);
   if (version === null) {
-    ctx.ui.notify(`síntese '${synthesisId}' não encontrada.`, "error");
+    ctx.ui.notify(notice("Não encontrei essa síntese.", technical(`síntese: ${synthesisId}`)), "error");
     return;
   }
   if (version.status !== "draft") {
@@ -270,7 +272,7 @@ async function handleReject(
   try {
     appendNote(rt.paths.notesDir, {
       at: new Date(),
-      text: `Síntese ${decided.synthesisId} (v${decided.version}, alvo ${decided.targetId}) rejeitada: ${reason}`,
+      text: `Síntese ${decided.synthesisId} (v${decided.version}, objetivo ${decided.targetId}) rejeitada: ${reason}`,
       targetId: decided.targetId,
       ...(rt.session ? { phase: rt.session.harness.phase } : {}),
     });
@@ -317,11 +319,19 @@ function sourceHidden(rt: LearningOsRuntime): boolean {
 
 function decisionMessage(error: unknown, synthesisId: string): string {
   if (error instanceof EvidenceError) {
-    if (error.code === "unknown_synthesis") return `síntese '${synthesisId}' não encontrada.`;
+    if (error.code === "unknown_synthesis") {
+      return notice("Não encontrei essa síntese.", technical(`síntese: ${synthesisId}`));
+    }
     if (error.code === "synthesis_decided") return "a versão já foi decidida e não muda mais.";
     if (error.code === "flagged_requires_accept") return FLAGGED_REFUSAL;
   }
-  return `não foi possível decidir a síntese (${messageOf(error)}).`;
+  return notice("Não consegui decidir a síntese.", technical(messageOf(error)));
+}
+
+function synthesisStatusLabel(status: SynthesisVersion["status"]): string {
+  if (status === "draft") return "rascunho";
+  if (status === "approved") return "aprovada";
+  return "rejeitada";
 }
 
 function messageOf(error: unknown): string {
