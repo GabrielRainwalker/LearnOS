@@ -401,7 +401,7 @@ describe("S-153 — Concursos area", () => {
       const text = textOf(body);
       assert.match(text, /ENADE 2026 — Engenharia de Computação/);
       assert.match(text, /INEP\/ENADE/);
-      assert.match(text, /2026-11-29/);
+      assert.match(text, /29\/11\/2026/);
       assert.match(text, /240 min/);
       assert.match(text, /Formação Geral/);
       assert.match(text, /Componente Específico/);

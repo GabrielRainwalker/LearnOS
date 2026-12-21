@@ -286,7 +286,7 @@ describe("S-200 — study areas without commands", () => {
       ["uso", /US\$ 0,50/u],
       ["cobertura", /bragg-2theta/u],
       ["portfolio", /investigações encerradas/u],
-      ["rubricas", /writing-basic/u],
+      ["rubricas", /Correção formativa/u],
     ] as const;
 
     for (const [tab, pattern] of tabs) {
@@ -325,7 +325,7 @@ describe("S-200 — study areas without commands", () => {
 
     const course = control(body, ".percursos-course");
     course.value = "difracao";
-    click(buttonByText(body, "Começar o próximo alvo"));
+    click(buttonByText(body, "Começar o próximo objetivo"));
     assert.deepEqual(run.sent, ["/next --course difracao"]);
     assert.equal(mapEntry("next", "").status, "web");
 
@@ -333,8 +333,8 @@ describe("S-200 — study areas without commands", () => {
     click(buttonByText(body, "Relações aprovadas"));
     assert.ok(run.sent.includes("/map suggest"));
     assert.ok(run.sent.includes("/map relations"));
-    assert.match(visibleText(body), /Rota por fase/u);
-    assert.match(visibleText(body), /Target → anthropic\/claude \(low\)/u);
+    assert.match(visibleText(body), /Rota por etapa da sessão/u);
+    assert.match(visibleText(body), /ler o material → anthropic\/claude \(low\)/u);
   });
 
   it("idiomas adds a listening item and a video by link", () => {

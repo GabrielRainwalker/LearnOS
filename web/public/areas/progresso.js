@@ -25,7 +25,7 @@ const TABS = [
   { id: "uso", label: "Uso e custo", hash: "#/progresso/uso" },
   { id: "cobertura", label: "Cobertura", hash: "#/progresso/cobertura" },
   { id: "portfolio", label: "Portfólio", hash: "#/progresso/portfolio" },
-  { id: "rubricas", label: "Rubricas", hash: "#/progresso/rubricas" },
+  { id: "rubricas", label: "Correções automáticas", hash: "#/progresso/rubricas" },
 ];
 
 const MARK_GLYPH = { met: "✓", open: "·", gap: "⚠" };
@@ -143,13 +143,20 @@ function patternsOf(view) {
 
 /** `2026-12-12T…` → `12/12/2026`, in the learner's calendar (UTC storage). */
 function patternDate(iso) {
-  if (typeof iso !== "string" || iso.length === 0) return "";
-  const ms = Date.parse(iso);
+  const date = dateText(iso);
+  return date;
+}
+
+function dateText(value) {
+  if (typeof value !== "string" || value.length === 0) return "";
+  const ms = Date.parse(value);
   if (!Number.isFinite(ms)) return "";
-  const date = new Date(ms);
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  return `${day}/${month}/${date.getUTCFullYear()}`;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(ms));
 }
 
 /** The only cross-material wording: "parece que…", never a label about the learner. */
@@ -261,7 +268,7 @@ function renderUso(view, container, onCommand) {
     list.append(line(label, money(totals)));
   }
   section.append(list);
-  section.append(element("p", "area-note", `fuso: ${usage.timeZone ?? "—"} · mesmos números de /usage.`));
+  section.append(element("p", "area-note", `fuso: ${usage.timeZone ?? "—"} · os números são os mesmos desta tela.`));
   container.append(section);
 }
 
@@ -299,7 +306,7 @@ function renderCobertura(view, container, onCommand) {
     const report = chosen.report ?? {};
     const pairs = (report.missingSources ?? []).map((pair) => `${pair.targetId} → ${pair.sourceId}`);
     const list = element("ul", "progress-coverage-lines");
-    list.append(line("Alvos sem fontes", joinList(report.targetsWithoutSources)));
+    list.append(line("Objetivos sem fontes", joinList(report.targetsWithoutSources)));
     list.append(line("Fontes não importadas", joinList(pairs)));
     list.append(line("Habilidades sem cobertura", joinList(report.uncoveredSkills)));
     list.append(line("Fontes importadas sem uso", joinList(report.unusedSources)));
@@ -342,30 +349,26 @@ function renderPortfolio(view, container, onCommand) {
 
 function renderRubricas(view, container, onCommand) {
   const section = element("section", "progress-command rubricas");
-  section.append(element("h3", undefined, "Rubricas"));
+  section.append(element("h3", undefined, "Correções automáticas"));
   const rubrics = Array.isArray(view?.rubrics) ? view.rubrics : [];
   if (rubrics.length === 0) {
-    section.append(emptyNote("nenhuma rubrica disponível."));
+    section.append(emptyNote("nenhuma correção automática disponível."));
   }
   const list = element("ul", "progress-rubric-lines");
   for (const rubric of rubrics) {
     const row = element("li", "progress-rubric");
-    row.append(element("span", "progress-rubric-title", rubric.rubricId));
+    row.append(element("span", "progress-rubric-title", rubric.official ? "Correção oficial" : "Correção formativa"));
     row.append(
       element("span", "sep", " "),
-      element(
-        "span",
-        "area-note",
-        `${rubric.official ? "oficial" : "formativa"} · ${(rubric.criteria ?? []).join(", ")}`,
-      ),
+      element("span", "area-note", `critérios: ${(rubric.criteria ?? []).join(", ")}`),
     );
     row.append(commandButton("Avaliar a última resposta", `/rubric ${rubric.rubricId}`, onCommand));
     list.append(row);
   }
   section.append(list);
 
-  const manual = ui.input(document, { className: "input progress-rubric-id", ariaLabel: "Rubrica" });
-  section.append(ui.field(document, { label: "Rubrica", control: manual }));
+  const manual = ui.input(document, { className: "input progress-rubric-id", ariaLabel: "Correção" });
+  section.append(ui.field(document, { label: "Outra correção", control: manual }));
   section.append(
     commandButton("Avaliar", "/rubric", (command) => {
       if (typeof onCommand !== "function") return;
@@ -374,7 +377,11 @@ function renderRubricas(view, container, onCommand) {
     }),
   );
   section.append(
-    element("p", "area-note", "a avaliação é formativa e nunca preenche slot; o resultado aparece nesta seção."),
+    element(
+      "p",
+      "area-note",
+      "a avaliação é formativa e não altera o que você já domina; o resultado aparece nesta seção.",
+    ),
   );
   container.append(section);
 }
@@ -455,7 +462,7 @@ function renderConcursos(concursos, container) {
     } else {
       const list = element("ul", "progress-simulation-list");
       for (const simulation of simulations) {
-        const date = String(simulation.submittedAt ?? "").slice(0, 10);
+        const date = dateText(String(simulation.submittedAt ?? "")) || "sem data";
         list.append(line(`${date} · ${simulation.bankId}`, `${simulation.correct}/${simulation.total}`));
       }
       simSection.append(list);
@@ -512,7 +519,7 @@ function renderProvas(provas, container) {
   }
   container.append(banksSection);
   container.append(
-    element("p", "area-note", `${Number(provas?.examCount ?? 0)} simulados · mesmos números de /progress.`),
+    element("p", "area-note", `${Number(provas?.examCount ?? 0)} simulados · os mesmos números da visão de progresso.`),
   );
 }
 
@@ -727,7 +734,7 @@ function mountMap(container, view, deps, onCommand) {
         paintMap(container, map, view, null, onCommand);
       },
       () => {
-        container.replaceChildren(emptyNote("mapa indisponível."));
+        container.replaceChildren(emptyNote("Não consegui carregar o mapa. Tente de novo."));
       },
     );
     return;
@@ -737,7 +744,7 @@ function mountMap(container, view, deps, onCommand) {
       paintMap(container, map, view, null, onCommand);
     },
     () => {
-      container.replaceChildren(emptyNote("mapa indisponível."));
+      container.replaceChildren(emptyNote("Não consegui carregar o mapa. Tente de novo."));
     },
   );
 }

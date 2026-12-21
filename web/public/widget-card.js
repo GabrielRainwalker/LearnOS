@@ -25,7 +25,7 @@ const NEXT_STEP = {
   ModelSelect: "tentar outra versão da pergunta",
   Gate: "seguir para o próximo",
   Schedule: "revisar mais tarde",
-  Advance: "seguir para o próximo alvo",
+  Advance: "seguir para o próximo objetivo",
   Prerequisite: "estudar o pré-requisito",
 };
 
@@ -118,13 +118,13 @@ export function plainPanel(state) {
   const facts = [];
   if (panel.visibility === "hidden") facts.push("fonte fechada");
   else if (panel.visibility === "visible") facts.push("fonte aberta");
-  if (panel.slots !== null) facts.push(`${panel.slots.filled} de ${panel.slots.total} vagas`);
+  if (panel.slots !== null) facts.push(`${panel.slots.filled} de ${panel.slots.total} etapas`);
 
   const lines = [];
   if (statement !== null && statement.length > 0) {
     lines.push(`Estudando: ${[statement, ...facts].join(" · ")}`);
   } else {
-    lines.push("Nenhum alvo em aberto. Abra um capítulo na Biblioteca ou envie /study <alvo>.");
+    lines.push("Nenhum alvo em aberto. Escolha um capítulo na Biblioteca para começar.");
   }
   lines.push(`Próximo passo: ${plainNextStep(panel.phase)}`);
   if (panel.budget !== null) lines.push(`Orçamento: ${panel.budget}`);
@@ -185,8 +185,8 @@ export function renderWidgetCard(container, state, documentRef = globalThis.docu
   card.setAttribute("aria-label", "Estado do estudo");
 
   const rows = [
-    row(doc, "Alvo", panel.target),
-    row(doc, "Fase", panel.phase),
+    row(doc, "Objetivo", panel.target),
+    row(doc, "Etapa", panel.phase),
     row(doc, "Lacuna", panel.gap),
     row(doc, "Próximo", panel.next),
     row(doc, "Depois", panel.later),
@@ -200,7 +200,7 @@ export function renderWidgetCard(container, state, documentRef = globalThis.docu
   }
 
   if (rows.length === 0) {
-    card.append(element(doc, "p", "area-note", "sem alvo ativo."));
+    card.append(element(doc, "p", "area-note", "sem objetivo ativo."));
   } else {
     card.append(...rows);
   }

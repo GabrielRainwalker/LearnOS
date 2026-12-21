@@ -371,7 +371,7 @@ describe("S-178 — browser DOM semantics in the web tests", () => {
         assert.equal(areaView.hidden, false, `${entry.id} must keep the area panel`);
         assert.match(
           areaBody.textContent,
-          /falha ao carregar/,
+          /falha ao carregar|Não consegui carregar a área\./,
           `${entry.id} must show the error state, got: ${areaBody.textContent.slice(0, 200)}`,
         );
       }

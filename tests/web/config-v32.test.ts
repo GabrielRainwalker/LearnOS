@@ -228,7 +228,7 @@ describe("S-148 — Configurações V3.2", () => {
     assert.deepEqual(commands.at(-1), "/routine clear seg");
 
     assert.match(textOf(body), /Adicionar exceção/);
-    assert.match(textOf(body), /2026-12-10/);
+    assert.match(textOf(body), /10\/12\/2026/);
   });
 
   it("restore asks for confirmation before sending /backup restore", async () => {

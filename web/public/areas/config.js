@@ -32,6 +32,32 @@ const {
 } = await import(`../notify.js${moduleSuffix(locationRef)}`);
 const { applyTheme } = await import(`../shell.js${moduleSuffix(locationRef)}`);
 const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
+const noticeFormat = await import(`../shell/notice-format.js${moduleSuffix(locationRef)}`);
+const { formatUsd } = await import(`./progresso.js${moduleSuffix(locationRef)}`);
+
+function formatDateText(value) {
+  if (typeof value !== "string" || value.length === 0) return value;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  if (match !== null) {
+    return new Intl.DateTimeFormat("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))));
+  }
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return value;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "UTC",
+  }).format(new Date(ms));
+}
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -715,10 +741,10 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     note.textContent = "aplicando…";
     try {
       const result = typeof handlers.apply === "function" ? await handlers.apply(choice) : undefined;
-      note.textContent = `modelo ${choice.provider}/${choice.modelId} aplicado e salvo.`;
+      note.textContent = "Modelo aplicado e salvo.";
       return result ?? choice;
     } catch (error) {
-      note.textContent = `falha ao aplicar: ${String(error)}`;
+      note.textContent = noticeFormat.clientErrorNotice("Não consegui aplicar o modelo. Tente de novo.", error);
       return null;
     }
   };
@@ -819,7 +845,7 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
       status.textContent = keyStatus(current);
       return result;
     } catch (error) {
-      note.textContent = `falha ao salvar: ${String(error)}`;
+      note.textContent = noticeFormat.clientErrorNotice("Não consegui salvar a chave. Tente de novo.", error);
       return null;
     } finally {
       save.disabled = false;
@@ -837,7 +863,7 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
       status.textContent = keyStatus(current);
       return result;
     } catch (error) {
-      note.textContent = `falha ao remover: ${String(error)}`;
+      note.textContent = noticeFormat.clientErrorNotice("Não consegui remover a chave. Tente de novo.", error);
       return null;
     } finally {
       remove.disabled = false;
@@ -1021,7 +1047,9 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   const exceptions = domElement(documentRef, "ul", "rule-list routine-exceptions");
   for (const entry of Array.isArray(view.exceptions) ? view.exceptions : []) {
     const text = typeof entry.text === "string" ? entry.text : "—";
-    exceptions.append(domElement(documentRef, "li", "routine-exception-line", `${entry.date} · ${text}`));
+    exceptions.append(
+      domElement(documentRef, "li", "routine-exception-line", `${formatDateText(String(entry.date ?? ""))} · ${text}`),
+    );
   }
   container.append(exceptions);
 
@@ -1123,7 +1151,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
       "backup-last",
       last === null || last === undefined
         ? "último backup: nenhum"
-        : `último backup: ${last.backupId} · ${last.createdAt} · ${last.bytes} bytes`,
+        : `último backup: ${last.backupId} · ${formatDateText(String(last.createdAt ?? ""))} · ${last.bytes} bytes`,
     ),
   );
 
@@ -1185,7 +1213,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
         documentRef,
         "code",
         "backup-line",
-        `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${record.createdAt} · ${record.reason}`,
+        `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${formatDateText(String(record.createdAt ?? ""))} · ${record.reason}`,
       ),
     );
     const verify = markCommand(
@@ -1239,7 +1267,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
       documentRef,
       "p",
       "area-note",
-      `último sync: ${typeof view.lastSync === "string" && view.lastSync.length > 0 ? view.lastSync : "nunca"}`,
+      `último sync: ${typeof view.lastSync === "string" && view.lastSync.length > 0 ? formatDateText(view.lastSync) : "nunca"}`,
     ),
   );
   container.append(
@@ -1275,20 +1303,20 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
       autoExport: autoExportInput.control.checked === true,
     };
     if (typeof handlers.save !== "function") {
-      note.textContent = "a pasta não foi salva.";
+      note.textContent = "Não salvei a pasta. Tente de novo.";
       return null;
     }
     try {
       const result = handlers.save(settings);
       if (result !== null && typeof result === "object" && typeof result.then === "function") {
         result.catch((error) => {
-          note.textContent = `falha ao salvar: ${String(error)}`;
+          note.textContent = noticeFormat.clientErrorNotice("Não consegui salvar a pasta. Tente de novo.", error);
         });
       }
-      note.textContent = "pasta e exportação ao sair salvos.";
+      note.textContent = "Pasta e exportação ao sair salvas.";
       return settings;
     } catch (error) {
-      note.textContent = `falha ao salvar: ${String(error)}`;
+      note.textContent = noticeFormat.clientErrorNotice("Não consegui salvar a pasta. Tente de novo.", error);
       return null;
     }
   };
@@ -1341,13 +1369,13 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
         documentRef,
         "p",
         "area-note sync-conflict-local",
-        `Este computador (${String(local.deviceName ?? device)}): ${Number(local.sessions ?? 0)} sessões · última atividade ${String(local.at ?? "nunca")}.`,
+        `Este computador (${String(local.deviceName ?? device)}): ${Number(local.sessions ?? 0)} sessões · última atividade ${typeof local.at === "string" && local.at.length > 0 ? formatDateText(local.at) : "nunca"}.`,
       ),
       domElement(
         documentRef,
         "p",
         "area-note sync-conflict-remote",
-        `Outro computador (${String(remote.deviceName ?? "o outro")}): ${Number(remote.sessions ?? 0)} sessões · pacote de ${String(remote.at ?? "data desconhecida")}.`,
+        `Outro computador (${String(remote.deviceName ?? "o outro")}): ${Number(remote.sessions ?? 0)} sessões · pacote de ${typeof remote.at === "string" && remote.at.length > 0 ? formatDateText(remote.at) : "data desconhecida"}.`,
       ),
     );
     const keepLocal = markCommand(
@@ -1458,7 +1486,7 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
       .trim()
       .toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
-      note.textContent = "nome inválido: use letras minúsculas, números e hífen (até 32).";
+      note.textContent = "Use letras minúsculas, números e hífen (até 32).";
       return null;
     }
     onCommand(`/profile ${name}`);
@@ -1595,7 +1623,7 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
 /** `0.5` → `0,50`; the learner's decimal comma, two places. */
 function usd(value) {
   const number = Number(value);
-  return Number.isFinite(number) ? number.toFixed(2).replace(".", ",") : "—";
+  return Number.isFinite(number) ? formatUsd(number) : "—";
 }
 
 /** "Aparência": claro, escuro or igual ao sistema, as the V3.7 segmented control. */
@@ -2014,7 +2042,7 @@ export function renderShutdownSection(container, documentRef, handlers = {}) {
       return;
     }
     Promise.resolve(stop()).catch((error) => {
-      note.textContent = `não foi possível encerrar: ${String(error)}`;
+      note.textContent = noticeFormat.clientErrorNotice("Não consegui encerrar o Learning_OS. Tente de novo.", error);
     });
   });
   container.append(button, note);
@@ -2468,8 +2496,8 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
           container.replaceChildren(
             ui.notice(documentRef, {
               kind: "warning",
-              title: "não carregou",
-              text: `falha ao carregar ${area}: ${String(error)}`,
+              title: "Não consegui carregar esta parte.",
+              text: noticeFormat.clientErrorNotice("Tente de novo.", error),
               action: again,
             }),
           );

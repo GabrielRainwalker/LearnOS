@@ -392,7 +392,7 @@ describe("S-211 — Estudar by material", () => {
       const firstText = textOf(first);
       assert.match(firstText, new RegExp(TITLE_B));
       assert.match(firstText, /revisões hoje:\s*1/u);
-      assert.match(firstText, /1\/1 alvos/u);
+      assert.match(firstText, /1\/1 objetivos/u);
 
       const open = allNodes(first).find((node) => node.tag === "button" && node.textContent === "Continuar");
       assert.ok(open !== undefined);

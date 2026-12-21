@@ -18,6 +18,8 @@ const SESSION_SUFFIX =
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
 const { selectedDiscipline, disciplineHash } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
+const noticeFormat = await import(`../shell/notice-format.js${FILTER_SUFFIX}`);
+const { formatUsd } = await import(`./progresso.js${FILTER_SUFFIX}`);
 // S-209 — the browser copy of the S-198 rule, so the material page folds the
 // same entries the extension comments out in a chapter editor.
 const { isFrontOrBackMatter } = await import(`../ui-dialog.js${FILTER_SUFFIX}`);
@@ -146,7 +148,8 @@ export function prepareStatus(statusText) {
 }
 
 function formatUsdText(value) {
-  return Number(value).toFixed(2).replace(".", ",");
+  const amount = Number(value);
+  return Number.isFinite(amount) ? formatUsd(amount) : "—";
 }
 
 function prepareEstimateText(prepare) {
@@ -288,7 +291,7 @@ function chapterSpec(ord, title, startPage, endPage) {
 
 /**
  * S-187 — one number, one line: "Cap. 4 · Imperfeições nos Sólidos · p. 1–32 ·
- * 7 itens · 1 de 3 alvos". When the title already starts with its own chapter
+ * 7 itens · 1 de 3 objetivos". When the title already starts with its own chapter
  * number, that number wins and the order never appears beside it.
  */
 export function chapterLabel(chapter) {
@@ -305,7 +308,7 @@ export function chapterLabel(chapter) {
   const met = Number(chapter?.met ?? 0);
   return (
     `Cap. ${number} · ${clean} · p. ${start}–${end} · ${items > 0 ? `${items} itens` : "sem itens"} · ` +
-    `${met} de ${total} alvos`
+    `${met} de ${total} objetivos`
   );
 }
 
@@ -685,7 +688,7 @@ function uploadArea(onCommand, options) {
     for (const file of Array.from(files ?? [])) {
       const kind = uploadKindFor(file.name);
       if (kind === null) {
-        report("tipo de arquivo não aceito", true);
+        report("Não aceito esse tipo de arquivo. Envie PDF, imagem, JSON ou calendário (.ics).", true);
         continue;
       }
       const startedAt = Date.now();
@@ -700,7 +703,7 @@ function uploadArea(onCommand, options) {
           progress.hidden = true;
         } else report(`arquivo enviado: ${path}`);
       } catch (error) {
-        report(`falha ao enviar: ${error instanceof Error ? error.message : String(error)}`, true);
+        report(noticeFormat.clientErrorNotice("Não consegui enviar o arquivo. Tente de novo.", error), true);
       } finally {
         const elapsed = Date.now() - startedAt;
         if (!handedOff && progress.textContent.startsWith("importando")) {
@@ -837,7 +840,7 @@ function sourceCard(source, onCommand, figureUrl, statusText, onCancel, options 
       "p",
       "area-note",
       `${pages}${chapterCount > 0 ? `${chapterCount} capítulos` : "capítulos não definidos"} · ` +
-        `${Number(source.itemCount ?? 0)} itens · ${met}/${total} alvos`,
+        `${Number(source.itemCount ?? 0)} itens · ${met}/${total} objetivos`,
     ),
   );
   card.append(titleRow);
@@ -981,10 +984,12 @@ export function studyDateText(iso) {
   if (typeof iso !== "string" || iso.length === 0) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
-  const date = new Date(ms);
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  return `${day}/${month}/${date.getUTCFullYear()}`;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(ms));
 }
 
 function withToken(path) {
@@ -1219,7 +1224,7 @@ function materialProgress(source) {
   const total = Number(source?.progress?.total ?? 0);
   return ui.progressBar(document, {
     value: total > 0 ? met / total : 0,
-    detail: `${met}/${total} alvos`,
+    detail: `${met}/${total} objetivos`,
     className: "library-card-progress",
   });
 }
@@ -1586,6 +1591,16 @@ function historySummaryText(history) {
   return `${Number(summary.sessions ?? 0)} sessões · ${Number(summary.attempts ?? 0)} tentativas · ${accuracy}% de acerto · ${Number(summary.openGaps ?? 0)} lacunas abertas`;
 }
 
+const HISTORY_HINT_LABELS = {
+  none: "sem ajuda",
+  H0: "sem ajuda",
+  H1: "primeira",
+  H2: "segunda",
+  H3: "terceira",
+  H4: "quarta",
+  reveal: "com a resposta revelada",
+};
+
 /** One attempt row: prompt, result, hint and the diagnosis in plain words. */
 function historyAttemptRow(attempt) {
   const row = element("li", `library-history-attempt result-${String(attempt?.result ?? "pendente")}`);
@@ -1593,7 +1608,10 @@ function historyAttemptRow(attempt) {
   row.append(element("span", "library-history-prompt", String(attempt?.prompt ?? "pergunta")));
   row.append(element("span", "library-history-result", HISTORY_RESULT_LABELS[attempt?.result] ?? "pendente"));
   const hint = String(attempt?.hintLevel ?? "none");
-  if (hint !== "none") row.append(element("span", "library-history-hint", `dica ${hint}`));
+  if (hint !== "none") {
+    const label = HISTORY_HINT_LABELS[hint];
+    row.append(element("span", "library-history-hint", typeof label === "string" ? `dica ${label}` : "dica"));
+  }
   const diagnosisLabel = attempt?.diagnosisLabel ?? attempt?.diagnosis;
   if (typeof diagnosisLabel === "string" && diagnosisLabel.length > 0) {
     row.append(element("span", "library-history-diagnosis", diagnosisLabel));
@@ -1613,15 +1631,13 @@ function historySessionGroups(history) {
     const head = element("summary", "library-history-session-head");
     head.append(element("span", "library-history-date", historyDate(session.at)));
     head.append(element("span", "library-history-chapter", historyChapterText(session.chapter)));
-    head.append(
-      element("span", "library-history-target", String(session.targetStatement ?? session.targetId ?? "alvo")),
-    );
+    head.append(element("span", "library-history-target", String(session.targetStatement ?? "objetivo")));
     const slots = Array.isArray(session.slotsFilled) ? session.slotsFilled.length : 0;
     head.append(
       element(
         "span",
         "library-history-counts",
-        `${Number(session.attempts ?? 0)} tentativas · ${slots} vagas preenchidas · ${historyEndLabel(session.endState)}`,
+        `${Number(session.attempts ?? 0)} tentativas · ${slots} etapas preenchidas · ${historyEndLabel(session.endState)}`,
       ),
     );
     details.append(head);
@@ -1791,7 +1807,7 @@ function materialHistoryPanel(source, options) {
       }
       status.textContent = "";
     } catch (error) {
-      status.textContent = String(error?.message ?? error);
+      status.textContent = noticeFormat.clientErrorNotice("Não consegui carregar o histórico. Tente de novo.", error);
     }
   };
 
@@ -1813,7 +1829,7 @@ function renderMaterialPage(source, body, onCommand, options) {
   const meta = element(
     "p",
     "area-note library-material-meta",
-    `${materialKindLabel(source?.kind)} · ${met}/${total} alvos · ${Number(source?.chapterCount ?? 0)} capítulos`,
+    `${materialKindLabel(source?.kind)} · ${met}/${total} objetivos · ${Number(source?.chapterCount ?? 0)} capítulos`,
   );
 
   const header = element("header", "library-material-head");

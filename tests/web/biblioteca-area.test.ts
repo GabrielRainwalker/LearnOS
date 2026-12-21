@@ -230,7 +230,7 @@ describe("S-146 — Biblioteca area", () => {
     assert.match(text, /1–38/);
     assert.match(text, /12 itens/);
     assert.match(text, /sem itens/);
-    assert.match(text, /1\/2 alvos/);
+    assert.match(text, /1\/2 objetivos/);
   });
 
   it("a chapter offers Estudar and Gerar perguntas", async () => {

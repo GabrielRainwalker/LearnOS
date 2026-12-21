@@ -79,6 +79,20 @@ const MAP_NODE_WIDTH = 190;
 const MAP_NODE_HEIGHT = 56;
 let mapArrowId = 0;
 
+const ROUTE_PHASE_LABELS = {
+  Target: "ler o material",
+  Input: "responder a pergunta",
+  ClosedAttempt: "responder a pergunta",
+  Diagnose: "responder a pergunta",
+  Intervene: "responder a pergunta",
+  Vary: "tentar outra versão da pergunta",
+  ModelSelect: "tentar outra versão da pergunta",
+  Gate: "seguir para o próximo",
+  Schedule: "revisar mais tarde",
+  Advance: "seguir para o próximo objetivo",
+  Prerequisite: "estudar o pré-requisito",
+};
+
 /**
  * S-114: draws one `layoutMap` result as an SVG. Prerequisite edges carry an
  * arrow; deepening and application relations are dashed. Clicking a node sends
@@ -313,7 +327,7 @@ function renderCard(card, documentRef, onCommand, options = {}) {
   article.append(
     ui.progressBar(documentRef, {
       value: total > 0 ? met / total : 0,
-      detail: `${met}/${total} alvos`,
+      detail: `${met}/${total} objetivos`,
       className: "percursos-progress",
     }),
   );
@@ -323,10 +337,10 @@ function renderCard(card, documentRef, onCommand, options = {}) {
     typeof next?.statement === "string" && next.statement.trim().length > 0
       ? next.statement
       : total === 0
-        ? "percurso sem alvos definidos"
+        ? "percurso sem objetivos definidos"
         : met === total
-          ? "todos os alvos cumpridos"
-          : "próximo alvo em andamento";
+          ? "todos os objetivos cumpridos"
+          : "próximo objetivo em andamento";
   const nextBlock = element("div", "percursos-next");
   nextBlock.append(
     element("span", "kicker percursos-next-label", "próximo"),
@@ -365,7 +379,7 @@ function renderCard(card, documentRef, onCommand, options = {}) {
 
   const details = element("details", "percursos-targets");
   details.open = false;
-  details.append(element("summary", undefined, "ver todos os alvos"));
+  details.append(element("summary", undefined, "ver todos os objetivos"));
   const list = element("ul", "rule-list percursos-target-list");
   for (const target of targets) {
     const item = element("li", "percursos-target");
@@ -446,14 +460,15 @@ function routesSection(view) {
   if (routes.length === 0) return null;
   const details = element("details", "percursos-routes");
   details.open = false;
-  details.append(element("summary", undefined, "Rota por fase (somente leitura)"));
+  details.append(element("summary", undefined, "Rota por etapa da sessão (somente leitura)"));
   const list = element("ul", "percursos-route-list");
   for (const route of routes) {
+    const phase = ROUTE_PHASE_LABELS[route.phase] ?? "etapa da sessão";
     list.append(
       element(
         "li",
         "percursos-route",
-        `${route.phase} → ${route.model}${route.thinking === null || route.thinking === undefined ? "" : ` (${route.thinking})`}`,
+        `${phase} → ${route.model}${route.thinking === null || route.thinking === undefined ? "" : ` (${route.thinking})`}`,
       ),
     );
   }
@@ -571,7 +586,7 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
     courseSelect.value = String(courses[0]?.courseId ?? "");
     legacy.append(ui.field(documentRef, { label: "Percurso", control: courseSelect }));
     const oldNext = ui.button(documentRef, {
-      label: "Começar o próximo alvo",
+      label: "Começar o próximo objetivo",
       className: "area-action percursos-legacy-next",
       onClick: () => {
         if (typeof onCommand !== "function") return;

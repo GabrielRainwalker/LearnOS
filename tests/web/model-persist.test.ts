@@ -178,7 +178,7 @@ describe("S-207 — the chosen model sticks", () => {
 
     await picker.apply();
     assert.deepEqual(applied, [{ provider: "moonshotai", modelId: "kimi-k3", makeDefault: true }]);
-    assert.match(textOf(container), /modelo moonshotai\/kimi-k3 aplicado e salvo\./);
+    assert.match(textOf(container), /Modelo aplicado e salvo\./);
   });
 
   it("an unpriced model is confirmed before applying when no priced twin exists", async () => {

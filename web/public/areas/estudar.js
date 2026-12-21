@@ -762,7 +762,7 @@ export function renderCapitulos(view, container, documentRef, onCommand) {
     const chapters = Array.isArray(source.chapters) ? source.chapters : [];
     for (const chapter of chapters) {
       const item = domElement(doc, "li", "estudar-chapter");
-      const line = `Capítulo ${chapter.ord} · ${chapter.title} · pp. ${chapter.startPage}–${chapter.endPage} · ${chapter.met}/${chapter.targets} alvos`;
+      const line = `Capítulo ${chapter.ord} · ${chapter.title} · pp. ${chapter.startPage}–${chapter.endPage} · ${chapter.met}/${chapter.targets} objetivos`;
       item.append(domElement(doc, "span", "estudar-chapter-line", line));
       const node = markCommand(
         ui.button(doc, {
@@ -813,7 +813,7 @@ export function renderContinue(view, container, documentRef, handlers = {}) {
           doc,
           "p",
           "estudar-continue-progress",
-          `${Number(card?.progress?.met ?? 0)}/${Number(card?.progress?.total ?? 0)} alvos`,
+          `${Number(card?.progress?.met ?? 0)}/${Number(card?.progress?.total ?? 0)} objetivos`,
         ),
       );
       item.append(
@@ -948,7 +948,14 @@ export function renderRevisar(view, container, documentRef, onCommand) {
   const list = domElement(doc, "ul", "target-list");
   for (const entry of due) {
     const item = domElement(doc, "li", "target");
-    item.append(domElement(doc, "span", "target-line", `${entry.targetId} · ${entry.question} · desde ${entry.dueAt}`));
+    const question = typeof entry.question === "string" && entry.question.length > 0 ? entry.question : "revisão";
+    const dueText =
+      typeof entry.dueAt === "string" && Number.isFinite(Date.parse(entry.dueAt))
+        ? formatReview(entry.dueAt)
+        : typeof entry.dueLabel === "string" && entry.dueLabel.length > 0
+          ? entry.dueLabel
+          : "sem data";
+    item.append(domElement(doc, "span", "target-line", `${question} · vence ${dueText}`));
     const actions = Array.isArray(entry.actions) ? [...entry.actions] : [];
     if (!actions.some((action) => action !== null && typeof action === "object" && action.command === "/retrieve")) {
       actions.push({ label: "recuperar", command: "/retrieve" });
@@ -987,7 +994,7 @@ export function renderInvestigar(view, container, documentRef, onCommand) {
   } else {
     section.append(domElement(doc, "h3", "estudar-investigation-question", active.question));
     const stage = INVESTIGATION_STAGE_LABELS[active.stage] ?? active.stage;
-    section.append(domElement(doc, "p", "estudar-investigation-stage", `fase: ${stage}`));
+    section.append(domElement(doc, "p", "estudar-investigation-stage", `etapa: ${stage}`));
     const assessment =
       typeof active.assessment === "string"
         ? (INVESTIGATION_OUTCOME_LABELS[active.assessment] ?? active.assessment)
@@ -1702,11 +1709,11 @@ export function renderDiagnosticPinned(view, container, documentRef, onCommand, 
 
 /* — S-145: end of activity — */
 
-/** Learner-facing names for the core slot kinds. */
+/** S-241 — learner-facing names for the core slot kinds. */
 export const SLOT_LABELS = {
-  closed_production: "produção fechada",
-  new_item_execution: "item novo",
-  later_retrieval: "recuperação",
+  closed_production: "responder sem o livro",
+  new_item_execution: "aplicar em um caso novo",
+  later_retrieval: "lembrar em outro dia",
 };
 
 /**
@@ -1773,7 +1780,8 @@ export function renderFim(view, container, documentRef, onCommand) {
 
   const list = domElement(doc, "ul", "estudar-fim-lines");
   const slots = Array.isArray(view.slotsFilledNow) ? view.slotsFilledNow : [];
-  const gained = slots.length === 0 ? "nenhuma nova" : slots.map((slot) => SLOT_LABELS[slot] ?? slot).join(" · ");
+  const gained =
+    slots.length === 0 ? "nenhuma nova" : slots.map((slot) => SLOT_LABELS[slot] ?? "outra etapa").join(" · ");
   list.append(domElement(doc, "li", "estudar-fim-line", `Evidência ganha · ${gained}`));
   const review = typeof view.nextReview === "string" ? formatReview(view.nextReview) : "não marcada";
   list.append(domElement(doc, "li", "estudar-fim-line", `Revisão marcada · ${review}`));

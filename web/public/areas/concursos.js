@@ -78,6 +78,20 @@ const SESSION_TOKEN =
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 const math = await import(`../math.js${MODULE_SUFFIX}`);
 const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+const noticeFormat = await import(`../shell/notice-format.js${MODULE_SUFFIX}`);
+const { formatUsd } = await import(`./progresso.js${MODULE_SUFFIX}`);
+
+function formatDateText(value) {
+  if (typeof value !== "string" || value.length === 0) return "";
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return "";
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(ms));
+}
 
 function domElement(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -1029,7 +1043,7 @@ export function editalAcceptCommand(profileId, edits = {}) {
 function renderEditalDraft(view, body, documentRef, handlers) {
   const draftId = typeof view?.draftId === "string" ? view.draftId : "";
   if (draftId.length === 0) {
-    body.append(domElement(documentRef, "p", "area-note", "rascunho não encontrado."));
+    body.append(domElement(documentRef, "p", "area-note", "Não encontrei esse rascunho."));
     return;
   }
 
@@ -1038,7 +1052,7 @@ function renderEditalDraft(view, body, documentRef, handlers) {
   const facts = [
     view.board,
     view.year === null || view.year === undefined ? "" : String(view.year),
-    typeof view.examDate === "string" ? view.examDate.slice(0, 10) : "",
+    formatDateText(view.examDate),
     view.durationMinutes === null || view.durationMinutes === undefined ? "" : `${view.durationMinutes} min`,
     view.optionsPerQuestion === null || view.optionsPerQuestion === undefined
       ? ""
@@ -1172,7 +1186,10 @@ function renderEditalImport(body, documentRef, handlers) {
         waitForEditalDraft(documentRef, draftId, handlers, progress);
       },
       (error) => {
-        progress.textContent = `falha ao ler o edital: ${String(error?.message ?? error)}`;
+        progress.textContent = noticeFormat.clientErrorNotice(
+          "Não consegui ler o edital. Tente de novo.",
+          error?.message ?? error,
+        );
       },
     );
   });
@@ -1282,7 +1299,7 @@ function renderVisao(view, body, documentRef, handlers) {
     const facts = [
       profile.board,
       profile.year === undefined || profile.year === null ? "" : String(profile.year),
-      typeof profile.examDate === "string" ? profile.examDate.slice(0, 10) : "",
+      formatDateText(profile.examDate),
       profile.durationMinutes === undefined ? "" : `${profile.durationMinutes} min`,
       profile.optionsPerQuestion === undefined ? "" : `${profile.optionsPerQuestion} alternativas`,
     ].filter((entry) => typeof entry === "string" && entry.length > 0);
@@ -1508,7 +1525,15 @@ function renderEstudar(view, body, documentRef, handlers) {
           ? search.reason
           : "o provedor ativo não oferece busca na web";
       fieldset.append(
-        domElement(documentRef, "p", "area-note estudar-search-reason", `busca na web indisponível: ${reason}`),
+        domElement(
+          documentRef,
+          "p",
+          "area-note estudar-search-reason",
+          noticeFormat.clientErrorNotice(
+            "Não consegui procurar na web. Escolha a sugestão ou configure a busca em Configurações.",
+            reason,
+          ),
+        ),
       );
     }
     card.append(fieldset);
@@ -1610,7 +1635,7 @@ function renderProgresso(view, body, documentRef, handlers) {
         documentRef,
         "li",
         undefined,
-        `${String(simulation.submittedAt ?? "").slice(0, 10)} · ${simulation.correct}/${simulation.total} acerto(s)`,
+        `${formatDateText(String(simulation.submittedAt ?? "")) || "sem data"} · ${simulation.correct}/${simulation.total} acerto(s)`,
       ),
     );
   }
@@ -1757,7 +1782,7 @@ export function buildEstimateText(result) {
   if (result?.priced !== true) {
     return `${result?.pages ?? 1} página(s) × ${result?.calls ?? 3} chamada(s) × preço do modelo${model} · modelo sem preço: o limite não pode ser aplicado`;
   }
-  return `${result.calls} chamada(s) em ${result.pages} página(s) · US$ ${Number(result.usd ?? 0).toFixed(3)}${model}`;
+  return `${result.calls} chamada(s) em ${result.pages} página(s) · US$ ${formatUsd(Number(result.usd ?? 0))}${model}`;
 }
 
 /** S-199 — the removal confirm names how many attempts still reference the bank. */
@@ -1767,9 +1792,9 @@ export function removeBankConfirmText(bank) {
   const head = `Remover o banco '${id}'?`;
   if (attempts > 0) {
     const plural = attempts === 1 ? "1 simulado referencia" : `${attempts} simulados referenciam`;
-    return `${head} ${plural} este banco; eles continuam legíveis. As questões, os gabaritos e as rubricas serão apagados.`;
+    return `${head} ${plural} este banco; eles continuam legíveis. As questões, os gabaritos e as correções automáticas serão apagados.`;
   }
-  return `${head} As questões, os gabaritos e as rubricas serão apagados. Nenhum simulado referencia este banco.`;
+  return `${head} As questões, os gabaritos e as correções automáticas serão apagados. Nenhum simulado referencia este banco.`;
 }
 
 /** S-199 — the generation confirm carries the S-129 call count. */
@@ -1910,7 +1935,7 @@ function renderProvasProfileBar(view, container, documentRef, handlers) {
             try {
               const path = await shippedProfilePath(documentRef, id);
               if (path.length === 0) {
-                shippedTitle.textContent = `Perfil '${title}' não encontrado no sistema.`;
+                shippedTitle.textContent = "Não encontrei esse perfil no sistema.";
                 return;
               }
               const argument = pathArgument(path);
@@ -1946,7 +1971,10 @@ function renderProvasProfileBar(view, container, documentRef, handlers) {
           handlers.onCommand(`/concurso add ${argument}`);
         }
       } catch (error) {
-        shippedTitle.textContent = `falha ao enviar: ${error instanceof Error ? error.message : String(error)}`;
+        shippedTitle.textContent = noticeFormat.clientErrorNotice(
+          "Não consegui enviar o perfil. Tente de novo.",
+          error,
+        );
       }
     })();
   });
@@ -2032,7 +2060,7 @@ function renderProvaImport(view, body, documentRef, handlers) {
       state.pages = pdfPageCountFromBytes(uploaded.bytes);
       report(`prova enviada: ${uploaded.path}`);
     } catch (error) {
-      report(`falha ao enviar a prova: ${error instanceof Error ? error.message : String(error)}`, true);
+      report(noticeFormat.clientErrorNotice("Não consegui enviar a prova. Tente de novo.", error), true);
     }
   };
   const receiveGabarito = async (file) => {
@@ -2043,7 +2071,7 @@ function renderProvaImport(view, body, documentRef, handlers) {
       state.gabaritoPath = uploaded.path;
       report(`gabarito enviado: ${uploaded.path}`);
     } catch (error) {
-      report(`falha ao enviar o gabarito: ${error instanceof Error ? error.message : String(error)}`, true);
+      report(noticeFormat.clientErrorNotice("Não consegui enviar o gabarito. Tente de novo.", error), true);
     }
   };
 
@@ -2345,7 +2373,7 @@ function renderProvasBanco(view, body, documentRef, handlers) {
     return;
   }
   if (view.bank === null || view.bank === undefined) {
-    body.append(domElement(documentRef, "p", "area-note", "banco não encontrado."));
+    body.append(domElement(documentRef, "p", "area-note", "Não encontrei esse banco de questões."));
     return;
   }
   body.append(
@@ -2413,7 +2441,7 @@ function renderProvasBanco(view, body, documentRef, handlers) {
 
 function renderProvasSimulado(view, body, documentRef, handlers) {
   if (view.result === null || view.result === undefined) {
-    body.append(domElement(documentRef, "p", "area-note", "relatório não encontrado."));
+    body.append(domElement(documentRef, "p", "area-note", "Não encontrei esse relatório."));
     body.append(
       ui.button(documentRef, {
         label: "voltar aos simulados",
@@ -2525,7 +2553,7 @@ function renderConcursoHeader(view, body, documentRef, handlers, active) {
     typeof selected?.board === "string" ? selected.board : "",
     selected?.year === undefined || selected?.year === null ? "" : String(selected.year),
     typeof selected?.examDate === "string" && selected.examDate.length > 0
-      ? `prova em ${selected.examDate.slice(0, 10)}`
+      ? `prova em ${formatDateText(selected.examDate)}`
       : "",
   ].filter((entry) => typeof entry === "string" && entry.length > 0);
   if (facts.length > 0) heading.append(domElement(documentRef, "p", "concurso-context", facts.join(" · ")));
@@ -2666,7 +2694,7 @@ export function renderConcursosView(view, body, actions, documentRef, handlers =
   renderConcursoTabs(active, body, documentRef, handlers, selectedId);
 
   if (view === null || typeof view !== "object") {
-    body.append(domElement(documentRef, "p", "area-note", "vista indisponível."));
+    body.append(domElement(documentRef, "p", "area-note", "Não consegui carregar esta tela. Tente de novo."));
     return;
   }
 

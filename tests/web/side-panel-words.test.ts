@@ -182,7 +182,7 @@ describe("S-191 — side panel in plain words", () => {
     const plain = fakeNode("div");
     widgetCard.renderWidgetCard(plain, state, documentRef, { technical: false });
     const plainText = textOf(plain);
-    assert.match(plainText, /Estudando: Imperfeições nos Sólidos · fonte fechada · 1 de 3 vagas/);
+    assert.match(plainText, /Estudando: Imperfeições nos Sólidos · fonte fechada · 1 de 3 etapas/);
     assert.match(plainText, /Próximo passo: responder a pergunta/);
     assert.doesNotMatch(plainText, ENGINE_WORDS, "no engine vocabulary in the plain card");
     assert.match(plainText, /US\$ 0,10/, "the budget still reaches the learner");
@@ -372,7 +372,7 @@ describe("S-191 — side panel in plain words", () => {
     const grid = byClass(body, "routine-grid")[0];
     assert.ok(grid, "the week is a grid");
     assert.equal(byClass(grid, "routine-day").length, 7, "seven days, even when the view sends fewer");
-    assert.match(textOf(body), /2026-12-10/, "the exceptions list stays below the grid");
+    assert.match(textOf(body), /10\/12\/2026/, "the exceptions list stays below the grid");
 
     const css = readFileSync(APP_CSS, "utf8");
     const block = /\.routine-grid\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
