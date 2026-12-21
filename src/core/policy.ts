@@ -10,6 +10,7 @@ import type {
   ExerciseState,
   HintLevel,
   Phase,
+  Retention,
   SessionMode,
   SlotKind,
   SourceVisibility,
@@ -392,9 +393,66 @@ export function advanceAllowed(target: Target, phase: Phase, slots: readonly { s
   return slotsRemaining(target, slots).every((slot) => slot === "later_retrieval");
 }
 
-/** Schedule exists only for fluent targets whose non-retrieval slots are all filled. */
-export function mayCreateSchedule(target: Target, filled: readonly { slot: SlotKind }[]): boolean {
-  if (target.retention !== "fluente") return false;
+/** S-248 — what `effectiveRetention` reads from a pick. */
+export type RetentionPickKind = "central" | "prerequisite" | "repair";
+export type RetentionPickStatus = "proposed" | "confirmed" | "declined" | "retired";
+
+export interface RetentionPick {
+  sourceId: string;
+  chapterOrd: number;
+  targetId: string;
+  itemId: string;
+  pointerPage: number;
+  pointerLine: string;
+  reason: string;
+  kind: RetentionPickKind;
+  status: RetentionPickStatus;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface RetentionPickFilter {
+  sourceId?: string;
+  chapterOrd?: number;
+  targetId?: string;
+  itemId?: string;
+  status?: RetentionPickStatus;
+}
+
+export interface RetentionPickLike {
+  readonly targetId: string;
+  readonly itemId?: string;
+  readonly status: string;
+}
+
+/**
+ * S-248 — a reading target counts as fluent while it has a confirmed pick;
+ * otherwise it keeps its catalog retention. A confirmed pick on a target whose
+ * catalog retention is already fluent changes nothing.
+ */
+export function effectiveRetention(
+  target: Pick<Target, "targetId" | "retention">,
+  picks: readonly RetentionPickLike[],
+): Retention {
+  const confirmed = picks.some((pick) => pick.targetId === target.targetId && pick.status === "confirmed");
+  return confirmed ? "fluente" : target.retention;
+}
+
+/** S-248 — the confirmed pick that promotes a target, oldest first as stored. */
+export function confirmedPickFor(
+  target: Pick<Target, "targetId">,
+  picks: readonly RetentionPickLike[],
+): RetentionPickLike | null {
+  return picks.find((pick) => pick.targetId === target.targetId && pick.status === "confirmed") ?? null;
+}
+
+/** Schedule exists only for effectively fluent targets whose non-retrieval slots are all filled. */
+export function mayCreateSchedule(
+  target: Target,
+  filled: readonly { slot: SlotKind }[],
+  picks: readonly RetentionPickLike[] = [],
+): boolean {
+  if (effectiveRetention(target, picks) !== "fluente") return false;
   const remaining = slotsRemaining(target, filled).filter((s) => s !== "later_retrieval");
   return remaining.length === 0;
 }

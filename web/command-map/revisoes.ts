@@ -16,4 +16,12 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
   { command: "remind", sub: "ics", area: "revisoes", control: "Baixar o calendário (.ics)", status: "web" },
   { command: "remind", sub: "auto", area: "revisoes", control: "Atualizar sozinho a cada sessão", status: "web" },
   { command: "remind", sub: "status", area: "revisoes", control: "Estado dos lembretes", status: "web" },
+  {
+    command: "retention",
+    sub: "tidy",
+    area: "revisoes",
+    control: "Não revisar mais",
+    status: "terminalOnly",
+    reason: "reorganização pontual das revisões antigas, disparada manualmente no terminal.",
+  },
 ];

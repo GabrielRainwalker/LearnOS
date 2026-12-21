@@ -112,7 +112,7 @@ describe("S-33 — migration 4", () => {
           .prepare("SELECT version FROM migrations ORDER BY version")
           .all()
           .map((row) => Number(row["version"]));
-        assert.deepEqual(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+        assert.deepEqual(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
         const columns = db
           .prepare("PRAGMA table_info(attempts)")
           .all()

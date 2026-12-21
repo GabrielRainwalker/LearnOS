@@ -19,6 +19,7 @@ import { register as registerCloseCommand } from "./commands/close.ts";
 import { register as registerContestCommand } from "./commands/contest.ts";
 import { registerCourseCommands } from "./commands/course/index.ts";
 import { registerDataCommands } from "./commands/data/index.ts";
+import { register as registerRetentionCommand } from "./commands/retention.ts";
 import { register as registerRetrieveCommand } from "./commands/retrieve.ts";
 import { registerSourcesCommands } from "./commands/sources/index.ts";
 import { register as registerStatusCommand } from "./commands/status.ts";
@@ -29,6 +30,7 @@ import type { LearningOsRuntime } from "./runtime.ts";
 import { openStores, resolveDataPaths } from "./stores.ts";
 import { register as registerInvestigationNoteTool } from "./tools/investigation-note.ts";
 import { register as registerReadingPlanTool } from "./tools/reading-plan.ts";
+import { register as registerRetentionPickTool } from "./tools/retention-pick.ts";
 import { register as registerSourceOutlineTool } from "./tools/source-outline.ts";
 import { register as registerSourceReadTool } from "./tools/source-read.ts";
 import { register as registerStudyStatusTool } from "./tools/study-status.ts";
@@ -58,6 +60,7 @@ export default function learningOs(pi: ExtensionAPI) {
   registerSourceReadTool(rt);
   registerSourceOutlineTool(rt);
   registerReadingPlanTool(rt);
+  registerRetentionPickTool(rt);
   registerSynthesisReadTool(rt);
   registerInvestigationNoteTool(rt);
 
@@ -70,6 +73,7 @@ export default function learningOs(pi: ExtensionAPI) {
   registerStatusCommand(rt);
   registerContestCommand(rt);
   registerRetrieveCommand(rt);
+  registerRetentionCommand(rt);
 
   // V2.1 lanes last; they are empty until their specs land.
   registerDataCommands(rt);

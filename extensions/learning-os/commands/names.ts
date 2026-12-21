@@ -21,6 +21,7 @@ export const COMMANDS = {
   contest: "contest",
   contestDecide: "contest-decide",
   retrieve: "retrieve",
+  retention: "retention",
 } as const;
 
 /** Every slash-command name the extension registers, in registration order. */

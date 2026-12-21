@@ -123,8 +123,8 @@ describe("S-139 reading items", () => {
 
     for (const target of targets) {
       assert.equal(target.domainId, "reading.generic");
-      assert.equal(target.retention, "fluente");
-      assert.deepEqual(target.requiredSlots, ["closed_production", "new_item_execution", "later_retrieval"]);
+      assert.equal(target.retention, "consultar");
+      assert.deepEqual(target.requiredSlots, ["closed_production"]);
       assert.deepEqual(target.hiddenCues, []);
       assert.deepEqual(target.sourceIds, ["livro"]);
       assert.equal(target.discipline, "Biologia Geral");

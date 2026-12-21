@@ -24,7 +24,14 @@ import {
   recordLearnerText,
   takeInvestigationAction,
 } from "../core/investigation.ts";
-import { isUnaided, taintedAtProduction } from "../core/policy.ts";
+import {
+  isUnaided,
+  type RetentionPick,
+  type RetentionPickFilter,
+  type RetentionPickKind,
+  type RetentionPickStatus,
+  taintedAtProduction,
+} from "../core/policy.ts";
 import type { RecurrenceAttempt } from "../core/recurrence.ts";
 import type { RemediationRecord, RemediationStatus } from "../core/remediation.ts";
 import type { Contest, ContestStore } from "../core/reviews.ts";
@@ -52,6 +59,8 @@ import type { UsageRecord, UsageTotals, UsageTotalsQuery } from "../core/usage.t
 import { dayKey, monthKey } from "../core/usage.ts";
 import { openDatabase, withTransaction } from "./db.ts";
 import type { ScanRecord } from "./scans.ts";
+
+export type { RetentionPick, RetentionPickFilter, RetentionPickKind, RetentionPickStatus } from "../core/policy.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -196,6 +205,23 @@ export interface ReadingPlanInput {
   /** Alias accepted for callers that name the parsed `refusal_json` field. */
   refusalReasons?: readonly string[];
 }
+
+/** S-248 — what `recordRetentionPick` accepts; accepted picks start proposed. */
+export interface RetentionPickInput {
+  sourceId: string;
+  chapterOrd: number;
+  targetId: string;
+  itemId: string;
+  pointerPage: number;
+  pointerLine: string;
+  reason: string;
+  kind: RetentionPickKind;
+  status?: RetentionPickStatus;
+  createdAt?: string;
+  decidedAt?: string | null;
+}
+
+export type RetentionPickDecision = "confirmed" | "declined" | "retired";
 
 const ATTEMPT_COLUMNS =
   "attempt_id, phase, item_id, production, values_json, source_visibility, hint_level, verification_json, diagnosis, item_tainted_at_production, retrieval_session_id, resumed_after_pause, created_at";
@@ -1534,6 +1560,136 @@ export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFee
     return hydrateReadingPlan(row);
   }
 
+  // ---- selective retention picks (S-248) -----------------------------------
+
+  /** S-248 — picks narrowed by source, chapter, target, item and/or status. */
+  retentionPicks(filter: RetentionPickFilter = {}): RetentionPick[] {
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (filter.sourceId !== undefined) {
+      clauses.push("source_id = ?");
+      params.push(filter.sourceId);
+    }
+    if (filter.chapterOrd !== undefined) {
+      clauses.push("chapter_ord = ?");
+      params.push(filter.chapterOrd);
+    }
+    if (filter.targetId !== undefined) {
+      clauses.push("target_id = ?");
+      params.push(filter.targetId);
+    }
+    if (filter.itemId !== undefined) {
+      clauses.push("item_id = ?");
+      params.push(filter.itemId);
+    }
+    if (filter.status !== undefined) {
+      clauses.push("status = ?");
+      params.push(filter.status);
+    }
+    const where = clauses.length === 0 ? "" : ` WHERE ${clauses.join(" AND ")}`;
+    return (
+      this.db
+        .prepare(
+          `SELECT source_id, chapter_ord, target_id, item_id, pointer_page, pointer_line,
+                  reason, kind, status, created_at, decided_at
+             FROM retention_picks${where}
+            ORDER BY created_at, rowid`,
+        )
+        .all(...params) as Row[]
+    ).map(hydrateRetentionPick);
+  }
+
+  /** S-248 — stores a pick, proposed by default; repeated item ids update the row. */
+  recordRetentionPick(input: RetentionPickInput): RetentionPick {
+    requireNonEmpty(input.sourceId, "sourceId");
+    if (!Number.isInteger(input.chapterOrd) || input.chapterOrd < 1) {
+      throw new Error(`retention pick needs chapterOrd as a positive integer, got ${input.chapterOrd}`);
+    }
+    requireNonEmpty(input.targetId, "targetId");
+    requireNonEmpty(input.itemId, "itemId");
+    requireNonEmpty(input.reason, "reason");
+    if (!Number.isInteger(input.pointerPage) || input.pointerPage < 0) {
+      throw new Error(`retention pick needs pointerPage as a non-negative integer, got ${input.pointerPage}`);
+    }
+    const pointerLine = input.pointerLine.trim().slice(0, 120);
+    if (pointerLine === "") throw new Error("retention pick needs a non-empty pointerLine");
+    if (input.kind !== "central" && input.kind !== "prerequisite" && input.kind !== "repair") {
+      throw new Error(`retention pick kind must be central, prerequisite or repair, got '${String(input.kind)}'`);
+    }
+    const status = input.status ?? "proposed";
+    if (status !== "proposed" && status !== "confirmed" && status !== "declined" && status !== "retired") {
+      throw new Error(`retention pick status is invalid: '${String(status)}'`);
+    }
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    const decidedAt = status === "proposed" ? null : (input.decidedAt ?? new Date().toISOString());
+    this.db
+      .prepare(
+        `INSERT INTO retention_picks
+           (source_id, chapter_ord, target_id, item_id, pointer_page, pointer_line,
+            reason, kind, status, created_at, decided_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(source_id, chapter_ord, item_id) DO UPDATE SET
+           target_id = excluded.target_id,
+           pointer_page = excluded.pointer_page,
+           pointer_line = excluded.pointer_line,
+           reason = excluded.reason,
+           kind = excluded.kind,
+           status = excluded.status,
+           created_at = excluded.created_at,
+           decided_at = excluded.decided_at`,
+      )
+      .run(
+        input.sourceId.trim(),
+        input.chapterOrd,
+        input.targetId.trim(),
+        input.itemId.trim(),
+        input.pointerPage,
+        pointerLine,
+        input.reason.trim(),
+        input.kind,
+        status,
+        createdAt,
+        decidedAt,
+      );
+    return this.requireRetentionPick(input.sourceId.trim(), input.chapterOrd, input.itemId.trim());
+  }
+
+  /** S-248 — records the learner's (or recovery's) decision on one pick. */
+  decideRetentionPick(
+    sourceId: string,
+    chapterOrd: number,
+    itemId: string,
+    status: RetentionPickDecision,
+  ): RetentionPick {
+    if (status !== "confirmed" && status !== "declined" && status !== "retired") {
+      throw new Error(`retention pick decision must be confirmed, declined or retired, got '${String(status)}'`);
+    }
+    const current = this.requireRetentionPick(sourceId, chapterOrd, itemId);
+    if (current.status === status) return current;
+    const decidedAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE retention_picks
+            SET status = ?, decided_at = ?
+          WHERE source_id = ? AND chapter_ord = ? AND item_id = ?`,
+      )
+      .run(status, decidedAt, sourceId, chapterOrd, itemId);
+    return this.requireRetentionPick(sourceId, chapterOrd, itemId);
+  }
+
+  private requireRetentionPick(sourceId: string, chapterOrd: number, itemId: string): RetentionPick {
+    const row = this.db
+      .prepare(
+        `SELECT source_id, chapter_ord, target_id, item_id, pointer_page, pointer_line,
+                reason, kind, status, created_at, decided_at
+           FROM retention_picks
+          WHERE source_id = ? AND chapter_ord = ? AND item_id = ?`,
+      )
+      .get(sourceId, chapterOrd, itemId);
+    if (!row) throw new Error(`unknown retention pick '${itemId}' in chapter ${chapterOrd} of '${sourceId}'`);
+    return hydrateRetentionPick(row);
+  }
+
   // ---- contest history (S-08) ---------------------------------------------
 
   saveContest(contest: Contest): void {
@@ -1881,6 +2037,22 @@ function hydrateVideoSuggestion(row: Row): VideoSuggestion {
     endSec: Number(row["end_s"]),
     title: String(row["title"]),
     status: String(row["status"]) as VideoSuggestionStatus,
+    createdAt: String(row["created_at"]),
+    decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
+  };
+}
+
+function hydrateRetentionPick(row: Row): RetentionPick {
+  return {
+    sourceId: String(row["source_id"]),
+    chapterOrd: Number(row["chapter_ord"]),
+    targetId: String(row["target_id"]),
+    itemId: String(row["item_id"]),
+    pointerPage: Number(row["pointer_page"]),
+    pointerLine: String(row["pointer_line"]),
+    reason: String(row["reason"]),
+    kind: String(row["kind"]) as RetentionPickKind,
+    status: String(row["status"]) as RetentionPickStatus,
     createdAt: String(row["created_at"]),
     decidedAt: row["decided_at"] === null ? null : String(row["decided_at"]),
   };
