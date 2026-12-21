@@ -157,6 +157,87 @@ function queueFile(): string {
 /** Last status this run wrote per spec, re-applied if the status clone had to be reset. */
 const writtenStatus = new Map<string, { status: Status; note: string | undefined }>();
 
+let statusLock: Promise<void> = Promise.resolve();
+
+/**
+ * One status lane for the process: `refresh → write → push` sequences on STATUS_DIR run one at a
+ * time, so a second worker cannot stash, rebase or checkout the status clone in the middle of
+ * another worker's push (S-254).
+ */
+export function withStatusLock<T>(fn: () => T | Promise<T>): Promise<T> {
+  const run = statusLock.then(fn, fn);
+  statusLock = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export interface StatusSequenceOps {
+  refresh: () => void;
+  write: () => void;
+  push: () => Promise<boolean>;
+}
+
+/** A locked refresh → write → push sequence on the status clone. */
+export function runStatusSequence(ops: StatusSequenceOps): Promise<boolean> {
+  return withStatusLock(async () => {
+    ops.refresh();
+    ops.write();
+    return await ops.push();
+  });
+}
+
+export interface StatusPushResult {
+  ok: boolean;
+  out: string;
+}
+
+/** Lock-file or non-fast-forward failures can be healed by refreshing the status clone and retrying. */
+export function isRetryableStatusPushFailure(out: string): boolean {
+  return /index\.lock|HEAD\.lock|non-fast-forward|! \[rejected\]/i.test(out);
+}
+
+/**
+ * Retries a status push that failed on a lock file or a non-fast-forward, up to 3 times, with a
+ * fresh refresh before each retry. Any other failure keeps today's warning.
+ */
+export async function pushStatusWithRetry(ops: {
+  push: () => Promise<StatusPushResult>;
+  refresh: () => void;
+  warn: (message: string) => void;
+}): Promise<boolean> {
+  let result = await ops.push();
+  for (let retry = 0; !result.ok && retry < 3 && isRetryableStatusPushFailure(result.out); retry++) {
+    ops.refresh();
+    result = await ops.push();
+  }
+  if (!result.ok) ops.warn(`warn: could not push queue status:\n${result.out.slice(-600)}`);
+  return result.ok;
+}
+
+export interface StatusCatchUpResult {
+  ok: boolean;
+  missing: string[];
+}
+
+/** Locked refresh + push at the end of the run; on failure lists specs whose status did not reach develop. */
+export function catchUpStatus(ops: {
+  refresh: () => void;
+  push: () => Promise<boolean>;
+  written: ReadonlyMap<string, { status: Status }>;
+  onDevelop: () => ReadonlyMap<string, Status>;
+}): Promise<StatusCatchUpResult> {
+  return withStatusLock(async () => {
+    ops.refresh();
+    const ok = await ops.push();
+    if (ok) return { ok, missing: [] };
+    const onDevelop = ops.onDevelop();
+    const missing = [...ops.written].filter(([id, written]) => onDevelop.get(id) !== written.status).map(([id]) => id);
+    return { ok, missing };
+  });
+}
+
 function refreshStatusRepo(): void {
   if (!publishing()) return;
   if (!existsSync(join(STATUS_DIR, ".git"))) {
@@ -1289,7 +1370,7 @@ export function reopenSpec(id: string, notes: string, options: { root?: string }
   };
 }
 
-function cmdReopen(argv: string[]): Promise<void> {
+async function cmdReopen(argv: string[]): Promise<void> {
   const id = argv.find((arg) => /^S-\d+$/.test(arg));
   const notesIndex = argv.indexOf("--notes");
   const notesFile =
@@ -1298,35 +1379,36 @@ function cmdReopen(argv: string[]): Promise<void> {
   if (id === undefined || notesFile === undefined || notesFile.length === 0) {
     console.error("usage: scheduler.ts reopen <S-xx> --notes <file>");
     process.exitCode = 2;
-    return Promise.resolve();
+    return;
   }
 
-  if (publishing()) refreshStatusRepo();
   let notes: string;
   try {
     notes = readFileSync(notesFile, "utf8");
   } catch {
     console.error(`cannot read the notes file: ${notesFile}`);
     process.exitCode = 2;
-    return Promise.resolve();
+    return;
   }
-  const result = reopenSpec(id, notes);
-  console.log(
-    `${result.id}: status ${result.previousStatus} → ${result.status}; ` +
-      `phase ${result.previousPhase} → ${result.phase}; coderRuns ${result.previousCoderRuns} → ${result.coderRuns}; ` +
-      `PR #${result.pr} kept; notes stored as feedback (${result.feedback.length} chars).`,
-  );
-  return pushStatus().then(() => undefined);
+  await withStatusLock(async () => {
+    if (publishing()) refreshStatusRepo();
+    const result = reopenSpec(id, notes);
+    console.log(
+      `${result.id}: status ${result.previousStatus} → ${result.status}; ` +
+        `phase ${result.previousPhase} → ${result.phase}; coderRuns ${result.previousCoderRuns} → ${result.coderRuns}; ` +
+        `PR #${result.pr} kept; notes stored as feedback (${result.feedback.length} chars).`,
+    );
+    await pushStatus();
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
 
-/** Pushes the queue status to develop. True when develop already has it (`pushed` or `unchanged`). */
-async function pushStatus(): Promise<boolean> {
+async function pushStatusOnce(): Promise<StatusPushResult> {
   // Without a publisher there is no develop to wait for: the local QUEUE.md is the only status.
-  if (!publishing() || !existsSync(join(STATUS_DIR, ".git"))) return true;
+  if (!publishing() || !existsSync(join(STATUS_DIR, ".git"))) return { ok: true, out: "" };
   const r = await container(
     "learnos-status",
     STATUS_DIR,
@@ -1334,9 +1416,26 @@ async function pushStatus(): Promise<boolean> {
     join(LOG_DIR, "status.log"),
     { creds: true, volumes: false, timeoutS: 300 },
   );
-  const pushed = /RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out);
-  if (!pushed) console.warn("warn: could not push queue status:\n" + r.out.slice(-600));
-  return pushed;
+  const ok = /RESULT \{"outcome":"(pushed|unchanged)"/.test(r.out);
+  return { ok, out: r.out };
+}
+
+/** Pushes the queue status to develop. True when develop already has it (`pushed` or `unchanged`). */
+async function pushStatus(): Promise<boolean> {
+  return pushStatusWithRetry({
+    push: pushStatusOnce,
+    refresh: refreshStatusRepo,
+    warn: (message) => console.warn(message),
+  });
+}
+
+function developStatuses(): ReadonlyMap<string, Status> {
+  const dir = existsSync(join(STATUS_DIR, ".git")) ? STATUS_DIR : ROOT;
+  const r = sh("git", ["show", `origin/${BASE_BRANCH}:docs/specs/QUEUE.md`], dir);
+  const statuses = new Map<string, Status>();
+  if (r.code !== 0) return statuses;
+  for (const spec of parseQueueText(r.out)) statuses.set(spec.id, spec.status);
+  return statuses;
 }
 
 export function repoSlugOf(url: string): string | null {
@@ -1422,11 +1521,14 @@ async function cmdRun(argv: string[]): Promise<void> {
   const heldLogged = new Map<string, string>();
   const finished: Record<string, string> = {};
   const attempted = new Set<string>();
+  let catchUp: StatusCatchUpResult = { ok: true, missing: [] };
   try {
     refreshTrusted();
     for (;;) {
-      refreshStatusRepo();
-      const ready = eligible(parseQueue(), only).filter((s) => !running.has(s.id) && !attempted.has(s.id));
+      const ready = await withStatusLock(() => {
+        refreshStatusRepo();
+        return eligible(parseQueue(), only).filter((s) => !running.has(s.id) && !attempted.has(s.id));
+      });
       for (const id of [...heldLogged.keys()]) if (!ready.some((s) => s.id === id)) heldLogged.delete(id);
       while (running.size < workers && ready.length) {
         // A ready spec never starts while it shares a listed path with a running spec (S-53). A held
@@ -1459,14 +1561,21 @@ async function cmdRun(argv: string[]): Promise<void> {
           const merged = await mergedAlready(spec, logFile);
           if (merged) {
             log(spec.id, `already merged as PR #${merged.pr} (${merged.sha.slice(0, 7)}); marking done`);
-            setStatus(spec.id, "done", "recovered/already_merged");
-            if (await pushStatus()) finalizeDone(spec.id);
+            const pushed = await runStatusSequence({
+              refresh: refreshStatusRepo,
+              write: () => setStatus(spec.id, "done", "recovered/already_merged"),
+              push: pushStatus,
+            });
+            if (pushed) finalizeDone(spec.id);
             finished[spec.id] = "done (recovered/already_merged)";
             continue;
           }
         }
-        setStatus(spec.id, "running");
-        await pushStatus();
+        await runStatusSequence({
+          refresh: refreshStatusRepo,
+          write: () => setStatus(spec.id, "running"),
+          push: pushStatus,
+        });
         log(spec.id, `start → ${logFile}`);
         const p = pipeline(spec, merge, logFile)
           .catch((e: Error): Outcome => {
@@ -1478,11 +1587,15 @@ async function cmdRun(argv: string[]): Promise<void> {
             };
           })
           .then(async (o) => {
-            setStatus(spec.id, o.status, o.verdict ? `${o.verdict.category}/${o.verdict.code}` : undefined);
             if (o.status === "done") refreshTrusted();
             // `done` is only final once develop has it: otherwise the state stays at phase 'merged'
             // and the next run retries the push instead of starting the spec over (S-66).
-            const pushed = await pushStatus();
+            const pushed = await runStatusSequence({
+              refresh: refreshStatusRepo,
+              write: () =>
+                setStatus(spec.id, o.status, o.verdict ? `${o.verdict.category}/${o.verdict.code}` : undefined),
+              push: pushStatus,
+            });
             if (o.status === "done" && pushed) finalizeDone(spec.id);
             finished[spec.id] = `${o.status}${o.verdict ? ` (${o.verdict.category}/${o.verdict.code})` : ""}`;
             running.delete(spec.id);
@@ -1493,20 +1606,28 @@ async function cmdRun(argv: string[]): Promise<void> {
       if (running.size === 0) break;
       await Promise.race(running.values());
     }
+    catchUp = await catchUpStatus({
+      refresh: refreshStatusRepo,
+      push: pushStatus,
+      written: writtenStatus,
+      onDevelop: developStatuses,
+    });
   } finally {
     releaseLock();
   }
   console.log("\n== queue finished");
   for (const [id, st] of Object.entries(finished)) console.log(`  ${id}: ${st}`);
+  if (!catchUp.ok)
+    console.log(`  status catch-up failed; not on develop: ${catchUp.missing.join(", ") || "(no spec differed)"}`);
   const pending = parseQueue().filter((s) => s.status === "pending");
   if (pending.length && eligible(parseQueue(), only).length === 0)
     console.log(`  ${pending.map((s) => s.id).join(", ")} wait on deps that are not done.`);
 }
 
-function cmdStatus(): void {
+async function cmdStatus(): Promise<void> {
   if (publishing() && existsSync(join(STATUS_DIR, ".git"))) {
     try {
-      refreshStatusRepo();
+      await withStatusLock(() => refreshStatusRepo());
     } catch {
       console.log("(could not refresh the status clone; showing the last known state)");
     }
@@ -1569,24 +1690,26 @@ function cmdPlan(argv: string[]): void {
   for (const u of unschedulable) console.log(`unschedulable: ${u.id} — ${u.reason}`);
 }
 
-function cmdClean(argv: string[]): void {
-  const ids = argv.filter((a) => /^S-\d+$/.test(a));
-  const names = sh("docker", ["ps", "-a", "--filter", "name=learnos-", "--format", "{{.Names}}"])
-    .out.split(/\r?\n/)
-    .filter(Boolean);
-  if (ids.length) {
-    for (const id of ids) {
-      for (const n of names.filter((n) => n.startsWith(`learnos-${id.toLowerCase()}-`))) dockerRm(n);
-      rmSync(join(WORKERS_DIR, id.toLowerCase()), { recursive: true, force: true });
-      rmSync(statePath(id), { force: true });
+async function cmdClean(argv: string[]): Promise<void> {
+  await withStatusLock(() => {
+    const ids = argv.filter((a) => /^S-\d+$/.test(a));
+    const names = sh("docker", ["ps", "-a", "--filter", "name=learnos-", "--format", "{{.Names}}"])
+      .out.split(/\r?\n/)
+      .filter(Boolean);
+    if (ids.length) {
+      for (const id of ids) {
+        for (const n of names.filter((n) => n.startsWith(`learnos-${id.toLowerCase()}-`))) dockerRm(n);
+        rmSync(join(WORKERS_DIR, id.toLowerCase()), { recursive: true, force: true });
+        rmSync(statePath(id), { force: true });
+      }
+      console.log(`removed worker + state for ${ids.join(", ")} (they restart from scratch)`);
+      return;
     }
-    console.log(`removed worker + state for ${ids.join(", ")} (they restart from scratch)`);
-    return;
-  }
-  for (const n of names) dockerRm(n);
-  rmSync(WORKERS_DIR, { recursive: true, force: true });
-  rmSync(STATE_DIR, { recursive: true, force: true });
-  console.log("removed all worker clones, pipeline state and learnos-* containers");
+    for (const n of names) dockerRm(n);
+    rmSync(WORKERS_DIR, { recursive: true, force: true });
+    rmSync(STATE_DIR, { recursive: true, force: true });
+    console.log("removed all worker clones, pipeline state and learnos-* containers");
+  });
 }
 
 /**
@@ -1634,8 +1757,8 @@ const invokedDirectly = process.argv[1] !== undefined && resolve(process.argv[1]
 if (invokedDirectly) {
   const [cmd = "status", ...rest] = process.argv.slice(2);
   if (cmd === "run") await cmdRun(rest);
-  else if (cmd === "status") cmdStatus();
-  else if (cmd === "clean") cmdClean(rest);
+  else if (cmd === "status") await cmdStatus();
+  else if (cmd === "clean") await cmdClean(rest);
   else if (cmd === "audit") cmdAudit(rest);
   else if (cmd === "plan") cmdPlan(rest);
   else if (cmd === "reopen") await cmdReopen(rest);
