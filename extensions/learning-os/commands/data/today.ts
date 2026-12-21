@@ -21,10 +21,11 @@ import {
 import type { SlotKind, Target } from "../../../../src/core/types.ts";
 import { dayKey, learnerTimeZone } from "../../../../src/core/usage.ts";
 import { loadCatalogSet } from "../../../../src/packs/catalog.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 const MAX_MINUTE = 23 * 60 + 59;
-const USAGE = "Uso: /hoje — plano de hoje; /hoje 30min — tempo só para hoje; /hoje off — hoje não vou estudar.";
+const USAGE = usage("/hoje — plano de hoje; /hoje 30min — tempo só para hoje; /hoje off — hoje não vou estudar");
 
 type RuntimeClock = (() => Date) | { now(): Date };
 type TodayRuntime = LearningOsRuntime & { clock?: RuntimeClock };
@@ -38,7 +39,7 @@ export function register(rt: TodayRuntime, options: TodayCommandOptions = {}): v
   rt.pi.registerCommand("hoje", {
     description:
       "Plano de hoje (revisões, objeto mais fraco do concurso, continuar de onde parou) e o tempo disponível " +
-      "só para hoje: /hoje [<min>min | off].",
+      "só para hoje.",
     handler: async (args, ctx) => {
       const text = (args ?? "").trim();
       const at = now();
@@ -59,7 +60,7 @@ export function register(rt: TodayRuntime, options: TodayCommandOptions = {}): v
         }
         writeException(rt, ctx, at, [slotFromNow(at, learnerTimeZone(), minutes)]);
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui atualizar o plano de hoje.", technical(messageOf(error))), "error");
       }
     },
   });
@@ -137,7 +138,9 @@ function showPlan(rt: LearningOsRuntime, ctx: ExtensionContext, now: Date): void
 
   const plan = planToday(input);
   const lines = [`Hoje · ${formatMinutes(input.minutesAvailable)} disponíveis`];
-  if (routine === null) lines.push("sem rotina definida — use /routine set <dia> <HH:MM-HH:MM>.");
+  if (routine === null) {
+    lines.push(notice("Sem rotina definida.", action("Configurar a rotina", "/routine set <dia> <HH:MM-HH:MM>")));
+  }
   if (plan.length === 0) {
     lines.push("nada planejado para hoje.");
   } else {
@@ -170,7 +173,7 @@ function slotFromNow(now: Date, timeZone: string, minutes: number): Slot {
   // minute still gives a valid same-day slot instead of a malformed one.
   const start = Math.min(rounded, MAX_MINUTE - 1);
   const end = Math.min(start + minutes, MAX_MINUTE);
-  if (end <= start) throw new Error("não há minutos suficientes hoje — use /hoje off ou tente amanhã.");
+  if (end <= start) throw new Error("não há minutos suficientes hoje — escolha outro horário ou tente amanhã.");
   return { start: formatClock(start), end: formatClock(end) };
 }
 

@@ -9,8 +9,8 @@
  * is refused.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-
 import { listProfiles, PROFILE_NAME } from "../../../../src/state/profiles.ts";
+import { notice, technical } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { switchProfile, takeStartupNotice } from "../../stores.ts";
 
@@ -22,7 +22,7 @@ export function register(rt: LearningOsRuntime): void {
   });
 
   rt.pi.registerCommand("profile", {
-    description: "Perfis de aprendiz: /profile lista, /profile <nome> troca sem reiniciar.",
+    description: "Perfis de aprendiz: liste os perfis ou troque para outro pelo nome.",
     handler: async (args, ctx) => {
       const requested = (args ?? "").trim();
       if (!requested) {
@@ -31,7 +31,11 @@ export function register(rt: LearningOsRuntime): void {
       }
       if (!PROFILE_NAME.test(requested)) {
         ctx.ui.notify(
-          `Learning_OS: nome de perfil inválido: '${requested}'. Use letras minúsculas, números e hífen (até 32).`,
+          notice(
+            "Nome de perfil inválido.",
+            "Use letras minúsculas, números e hífen, até 32 caracteres.",
+            technical(`perfil pedido: ${requested}`),
+          ),
           "error",
         );
         return;
@@ -45,7 +49,7 @@ export function register(rt: LearningOsRuntime): void {
           "info",
         );
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui trocar de perfil.", technical(messageOf(error))), "error");
       }
     },
   });

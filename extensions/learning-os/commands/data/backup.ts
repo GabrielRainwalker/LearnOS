@@ -19,14 +19,19 @@ import {
   rotateBackups,
   verifyBackup,
 } from "../../../../src/state/backup.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { closeStores, openStores } from "../../stores.ts";
 
-const REFUSED_WHILE_STUDYING = "Learning_OS: reinicie o Pi e restaure antes de /study.";
+const REFUSED_WHILE_STUDYING = notice(
+  "Reinicie o Pi e restaure antes de estudar.",
+  action("Voltar a estudar", "/study"),
+);
+const USAGE = usage("/backup | /backup list | /backup verify <id> | /backup restore <id>");
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("backup", {
-    description: "Backup dos bancos: /backup [list|verify <id>|restore <id>].",
+    description: "Backup dos bancos: criar, listar, verificar ou restaurar.",
     handler: async (args, ctx) => {
       const parsed = parseArgs(args ?? "");
       const backupsDir = join(dirname(rt.paths.learnerDb), "backups");
@@ -46,10 +51,10 @@ export function register(rt: LearningOsRuntime): void {
             restore(rt, backupsDir, parsed.id, ctx);
             return;
           default:
-            ctx.ui.notify("Uso: /backup | /backup list | /backup verify <id> | /backup restore <id>", "info");
+            ctx.ui.notify(USAGE, "info");
         }
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui executar o backup.", technical(messageOf(error))), "error");
       }
     },
   });
@@ -85,7 +90,7 @@ function create(rt: LearningOsRuntime, backupsDir: string, ctx: ExtensionContext
 function list(backupsDir: string, ctx: ExtensionContext): void {
   const records = listBackups(backupsDir);
   if (records.length === 0) {
-    ctx.ui.notify("Learning_OS: nenhum backup.", "info");
+    ctx.ui.notify("Nenhum backup.", "info");
     return;
   }
   const lines = records.map(
@@ -133,13 +138,13 @@ function restore(rt: LearningOsRuntime, backupsDir: string, backupId: string, ct
     rt.store = stores.store;
     rt.evidence = stores.evidence;
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: não foi possível reabrir os bancos: ${messageOf(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui reabrir os bancos.", technical(messageOf(error))), "error");
     return;
   }
   rt.refreshUi(ctx);
 
   if (failure) {
-    ctx.ui.notify(`Learning_OS: ${failure}`, "error");
+    ctx.ui.notify(notice("Não consegui restaurar o backup.", technical(failure)), "error");
   } else if (preRestore) {
     ctx.ui.notify(`Backup ${record.backupId} restaurado. Backup pré-restauração: ${preRestore.backupId}.`, "info");
   }
@@ -148,7 +153,7 @@ function restore(rt: LearningOsRuntime, backupsDir: string, backupId: string, ct
 function find(backupsDir: string, backupId: string, ctx: ExtensionContext): BackupRecord | undefined {
   const record = listBackups(backupsDir).find((candidate) => candidate.backupId === backupId);
   if (!record) {
-    ctx.ui.notify(`Learning_OS: backup '${backupId}' não encontrado.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse backup.", technical(`backup: ${backupId}`)), "error");
   }
   return record;
 }

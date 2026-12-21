@@ -158,7 +158,8 @@ describe("S-56 runtime — /backup", () => {
       await backup.handler(`restore ${learner.backupId}`, ui.ctx);
 
       const refusal = ui.notifications.at(-1) ?? "";
-      assert.match(refusal, /reinicie o Pi e restaure antes de \/study/);
+      assert.match(refusal, /Reinicie o Pi e restaure antes de estudar\./);
+      assert.match(refusal, /↳ Voltar a estudar: \/study/);
       assert.deepEqual(readFileSync(rt.paths.learnerDb), before, "the database is untouched");
       assert.equal(
         listBackups(join(dir, "backups")).some((record) => record.reason === "pre-restore"),

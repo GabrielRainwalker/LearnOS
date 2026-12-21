@@ -13,8 +13,8 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-
 import { appendNote, deleteNote, editNote, notebookFile, purgeTrash } from "../../../../src/state/notebook.ts";
+import { action, notice, technical } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 const CLOSED_MESSAGE = "o caderno fecha junto com a fonte";
@@ -22,7 +22,7 @@ const TRASH_DAYS = 30;
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("note", {
-    description: "Caderno do aprendiz: /note <texto>, /note edit <id> <texto> e /note delete <id> no perfil ativo.",
+    description: "Caderno do aprendiz: escreva, edite ou apague entradas do perfil ativo.",
     handler: async (args, ctx) => {
       const text = (args ?? "").trim();
       const now = new Date();
@@ -53,7 +53,14 @@ export function register(rt: LearningOsRuntime): void {
         }
 
         if (/^(edit|delete)(?:[ \t]|$)/.test(text)) {
-          ctx.ui.notify("Learning_OS: use /note edit <id> <texto> ou /note delete <id>.", "error");
+          ctx.ui.notify(
+            notice(
+              "Não entendi esse pedido do caderno.",
+              action("Editar uma entrada", "/note edit <id> <texto>"),
+              action("Apagar uma entrada", "/note delete <id>"),
+            ),
+            "error",
+          );
           return;
         }
 
@@ -69,7 +76,7 @@ export function register(rt: LearningOsRuntime): void {
         });
         ctx.ui.notify(`anotado em ${file}`, "info");
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui salvar a anotação.", technical(messageOf(error))), "error");
       }
     },
   });
@@ -87,7 +94,7 @@ function notebookClosed(rt: LearningOsRuntime): boolean {
 }
 
 function refuse(ctx: ExtensionContext): void {
-  ctx.ui.notify(`Learning_OS: ${CLOSED_MESSAGE} (423)`, "error");
+  ctx.ui.notify(notice(`Não dá para mudar agora: ${CLOSED_MESSAGE}.`, technical("423")), "error");
 }
 
 function showToday(notesDir: string, now: Date, ctx: ExtensionContext): void {

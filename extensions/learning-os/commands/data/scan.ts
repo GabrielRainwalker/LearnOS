@@ -10,8 +10,8 @@
  * `/scan --model <provedor/modelo>` stores the `helper.vision` setting.
  */
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-
 import { captureAttempt, markScanSubmission } from "../../hooks.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import {
   confirmPendingScan,
@@ -22,15 +22,16 @@ import {
   writeVisionModel,
 } from "../../vision-helper.ts";
 
-const USAGE =
-  "Uso: /scan <arquivo> numa tentativa fechada | /scan confirm | /scan edit <texto> | " +
-  "/scan discard | /scan --model <provedor/modelo>.";
+const USAGE = usage(
+  "/scan <arquivo> numa tentativa fechada | /scan confirm | /scan edit <texto> | " +
+    "/scan discard | /scan --model <provedor/modelo>",
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("scan", {
     description:
-      "Digitaliza a resposta de uma tentativa fechada: guarda a imagem, transcreve com o helper de visão " +
-      "e só envia o texto depois de /scan confirm.",
+      "Digitaliza a resposta de uma tentativa fechada: guarda a imagem, transcreve com a leitura de visão " +
+      "e só envia o texto depois de confirmar.",
     handler: async (args, ctx) => {
       const text = (args ?? "").trim();
       if (text === "") {
@@ -44,11 +45,14 @@ export function register(rt: LearningOsRuntime): void {
 
       if (verb === "--model") {
         if (rest === "") {
-          ctx.ui.notify("Uso: /scan --model <provedor/modelo>", "error");
+          ctx.ui.notify(usage("/scan --model <provedor/modelo>"), "error");
           return;
         }
         writeVisionModel(rt.paths.learnerDb, rest);
-        ctx.ui.notify(`modelo de visão: ${rest} (setting helper.vision).`, "info");
+        ctx.ui.notify(
+          notice("Modelo de visão definido.", technical(`modelo: ${rest} · configuração: helper.vision`)),
+          "info",
+        );
         return;
       }
 
@@ -66,7 +70,7 @@ export function register(rt: LearningOsRuntime): void {
           return;
         }
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui digitalizar a resposta.", technical(messageOf(error))), "error");
         return;
       }
 
@@ -76,10 +80,7 @@ export function register(rt: LearningOsRuntime): void {
       }
 
       const result = await scanAnswer(rt, ctx, verb);
-      ctx.ui.notify(
-        result.kind === "ok" ? result.message : `Learning_OS: ${result.message}`,
-        result.kind === "ok" ? "info" : "error",
-      );
+      ctx.ui.notify(result.message, result.kind === "ok" ? "info" : "error");
       if (result.kind === "ok") rt.refreshUi(ctx);
     },
   });
@@ -93,25 +94,28 @@ export function register(rt: LearningOsRuntime): void {
 function confirm(rt: LearningOsRuntime, ctx: ExtensionCommandContext): void {
   const pending = pendingScan(rt);
   if (pending === null) {
-    ctx.ui.notify("Learning_OS: não há transcrição pendente — use /scan <arquivo>.", "error");
+    ctx.ui.notify(
+      notice("Não há transcrição pendente.", action("Digitalizar uma resposta", "/scan <arquivo>")),
+      "error",
+    );
     return;
   }
 
   const confirmed = confirmPendingScan(rt);
   const transformed = captureAttempt(rt, ctx, confirmed.text);
   if (transformed === null) {
-    ctx.ui.notify("Learning_OS: a tentativa já não está aberta; nada foi enviado ao tutor.", "error");
+    ctx.ui.notify("A tentativa já não está aberta; nada foi enviado ao tutor.", "error");
     return;
   }
 
   markScanSubmission(rt);
   rt.pi.sendUserMessage(transformed);
-  ctx.ui.notify("tentativa registrada a partir da transcrição confirmada.", "info");
+  ctx.ui.notify("Tentativa registrada a partir da transcrição confirmada.", "info");
 }
 
 function edit(rt: LearningOsRuntime, ctx: ExtensionCommandContext, text: string): void {
   if (text === "") {
-    ctx.ui.notify("Uso: /scan edit <texto>", "error");
+    ctx.ui.notify(usage("/scan edit <texto>"), "error");
     return;
   }
   const pending = editPendingScan(rt, text);

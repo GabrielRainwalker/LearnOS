@@ -20,6 +20,7 @@ import { getPack } from "../../../src/packs/registry.ts";
 import type { ReadingItem, SqliteEvidenceStore } from "../../../src/state/evidence-store.ts";
 import type { ReadingPlanRecord, SqliteLearnerStore } from "../../../src/state/learner-store.ts";
 import { blockedReason, syncGaps } from "../gaps-sync.ts";
+import { action, notice, technical, usage } from "../notice.ts";
 import { type LearningOsRuntime, suspendIdleExercise } from "../runtime.ts";
 import { COMMANDS } from "./names.ts";
 
@@ -41,21 +42,19 @@ function nextSessionId(): string {
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand(COMMANDS.study, {
-    description:
-      "Start a catalog target or a chapter: /study [targetId] | /study <fonte> [--chapter <n>] " +
-      "[--pack id] [--retention fluente|consultar|descartar]",
+    description: "Iniciar um objetivo do catálogo ou estudar um capítulo de uma fonte.",
     handler: async (args, ctx) => {
       // S-231: loading an exercise suspends the previous one first if it was idle.
       if ((args ?? "").trim() !== "") suspendIdleExercise(rt, ctx);
       const { targetId, packId, retention, chapterOrd, invalidChapter } = parseStudyArgs(args ?? "");
       try {
         if (invalidChapter) {
-          ctx.ui.notify("Learning_OS: informe o capítulo: /study <fonte> --chapter <n>.", "error");
+          ctx.ui.notify(usage("/study <fonte> --chapter <n>"), "error");
           return;
         }
         if (chapterOrd !== null) {
           if (!targetId) {
-            ctx.ui.notify("Learning_OS: informe a fonte: /study <fonte> --chapter <n>.", "error");
+            ctx.ui.notify(usage("/study <fonte> --chapter <n>"), "error");
             return;
           }
           startChapter(rt, ctx, targetId, chapterOrd, retention);
@@ -79,7 +78,10 @@ export function register(rt: LearningOsRuntime): void {
           (candidate) => candidate.targetId === targetId && (packId === null || candidate.domainId === pack.id),
         );
         if (!chosen) {
-          ctx.ui.notify(`Learning_OS: alvo '${targetId}' não existe no catálogo de ${pack.id}.`, "error");
+          ctx.ui.notify(
+            notice("Não encontrei esse objetivo no catálogo.", technical(`objetivo: ${targetId} · pacote: ${pack.id}`)),
+            "error",
+          );
           return;
         }
 
@@ -89,14 +91,21 @@ export function register(rt: LearningOsRuntime): void {
         const blocking = blockingGaps(chosen, catalog, gaps);
         const gap = blocking[0];
         if (gap) {
-          ctx.ui.notify(`Learning_OS: alvo bloqueado: ${blockedReason(gap, catalog)} ou use /remediate.`, "error");
+          ctx.ui.notify(
+            notice(
+              "Seu alvo bloqueado: falta consolidar essa habilidade.",
+              action("Abrir a remediação", "/remediate"),
+              technical(blockedReason(gap, catalog)),
+            ),
+            "error",
+          );
           return;
         }
 
         startTarget(rt, ctx, chosen, retention);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Learning_OS: ${message}`, "error");
+        ctx.ui.notify(notice("Não consegui iniciar o estudo.", technical(message)), "error");
       }
     },
   });
@@ -168,15 +177,18 @@ function startChapter(
 ): void {
   const source = rt.evidence.getSource(sourceId);
   if (source === null) {
-    ctx.ui.notify(`Learning_OS: fonte '${sourceId}' não encontrada no acervo.`, "error");
+    ctx.ui.notify(notice("Não encontrei essa fonte no acervo.", technical(`fonte: ${sourceId}`)), "error");
     return;
   }
 
   const chapters = rt.evidence.chapters(sourceId);
   if (chapters.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: a fonte '${sourceId}' ainda não tem capítulos. ` +
-        `Defina a lista com /library chapters ${sourceId} --auto (ou --set) e repita o comando.`,
+      notice(
+        "Essa fonte ainda não tem capítulos.",
+        action("Definir os capítulos", `/library chapters ${sourceId} --auto`),
+        technical(`fonte: ${sourceId}`),
+      ),
       "error",
     );
     return;
@@ -214,8 +226,12 @@ function startChapter(
 
   const last = chapters.at(-1);
   ctx.ui.notify(
-    `Learning_OS: todos os capítulos de '${sourceId}' foram concluídos` +
-      (last === undefined ? "." : ` (último: ${last.ord} · ${last.title}).`),
+    last === undefined
+      ? "Todos os capítulos desta fonte foram concluídos."
+      : notice(
+          "Todos os capítulos desta fonte foram concluídos.",
+          technical(`último capítulo: ${last.ord} · ${last.title}`),
+        ),
     "info",
   );
 }
@@ -227,9 +243,15 @@ function notifyUnknownChapter(
   chapters: readonly Chapter[],
 ): void {
   ctx.ui.notify(
-    `Learning_OS: o capítulo ${chapterOrd} não existe em '${sourceId}'; ` +
-      `capítulos: ${chapters.map((candidate) => candidate.ord).join(", ")}. ` +
-      `Use /library chapters ${sourceId} para ver a lista.`,
+    notice(
+      "Esse capítulo não existe nesta fonte.",
+      action("Ver os capítulos", `/library chapters ${sourceId}`),
+      technical(
+        `fonte: ${sourceId} · capítulo pedido: ${chapterOrd} · capítulos: ${chapters
+          .map((candidate) => candidate.ord)
+          .join(", ")}`,
+      ),
+    ),
     "error",
   );
 }
@@ -250,11 +272,12 @@ function studyOneChapter(
     const state = categoryCountsText(counts);
     const short = counts.some((entry) => entry.count < entry.threshold);
     ctx.ui.notify(
-      `Learning_OS: o capítulo ${chapter.ord} de '${sourceId}' ainda não tem alvos.\n` +
-        (short
-          ? `${state}: faltam itens para virar alvo; rode de novo para completar.\n`
-          : `${state}: itens suficientes; rode de novo para gravar os alvos.\n`) +
-        `Gere os itens com /library items ${sourceId} --chapter ${chapter.ord}.`,
+      notice(
+        `O capítulo ${chapter.ord} ainda não tem alvos.`,
+        `${state}: ${short ? "faltam itens para virar alvo; rode de novo para completar." : "itens suficientes; rode de novo para gravar os alvos."}`,
+        action("Gerar os itens", `/library items ${sourceId} --chapter ${chapter.ord}`),
+        technical(`fonte: ${sourceId} · capítulo: ${chapter.ord}`),
+      ),
       "error",
     );
     return;
@@ -266,11 +289,15 @@ function studyOneChapter(
   const progress = chapterProgress(rt, sourceId, chapter, plan, items, attempts);
   if (progress.finished) {
     const next = chapters.find((candidate) => candidate.ord > chapter.ord);
+    const nextNotice =
+      next === undefined
+        ? "Este é o último capítulo desta fonte."
+        : action("Estudar o próximo capítulo", `/study ${sourceId} --chapter ${next.ord}`);
+    const nextDetail = next === undefined ? null : technical(`próximo capítulo: ${next.ord} · ${next.title}`);
     ctx.ui.notify(
-      `Learning_OS: capítulo ${chapter.ord} concluído — todos os alvos foram cumpridos.\n` +
-        (next === undefined
-          ? `Este é o último capítulo de '${sourceId}'.`
-          : `Próximo: /study ${sourceId} --chapter ${next.ord} (${next.title}).`),
+      nextDetail === null
+        ? notice(`Capítulo ${chapter.ord} concluído — todos os alvos foram cumpridos.`, nextNotice)
+        : notice(`Capítulo ${chapter.ord} concluído — todos os alvos foram cumpridos.`, nextNotice, nextDetail),
       "info",
     );
     if (!explicit) return;
@@ -281,7 +308,7 @@ function studyOneChapter(
   const binding = pickBinding(progress, targets, filled, chapter);
   if (binding === null) {
     if (explicit) {
-      ctx.ui.notify(`Learning_OS: capítulo ${chapter.ord} concluído — todos os alvos foram cumpridos.`, "info");
+      ctx.ui.notify(`Capítulo ${chapter.ord} concluído — todos os alvos foram cumpridos.`, "info");
     }
     return;
   }
@@ -625,7 +652,7 @@ function listTargets(rt: LearningOsRuntime, ctx: ExtensionContext): void {
     }),
   );
 
-  ctx.ui.notify(`Learning_OS: alvos por disciplina (✓ = objetivo cumprido)\n${rows.join("\n")}`, "info");
+  ctx.ui.notify(`Alvos por disciplina (✓ = objetivo cumprido)\n${rows.join("\n")}`, "info");
 }
 
 function parseStudyArgs(args: string): {
