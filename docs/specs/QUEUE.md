@@ -246,7 +246,7 @@
 | S-251 | /hoje test pinned to a clock: no failure between 23:55 and midnight (Windows job becomes required) | done |  | true |
 | S-252 | key-restart tests flaky on Windows (fake catalog answers early, or an unhandled set_model refusal) | done |  | true |
 | S-253 | Editorial look (V3.7): Newsreader + Instrument Sans, warm paper, hairlines; tokens and components only | done | S-220 | false |
-| S-254 | Queue status writes serialized: parallel workers no longer collide in the status clone | pending |  | false |
+| S-254 | Queue status writes serialized: parallel workers no longer collide in the status clone | running |  | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
