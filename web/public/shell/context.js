@@ -196,7 +196,7 @@ export function contextForArea(area, state = {}) {
   if (area === "estudar" || (state?.sessionActive === true && studyLines.length > 0)) {
     const lines = studyLines.length > 0 ? studyLines : [];
     if (lines.length === 0) {
-      lines.push("Nenhum alvo em aberto. Abra um capítulo na Biblioteca ou envie /study <alvo>.");
+      lines.push("Nenhum alvo em aberto. Abra um capítulo na Biblioteca para começar.");
     }
     return { title: "Estudar", lines };
   }

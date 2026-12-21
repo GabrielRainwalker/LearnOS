@@ -26,6 +26,7 @@ import { openDatabase } from "../../src/state/db.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Setting key (`provider/id`), in the learner `settings` table with S-80's limits. */
@@ -87,11 +88,22 @@ export async function synthesizeTarget(
   targetId: string,
 ): Promise<SynthesisOutcome> {
   if (rt.session && rt.session.harness.snapshot().sourceVisibility === "hidden") {
-    return outcome("closed", "fonte fechada — a síntese lê blocos; reabra a fonte antes de /synthesize.");
+    return outcome(
+      "closed",
+      notice(
+        "A fonte está fechada; abra a fonte para ler os blocos da síntese.",
+        action("Rascunhar a síntese", `/synthesize ${targetId}`),
+      ),
+    );
   }
 
   const target = resolveTarget(rt, targetId);
-  if (target === null) return outcome("no_target", `alvo '${targetId}' não encontrado no catálogo.`);
+  if (target === null) {
+    return outcome(
+      "no_target",
+      notice("Não encontrei esse conteúdo nos seus materiais.", technical(`id: ${targetId}`)),
+    );
+  }
   if (target instanceof Error) return outcome("error", `não foi possível ler o catálogo (${messageOf(target)}).`);
 
   const gathered = gatherSources(rt, target);
@@ -105,7 +117,11 @@ export async function synthesizeTarget(
   if (!model) {
     return outcome(
       "unknown_model",
-      `modelo '${setting}' não está disponível; configure outro com /synthesize --model <provedor/modelo>.`,
+      notice(
+        "O modelo configurado para a síntese não está disponível.",
+        action("Definir outro modelo", "/synthesize --model <provedor/modelo>"),
+        technical(`modelo: ${setting}`),
+      ),
     );
   }
 
@@ -116,7 +132,7 @@ export async function synthesizeTarget(
 
   const decision = checkBudget(rt, "synthesize");
   if (!decision.allowed) {
-    return outcome("budget", `${refusalNotice(decision)} — nada foi sintetizado.`);
+    return outcome("budget", notice(refusalNotice(decision), "Nada foi sintetizado."));
   }
 
   const prompt = buildSynthesisPrompt(target, limited.sources);
@@ -188,10 +204,11 @@ export async function synthesizeTarget(
     });
     return {
       kind: "ok",
-      message:
-        `rascunho v${draft.version}: ${parsed.statements.length} afirmações, ` +
-        `${parsed.dropped.length} descartadas, custo US$ ${formatUsd(costUsd)} — ` +
-        `/approve-synthesis ${draft.synthesisId} para revisar${truncated}`,
+      message: notice(
+        `Rascunho v${draft.version}: ${parsed.statements.length} afirmações, ` +
+          `${parsed.dropped.length} descartadas, custo US$ ${formatUsd(costUsd)}${truncated}.`,
+        action("Revisar o rascunho", `/approve-synthesis ${draft.synthesisId}`),
+      ),
       synthesisId: draft.synthesisId,
       statements: parsed.statements.length,
       dropped: parsed.dropped.length,
@@ -282,9 +299,10 @@ function outcome(kind: SynthesisKind, message: string): SynthesisOutcome {
 }
 
 function noModelMessage(): string {
-  return (
-    "nenhum modelo de síntese configurado; defina com " +
-    "/synthesize --model <provedor/modelo> (setting helper.synthesize). Nenhuma chamada foi feita."
+  return notice(
+    "Nenhum modelo de síntese configurado; nenhuma chamada foi feita.",
+    action("Definir um modelo", "/synthesize --model <provedor/modelo>"),
+    technical("configuração: helper.synthesize"),
   );
 }
 

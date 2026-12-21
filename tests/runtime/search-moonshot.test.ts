@@ -403,7 +403,7 @@ describe("S-162 — Moonshot web search", () => {
       { fetch: ledgerNet.fetch },
     );
 
-    await assert.rejects(finder.find("orçamento", { exclude: [] }), /orçamento/);
+    await assert.rejects(finder.find("orçamento", { exclude: [] }), /limite de gasto/);
     assert.equal(ledgerFibers, 1, "the second fiber never runs after the budget is spent");
     assert.equal(records.length, 2, "one chat row and one fiber row");
     assert.deepEqual(

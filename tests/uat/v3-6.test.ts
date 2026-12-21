@@ -916,10 +916,7 @@ describe("S-235 — V3.6 in uat:auto", () => {
         await runSessionStart(second.handlers, second.ui.ctx);
         assert.equal(second.rt.session, null, "the idle exercise is detached at session start");
         assert.ok(suspendedAtOf(second.rt.store, sessionId), "suspended_at is recorded");
-        assert.match(
-          second.ui.notifications.join("\n"),
-          /a sessão de .* estava parada há mais de 12 h e foi suspensa; retome quando quiser/,
-        );
+        assert.match(second.ui.notifications.join("\n"), /A sessão de .* ficou pausada depois de 12 h sem uso/);
 
         const webState = JSON.parse(readFileSync(join(dir, ".web-state.json"), "utf8")) as {
           sessionId: unknown;

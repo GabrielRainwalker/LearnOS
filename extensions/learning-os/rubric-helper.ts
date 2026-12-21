@@ -29,6 +29,7 @@ import { openDatabase } from "../../src/state/db.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Setting key (`provider/id`), in the learner `settings` table with S-80's limits. */
@@ -152,14 +153,23 @@ export async function gradeWrittenAnswer(
   rubricId: string,
 ): Promise<RubricOutcome> {
   if (!rt.session) {
-    return outcome("no_answer", "nenhum exercício ativo — o /rubric avalia uma resposta já registrada.");
+    return outcome(
+      "no_answer",
+      notice(
+        "Nenhum exercício ativo; a avaliação vale para uma resposta já registrada.",
+        action("Abrir um objetivo", "/study"),
+      ),
+    );
   }
   // Feedback before production is a hint: during a closed attempt the learner
   // must write first, exactly as with any other hint-bearing action.
   if (rt.session.harness.awaitingAttempt()) {
     return outcome(
       "closed",
-      "tentativa fechada em andamento — o /rubric é feedback; conclua a resposta antes de pedir a avaliação.",
+      notice(
+        "A tentativa fechada está em andamento; conclua a resposta antes de pedir a avaliação.",
+        technical("a avaliação é feedback"),
+      ),
     );
   }
 
@@ -209,7 +219,7 @@ export async function gradeAnswer(
   // The budget is decided before the call, as for every helper (S-80).
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) {
-    return outcome("budget", `${refusalNotice(decision)} — nenhuma avaliação foi feita.`);
+    return outcome("budget", notice(refusalNotice(decision), "Nenhuma avaliação foi feita."));
   }
 
   const prompt = buildRubricPrompt(rubric, request.answer);
@@ -307,7 +317,12 @@ function defaultModelNotice(
   usedDefault: boolean,
 ): string {
   if (!usedDefault) return report;
-  return `${report}\ncorrigido com o modelo atual (${model.provider}/${model.id}); defina outro com /rubric --model`;
+  return notice(
+    report,
+    "Corrigido com o modelo atual.",
+    action("Definir outro modelo", "/rubric --model <provedor/modelo>"),
+    technical(`modelo: ${model.provider}/${model.id}`),
+  );
 }
 
 /** Each criterion with its score and justification, then the explicitly unofficial total. */
@@ -330,7 +345,7 @@ function labelText(label: RubricResult["label"]): string {
 function proposalFrom(text: string): unknown {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new Error("o helper não devolveu um objeto JSON");
+  if (start === -1 || end <= start) throw new Error("a resposta não trouxe um objeto JSON");
   return JSON.parse(text.slice(start, end + 1));
 }
 
@@ -342,9 +357,10 @@ function assistantText(content: readonly { type: string; text?: string }[]): str
 }
 
 function noModelMessage(): string {
-  return (
-    "nenhum modelo de rubrica configurado; defina com " +
-    "/rubric --model <provedor/modelo> (setting helper.rubric). Nenhuma chamada foi feita."
+  return notice(
+    "Nenhum modelo de rubrica configurado; nenhuma chamada foi feita.",
+    action("Definir um modelo", "/rubric --model <provedor/modelo>"),
+    technical("configuração: helper.rubric"),
   );
 }
 

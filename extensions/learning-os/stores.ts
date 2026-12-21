@@ -29,6 +29,7 @@ import {
   profilePaths,
   setActiveProfile,
 } from "../../src/state/profiles.ts";
+import { notice, technical } from "./notice.ts";
 import type { DataPaths, LearningOsRuntime } from "./runtime.ts";
 
 /** Latest adoption problem; the data lane's `session_start` shows it once. */
@@ -58,10 +59,11 @@ export function resolveDataPaths(env: DataDirEnv = process.env): DataPaths {
     adoptLegacyData(dataDir);
   } catch (error) {
     if (!(error instanceof LegacyAdoptionError)) throw error;
-    startupNotice =
-      `Learning_OS: não foi possível mover os dados da versão anterior para o perfil ` +
-      `'${DEFAULT_PROFILE}' (${error.message}). Continuando com os arquivos na raiz; ` +
-      "faça um backup e corrija o problema antes de estudar.";
+    startupNotice = notice(
+      "Não consegui mover os dados da versão anterior para o perfil novo; os arquivos continuam na raiz. " +
+        "Faça um backup antes de estudar.",
+      technical(`perfil: ${DEFAULT_PROFILE} · ${error.message}`),
+    );
     return legacyRootPaths(dataDir, env);
   }
 

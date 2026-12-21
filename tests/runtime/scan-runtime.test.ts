@@ -408,7 +408,7 @@ describe("S-92 runtime — /scan", () => {
       assert.equal(harness.snapshot().attempts.length, 0, "no attempt");
       assert.match(
         helper.notifications.at(-1) ?? "",
-        /o \/scan é para a sua resposta numa tentativa fechada/,
+        /A digitalização vale para a sua resposta numa tentativa fechada/,
         "the refusal explains when /scan is available",
       );
       assert.equal(existsSync(join(rt.paths.dir, "scans")), false, "nothing was stored");
@@ -477,7 +477,7 @@ describe("S-92 runtime — /scan", () => {
 
       assert.equal(helper.calls, 0, "the refusal stops before the model call");
       assert.equal(harness.snapshot().attempts.length, 0, "no attempt");
-      assert.match(helper.notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+      assert.match(helper.notifications.at(-1) ?? "", /limite de gasto da sessão/);
       const refusal = rt.store
         .listBudgetEvents()
         .filter((event) => event.kind === "refused")

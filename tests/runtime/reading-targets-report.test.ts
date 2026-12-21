@@ -311,8 +311,8 @@ describe("S-183 — the chapter report explains a missing target", () => {
 
       await command(commands, "library").handler("items livro --chapter 1", stub.ctx);
 
-      const planned = stub.notifications.find((message) => message.includes("vou gerar"));
-      assert.match(planned ?? "", /vou gerar 9 item\(ns\)/, "one default run asks for nine items");
+      const planned = stub.notifications.find((message) => message.includes("Vou gerar"));
+      assert.match(planned ?? "", /Vou gerar 9 item\(ns\)/, "one default run asks for nine items");
       assert.ok(stub.prompts.length > 0, "the generation prompt was sent");
       assert.match(stub.prompts[0] ?? "", /\n9\. categoria /, "the prompt plans all nine items");
     });

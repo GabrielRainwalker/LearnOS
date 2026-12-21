@@ -22,6 +22,7 @@ import {
 } from "../../src/core/routing.ts";
 import type { Phase } from "../../src/core/types.ts";
 import { openDatabase } from "../../src/state/db.ts";
+import { notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Setting key in the learner `settings` table (JSON). */
@@ -103,13 +104,25 @@ export async function applyPhaseRoute(rt: LearningOsRuntime, ctx: ExtensionConte
   const ref = parseModelId(route.model);
   if (!ref) {
     memory.applied = null;
-    ctx.ui.notify(`Learning_OS: rota de ${phase} inválida: '${route.model}'.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não consegui aplicar o caminho de modelos desta etapa.",
+        technical(`etapa: ${phase} · rota inválida: ${route.model}`),
+      ),
+      "error",
+    );
     return route;
   }
   const model = ctx.modelRegistry.find(ref.provider, ref.modelId);
   if (!model) {
     memory.applied = null;
-    ctx.ui.notify(`Learning_OS: rota de ${phase}: modelo '${route.model}' não está no registro do Pi.`, "error");
+    ctx.ui.notify(
+      notice(
+        "O modelo configurado para esta etapa não está disponível.",
+        technical(`etapa: ${phase} · modelo: ${route.model}`),
+      ),
+      "error",
+    );
     return route;
   }
 
@@ -125,7 +138,10 @@ export async function applyPhaseRoute(rt: LearningOsRuntime, ctx: ExtensionConte
     const switched = await rt.pi.setModel(model);
     if (!switched) {
       memory.applied = null;
-      ctx.ui.notify(`Learning_OS: não foi possível trocar para '${route.model}' nesta fase.`, "error");
+      ctx.ui.notify(
+        notice("Não consegui trocar o modelo desta etapa.", technical(`etapa: ${phase} · modelo: ${route.model}`)),
+        "error",
+      );
       return route;
     }
     if (route.thinking !== undefined) rt.pi.setThinkingLevel(route.thinking);
@@ -135,7 +151,10 @@ export async function applyPhaseRoute(rt: LearningOsRuntime, ctx: ExtensionConte
   } catch (error) {
     memory.applied = null;
     const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Learning_OS: não foi possível trocar de modelo (${message}).`, "error");
+    ctx.ui.notify(
+      notice("Não consegui trocar de modelo nesta etapa.", technical(`etapa: ${phase} · ${message}`)),
+      "error",
+    );
   }
   return route;
 }

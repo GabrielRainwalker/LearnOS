@@ -278,7 +278,7 @@ describe("S-82 runtime — /explore", () => {
       await command(commands, "explore").handler("difração", ui.ctx);
       assert.ok(rt.exploring, "exploration started");
       assert.equal(rt.session, null, "the exercise is detached while exploring");
-      assert.equal(widget.stateLine(rt), "modo exploração — /explore stop para voltar");
+      assert.equal(widget.stateLine(rt), "Modo exploração ativo.\n↳ Voltar ao tutor guiado: /explore stop");
 
       const result = await hook(handlers, "input")({ text: "por que o 2θ é o dobro de θ?" }, ui.ctx);
 

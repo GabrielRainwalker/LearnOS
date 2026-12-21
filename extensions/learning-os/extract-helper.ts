@@ -25,6 +25,7 @@ import {
 import { openDatabase } from "../../src/state/db.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { completeWithLimits, HELPER_CUT_MESSAGE, messageOutcome, retryMaxTokens } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -126,7 +127,7 @@ export async function transcribePage(
 
   const decision = checkBudget(rt, "vision");
   if (!decision.allowed) {
-    return { refused: `${refusalNotice(decision)} — nenhuma transcrição foi feita.` };
+    return { refused: notice(refusalNotice(decision), "Nenhuma transcrição foi feita.") };
   }
 
   try {
@@ -203,7 +204,7 @@ async function completeText(
 ): Promise<{ text: string } | Refusal> {
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) {
-    return { refused: `${refusalNotice(decision)} — nenhuma estruturação foi feita.` };
+    return { refused: notice(refusalNotice(decision), "Nenhuma estruturação foi feita.") };
   }
 
   try {
@@ -326,9 +327,10 @@ function jsonObject(text: string): string {
 }
 
 function noModelMessage(): string {
-  return (
-    "nenhum modelo de extração configurado; defina com " +
-    "/bank build --model <provedor/modelo> (setting helper.extract). Nenhuma chamada foi feita."
+  return notice(
+    "Nenhum modelo de extração configurado; nenhuma chamada foi feita.",
+    action("Definir um modelo", "/bank build --model <provedor/modelo>"),
+    technical("configuração: helper.extract"),
   );
 }
 

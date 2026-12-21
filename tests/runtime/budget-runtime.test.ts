@@ -235,8 +235,8 @@ describe("S-80 runtime — budget refusal", () => {
         const result = await input({ type: "input", text: WRONG_ANSWER, source: "interactive" }, ui.ctx);
 
         assert.deepEqual(result, { action: "handled" }, "the refusal stops the agent run");
-        assert.match(ui.notifications.join("\n"), /orçamento da sessão esgotado/);
-        assert.match(ui.notifications.join("\n"), /\/budget para ver ou ajustar/);
+        assert.match(ui.notifications.join("\n"), /limite de gasto da sessão/);
+        assert.match(ui.notifications.join("\n"), /Ver o limite: \/budget/);
 
         const state = store.load(SESSION);
         assert.ok(state, "the exercise is still stored");

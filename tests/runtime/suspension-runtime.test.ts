@@ -272,10 +272,7 @@ describe("S-231 runtime — suspension", () => {
         await runSessionStart(second.handlers, second.ui.ctx);
         assert.equal(second.rt.session, null, "the idle exercise is detached like /explore");
         assert.ok(suspendedAtOf(second.rt.store, sessionId), "suspended_at is recorded on the exercise row");
-        assert.match(
-          second.ui.notifications.join("\n"),
-          /a sessão de .* estava parada há mais de 12 h e foi suspensa; retome quando quiser/,
-        );
+        assert.match(second.ui.notifications.join("\n"), /A sessão de .* ficou pausada depois de 12 h sem uso/);
 
         const webState = JSON.parse(readFileSync(join(dir, ".web-state.json"), "utf8")) as {
           sessionId: unknown;

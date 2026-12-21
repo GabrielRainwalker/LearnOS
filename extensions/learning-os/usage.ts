@@ -9,6 +9,7 @@
 import type { ExtensionContext, TurnEndEvent } from "@earendil-works/pi-coding-agent";
 
 import { costOf, type UsagePrices } from "../../src/core/usage.ts";
+import { notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 interface TurnMessage {
@@ -38,7 +39,7 @@ export function register(rt: LearningOsRuntime): void {
       if (!notified.has(rt)) {
         notified.add(rt);
         try {
-          ctx.ui.notify(`Learning_OS: não foi possível registrar o uso do modelo (${message}).`, "error");
+          ctx.ui.notify(notice("Não consegui registrar o uso do modelo.", technical(message)), "error");
         } catch {
           // The notice is best effort; the failed turn must not be thrown into Pi.
         }

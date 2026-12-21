@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-
+import { formatLimit, formatUsd } from "../../src/core/budget.ts";
 import {
   type ExamProfile,
   type ExamProfileKnowledge,
@@ -82,6 +82,7 @@ import {
 } from "./edital-draft.ts";
 import { readExtractModel, structureChunk, transcribePage, writeExtractModel } from "./extract-helper.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical, usage } from "./notice.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { locateFigures } from "./vision-helper.ts";
@@ -96,15 +97,17 @@ const CROP_DPI = 150;
 /** US$ 2 is the default cap of `/bank build` when `--max-usd` is absent (S-127 plan). */
 export const DEFAULT_MAX_USD = 2;
 
-export const BANK_BUILD_USAGE =
-  "Uso: /bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] " +
-  "[--year <n>] [--board <texto>] [--id <banco>] [--max-usd 2] [--model <provedor/modelo>] — " +
-  "/bank build --report <banco> mostra o último relatório.";
+export const BANK_BUILD_USAGE = usage(
+  "/bank build --prova <pdf> [--gabarito <pdf>] [--padrao <pdf>] [--profile <id>] " +
+    "[--year <n>] [--board <texto>] [--id <banco>] [--max-usd 2] [--model <provedor/modelo>] | " +
+    "/bank build --report <banco>",
+);
 
-export const FROM_EDITAL_USAGE =
-  "Uso: /concurso from-edital <pdf> [--id <perfil>] [--model <provedor/modelo>] [--max-usd 2] — " +
-  "/concurso from-edital review <id> — /concurso from-edital accept <id> [--remove <skill>] " +
-  "[--rename <skill>=<rótulo>].";
+export const FROM_EDITAL_USAGE = usage(
+  "/concurso from-edital <pdf> [--id <perfil>] [--model <provedor/modelo>] [--max-usd 2] | " +
+    "/concurso from-edital review <id> | " +
+    "/concurso from-edital accept <id> [--remove <skill>] [--rename <skill>=<rótulo>]",
+);
 
 export interface BankBuildArgs {
   prova: string;
@@ -222,19 +225,26 @@ export async function runBankBuild(
   const args = parsed.args;
   const provaPath = resolve(args.prova);
   if (!fileExists(provaPath)) {
-    ctx.ui.notify(`Learning_OS: não encontrei a prova '${args.prova}'.`, "error");
+    ctx.ui.notify(`Não encontrei a prova '${args.prova}'.`, "error");
     return;
   }
   const profile = args.profileId === undefined ? null : rt.evidence.getProfile(args.profileId);
   if (args.profileId !== undefined && profile === null) {
-    ctx.ui.notify(`Learning_OS: o perfil '${args.profileId}' não existe. Use /concurso list.`, "error");
+    ctx.ui.notify(
+      notice(
+        "Não encontrei esse concurso.",
+        action("Ver concursos", "/concurso list"),
+        technical(`concurso pedido: ${args.profileId}`),
+      ),
+      "error",
+    );
     return;
   }
   if (args.model !== undefined) writeExtractModel(rt.paths.learnerDb, args.model);
 
   const bankId = args.bankId ?? slug(basename(provaPath, extname(provaPath)));
   if (bankId.trim() === "") {
-    ctx.ui.notify("Learning_OS: informe o id do banco com --id.", "error");
+    ctx.ui.notify("Informe o id do banco com --id.", "error");
     return;
   }
 
@@ -457,7 +467,7 @@ async function runStages(
         const message = error instanceof Error ? error.message : String(error);
         state.problems.push({ question: state.bankId, problem: `importação recusada (${message})` });
         persist(db, state);
-        ctx.ui.notify(`Learning_OS: banco não importado — ${message}`, "error");
+        ctx.ui.notify(notice("Não consegui importar o banco.", technical(message)), "error");
         return;
       }
       stage = state.stage = "done";
@@ -539,12 +549,12 @@ function showBuildReport(rt: LearningOsRuntime, ctx: ExtensionCommandContext, ba
   try {
     const row = getBuildRow(db, bankId);
     if (row?.draft_path === null || row?.draft_path === undefined) {
-      ctx.ui.notify(`Learning_OS: não há relatório guardado para o banco '${bankId}'.`, "error");
+      ctx.ui.notify(notice("Não há relatório guardado para esse banco.", technical(`banco: ${bankId}`)), "error");
       return;
     }
     const saved = readSavedBuild(row.draft_path);
     if (saved?.report === undefined) {
-      ctx.ui.notify(`Learning_OS: não há relatório guardado para o banco '${bankId}'.`, "error");
+      ctx.ui.notify(notice("Não há relatório guardado para esse banco.", technical(`banco: ${bankId}`)), "error");
       return;
     }
     ctx.ui.notify(reportText(saved, bankId), "info");
@@ -568,13 +578,14 @@ async function confirmEstimate(
     price !== undefined &&
     [price.input, price.output, price.cacheRead, price.cacheWrite].some((rate) => rate !== undefined);
   const estimate = priced && price ? (calls * 1500 * ((price.input ?? 0) + (price.output ?? 0))) / 1_000_000 : 0;
-  const cap = args.maxUsd === undefined ? "" : ` · limite US$ ${args.maxUsd.toFixed(2)}`;
+  const cap = args.maxUsd === undefined ? "" : ` · limite US$ ${formatUsd(args.maxUsd)}`;
   const unpriced = priced ? "" : " · modelo sem preço: o limite não pode ser aplicado";
-  const notice =
-    `Learning_OS: estimativa de ${calls} chamada(s) em ${Math.max(1, pages)} página(s) · ` +
-    `US$ ${estimate.toFixed(3)}${cap}${unpriced}. Continuar?`;
-  ctx.ui.notify(notice, "info");
-  return ctx.ui.confirm("Construir o banco a partir da prova?", notice);
+  const noticeText = notice(
+    `Vou fazer ${calls} chamada(s) em ${Math.max(1, pages)} página(s) · ` +
+      `cerca de US$ ${formatUsd(estimate)}${cap}${unpriced}. Continuar?`,
+  );
+  ctx.ui.notify(noticeText, "info");
+  return ctx.ui.confirm("Construir o banco a partir da prova?", noticeText);
 }
 
 function estimatePages(path: string): number {
@@ -607,7 +618,7 @@ function stopped(
 }
 
 function refuse(ctx: ExtensionCommandContext, message: string): void {
-  ctx.ui.notify(`Learning_OS: ${message}`, "error");
+  ctx.ui.notify(message, "error");
 }
 
 function spentUsd(rt: LearningOsRuntime): number {
@@ -916,10 +927,20 @@ async function askSkills(
   draft: DraftQuestion,
 ): Promise<{ skills: string[] } | { refused: string }> {
   const resolved = resolveHelperModel(ctx, readExtractModel(rt.paths.learnerDb));
-  if (resolved === null) return { refused: "nenhum modelo de extração configurado; use /bank build --model." };
+  if (resolved === null) {
+    return {
+      refused: notice(
+        "Nenhum modelo de extração configurado.",
+        action("Definir um modelo", "/bank build --model <provedor/modelo>"),
+        technical("configuração: helper.extract"),
+      ),
+    };
+  }
 
   const decision = checkBudget(rt, "other");
-  if (!decision.allowed) return { refused: `${refusalNotice(decision)} — nenhuma habilidade foi proposta.` };
+  if (!decision.allowed) {
+    return { refused: notice(refusalNotice(decision), "Nenhuma habilidade foi proposta.") };
+  }
 
   const allowed = profile.knowledge.map((item) => `${item.skill} (${item.label})`).join("\n");
   const prompt = [
@@ -981,12 +1002,14 @@ function recordUsage(
 
 function reportText(state: SavedBuild, bankId: string): string {
   const report = state.report;
-  if (report === undefined) return `Learning_OS: build '${bankId}' sem relatório; etapa atual: ${state.stage}.`;
+  if (report === undefined) {
+    return `O banco '${bankId}' ainda não tem relatório; etapa atual: ${state.stage}.`;
+  }
   const annulled = report.skippedAnnulled.length === 0 ? "—" : report.skippedAnnulled.join(", ");
   const withoutKey = report.withoutKey.length === 0 ? "—" : report.withoutKey.join(", ");
   const lines = [
-    `Learning_OS: banco '${bankId}' · ${report.imported} questão(ões) importada(s)`,
-    `Anuladas: ${annulled} · sem chave: ${withoutKey} · custo: US$ ${report.costUsd.toFixed(3)}`,
+    `Banco '${bankId}' · ${report.imported} questão(ões) importada(s)`,
+    `Anuladas: ${annulled} · sem chave: ${withoutKey} · custo: US$ ${formatUsd(report.costUsd)}`,
   ];
   if (report.problems.length > 0) {
     lines.push(`Problemas (${report.problems.length}):`);
@@ -1146,7 +1169,14 @@ export async function proposeEditalDraft(
 ): Promise<EditalDraftOutcome> {
   const resolved = resolveHelperModel(ctx, readExtractModel(rt.paths.learnerDb));
   if (resolved === null) {
-    return { kind: "refused", message: "nenhum modelo de extração configurado; use /concurso from-edital --model." };
+    return {
+      kind: "refused",
+      message: notice(
+        "Nenhum modelo de extração configurado.",
+        action("Definir um modelo", "/concurso from-edital --model <provedor/modelo>"),
+        technical("configuração: helper.extract"),
+      ),
+    };
   }
 
   const maxUsd = input.maxUsd ?? DEFAULT_MAX_USD;
@@ -1174,7 +1204,7 @@ export async function proposeEditalDraft(
         proposals,
         pages,
         costUsd,
-        `${refusalNotice(decision)} — a leitura parou no trecho ${index + 1} de ${chunks.length}.`,
+        notice(refusalNotice(decision), `A leitura parou no trecho ${index + 1} de ${chunks.length}.`),
       );
     }
 
@@ -1213,7 +1243,10 @@ export async function proposeEditalDraft(
         proposals,
         pages,
         costUsd,
-        `o helper não devolveu um objeto JSON no trecho ${index + 1}; o rascunho parcial foi guardado.`,
+        notice(
+          "A leitura do edital não devolveu um objeto JSON desta vez; o rascunho parcial foi guardado.",
+          technical(`o helper não devolveu um objeto JSON no trecho ${index + 1}`),
+        ),
       );
     }
     proposals.push(proposal);
@@ -1250,13 +1283,13 @@ export async function runFromEdital(
     const edits: EditalEdits = { remove: args.remove };
     if (args.rename.length > 0) edits.rename = Object.fromEntries(args.rename);
     const outcome = acceptEditalDraft(rt, args.draftId ?? "", edits);
-    ctx.ui.notify(`Learning_OS: ${outcome.message}`, outcome.kind === "ok" ? "info" : "error");
+    ctx.ui.notify(outcome.message, outcome.kind === "ok" ? "info" : "error");
     return;
   }
 
   const editalPath = resolve(args.path ?? "");
   if (!fileExists(editalPath)) {
-    ctx.ui.notify(`Learning_OS: não encontrei o edital '${args.path ?? ""}'.`, "error");
+    ctx.ui.notify(`Não encontrei o edital '${args.path ?? ""}'.`, "error");
     return;
   }
   if (args.model !== undefined) writeExtractModel(rt.paths.learnerDb, args.model);
@@ -1266,7 +1299,7 @@ export async function runFromEdital(
 
   const draftId = args.profileId ?? slug(basename(editalPath, extname(editalPath)));
   if (draftId.trim() === "") {
-    ctx.ui.notify("Learning_OS: informe o id do perfil com --id.", "error");
+    ctx.ui.notify("Informe o id do perfil com --id.", "error");
     return;
   }
 
@@ -1285,10 +1318,16 @@ export async function runFromEdital(
   const discarded = draft.dropped.length + draft.droppedRules.length;
   const conflicts = draft.conflicts.length === 0 ? "" : ` · conflitos: ${draft.conflicts.join(", ")}`;
   ctx.ui.notify(
-    `Learning_OS: rascunho '${draft.draftId}' guardado em '${outcome.path}' · ${draft.objects.length} objeto(s)` +
-      (discarded === 0 ? "" : ` · ${discarded} descartado(s)`) +
-      conflicts +
-      `. Revise com /concurso from-edital review ${draft.draftId} e aceite com accept ${draft.draftId}.`,
+    notice(
+      "O rascunho do edital está pronto para revisão.",
+      action("Revisar o rascunho", `/concurso from-edital review ${draft.draftId}`),
+      action("Aceitar o rascunho", `/concurso from-edital accept ${draft.draftId}`),
+      technical(
+        `rascunho: ${draft.draftId} · arquivo: ${outcome.path} · objetos: ${draft.objects.length}` +
+          (discarded === 0 ? "" : ` · descartados: ${discarded}`) +
+          conflicts,
+      ),
+    ),
     "info",
   );
 }
@@ -1301,7 +1340,7 @@ export function reviewEditalDraft(
 ): EditalDraft | null {
   const found = loadEditalDraft(rt, draftId);
   if (found === null) {
-    ctx.ui.notify(`Learning_OS: não há rascunho '${draftId}' para revisar.`, "error");
+    ctx.ui.notify(notice("Não encontrei esse rascunho do edital.", technical(`rascunho: ${draftId}`)), "error");
     return null;
   }
   ctx.ui.notify(formatEditalDraft(found.draft), "info");
@@ -1453,7 +1492,7 @@ function refusePartial(
   writeEditalDraft(rt, draft, path);
   return {
     kind: "refused",
-    message: `${message} Revise com /concurso from-edital review ${draft.draftId}.`,
+    message: notice(message, action("Revisar o rascunho", `/concurso from-edital review ${draft.draftId}`)),
     draft,
     path,
   };
@@ -1795,7 +1834,7 @@ export function formatEditalDraft(draft: EditalDraft): string {
     lines.push(`Regras descartadas (${draft.droppedRules.length}):`);
     for (const rule of draft.droppedRules) lines.push(`- ${rule.key}: ${rule.reason}`);
   }
-  lines.push(`Aceite com /concurso from-edital accept ${draft.draftId}.`);
+  lines.push(action("Aceitar o rascunho", `/concurso from-edital accept ${draft.draftId}`));
   return lines.join("\n");
 }
 

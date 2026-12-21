@@ -17,7 +17,7 @@
  * questions out of an official simulation unless the learner names the bank.
  */
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-
+import { formatUsd } from "../../src/core/budget.ts";
 import type { ExamProfile } from "../../src/core/exam.ts";
 import type { Rubric } from "../../src/core/rubric.ts";
 import { costOf } from "../../src/core/usage.ts";
@@ -46,14 +46,16 @@ import {
   resetHelperCancel,
   retryMaxTokens,
 } from "./helper-call.ts";
+import { action, notice, technical, usage } from "./notice.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 type Model = NonNullable<ExtensionCommandContext["model"]>;
 
-export const BANK_GENERATE_USAGE =
-  "Uso: /bank generate --like <banco|perfil> --n 20 [--skills a,b] [--kind objetiva|discursiva] " +
-  "[--id <novoBanco>] [--max-usd 1].";
+export const BANK_GENERATE_USAGE = usage(
+  "/bank generate --like <banco|perfil> --n 20 [--skills a,b] [--kind objetiva|discursiva] " +
+    "[--id <novoBanco>] [--max-usd 1].",
+);
 
 const MAX_RETRIES = 2;
 const MAX_REFERENCE_STATEMENTS = 8;
@@ -181,7 +183,12 @@ export async function runBankGenerate(
   const reference = resolveReference(rt, args.like);
   if (reference === null) {
     ctx.ui.notify(
-      `Learning_OS: não encontrei o banco nem o perfil '${args.like}'. Use /bank ou /concurso list.`,
+      notice(
+        "Não encontrei esse banco nem esse concurso.",
+        action("Ver os bancos", "/bank"),
+        action("Ver concursos", "/concurso list"),
+        technical(`pedido: ${args.like}`),
+      ),
       "error",
     );
     return;
@@ -189,17 +196,23 @@ export async function runBankGenerate(
 
   const resolved = resolveHelperModel(ctx, readExtractModel(rt.paths.learnerDb));
   if (resolved === null) {
-    ctx.ui.notify("Learning_OS: nenhum modelo configurado para gerar questões.", "error");
+    ctx.ui.notify("Nenhum modelo configurado para gerar questões.", "error");
     return;
   }
 
   const bankId = args.bankId ?? defaultBankId(args.like);
   if (rt.evidence.getBank(bankId) !== null) {
-    ctx.ui.notify(`Learning_OS: o banco '${bankId}' já existe. Use outro --id.`, "error");
+    ctx.ui.notify(
+      notice(`Já existe um banco com o id '${bankId}'. Escolha outro id com --id.`, technical(`banco: ${bankId}`)),
+      "error",
+    );
     return;
   }
   if (activeBanks.has(bankId)) {
-    ctx.ui.notify(`Learning_OS: já estou gerando questões do banco '${bankId}'; aguarde ou cancele.`, "error");
+    ctx.ui.notify(
+      notice("Já estou gerando questões para esse banco; aguarde ou cancele.", technical(`banco: ${bankId}`)),
+      "error",
+    );
     return;
   }
   activeBanks.add(bankId);
@@ -242,8 +255,7 @@ async function generateBankQuestions(
   // S-181 — the command says what it will do before the first paid call.
   const estimatedCalls = args.n * 2;
   ctx.ui.notify(
-    `Learning_OS: vou gerar ${args.n} questão(ões) no estilo de '${args.like}': ` +
-      `~${estimatedCalls} chamadas ao modelo.`,
+    `Vou gerar ${args.n} questão(ões) no estilo de '${args.like}': ` + `~${estimatedCalls} chamadas ao modelo.`,
     "info",
   );
 
@@ -279,7 +291,7 @@ async function generateBankQuestions(
       calls += 1;
       if ("refused" in generated) {
         stoppedForBudget = true;
-        ctx.ui.notify(`Learning_OS: ${generated.refused} — geração interrompida.`, "error");
+        ctx.ui.notify(notice(generated.refused, "Geração interrompida."), "error");
         break;
       }
       costUsd += generated.costUsd ?? 0;
@@ -328,7 +340,7 @@ async function generateBankQuestions(
       calls += 1;
       if ("refused" in solved) {
         stoppedForBudget = true;
-        ctx.ui.notify(`Learning_OS: ${solved.refused} — geração interrompida.`, "error");
+        ctx.ui.notify(notice(solved.refused, "Geração interrompida."), "error");
         break;
       }
       costUsd += solved.costUsd ?? 0;
@@ -744,10 +756,9 @@ function overCap(maxUsd: number | undefined, costUsd: number): boolean {
 function reportText(bankId: string, report: GenerateReport): string {
   const cost = report.unpriced
     ? "custo desconhecido (modelo sem preço em models.json)"
-    : `custo US$ ${report.costUsd.toFixed(3)}`;
+    : `custo US$ ${formatUsd(report.costUsd)}`;
   const lines = [
-    `Learning_OS: banco '${bankId}' gerado · ${report.kept} questão(ões) mantida(s) · ` +
-      `modelo ${report.model} · ${cost}`,
+    `Banco '${bankId}' gerado · ${report.kept} questão(ões) mantida(s) · ` + `modelo ${report.model} · ${cost}`,
     `Descartadas: solver discordou: ${report.discarded.solver} · muito parecida: ` +
       `${report.discarded.similar} · inválida: ${report.discarded.invalid}`,
   ];

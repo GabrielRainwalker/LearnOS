@@ -460,7 +460,7 @@ describe("S-247 runtime — /library prepare", () => {
       await libraryCommand(commands).handler("prepare livro", stub.ctx);
 
       assert.equal(stub.prompts.length, 0, "no model call starts after the budget is spent");
-      assert.match(stub.notifications.join("\n"), /orçamento da sessão esgotado/);
+      assert.match(stub.notifications.join("\n"), /limite de gasto da sessão/);
       assert.equal(rt.evidence.readingItems({ sourceId: SOURCE, status: "active" }).length, 0);
       assert.ok(rt.store.listBudgetEvents().some((event) => event.kind === "refused"));
     });

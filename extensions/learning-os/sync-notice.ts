@@ -24,6 +24,7 @@ import {
   summarizeLearnerDatabase,
 } from "../../src/state/sync.ts";
 import { readSyncSettings, readSyncStateIfPresent, type SyncSettings } from "../../web/config.ts";
+import { action, notice, technical } from "./notice.ts";
 
 /** The slice of the runtime this module needs; hooks pass the full one. */
 export interface SyncRuntime {
@@ -113,14 +114,17 @@ export function checkSyncAtStart(rt: SyncRuntime, ctx: SyncNoticeContext): SyncS
     );
   } catch (error) {
     const message = messageOf(error);
-    ctx.ui.notify(`Learning_OS: não foi possível verificar a pasta de sync: ${message}`, "error");
+    ctx.ui.notify(notice("Não consegui verificar a pasta de sincronização.", technical(message)), "error");
     return { kind: "error", notice: null, imported: false, error: message };
   }
 
   if (decision.kind === "import") {
-    const notice = importNotice(bundle.manifest);
-    ctx.ui.notify(`${notice.message}\nTrazer: /sync import · Agora não: siga sem importar.`, "info");
-    return { kind: "import", notice, imported: false, error: null };
+    const startNotice = importNotice(bundle.manifest);
+    ctx.ui.notify(
+      notice(startNotice.message, action("Trazer", "/sync import"), "Agora não: siga sem importar."),
+      "info",
+    );
+    return { kind: "import", notice: startNotice, imported: false, error: null };
   }
 
   if (decision.kind === "conflict") {
@@ -183,7 +187,7 @@ function conflictNotice(rt: SyncRuntime, bundleDirectory: string, manifest: Sync
     "Conflito: este computador e o outro mudaram desde o último sync.",
     `Este: ${local.attempts} tentativas, última atividade ${local.lastActivity ?? "nunca"}.`,
     `Outro (${manifest.deviceName}): ${remote.attempts} tentativas, última atividade ${remote.lastActivity ?? "nunca"}, pacote de ${dateLabel(manifest.exportedAt)}.`,
-    "Escolha: manter este computador (/sync import --keep local) ou trazer o outro (/sync import --keep remote).",
+    "Escolha o que deve valer neste computador.",
   ].join("\n");
 
   return {
@@ -202,7 +206,11 @@ function reportFailedExport(dataDir: string, ctx: SyncNoticeContext): void {
   const failed = readFailedExport(dataDir);
   if (failed === null) return;
   ctx.ui.notify(
-    `Learning_OS: a exportação de sync da última sessão falhou: ${failed.message}. Verifique a pasta e use /sync export.`,
+    notice(
+      "Não consegui exportar o progresso da última sessão. Verifique a pasta e tente de novo.",
+      action("Exportar agora", "/sync export"),
+      technical(failed.message),
+    ),
     "error",
   );
   clearFailedExport(dataDir);

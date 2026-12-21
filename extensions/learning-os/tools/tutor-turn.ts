@@ -31,7 +31,7 @@ export function register(rt: LearningOsRuntime): void {
     name: "tutor_turn",
     label: "Tutor turn",
     description:
-      "Emit the single pedagogical action of this turn. The harness validates it, decides phase and source visibility, and renders only `instruction` to the learner. Exactly one order per turn. In an investigation use only ask_question, critique, request_revision, evaluate or close.",
+      "Emit the single pedagogical action of this turn. The harness validates it, decides the session stage and source visibility, and renders only `instruction` to the learner. Exactly one order per turn. In an investigation use only ask_question, critique, request_revision, evaluate or close.",
     promptSnippet:
       "tutor_turn: the only way to speak to the learner; one action, one instruction. In an investigation: ask_question, critique, request_revision, evaluate, close.",
     parameters: Type.Object({

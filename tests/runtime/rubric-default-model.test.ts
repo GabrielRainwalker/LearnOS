@@ -286,11 +286,8 @@ describe("S-122 runtime — default rubric model", () => {
       assert.equal(helper.calls, 1, "the current model made the single call");
       const message = helper.notifications.at(-1) ?? "";
       assert.match(message, /nota: 5\/6 \(formativa — não oficial\)/);
-      assert.match(
-        message,
-        /corrigido com o modelo atual \(stub\/current\); defina outro com \/rubric --model/,
-        "the report names the fallback model and how to change it",
-      );
+      assert.match(message, /modelo: stub\/current/, "the report names the fallback model");
+      assert.match(message, /Definir outro modelo: \/rubric --model/, "the report says how to change it");
 
       const feedback = rt.store.listRubricFeedback();
       assert.equal(feedback.length, 1);
@@ -328,8 +325,8 @@ describe("S-122 runtime — default rubric model", () => {
 
       const report = helper.notifications.at(-1) ?? "";
       assert.match(report, /pendentes: 1/, "the discursive answer stays pending");
-      assert.match(report, /orçamento/i, "the report names the budget");
-      assert.match(report, /esgotado/i);
+      assert.match(report, /limite de gasto/i, "the report names the budget");
+      assert.match(report, /Ver o limite: \/budget/i);
       assert.equal(helper.calls, 0, "no paid call was made");
 
       const summary = rt.store.listExamResults()[0];

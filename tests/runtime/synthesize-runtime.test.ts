@@ -330,8 +330,8 @@ describe("S-88 runtime — /synthesize", () => {
         assert.deepEqual(statement.evidence, [{ sourceId: "manual", blockId: "p1-1", relation: "supports" }]);
 
         const message = helper.notifications.at(-1) ?? "";
-        assert.match(message, /rascunho v1: 1 afirmações, 1 descartadas, custo US\$ 0,25/);
-        assert.match(message, new RegExp(`/approve-synthesis ${draft.synthesisId} para revisar`));
+        assert.match(message, /Rascunho v1: 1 afirmações, 1 descartadas, custo US\$ 0,25/);
+        assert.match(message, new RegExp(`Revisar o rascunho: /approve-synthesis ${draft.synthesisId}`));
 
         const rows = usageRows(rt.paths.learnerDb);
         assert.equal(rows.length, 1, "one ledger row");
@@ -391,7 +391,7 @@ describe("S-88 runtime — /synthesize", () => {
         await run(rt, helper, TARGET_ID);
         assert.equal(helper.calls, 0, "the refusal stops before the model call");
         assert.equal(rt.evidence.listSyntheses(TARGET_ID).length, 0, "the refusal stores no draft");
-        assert.match(helper.notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+        assert.match(helper.notifications.at(-1) ?? "", /limite de gasto da sessão/);
 
         const refusal = rt.store
           .listBudgetEvents()
@@ -421,7 +421,7 @@ describe("S-88 runtime — /synthesize", () => {
 
         assert.equal(helper.calls, 0, "the closed source stops before the model call");
         assert.equal(rt.evidence.listSyntheses(TARGET_ID).length, 0, "nothing was stored");
-        assert.match(helper.notifications.at(-1) ?? "", /fonte fechada/);
+        assert.match(helper.notifications.at(-1) ?? "", /A fonte está fechada/);
       } finally {
         rt.store.close();
         rt.evidence.close();

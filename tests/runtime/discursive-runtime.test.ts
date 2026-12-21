@@ -357,8 +357,8 @@ describe("S-105 runtime — discursive answers in an exam", () => {
 
       const report = helper.notifications.at(-1) ?? "";
       assert.match(report, /pendentes: 1/, "the discursive answer stays pending");
-      assert.match(report, /orçamento/i, "the report names the budget");
-      assert.match(report, /esgotado/i);
+      assert.match(report, /limite de gasto/i, "the report names the budget");
+      assert.match(report, /Ver o limite: \/budget/i);
       assert.equal(helper.calls, 0, "no paid call was made");
       assert.deepEqual(rt.store.listRubricFeedback(), [], "no grade is stored");
       assert.deepEqual(session.harness.snapshot().slots, [], "nothing was credited");

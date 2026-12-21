@@ -22,6 +22,7 @@ import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { ConceptRelationInput, EvidenceBlock } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** The marker a relation carries when the library had no verbatim quote. */
@@ -96,7 +97,7 @@ export async function suggestConceptRelations(
 
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) {
-    return outcome("budget", `${refusalNotice(decision)} — nenhuma relação foi proposta.`);
+    return outcome("budget", notice(refusalNotice(decision), "Nenhuma relação foi proposta."));
   }
 
   const prompt = buildRelationsPrompt(selection, rt.evidence.listConceptRelations());
@@ -152,7 +153,10 @@ export async function suggestConceptRelations(
     message:
       stored.length === 0
         ? "nenhuma relação nova foi proposta — as sugestões repetidas ou inválidas foram descartadas."
-        : `${stored.length} relação(ões) proposta(s) como pendentes; use /map relations para decidir.`,
+        : notice(
+            `${stored.length} relação(ões) proposta(s) como pendentes.`,
+            action("Ver as relações", "/map relations"),
+          ),
     stored,
     dropped: Math.max(0, dropped),
     costUsd,
@@ -187,15 +191,15 @@ export function parseRelationSuggestions(text: string): SuggestedRelation[] {
   const start = text.indexOf("[");
   const end = text.lastIndexOf("]");
   if (start === -1 || end <= start) {
-    throw new Error("a resposta do helper não trouxe uma lista JSON");
+    throw new Error("a resposta não trouxe uma lista JSON");
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.slice(start, end + 1)) as unknown;
   } catch {
-    throw new Error("a resposta do helper não veio em JSON válido");
+    throw new Error("a resposta não veio em JSON válido");
   }
-  if (!Array.isArray(parsed)) throw new Error("a resposta do helper não veio em lista");
+  if (!Array.isArray(parsed)) throw new Error("a resposta não era uma lista");
 
   const suggestions: SuggestedRelation[] = [];
   for (const entry of parsed) {

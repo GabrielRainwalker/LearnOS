@@ -80,16 +80,19 @@ import {
   resetHelperCancel,
   retryMaxTokens,
 } from "./helper-call.ts";
+import { action, notice, technical, usage } from "./notice.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 type Model = NonNullable<ExtensionCommandContext["model"]>;
 
-export const READING_ITEMS_USAGE =
-  "Uso: /library items <fonte> --chapter <n> [--n 9] [--model <provedor/modelo>] [--max-usd 1].";
+export const READING_ITEMS_USAGE = usage(
+  "/library items <fonte> --chapter <n> [--n 9] [--model <provedor/modelo>] [--max-usd 1].",
+);
 
-export const READING_PREPARE_USAGE =
-  "Uso: /library prepare <fonte> [--chapters 3-7] [--n 9] [--model <provedor/modelo>] [--max-usd 1].";
+export const READING_PREPARE_USAGE = usage(
+  "/library prepare <fonte> [--chapters 3-7] [--n 9] [--model <provedor/modelo>] [--max-usd 1].",
+);
 
 export interface ReadingItemsArgs {
   sourceId: string;
@@ -460,15 +463,21 @@ export async function runReadingItems(
 
   const source = rt.evidence.getSource(args.sourceId);
   if (source === null) {
-    ctx.ui.notify(`Learning_OS: fonte '${args.sourceId}' não encontrada no acervo.`, "error");
+    ctx.ui.notify(
+      notice("Não encontrei essa fonte nos seus materiais.", technical(`fonte: ${args.sourceId}`)),
+      "error",
+    );
     return;
   }
 
   const chapters = rt.evidence.chapters(args.sourceId);
   if (chapters.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: a fonte '${args.sourceId}' ainda não tem capítulos. ` +
-        `Defina a lista com /library chapters ${args.sourceId} --auto (ou --set) e repita o comando.`,
+      notice(
+        "Esta fonte ainda não tem capítulos.",
+        action("Propor os capítulos", `/library chapters ${args.sourceId} --auto`),
+        technical(`fonte: ${args.sourceId} · uso: /library chapters ${args.sourceId} --set`),
+      ),
       "error",
     );
     return;
@@ -477,9 +486,11 @@ export async function runReadingItems(
   const chapter = chapters.find((candidate) => candidate.ord === args.chapterOrd);
   if (chapter === undefined) {
     ctx.ui.notify(
-      `Learning_OS: o capítulo ${args.chapterOrd} não existe em '${args.sourceId}'; ` +
-        `capítulos: ${chapters.map((candidate) => candidate.ord).join(", ")}. ` +
-        `Use /library chapters ${args.sourceId} para ver a lista.`,
+      notice(
+        `O capítulo ${args.chapterOrd} não existe nesta fonte.`,
+        action("Ver os capítulos", `/library chapters ${args.sourceId}`),
+        technical(`fonte: ${args.sourceId} · capítulos: ${chapters.map((candidate) => candidate.ord).join(", ")}`),
+      ),
       "error",
     );
     return;
@@ -487,7 +498,7 @@ export async function runReadingItems(
 
   const lockKey = `${args.sourceId}:${chapter.ord}`;
   if (activeGeneration.has(lockKey)) {
-    ctx.ui.notify(`Learning_OS: já estou gerando perguntas do capítulo ${chapter.ord}; aguarde ou cancele.`, "error");
+    ctx.ui.notify(`Já estou gerando perguntas do capítulo ${chapter.ord}; aguarde ou cancele.`, "error");
     return;
   }
   activeGeneration.add(lockKey);
@@ -535,14 +546,20 @@ export async function runLibraryPrepare(
 
   const source = rt.evidence.getSource(args.sourceId);
   if (source === null) {
-    ctx.ui.notify(`Learning_OS: fonte '${args.sourceId}' não encontrada no acervo.`, "error");
+    ctx.ui.notify(
+      notice("Não encontrei essa fonte nos seus materiais.", technical(`fonte: ${args.sourceId}`)),
+      "error",
+    );
     return;
   }
   const chapters = rt.evidence.chapters(args.sourceId);
   if (chapters.length === 0) {
     ctx.ui.notify(
-      `Learning_OS: a fonte '${args.sourceId}' ainda não tem capítulos. ` +
-        `Defina a lista com /library chapters ${args.sourceId} --auto (ou --set) e repita o comando.`,
+      notice(
+        "Esta fonte ainda não tem capítulos.",
+        action("Propor os capítulos", `/library chapters ${args.sourceId} --auto`),
+        technical(`fonte: ${args.sourceId} · uso: /library chapters ${args.sourceId} --set`),
+      ),
       "error",
     );
     return;
@@ -560,21 +577,26 @@ export async function runLibraryPrepare(
       rt.evidence.readingItems({ sourceId: args.sourceId, chapterOrd: chapter.ord, status: "active" }).length === 0,
   );
   if (pending.length === 0) {
-    ctx.ui.notify(`Learning_OS: nenhum capítulo de '${args.sourceId}' sem perguntas para preparar.`, "info");
+    ctx.ui.notify(
+      notice("Nenhum capítulo desta fonte está sem perguntas para preparar.", technical(`fonte: ${args.sourceId}`)),
+      "info",
+    );
     return;
   }
 
   const resolved = resolveReadingModel(ctx, args.model);
   if (resolved === null) {
-    ctx.ui.notify("Learning_OS: nenhum modelo disponível para gerar itens de leitura.", "error");
+    ctx.ui.notify("Nenhum modelo disponível para gerar itens de leitura.", "error");
     return;
   }
   const model = resolved.model;
   const unpricedModel = !hasPrices(model.cost);
   if (unpricedModel && args.maxUsd !== undefined) {
     ctx.ui.notify(
-      `Learning_OS: ${unpricedModelNotice(model)}; --max-usd não pode ser aplicado. ` +
-        "Configure o preço do modelo em models.json e repita.",
+      notice(
+        "O modelo configurado ainda não tem preço; --max-usd não pode ser aplicado. Configure o preço em models.json e repita.",
+        technical(unpricedModelNotice(model)),
+      ),
       "error",
     );
     return;
@@ -583,9 +605,10 @@ export async function runLibraryPrepare(
 
   const estimate = prepareEstimate(rt, args.sourceId, pending, args.n, model);
   const costText = estimate.costUsd === null ? "" : ` · cerca de US$ ${formatUsd(estimate.costUsd)}`;
-  const estimateText =
-    `Learning_OS: preparar '${args.sourceId}': ${pending.length} ` +
-    `${pending.length === 1 ? "capítulo" : "capítulos"} · ~${estimate.calls} chamadas ao modelo${costText}.`;
+  const estimateText = notice(
+    `Vou preparar o livro '${args.sourceId}': ${pending.length} ` +
+      `${pending.length === 1 ? "capítulo" : "capítulos"} · ~${estimate.calls} chamadas ao modelo${costText}.`,
+  );
   ctx.ui.notify(estimateText, "info");
   const confirmed = await ctx.ui.confirm("Preparar o livro?", estimateText);
   if (!confirmed) {
@@ -595,7 +618,7 @@ export async function runLibraryPrepare(
 
   const lockKey = `prepare:${args.sourceId}`;
   if (activeGeneration.has(lockKey)) {
-    ctx.ui.notify(`Learning_OS: já estou preparando o livro '${args.sourceId}'; aguarde ou cancele.`, "error");
+    ctx.ui.notify(`Já estou preparando o livro '${args.sourceId}'; aguarde ou cancele.`, "error");
     return;
   }
   activeGeneration.add(lockKey);
@@ -615,10 +638,7 @@ export async function runLibraryPrepare(
       }
       const chapterLock = `${args.sourceId}:${chapter.ord}`;
       if (activeGeneration.has(chapterLock)) {
-        ctx.ui.notify(
-          `Learning_OS: já estou gerando perguntas do capítulo ${chapter.ord}; aguarde ou cancele.`,
-          "error",
-        );
+        ctx.ui.notify(`Já estou gerando perguntas do capítulo ${chapter.ord}; aguarde ou cancele.`, "error");
         stopped = true;
         break;
       }
@@ -660,7 +680,7 @@ export async function runLibraryPrepare(
       }
       if (outcome.status === "stopped") {
         if (outcome.refusal !== null) {
-          ctx.ui.notify(`Learning_OS: ${outcome.refusal} — preparação interrompida.`, "error");
+          ctx.ui.notify(notice(outcome.refusal, "Preparação interrompida."), "error");
         }
         stopped = true;
         break;
@@ -712,9 +732,10 @@ async function generateChapterItems(
 
   const blocks = chapterBlocks(rt.evidence, args.sourceId, chapter);
   if (blocks.length === 0) {
-    const message =
-      `Learning_OS: o capítulo ${chapter.ord} de '${args.sourceId}' não tem blocos nas páginas ` +
-      `${chapter.startPage}-${chapter.endPage}; nada foi gerado.`;
+    const message = notice(
+      `O capítulo ${chapter.ord} não tem blocos nas páginas ${chapter.startPage}-${chapter.endPage}; nada foi gerado.`,
+      technical(`fonte: ${args.sourceId}`),
+    );
     if (announce) ctx.ui.notify(message, "error");
     return chapterOutcome({ status: "error", message });
   }
@@ -723,7 +744,7 @@ async function generateChapterItems(
   const resolved =
     options.resolvedModel === undefined ? resolveReadingModel(ctx, args.model) : { model: options.resolvedModel };
   if (resolved === null) {
-    const message = "Learning_OS: nenhum modelo disponível para gerar itens de leitura.";
+    const message = "Nenhum modelo disponível para gerar itens de leitura.";
     if (announce) ctx.ui.notify(message, "error");
     return chapterOutcome({ status: "error", message });
   }
@@ -731,9 +752,10 @@ async function generateChapterItems(
 
   const unpricedModel = !hasPrices(model.cost);
   if (unpricedModel && args.maxUsd !== undefined) {
-    const message =
-      `Learning_OS: ${unpricedModelNotice(model)}; --max-usd não pode ser aplicado. ` +
-      "Configure o preço do modelo em models.json e repita.";
+    const message = notice(
+      "O modelo configurado ainda não tem preço; --max-usd não pode ser aplicado. Configure o preço em models.json e repita.",
+      technical(unpricedModelNotice(model)),
+    );
     if (announce) ctx.ui.notify(message, "error");
     return chapterOutcome({ status: "error", message });
   }
@@ -748,7 +770,7 @@ async function generateChapterItems(
   const estimatedCalls = plan.windows.length + 1 + args.n;
   if (announce) {
     ctx.ui.notify(
-      `Learning_OS: vou gerar ${args.n} item(ns) do capítulo ${chapter.ord} de '${args.sourceId}': ` +
+      `Vou gerar ${args.n} item(ns) do capítulo ${chapter.ord} de '${args.sourceId}': ` +
         `~${estimatedCalls} chamadas ao modelo${plan.windowed ? `, em ${plan.windows.length} partes` : ""}.`,
       "info",
     );
@@ -817,7 +839,7 @@ async function generateChapterItems(
         refusal,
         stoppedForBudget: report.stoppedForBudget,
         cancelled,
-        message: `Learning_OS: ${generated.refused} — geração interrompida.`,
+        message: notice(generated.refused, "Geração interrompida."),
       });
     }
     report.costUsd += generated.costUsd ?? 0;
@@ -943,7 +965,7 @@ async function generateChapterItems(
     try {
       rt.evidence.addReadingItems(inputs);
     } catch (error) {
-      return `Learning_OS: não foi possível gravar os itens (${messageOf(error)}).`;
+      return notice("Não consegui gravar os itens.", technical(messageOf(error)));
     }
     for (const { itemId, item } of entries) {
       report.kept.push({
@@ -1044,7 +1066,7 @@ async function generateChapterItems(
 
   for (const detail of invalidAnswers) {
     report.discarded.push({
-      prompt: "(resposta ilegível do helper)",
+      prompt: "(resposta ilegível)",
       reason: "invalid",
       detail: `resposta: ${detail}`,
     });
@@ -1380,7 +1402,7 @@ function overCap(maxUsd: number | undefined, costUsd: number): boolean {
 
 function notifyRefusal(ctx: ExtensionCommandContext, refusal: string, report: ReadingItemsReport): void {
   report.stoppedForBudget = true;
-  ctx.ui.notify(`Learning_OS: ${refusal} — geração interrompida.`, "error");
+  ctx.ui.notify(notice(refusal, "Geração interrompida."), "error");
 }
 
 function reportText(
@@ -1401,7 +1423,7 @@ function reportText(
     ? "custo desconhecido (modelo sem preço em models.json)"
     : `custo US$ ${formatUsd(report.costUsd)}`;
   const lines = [
-    `Learning_OS: ${report.kept.length} item(ns) mantido(s) no capítulo ${chapter.ord} de '${sourceId}' · ` +
+    `${report.kept.length} item(ns) mantido(s) no capítulo ${chapter.ord} de '${sourceId}' · ` +
       `capítulo: '${chapter.title}' · modelo ${modelLabel} · ${cost}`,
     `Descartados: ${summary}`,
   ];
@@ -1411,7 +1433,7 @@ function reportText(
       `- ${discarded.prompt} — ${discarded.reason}${discarded.detail === undefined ? "" : ` (${discarded.detail})`}`,
     );
   }
-  if (refusal !== null) lines.push(`Learning_OS: ${refusal}`);
+  if (refusal !== null) lines.push(refusal);
   if (report.stoppedForBudget) {
     lines.push("Parou no limite de orçamento; os itens já validados foram guardados.");
   }

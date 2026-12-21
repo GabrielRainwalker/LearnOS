@@ -396,7 +396,7 @@ describe("S-137 runtime — /library chapters", () => {
         assert.equal(helper.calls, 0, "the refusal stops before the model call");
         assert.equal(helper.confirms.length, 0, "nothing is proposed, so nothing is confirmed");
         assert.deepEqual(rt.evidence.chapters("livro"), previous, "the stored list is untouched");
-        assert.match(helper.notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+        assert.match(helper.notifications.at(-1) ?? "", /limite de gasto da sessão/);
       } finally {
         rt.store.close();
         rt.evidence.close();

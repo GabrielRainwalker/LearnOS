@@ -240,7 +240,7 @@ describe("S-165 — synced folder notice", () => {
         const firstStart = captureUi();
         const result = checkSyncAtStart(pc, firstStart.ctx);
         assert.equal(result.kind, "no_bundle");
-        assert.match(firstStart.notifications.join("\n"), /exportação de sync da última sessão falhou/);
+        assert.match(firstStart.notifications.join("\n"), /Não consegui exportar o progresso da última sessão/);
         assert.match(firstStart.notifications.join("\n"), /Git/i);
         assert.equal(existsSync(syncNoticePath(pc.paths.dataDir)), false, "the failure is shown only once");
 

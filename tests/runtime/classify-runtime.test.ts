@@ -257,7 +257,7 @@ describe("S-84 runtime — /library classify", () => {
 
         assert.equal(helper.calls, 0, "the refusal stops before the model call");
         assert.equal(rt.evidence.listProposals({ sourceId: "manual" }).length, 0, "nothing was stored");
-        assert.match(helper.notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+        assert.match(helper.notifications.at(-1) ?? "", /limite de gasto da sessão/);
 
         const refusal = rt.store
           .listBudgetEvents()
