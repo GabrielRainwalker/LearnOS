@@ -16,6 +16,7 @@ const SESSION_TOKEN =
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+const noticeFormat = await import(`../shell/notice-format.js${MODULE_SUFFIX}`);
 
 /** The rate "Mais devagar" applies. Lower is slower; the link never changes. */
 export const SLOW_RATE = 0.8;
@@ -300,20 +301,26 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
     if (file === null || file === undefined) return;
     uploadAttempted = true;
     if (transcriptUploadKind(file.name) === null) {
-      setStatus("tipo de arquivo não aceito", true);
+      setStatus("Não aceito esse tipo de arquivo. Envie .txt, .srt ou .vtt.", true);
       return;
     }
     setStatus("enviando transcrição…");
     try {
       const path = await uploadTranscriptFile(file, documentRef);
       if (path === "") {
-        setStatus("falha ao enviar a transcrição", true);
+        setStatus(
+          noticeFormat.clientErrorNotice(
+            "Não consegui enviar a transcrição. Tente de novo.",
+            "a resposta não trouxe o caminho do arquivo",
+          ),
+          true,
+        );
         return;
       }
       uploadedTranscript = path;
       setStatus("transcrição pronta");
     } catch (error) {
-      setStatus(`falha ao enviar a transcrição: ${error instanceof Error ? error.message : String(error)}`, true);
+      setStatus(noticeFormat.clientErrorNotice("Não consegui enviar a transcrição. Tente de novo.", error), true);
     }
   };
   const openTranscript = markCommand(
@@ -746,7 +753,14 @@ export function render(body, documentRef = globalThis.document) {
         onCommand,
         onSwitch: (next) => {
           void showPortugues(next).catch((error) => {
-            body.replaceChildren(element(doc, "p", "toast error", `falha ao trocar de texto: ${String(error)}`));
+            body.replaceChildren(
+              element(
+                doc,
+                "p",
+                "toast error",
+                noticeFormat.clientErrorNotice("Não consegui abrir outro texto. Tente de novo.", error),
+              ),
+            );
           });
         },
       },
@@ -774,7 +788,14 @@ export function render(body, documentRef = globalThis.document) {
       const idiomas = await requestJson(doc, token, withToken("/api/view/idiomas", token));
       renderIdiomas(idiomas, body, onCommand, doc);
     } catch (error) {
-      body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+      body.replaceChildren(
+        element(
+          doc,
+          "p",
+          "toast error",
+          noticeFormat.clientErrorNotice("Não consegui carregar a área. Tente de novo.", error),
+        ),
+      );
     }
   };
 
@@ -920,7 +941,7 @@ export function renderPortugues(view, body, handlers = {}, documentRef = globalT
         documentRef,
         "p",
         "area-note",
-        `até ${writing.maxLines} linhas · rubrica ${writing.rubricId} (${writing.source === "edital" ? "do edital" : "do pack"})`,
+        `até ${writing.maxLines} linhas · correção automática (${writing.source === "edital" ? "critérios do edital" : "critérios do material"})`,
       ),
     );
     if (Array.isArray(writing.criteria) && writing.criteria.length > 0) {

@@ -23,6 +23,7 @@ const SESSION_TOKEN =
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSION_TOKEN)}` : "";
 const ui = await import(`../ui.js${MODULE_SUFFIX}`);
+const noticeFormat = await import(`../shell/notice-format.js${MODULE_SUFFIX}`);
 
 const SECTIONS = [
   { kind: "common", label: "O que você já sabe" },
@@ -73,7 +74,7 @@ function plainLabel(map, value, fallback) {
  * verbatim through `/api/widget`. Free conversation lives in Pi's memory, so
  * the status line is the only structured-enough signal the router can read.
  */
-const EXPLORATION_STATUS = "modo exploração — /explore stop para voltar";
+const EXPLORATION_STATUS_PREFIX = "modo exploração";
 
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
@@ -169,7 +170,7 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
         documentRef,
         "span",
         "area-note",
-        `fase: ${plainLabel(PHASE_LABELS, investigation.phase, "em andamento")} · ${Number(investigation.entryCount ?? 0)} entrada(s)`,
+        `etapa: ${plainLabel(PHASE_LABELS, investigation.phase, "em andamento")} · ${Number(investigation.entryCount ?? 0)} entrada(s)`,
       ),
     );
     if (investigation.lastEntry !== null && typeof investigation.lastEntry === "object") {
@@ -711,13 +712,22 @@ export function render(body, documentRef = globalThis.document) {
       try {
         const widget = await requestJson(doc, token, withToken("/api/widget", token));
         const lines = Array.isArray(widget?.widget) ? widget.widget : [];
-        payload.exploring = widget?.status === EXPLORATION_STATUS || lines.includes(EXPLORATION_STATUS);
+        payload.exploring =
+          (typeof widget?.status === "string" && widget.status.startsWith(EXPLORATION_STATUS_PREFIX)) ||
+          lines.some((line) => typeof line === "string" && line.startsWith(EXPLORATION_STATUS_PREFIX));
       } catch {
         payload.exploring = false;
       }
       renderAprofundar(payload, body, onCommand, doc);
     } catch (error) {
-      body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+      body.replaceChildren(
+        element(
+          doc,
+          "p",
+          "toast error",
+          noticeFormat.clientErrorNotice("Não consegui carregar a área. Tente de novo.", error),
+        ),
+      );
     }
   };
 

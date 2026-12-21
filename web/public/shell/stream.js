@@ -217,14 +217,7 @@ const ATTEMPT_HINT_LABELS = {
   reveal: "com a resposta revelada",
 };
 
-/** S-185 — the learner-facing name of a filled mastery slot. */
-const SLOT_NOTICE_LABELS = {
-  closed_production: "produção fechada",
-  new_item_execution: "item novo",
-  later_retrieval: "recuperação",
-};
-
-/** S-185 — "resposta conferida: certa · sem ajuda · vaga preenchida: item novo". */
+/** S-185/S-241 — "resposta conferida: certa · sem ajuda · etapa preenchida: aplicar em um caso novo". */
 export function attemptNoticeText(attempt) {
   if (attempt === null || typeof attempt !== "object") return null;
   const verifier = attempt.verifierOk === true ? "certa" : "incorreta";
@@ -232,7 +225,8 @@ export function attemptNoticeText(attempt) {
   const hint = ATTEMPT_HINT_LABELS[attempt.hintLevel];
   parts.push(typeof hint === "string" ? hint : "sem ajuda");
   if (typeof attempt.slot === "string" && attempt.slot.length > 0) {
-    parts.push(`vaga preenchida: ${SLOT_NOTICE_LABELS[attempt.slot] ?? attempt.slot}`);
+    const label = estudar.SLOT_LABELS?.[attempt.slot];
+    parts.push(`etapa preenchida: ${typeof label === "string" ? label : "outra etapa"}`);
   }
   return parts.join(" · ");
 }
@@ -1151,10 +1145,13 @@ export function mountInput(runtime) {
             ? body.error
             : `cancelamento ${response.status}`;
         if (response.status === 503) runtime.setConnection("Pi encerrou");
-        notifyLocally(detail, "error");
+        notifyLocally(
+          noticeFormat.clientErrorNotice("Não consegui cancelar o pedido. Tente de novo.", detail),
+          "error",
+        );
       }
     } catch (error) {
-      notifyLocally(`falha ao cancelar: ${String(error)}`, "error");
+      notifyLocally(noticeFormat.clientErrorNotice("Não consegui cancelar o pedido. Tente de novo.", error), "error");
     } finally {
       cancelButton.disabled = false;
     }
@@ -1213,11 +1210,14 @@ export function mountInput(runtime) {
             ? body.error
             : `input ${response.status}`;
         if (response.status === 503) runtime.setConnection("Pi encerrou");
-        notifyLocally(detail, "error");
+        notifyLocally(
+          noticeFormat.clientErrorNotice("Não consegui enviar sua mensagem. Tente de novo.", detail),
+          "error",
+        );
         cancelButton.hidden = true;
       }
     } catch (error) {
-      notifyLocally(`falha ao enviar: ${String(error)}`, "error");
+      notifyLocally(noticeFormat.clientErrorNotice("Não consegui enviar sua mensagem. Tente de novo.", error), "error");
       cancelButton.hidden = true;
     }
   };

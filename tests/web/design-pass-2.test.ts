@@ -472,7 +472,7 @@ describe("S-187 — design pass 2", () => {
     const line = byClass(body, "library-chapter-line")[0];
     assert.equal(
       line?.textContent,
-      "Cap. 4 · Imperfeições nos Sólidos · p. 1–32 · 7 itens · 1 de 3 alvos",
+      "Cap. 4 · Imperfeições nos Sólidos · p. 1–32 · 7 itens · 1 de 3 objetivos",
       "the book's own chapter number is the single number",
     );
     assert.equal(line?.textContent.includes("1. 4."), false, "the order is not printed beside the book number");

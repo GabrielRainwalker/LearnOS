@@ -514,7 +514,7 @@ describe("S-184 — web study cycle", () => {
 
     const transcript = appModule.learnerTranscript(state);
     const visibleText = transcript.visible.map((message) => message.text).join("\n");
-    assert.match(visibleText, /resposta conferida: certa · sem ajuda · vaga preenchida: item novo/);
+    assert.match(visibleText, /resposta conferida: certa · sem ajuda · etapa preenchida: aplicar em um caso novo/);
     assert.equal(visibleText.includes("new_item_execution"), false, "no internal id reaches the learner");
     assert.equal(visibleText.includes("attempt recorded under hint"), false);
 

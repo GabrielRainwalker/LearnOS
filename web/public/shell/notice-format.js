@@ -10,6 +10,17 @@ export const ACTION_MARK = "\u21b3 ";
 export const DETAIL_MARK = "\u22ef ";
 
 /**
+ * S-241 — a client-raised failure keeps its plain sentence and moves the raw
+ * error to the detail line that `parseNotice` renders under "Detalhes técnicos".
+ */
+export function clientErrorNotice(sentence, error) {
+  const text = typeof sentence === "string" ? sentence : String(sentence ?? "");
+  const detail = typeof error === "string" ? error : String(error ?? "");
+  const trimmed = detail.trim();
+  return trimmed.length === 0 ? text : `${text}\n${DETAIL_MARK}${trimmed}`;
+}
+
+/**
  * Splits a notice into its sentence, action lines and technical detail lines.
  * Lines that start with the action mark split on the first ": " into label and
  * command; lines that start with the detail mark become detail strings.

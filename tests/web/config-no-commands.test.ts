@@ -251,7 +251,7 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     config.renderBackupsSection(BACKUPS, body, dom.document, { onCommand: run.onCommand });
 
     const text = textOf(body);
-    assert.match(text, /2026-12-11T12:00:00\.000Z/u, "each backup shows its date");
+    assert.match(text, /11\/12\/2026, 12:00/u, "each backup shows its date in plain pt-BR");
     assert.match(text, /8192 bytes/u, "each backup shows its size");
 
     click(buttonByText(body, "Listar backups"));
@@ -311,8 +311,8 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     assert.match(text, /Notebook/u, "the dialog names the other computer");
     assert.match(text, /7 sessões/u, "the local session count is shown");
     assert.match(text, /3 sessões/u, "the remote session count is shown");
-    assert.match(text, /2026-12-10T10:00:00\.000Z/u, "the local date is shown");
-    assert.match(text, /2026-12-11T08:00:00\.000Z/u, "the remote date is shown");
+    assert.match(text, /10\/12\/2026, 10:00/u, "the local date is shown in plain pt-BR");
+    assert.match(text, /11\/12\/2026, 08:00/u, "the remote date is shown in plain pt-BR");
 
     click(buttonByText(body, "Manter este computador"));
     assert.deepEqual(run.sent, ["/sync import --keep local"]);

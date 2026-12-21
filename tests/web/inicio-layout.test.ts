@@ -195,9 +195,9 @@ describe("S-179 — Início layout", () => {
 
     assert.equal(findByClass(container, "widget-card").length, 1, "one formatted card");
     const text = textOf(container);
-    assert.match(text, /Alvo/);
+    assert.match(text, /Objetivo/);
     assert.match(text, /Lei de Bragg/);
-    assert.match(text, /Fase/);
+    assert.match(text, /Etapa/);
     assert.match(text, /Explain/);
     assert.match(text, /Orçamento/);
     assert.match(text, /US\$ 0,10/);

@@ -345,8 +345,8 @@ describe("S-199 — Provas without commands", () => {
     const estimate = byClass(body, "provas-build-estimate")[0];
     assert.ok(estimate !== undefined, "the estimate card is shown");
     assert.match(textOf(estimate), /6 chamada\(s\) em 2 página\(s\)/u);
-    assert.match(textOf(estimate), /US\$ 0\.162/u, "pages × calls × model price");
-    assert.match(confirmations[0] ?? "", /US\$ 0\.162/u);
+    assert.match(textOf(estimate), /US\$ 0,16/u, "pages × calls × model price with a decimal comma");
+    assert.match(confirmations[0] ?? "", /US\$ 0,16/u);
 
     answer = true;
     build.dispatchEvent({ type: "click" });

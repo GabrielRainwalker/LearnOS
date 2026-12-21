@@ -143,7 +143,7 @@ describe("S-209 — Biblioteca as a bookshelf", () => {
     assert.equal(nodesWithClass(body, "library-chapter").length, 0, "not even one chapter row");
     assert.ok(!body.textContent.includes("1. Introdução"), "chapter titles stay on the material page");
     assert.match(first.textContent, /livro/);
-    assert.match(first.textContent, /1\/2 alvos/);
+    assert.match(first.textContent, /1\/2 objetivos/);
     assert.match(first.textContent, /último estudo 12\/12\/2026/);
     assert.ok(
       allNodes(first).some((node) => node.tag === "img" && node.classList.contains("library-card-cover")),
@@ -455,7 +455,7 @@ describe("S-209 — Biblioteca as a bookshelf", () => {
     const labels = nodesWithClass(body, "library-chapter-line").map((node) => node.textContent);
     const emptyLine = labels.find((text) => text.includes("Tópicos avançados")) ?? "";
     assert.match(emptyLine, /sem perguntas/);
-    assert.doesNotMatch(emptyLine, /0 de 0 alvos/);
+    assert.doesNotMatch(emptyLine, /0 de 0 objetivos/);
     assert.doesNotMatch(emptyLine, /objetivos/, "a chapter with no targets prints no target count");
     const fullLine = labels.find((text) => text.includes("Árvores")) ?? "";
     assert.match(fullLine, /2 de 3 objetivos/);

@@ -27,6 +27,7 @@ const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
 const { renderKeyRow, renderModelPicker, renderRoutineSection } = await import(
   `./config.js${moduleSuffix(locationRef)}`
 );
+const noticeFormat = await import(`../shell/notice-format.js${moduleSuffix(locationRef)}`);
 
 export const AREA_ID = "inicio";
 export const PLACEHOLDER_SPEC = "S-147";
@@ -232,7 +233,14 @@ export function render(body, documentRef = globalThis.document) {
   };
 
   void reload().catch((error) => {
-    body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+    body.replaceChildren(
+      element(
+        doc,
+        "p",
+        "toast error",
+        noticeFormat.clientErrorNotice("Não consegui carregar a área. Tente de novo.", error),
+      ),
+    );
   });
   return body;
 }
@@ -361,16 +369,25 @@ export function renderInicio(view, body, onCommand, documentRef = globalThis.doc
   return body;
 }
 
+function dateLabelOf(view) {
+  if (typeof view?.dateLabel === "string" && view.dateLabel.length > 0) return view.dateLabel;
+  const value = typeof view?.date === "string" ? view.date : "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  if (match === null) return value;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(date);
+}
+
 function paintHeader(view, body, doc) {
   const header = element(doc, "header", "inicio-header");
   header.append(
     element(doc, "h3", undefined, view.greeting ?? "Olá"),
-    element(
-      doc,
-      "p",
-      "area-note",
-      `${view.dateLabel ?? view.date ?? ""} · rotina: ${view.routine?.label ?? "sem rotina"}`,
-    ),
+    element(doc, "p", "area-note", `${dateLabelOf(view)} · rotina: ${view.routine?.label ?? "sem rotina"}`),
   );
   body.append(header);
 }
@@ -673,7 +690,7 @@ function onboardingStepBody(step, doc, onCommand, options) {
     return box;
   }
 
-  box.append(element(doc, "p", "area-note", "Cada capítulo vira um alvo de estudo com páginas e itens."));
+  box.append(element(doc, "p", "area-note", "Cada capítulo vira um objetivo de estudo com páginas e itens."));
   box.append(link(doc, "Ver capítulos", "#/biblioteca"));
   return box;
 }

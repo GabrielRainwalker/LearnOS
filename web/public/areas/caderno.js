@@ -24,6 +24,7 @@ const locationRef = typeof window === "undefined" ? undefined : window.location;
 const { moduleSuffix } = await import(`../module-suffix.js${MODULE_SUFFIX}`);
 const { renderMath } = await import(`../math.js${moduleSuffix(locationRef)}`);
 const ui = await import(`../ui.js${moduleSuffix(locationRef)}`);
+const noticeFormat = await import(`../shell/notice-format.js${moduleSuffix(locationRef)}`);
 
 export const AREA_ID = "caderno";
 export const PLACEHOLDER_SPEC = "S-150";
@@ -87,6 +88,20 @@ function whenLabel(at) {
   return match === null ? textOf(at) : `${match[3]}/${match[2]} ${match[4]}:${match[5]}`;
 }
 
+const NOTE_PHASE_LABELS = {
+  Target: "lendo",
+  Input: "respondendo",
+  ClosedAttempt: "respondendo",
+  Diagnose: "treinando",
+  Intervene: "respondendo",
+  Vary: "respondendo",
+  ModelSelect: "respondendo",
+  Gate: "revisando",
+  Schedule: "revisando",
+  Advance: "seguindo",
+  Prerequisite: "estudando o pré-requisito",
+};
+
 /** `[Livro] · cap. 2 · ENADE · hoje` — the link the note carries. */
 export function noteMeta(note) {
   const parts = [];
@@ -103,10 +118,11 @@ export function noteMeta(note) {
     if (typeof target.chapterTitle === "string" && target.chapterTitle.length > 0) {
       parts.push(target.chapterTitle);
     }
-  } else if (typeof note?.targetId === "string" && note.targetId.length > 0) {
-    parts.push(note.targetId);
   }
-  if (typeof note?.phase === "string" && note.phase.length > 0) parts.push(note.phase);
+  if (typeof note?.phase === "string" && note.phase.length > 0) {
+    const phase = NOTE_PHASE_LABELS[note.phase];
+    if (typeof phase === "string") parts.push(phase);
+  }
   parts.push(whenLabel(note?.at ?? ""));
   return parts.join(" · ");
 }
@@ -641,7 +657,14 @@ export function render(body, documentRef = globalThis.document, options = {}) {
         renderCadernoClosed(body, doc, destination);
         return;
       }
-      body.replaceChildren(element(doc, "p", "toast error", `falha ao carregar a área: ${String(error)}`));
+      body.replaceChildren(
+        element(
+          doc,
+          "p",
+          "toast error",
+          noticeFormat.clientErrorNotice("Não consegui carregar a área. Tente de novo.", error),
+        ),
+      );
     }
   };
 

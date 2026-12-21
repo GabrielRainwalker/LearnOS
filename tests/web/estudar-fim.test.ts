@@ -355,7 +355,8 @@ describe("S-145 — Estudar end of activity", () => {
       assert.match(text, /Capítulo 2/);
       assert.match(text, new RegExp(CHAPTER_TITLE));
       assert.match(text, /3 de 4 certas com a fonte fechada/);
-      assert.match(text, /produção fechada/);
+      assert.match(text, /responder sem o livro/);
+      assert.match(text, /aplicar em um caso novo/);
       assert.match(text, /p\. 61/);
       assert.equal(text.includes(SENTINEL_ANSWER), false);
 

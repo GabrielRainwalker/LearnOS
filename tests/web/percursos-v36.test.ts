@@ -323,7 +323,7 @@ describe("S-226 — Percursos V3.7", () => {
       const card = cards[0] as FakeNode;
       const text = textOf(card);
 
-      assert.match(text, /1\/2 alvos/, "progress shows met / total targets");
+      assert.match(text, /1\/2 objetivos/, "progress shows met / total targets");
       assert.ok(byClass(card, "progress-bar").length === 1, "progress is a bar");
       assert.match(text, /Aplicar a segunda lei de Newton/, "the card shows the next target statement");
 
@@ -336,7 +336,7 @@ describe("S-226 — Percursos V3.7", () => {
       const details = allNodes(card).find((node) => node.tag === "details");
       assert.ok(details, "the target list is a collapsible details");
       assert.equal(
-        allNodes(details).some((node) => node.textContent.trim() === "ver todos os alvos"),
+        allNodes(details).some((node) => node.textContent.trim() === "ver todos os objetivos"),
         true,
       );
       const lines = byClass(details, "percursos-target");
