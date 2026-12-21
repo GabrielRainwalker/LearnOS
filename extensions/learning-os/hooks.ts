@@ -25,6 +25,7 @@ import { rewriteAutoCalendar } from "./commands/data/remind.ts";
 import { currentStimulusFigureId, rememberStimulusFigure } from "./commands/sources/figure.ts";
 import { stopExamClock } from "./exam-clock.ts";
 import { cleanupExports } from "./figure-exports.ts";
+import { action, notice } from "./notice.ts";
 import { applyPhaseRoute } from "./routing.ts";
 import { type LearningOsRuntime, suspendIdleExercise } from "./runtime.ts";
 import { checkSyncAtStart, exportSyncAtShutdown } from "./sync-notice.ts";
@@ -439,7 +440,7 @@ export function register(rt: LearningOsRuntime): void {
     // budget. "handled" stops this run without a model request (Pi 1.5.2).
     const decision = checkBudget(rt, "tutor_turn");
     if (!decision.allowed) {
-      ctx.ui.notify(`${refusalNotice(decision)}\no tutor não responderá até o orçamento permitir.`, "error");
+      ctx.ui.notify(notice(refusalNotice(decision), "O tutor não responderá até o limite permitir."), "error");
       refreshUi(rt, ctx);
       return { action: "handled" };
     }
@@ -494,7 +495,7 @@ export function register(rt: LearningOsRuntime): void {
     if (rt.session) return;
     const latest = rt.store.listExercises(1)[0];
     if (!latest || latest.phase === "Advance") return;
-    ctx.ui.notify(`Exercício em andamento (${latest.targetId}, fase ${latest.phase}): use /study-resume.`, "info");
+    ctx.ui.notify(notice("Há uma sessão pausada.", action("Continuar a sessão", "/study-resume")), "info");
   });
 
   // S-141: the one-second simulation clock belongs to this session.

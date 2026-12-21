@@ -30,6 +30,7 @@ import {
 import { pdfOutline, pdfPageCount, pdfToTextPages } from "../../src/ingestion/poppler.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -74,7 +75,10 @@ export async function proposeChapters(
   if (!existsSync(pdfPath)) {
     return outcome(
       "no_pdf",
-      `a fonte '${sourceId}' não tem o PDF importado; /library chapters --auto lê o arquivo original.`,
+      notice(
+        `A fonte '${sourceId}' ainda não tem o PDF importado.`,
+        action("Propor os capítulos do PDF", `/library chapters ${sourceId} --auto`),
+      ),
     );
   }
 
@@ -115,7 +119,7 @@ export async function proposeChapters(
 
   const decision = checkBudget(rt, "other");
   if (!decision.allowed) {
-    return outcome("budget", `${refusalNotice(decision)} — os capítulos não foram alterados.`);
+    return outcome("budget", notice(refusalNotice(decision), "Os capítulos não foram alterados."));
   }
 
   try {
@@ -157,7 +161,12 @@ export async function proposeChapters(
 
   const entries = parseChapterProposal(text);
   if (entries.length === 0) {
-    return invalidOutcome("o helper não devolveu um sumário legível; nada foi salvo.");
+    return invalidOutcome(
+      notice(
+        "A leitura do PDF não devolveu um sumário legível desta vez; nada foi salvo.",
+        technical("o helper não devolveu um sumário legível"),
+      ),
+    );
   }
 
   const offset = pageOffset(entries, pageTexts);
@@ -194,7 +203,7 @@ export async function proposeChapters(
 
   return {
     kind: "proposal",
-    message: `${chapters.length} capítulos propostos pelo helper (custo US$ ${formatUsd(costUsd)}).`,
+    message: `${chapters.length} capítulos sugeridos pela leitura do PDF (custo US$ ${formatUsd(costUsd)}).`,
     chapters,
     costUsd,
     modelCalls: 1,

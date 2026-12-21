@@ -447,7 +447,7 @@ describe("S-155 runtime — source candidates", () => {
 
         assert.equal(finder.calls.length, 0, "the refusal stops before the finder");
         assert.deepEqual(rt.evidence.listSourceCandidates(), []);
-        assert.match(stub.notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+        assert.match(stub.notifications.at(-1) ?? "", /limite de gasto da sessão/);
       } finally {
         rt.store.close();
         rt.evidence.close();

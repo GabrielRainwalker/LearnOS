@@ -418,7 +418,7 @@ describe("S-152 runtime — exam rules", () => {
 
       assert.equal(helper.calls, 0, "a refused call never reaches the model");
       assert.deepEqual(rt.evidence.listExamRules(PROFILE.profileId), [], "no draft was stored");
-      assert.match(helper.notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+      assert.match(helper.notifications.at(-1) ?? "", /limite de gasto da sessão/);
       assert.match(helper.notifications.at(-1) ?? "", /nenhuma regra foi proposta/);
     });
   });

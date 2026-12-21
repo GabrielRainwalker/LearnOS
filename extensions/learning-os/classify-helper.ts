@@ -29,6 +29,7 @@ import { openDatabase } from "../../src/state/db.ts";
 import type { EvidenceBlock } from "../../src/state/evidence-store.ts";
 import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Setting key (`provider/id`), in the learner `settings` table with S-80's limits. */
@@ -99,7 +100,13 @@ export async function classifySource(
   sourceId: string,
 ): Promise<ClassifyOutcome> {
   if (rt.session && rt.session.harness.snapshot().sourceVisibility === "hidden") {
-    return outcome("closed", "fonte fechada — a classificação lê blocos; reabra a fonte antes de /library classify.");
+    return outcome(
+      "closed",
+      notice(
+        "A fonte está fechada; abra a fonte para classificar os blocos.",
+        action("Classificar a fonte", `/library classify ${sourceId}`),
+      ),
+    );
   }
 
   const source = rt.evidence.getSource(sourceId);
@@ -116,7 +123,11 @@ export async function classifySource(
   if (!model) {
     return outcome(
       "unknown_model",
-      `modelo '${setting}' não está disponível; configure outro com /library classify --model <provedor/modelo>.`,
+      notice(
+        "O modelo configurado para a classificação não está disponível.",
+        action("Definir outro modelo", "/library classify --model <provedor/modelo>"),
+        technical(`modelo: ${setting}`),
+      ),
     );
   }
 
@@ -148,7 +159,10 @@ export async function classifySource(
       const pending = pendingFor(rt, sourceId);
       return {
         kind: "budget",
-        message: `${refusalNotice(decision)} — ${report(pending, dropped, costUsd)} ${remainingNote(chunks.length - index)}`,
+        message: notice(
+          refusalNotice(decision),
+          `${report(pending, dropped, costUsd)} ${remainingNote(chunks.length - index)}`,
+        ),
         pending,
         dropped,
         costUsd,
@@ -259,9 +273,10 @@ function remainingNote(remaining: number): string {
 }
 
 function noModelMessage(): string {
-  return (
-    "nenhum modelo de classificação configurado; defina com " +
-    "/library classify --model <provedor/modelo> (setting helper.classify). Nenhuma chamada foi feita."
+  return notice(
+    "Nenhum modelo de classificação configurado; nenhuma chamada foi feita.",
+    action("Definir um modelo", "/library classify --model <provedor/modelo>"),
+    technical("configuração: helper.classify"),
   );
 }
 

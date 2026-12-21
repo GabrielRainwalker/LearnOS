@@ -20,6 +20,7 @@ import {
   formatUsd,
 } from "../../src/core/budget.ts";
 import { hasPrices, learnerTimeZone, monthKey, type UsagePrices, type UsageRecord } from "../../src/core/usage.ts";
+import { action, notice, technical } from "./notice.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
 /** Warnings already logged, per runtime and `session:period`. */
@@ -56,7 +57,13 @@ export function warnUnpricedModelOnce(
   seen.add(key);
   unpricedWarned.set(rt, seen);
 
-  ctx.ui.notify(`Learning_OS: ${unpricedModelNotice(model)}.`, "info");
+  ctx.ui.notify(
+    notice(
+      "O modelo configurado está sem preço; o gasto dele não entra no limite.",
+      technical(unpricedModelNotice(model)),
+    ),
+    "info",
+  );
   return true;
 }
 
@@ -121,9 +128,10 @@ export function checkBudget(rt: LearningOsRuntime, task: UsageRecord["task"]): B
 export function refusalNotice(decision: BudgetDecision): string {
   if (decision.allowed) return "";
   const period = decision.period === "session" ? "da sessão" : "do mês";
-  return (
-    `orçamento ${period} esgotado: US$ ${formatUsd(decision.spentUsd)} ` +
-    `de US$ ${formatLimit(decision.limitUsd)} — /budget para ver ou ajustar`
+  return notice(
+    `Você chegou ao limite de gasto ${period}.`,
+    action("Ver o limite", "/budget"),
+    technical(`gasto: US$ ${formatUsd(decision.spentUsd)} de US$ ${formatLimit(decision.limitUsd)}`),
   );
 }
 

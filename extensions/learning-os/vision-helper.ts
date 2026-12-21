@@ -25,6 +25,7 @@ import { checkBudget, refusalNotice } from "./budget-gate.ts";
 import { parseHelperModel } from "./classify-helper.ts";
 import { readExtractModel } from "./extract-helper.ts";
 import { completeWithLimits } from "./helper-call.ts";
+import { action, notice, technical } from "./notice.ts";
 import { resolveHelperModel } from "./rubric-helper.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 
@@ -117,7 +118,7 @@ export async function scanAnswer(
   filePath: string,
 ): Promise<ScanOutcome> {
   if (!rt.session?.harness.awaitingAttempt()) {
-    return outcome("refused", "o /scan é para a sua resposta numa tentativa fechada");
+    return outcome("refused", "A digitalização vale para a sua resposta numa tentativa fechada.");
   }
 
   const sessionId = rt.session.harness.snapshot().sessionId;
@@ -138,7 +139,11 @@ export async function scanAnswer(
   if (!model) {
     return outcome(
       "unknown_model",
-      `modelo '${setting}' não está disponível; configure outro com /scan --model <provedor/modelo>.`,
+      notice(
+        "O modelo configurado para a leitura de imagem não está disponível.",
+        action("Definir outro modelo", "/scan --model <provedor/modelo>"),
+        technical(`modelo: ${setting}`),
+      ),
     );
   }
 
@@ -146,7 +151,7 @@ export async function scanAnswer(
   if (!decision.allowed) {
     return outcome(
       "budget",
-      `${refusalNotice(decision)} — a imagem foi guardada (${stored.scanId}); nenhuma chamada foi feita.`,
+      notice(refusalNotice(decision), `A imagem foi guardada (${stored.scanId}); nenhuma chamada foi feita.`),
     );
   }
 
@@ -219,9 +224,11 @@ export async function locateFigures(
   const resolved = resolveHelperModel(ctx, readExtractModel(rt.paths.learnerDb));
   if (resolved === null) {
     return {
-      refused:
-        "nenhum modelo de extração configurado; defina com /bank build --model " +
-        "(setting helper.extract). Nenhuma figura foi localizada.",
+      refused: notice(
+        "Nenhum modelo de extração configurado; nenhuma figura foi localizada.",
+        action("Definir um modelo", "/bank build --model <provedor/modelo>"),
+        technical("configuração: helper.extract"),
+      ),
     };
   }
 
@@ -234,7 +241,7 @@ export async function locateFigures(
 
   const decision = checkBudget(rt, VISION_TASK);
   if (!decision.allowed) {
-    return { refused: `${refusalNotice(decision)} — nenhuma figura foi localizada.` };
+    return { refused: notice(refusalNotice(decision), "Nenhuma figura foi localizada.") };
   }
 
   try {
@@ -355,13 +362,13 @@ export function discardPendingScan(rt: LearningOsRuntime): PendingScan {
 
 function requirePending(rt: LearningOsRuntime): PendingScan {
   const pending = pendingScan(rt);
-  if (pending === null) throw new Error("não há transcrição pendente — use /scan <arquivo>.");
+  if (pending === null) throw new Error("Não há transcrição pendente.");
   return pending;
 }
 
 function requireStoredPending(rt: LearningOsRuntime): StoredPendingScan {
   const pending = storedPending(rt);
-  if (pending === null) throw new Error("não há transcrição pendente — use /scan <arquivo>.");
+  if (pending === null) throw new Error("Não há transcrição pendente.");
   return pending;
 }
 
@@ -387,9 +394,10 @@ function markDiscarded(rt: LearningOsRuntime, scanId: string): void {
 }
 
 function noModelMessage(scanId: string): string {
-  return (
-    `imagem guardada (${scanId}); nenhum modelo de visão configurado. ` +
-    "Defina com /scan --model <provedor/modelo> (setting helper.vision) ou digite a resposta."
+  return notice(
+    `A imagem foi guardada, mas nenhum modelo de visão está configurado. Você pode digitar a resposta.`,
+    action("Definir um modelo", "/scan --model <provedor/modelo>"),
+    technical(`imagem: ${scanId} · configuração: helper.vision`),
   );
 }
 

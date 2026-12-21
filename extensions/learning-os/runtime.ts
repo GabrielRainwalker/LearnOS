@@ -20,6 +20,7 @@ import {
 import type { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
 import type { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 import type { ProfilePaths } from "../../src/state/profiles.ts";
+import { action, notice } from "./notice.ts";
 
 /**
  * The files the extension opens. Mutable on purpose: profiles (S-57) swap it.
@@ -120,7 +121,7 @@ export function suspendIdleExercise(
   if (ctx !== undefined) {
     rt.refreshUi(ctx);
     ctx.ui.notify(
-      `Learning_OS: a sessão de ${title} estava parada há mais de 12 h e foi suspensa; retome quando quiser.`,
+      notice(`A sessão de ${title} ficou pausada depois de 12 h sem uso.`, action("Retomar a sessão", "/study-resume")),
       "info",
     );
   }

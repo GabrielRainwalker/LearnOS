@@ -358,7 +358,7 @@ describe("S-127 runtime — bank build", () => {
       await command(commands, "concurso").handler(`from-edital "${edital}" --id edital-2026`, ui.ctx);
 
       assert.equal(rt.evidence.getProfile("edital-2026"), null, "the draft is not a profile yet");
-      assert.match(ui.notifications.at(-1) ?? "", /rascunho 'edital-2026'/);
+      assert.match(ui.notifications.at(-1) ?? "", /rascunho: edital-2026/);
       const draftPath = join(dir, "drafts", "edital-2026.json");
       assert.ok(existsSync(draftPath), "the draft lives beside the PDF");
 

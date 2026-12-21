@@ -15,6 +15,7 @@ import type { ExerciseState } from "../../src/core/types.ts";
 import { budgetStatus } from "./budget-gate.ts";
 import { isExploring } from "./commands/adaptive/explore.ts";
 import { syncGaps } from "./gaps-sync.ts";
+import { action, notice } from "./notice.ts";
 import { routingLine } from "./routing.ts";
 import type { LearningOsRuntime } from "./runtime.ts";
 import { pendingScan } from "./vision-helper.ts";
@@ -27,10 +28,14 @@ const KIND_PT_BR: Readonly<Record<string, string>> = {
 };
 
 /** S-92: a transcription is waiting for confirmation before it becomes the attempt. */
-export const PENDING_TRANSCRIPTION_LINE = "transcrição pendente — /scan confirm ou /scan edit";
+export const PENDING_TRANSCRIPTION_LINE = notice(
+  "Há uma transcrição pendente.",
+  action("Confirmar a transcrição", "/scan confirm"),
+  action("Editar a transcrição", "/scan edit"),
+);
 
 /** S-82: the learner-facing line while free exploration is on. */
-export const EXPLORATION_LINE = "modo exploração — /explore stop para voltar";
+export const EXPLORATION_LINE = notice("Modo exploração ativo.", action("Voltar ao tutor guiado", "/explore stop"));
 
 /** S-94: the routine's weekday labels in the widget's one-line format. */
 const WEEKDAY_SHORT: Readonly<Record<Weekday, string>> = {
@@ -74,7 +79,7 @@ function nowLine(state: ExerciseState): string {
 /** One line for the status bar: phase, visibility, hint and slot count. */
 export function stateLine(rt: LearningOsRuntime): string {
   if (isExploring(rt)) return EXPLORATION_LINE;
-  if (!rt.session) return "Learning_OS: sem alvo ativo. Use /study.";
+  if (!rt.session) return notice("Nenhum alvo ativo.", action("Abrir um objetivo", "/study"));
   const s = rt.session.harness.snapshot();
   // S-104: the simulation's own line is the clock and the question count.
   const exam = examProgressText(s);
@@ -170,7 +175,7 @@ export function refreshUi(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   if (objectiveMet(s.target, s.slots)) {
     const scheduled =
       s.target.retention === "fluente" && s.schedule ? ` · recuperação agendada para ${s.schedule.dueAt}` : "";
-    lines.push(`✓ objetivo cumprido — /next para seguir${scheduled}`);
+    lines.push(notice(`✓ objetivo cumprido${scheduled}.`, action("Seguir para o próximo", "/next")));
   }
   // S-92: the learner sees the pending transcription only as a notification;
   // the panel carries the one line that says how to confirm or edit it.

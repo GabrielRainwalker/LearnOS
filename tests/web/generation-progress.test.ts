@@ -346,7 +346,7 @@ describe("S-195 — generation progress in the web", () => {
 
       assert.equal(
         stub.notifications.some((message) =>
-          message.includes("já estou gerando perguntas do capítulo 1; aguarde ou cancele"),
+          message.includes("Já estou gerando perguntas do capítulo 1; aguarde ou cancele"),
         ),
         true,
       );

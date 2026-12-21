@@ -414,7 +414,7 @@ describe("S-166 — edital draft", () => {
 
       assert.equal(outcome.kind, "refused");
       if (outcome.kind !== "refused") return;
-      assert.match(outcome.message, /orçamento da sessão esgotado/);
+      assert.match(outcome.message, /limite de gasto da sessão/);
       assert.equal(stub.calls, 0, "a refused chunk never reaches the model");
       assert.equal(f.evidence.getProfile(PROFILE_ID), null);
       assert.equal(existsSync(join(f.dir, "drafts", `${PROFILE_ID}.json`)), false);
@@ -427,7 +427,7 @@ describe("S-166 — edital draft", () => {
         ui: { setStatus: () => {}, setWidget: () => {}, notify: (message: string) => notifications.push(message) },
       };
       await bank.runFromEdital(f.rt, ctx, [edital]);
-      assert.match(notifications.at(-1) ?? "", /orçamento da sessão esgotado/);
+      assert.match(notifications.at(-1) ?? "", /limite de gasto da sessão/);
     } finally {
       f.cleanup();
     }

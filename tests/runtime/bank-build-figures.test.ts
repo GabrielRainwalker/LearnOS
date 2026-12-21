@@ -335,7 +335,7 @@ describe("S-128 runtime — figures in the bank build", () => {
 
       assert.equal(stub.calls, 8, "the ninth paid call never started: US$ 2.00 were already spent");
       assert.equal(rt.evidence.getBank(BANK_ID), null, "nothing was imported");
-      assert.match(ui.notifications.join("\n"), /limite US\$ 2\.00/, "the confirmation shows the default cap");
+      assert.match(ui.notifications.join("\n"), /limite US\$ 2,00/, "the confirmation shows the default cap");
 
       const saved = JSON.parse(readFileSync(join(dir, `.${BANK_ID}.draft.json`), "utf8")) as {
         stage: string;

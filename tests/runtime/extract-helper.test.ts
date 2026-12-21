@@ -244,7 +244,7 @@ describe("S-126 runtime — extract helper", () => {
 
       assert.ok(isRefused(result));
       if (!isRefused(result)) return;
-      assert.match(result.refused, /orçamento da sessão esgotado/);
+      assert.match(result.refused, /limite de gasto da sessão/);
       assert.equal(helper.calls, 0, "no paid call was made");
       const refusal = rt.store
         .listBudgetEvents()
