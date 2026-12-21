@@ -684,6 +684,48 @@ const scenarios: Scenario[] = [
   },
   {
     id: "L11",
+    title: "parallel status writes",
+    world: {
+      specs: [
+        { id: "S-901", title: "Parallel status 1", files: ["src/s-901.ts"] },
+        { id: "S-902", title: "Parallel status 2", files: ["src/s-902.ts"] },
+        { id: "S-903", title: "Parallel status 3", files: ["src/s-903.ts"] },
+        { id: "S-904", title: "Parallel status 4", files: ["src/s-904.ts"] },
+        { id: "S-905", title: "Parallel status 5", files: ["src/s-905.ts"] },
+      ],
+    },
+    plan: {
+      coder: [
+        {
+          sh: ['id=$(basename "$PWD"); mkdir -p src; printf "export const feature = 42;\\n" > "src/$id.ts"'],
+        },
+      ],
+    },
+    run: async (w) => {
+      const r = await runScheduler(w, {
+        args: ["run", "--workers", "5"],
+        env: { LEARNOS_CI_POLL_MS: "20" },
+      });
+      const f: string[] = [];
+      const ids = ["S-901", "S-902", "S-903", "S-904", "S-905"];
+      const queue = inDevelop(w, "docs/specs/QUEUE.md") ?? "";
+      for (const id of ids) {
+        expect(f, developStatusOf(w, id) === "done", `${id} status on develop = ${developStatusOf(w, id)} (want done)`);
+        expect(f, inDevelop(w, `src/${id.toLowerCase()}.ts`) !== null, `${id} merged`);
+      }
+      expect(
+        f,
+        ids.every((id) => new RegExp(`\\| ${id} \\|[^|]*\\|\\s*done\\s*\\|`).test(queue)),
+        "develop's QUEUE.md ends with every status done",
+      );
+      expect(f, w.gh.prs.length === 5 && w.gh.prs.every((p) => Boolean(p.merged_at)), "all 5 PRs merged");
+      expect(f, r.code === 0, `scheduler exit ${r.code}`);
+      common(w, f);
+      return f;
+    },
+  },
+  {
+    id: "L11b",
     title: "stale remote branch from an earlier attempt → archived, then published and merged",
     plan: { coder: [CODER_OK] },
     run: async (w) => {
