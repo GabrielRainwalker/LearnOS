@@ -1110,6 +1110,207 @@ function appendContestControl(container, documentRef, onCommand) {
   return host;
 }
 
+/* — S-248: the "Guardar para lembrar" card at the end of the chapter — */
+
+function retentionPayload(view) {
+  const raw =
+    view !== null && typeof view === "object"
+      ? (view.retention ?? view.retentionCard ?? view.retentionPicks ?? null)
+      : null;
+  if (Array.isArray(raw)) return { picks: raw, items: Array.isArray(view.chapterItems) ? view.chapterItems : [] };
+  if (raw !== null && typeof raw === "object") {
+    const picks = Array.isArray(raw.picks) ? raw.picks : Array.isArray(raw.proposed) ? raw.proposed : [];
+    const items = Array.isArray(raw.items)
+      ? raw.items
+      : Array.isArray(raw.chapterItems)
+        ? raw.chapterItems
+        : Array.isArray(view?.chapterItems)
+          ? view.chapterItems
+          : [];
+    return { picks, items };
+  }
+  return { picks: [], items: [] };
+}
+
+function retentionPageOf(entry) {
+  const page = Number(entry?.page ?? entry?.pointerPage ?? Number.NaN);
+  return Number.isInteger(page) && page > 0 ? page : null;
+}
+
+function retentionReferenceOf(entry) {
+  if (typeof entry?.firstWords === "string" && entry.firstWords.trim().length > 0) return entry.firstWords.trim();
+  if (typeof entry?.reference === "string" && entry.reference.trim().length > 0) return entry.reference.trim();
+  return "Pergunta do capítulo";
+}
+
+function retentionPromptVisible(view) {
+  if (view === null || typeof view !== "object") return false;
+  if (view.sourceVisible !== true) return false;
+  return view.phase !== "ClosedAttempt" && view.phase !== "Vary";
+}
+
+function retentionInitialPicks(view) {
+  const payload = retentionPayload(view);
+  return payload.picks
+    .filter((entry) => entry !== null && typeof entry === "object" && typeof entry.itemId === "string")
+    .map((entry) => ({
+      itemId: entry.itemId,
+      reason: typeof entry.reason === "string" ? entry.reason : "",
+      kind: typeof entry.kind === "string" ? entry.kind : "central",
+      page: retentionPageOf(entry),
+      line:
+        typeof entry.line === "string" ? entry.line : typeof entry.pointerLine === "string" ? entry.pointerLine : "",
+      prompt: typeof entry.prompt === "string" ? entry.prompt : null,
+      firstWords:
+        typeof entry.firstWords === "string"
+          ? entry.firstWords
+          : typeof entry.reference === "string"
+            ? entry.reference
+            : null,
+      checked: entry.checked !== false,
+    }));
+}
+
+/**
+ * S-248 — the chapter-end card. Each pick shows a checkbox (checked by
+ * default), the question as a short reference (the full prompt only when the
+ * source is visible again and no attempt is open), the reason and the page.
+ * "Escolher outra pergunta do capítulo" lists the chapter's items by their
+ * first words. Confirming sends `/retention decide` with the kept item ids.
+ */
+export function renderRetentionCard(view, container, documentRef, onCommand, options = {}) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  const payload = retentionPayload(view);
+  const picks = retentionInitialPicks(view);
+  if (picks.length === 0) return false;
+
+  const sourceId =
+    typeof view?.retention?.sourceId === "string"
+      ? view.retention.sourceId
+      : typeof view?.source?.sourceId === "string"
+        ? view.source.sourceId
+        : typeof payload.sourceId === "string"
+          ? payload.sourceId
+          : "";
+  const chapterOrd = Number(
+    view?.retention?.chapterOrd ?? view?.chapter?.ord ?? view?.retention?.chapter ?? Number.NaN,
+  );
+  const chapter = Number.isInteger(chapterOrd) && chapterOrd > 0 ? chapterOrd : 1;
+
+  const card = domElement(doc, "article", "card study-retention-card");
+  card.append(domElement(doc, "h2", "study-retention-title", "Guardar para lembrar"));
+
+  const list = domElement(doc, "ul", "study-retention-picks");
+  const model = picks.map((pick) => pick.checked);
+  const rows = [];
+
+  const drawRows = () => {
+    list.replaceChildren();
+    rows.length = 0;
+    picks.forEach((pick, index) => {
+      const row = domElement(doc, "li", "study-retention-pick");
+      const checkbox = ui.input(doc, {
+        type: "checkbox",
+        className: "study-retention-check",
+        checked: model[index] !== false,
+        onChange: () => {
+          model[index] = checkbox.checked;
+        },
+      });
+      checkbox.checked = model[index] !== false;
+      const body = domElement(doc, "div", "study-retention-body");
+      const promptVisible = retentionPromptVisible(view);
+      const question =
+        promptVisible && typeof pick.prompt === "string" && pick.prompt.trim().length > 0
+          ? pick.prompt.trim()
+          : retentionReferenceOf(pick);
+      body.append(domElement(doc, "p", "study-retention-question", question));
+      if (pick.reason.length > 0) {
+        body.append(domElement(doc, "p", "study-retention-reason", pick.reason));
+      }
+      if (pick.page !== null) {
+        body.append(domElement(doc, "p", "study-retention-page", `pág. ${pick.page}`));
+      }
+      row.append(checkbox, body);
+      list.append(row);
+      rows.push(checkbox);
+    });
+  };
+  drawRows();
+  card.append(list);
+
+  const picker = domElement(doc, "div", "study-retention-picker");
+  picker.hidden = true;
+  const itemList = domElement(doc, "div", "study-retention-items");
+  const chapterItems = Array.isArray(payload.items) ? payload.items : [];
+  const promptVisible = retentionPromptVisible(view);
+  for (const item of chapterItems) {
+    if (item === null || typeof item !== "object" || typeof item.itemId !== "string") continue;
+    let label = typeof item.firstWords === "string" ? item.firstWords.trim() : "";
+    if (label.length === 0 && promptVisible && typeof item.prompt === "string") {
+      label = item.prompt.trim().split(/\s+/u).slice(0, 6).join(" ");
+    }
+    if (label.length === 0) label = "Pergunta do capítulo";
+    const choose = ui.button(doc, {
+      label,
+      className: "area-action study-retention-item",
+      onClick: () => {
+        if (picks.some((pick) => pick.itemId === item.itemId)) return;
+        picks.push({
+          itemId: item.itemId,
+          reason:
+            typeof item.reason === "string" && item.reason.length > 0 ? item.reason : "Escolhida no fim do capítulo.",
+          kind: typeof item.kind === "string" ? item.kind : "central",
+          page: retentionPageOf(item),
+          line: "",
+          prompt: typeof item.prompt === "string" ? item.prompt : null,
+          firstWords: typeof item.firstWords === "string" ? item.firstWords : null,
+          checked: true,
+        });
+        model.push(true);
+        drawRows();
+        picker.hidden = true;
+      },
+    });
+    itemList.append(choose);
+  }
+  picker.append(itemList);
+  const chooseOther = ui.button(doc, {
+    label: "Escolher outra pergunta do capítulo",
+    className: "area-action study-retention-choose",
+    onClick: () => {
+      picker.hidden = !picker.hidden;
+    },
+  });
+  card.append(chooseOther, picker);
+
+  const actions = domElement(doc, "div", "study-retention-actions");
+  const confirm = markCommand(
+    ui.button(doc, {
+      label: "Confirmar",
+      kind: "primary",
+      className: "area-action primary study-retention-confirm",
+      onClick: () => {
+        const kept = picks
+          .filter((_pick, index) => {
+            const control = rows[index];
+            return control !== undefined ? control.checked : model[index] !== false;
+          })
+          .map((pick) => pick.itemId);
+        const parts = ["/retention", "decide", sourceId, String(chapter), ...kept].filter(
+          (part) => typeof part === "string" && part.length > 0,
+        );
+        sendAreaCommand(options, onCommand, parts.join(" "));
+      },
+    }),
+    "retention decide",
+  );
+  actions.append(confirm);
+  card.append(actions);
+  container.append(card);
+  return true;
+}
+
 /**
  * S-245 — a finished block's card in the chat. It carries only the block
  * result (or the closing step's chapter result) and one primary action:
@@ -1134,6 +1335,10 @@ export function renderBlockDone(view, container, documentRef, onCommand, options
     const questions = Math.max(0, Number(line?.questions ?? 0));
     const noun = questions === 1 ? "certa" : "certas";
     title = `Bloco ${Number(block.index) + 1} concluído · ${correct} de ${questions} ${noun}`;
+  }
+
+  if (closing) {
+    renderRetentionCard(view, container, doc, onCommand, options);
   }
 
   const card = domElement(doc, "article", "card study-reading-done");

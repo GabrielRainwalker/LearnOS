@@ -58,3 +58,13 @@ Se o aprendiz contestar uma verificação e o host aceitar, o item é retirado: 
 ## Variação
 
 `vary` sorteia outro item ativo do mesmo capítulo e da mesma categoria, com chave diferente da do item recém-respondido. Se não existir item novo com chave diferente, o harness informa isso no resumo: diga ao aprendiz que não há item novo e aguarde — o slot não é preenchido por uma repetição. Não invente um item.
+
+## O que guardar
+
+No fechamento do capítulo, escolha o que vale a pena lembrar depois com a ferramenta `retention_pick`. O normal é guardar 1 ou 2 perguntas por capítulo, no máximo 3; 4 só quando uma delas for `repair` de um padrão de erro recorrente do capítulo (S-70).
+
+- Guarde o que o aprendiz vai usar para pensar depois: definições, invariantes, critérios de escolha e padrões de falha.
+- Critérios, nesta ordem: pré-requisito dos capítulos seguintes ou do concurso em foco; erro recorrente do aprendiz; estrutura central do capítulo.
+- Cada escolha é um item gerado daquele capítulo, com um motivo em uma frase e o tipo (`central`, `prerequisite` ou `repair`). O harness preenche a página e a linha a partir da primeira citação do item.
+- O harness recusa item de outro capítulo, item aposentado, mais de 3 escolhas por capítulo e carga que passe de um terço da rotina do dia. Quando recusar, proponha menos perguntas.
+- Quem confirma é o aprendiz: no fim do capítulo ele vê "Guardar para lembrar", pode desmarcar qualquer escolha e pode escolher outra pergunta do capítulo. Não decida por ele nem narre a confirmação como se já tivesse acontecido.

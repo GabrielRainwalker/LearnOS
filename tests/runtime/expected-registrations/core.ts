@@ -12,4 +12,5 @@ export const CORE_COMMANDS: readonly string[] = [
   "contest",
   "contest-decide",
   "retrieve",
+  "retention",
 ];

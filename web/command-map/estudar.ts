@@ -41,4 +41,20 @@ export const COMMAND_MAP: readonly CommandMapEntry[] = [
   { command: "exam", sub: "confirm", area: "estudar", control: "Confirmar o diagnóstico", status: "web" },
   { command: "exam", sub: "contest", area: "estudar", control: "Contestar o diagnóstico", status: "web" },
   { command: "exam", sub: "next", area: "estudar", control: "Próxima questão", status: "web" },
+  {
+    command: "retention",
+    sub: "",
+    area: "estudar",
+    control: "Guardar para lembrar",
+    status: "terminalOnly",
+    reason: "o cartão do fim do capítulo confirma as escolhas; o comando fica como atalho.",
+  },
+  {
+    command: "retention",
+    sub: "decide",
+    area: "estudar",
+    control: "Guardar para lembrar",
+    status: "terminalOnly",
+    reason: "a confirmação acontece no cartão do fim do capítulo; o comando fica como atalho.",
+  },
 ];

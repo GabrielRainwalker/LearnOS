@@ -36,7 +36,7 @@ const READING_ID = "reading.generic";
 const READING_VERSION = "1.0.0";
 const READING_KINDS: readonly ReadingKind[] = ["multiple_choice", "true_false", "short", "numeric"];
 const READING_CATEGORIES: readonly ReadingCategory[] = ["reconhecer", "aplicar", "relacionar"];
-const READING_FLUENT_SLOTS = ["closed_production", "new_item_execution", "later_retrieval"] as const;
+const READING_CONSULTAR_SLOTS = ["closed_production"] as const;
 
 /** Case- and accent-insensitive normalization, as `reading.generic` does it. */
 export function normalizeReadingAnswer(raw: string): string {
@@ -296,8 +296,8 @@ export function chapterTargets(
       statement: `${TARGET_VERBS[category]} os conceitos do capítulo ${chapter.ord}: ${chapter.title}`,
       domainId: READING_ID,
       domainVersion: READING_VERSION,
-      retention: "fluente",
-      requiredSlots: [...READING_FLUENT_SLOTS],
+      retention: "consultar",
+      requiredSlots: [...READING_CONSULTAR_SLOTS],
       hiddenCues: [],
       publicParameters: {
         sourceId,

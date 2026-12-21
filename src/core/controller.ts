@@ -13,6 +13,7 @@ import {
   advanceAllowed,
   allowedActions,
   attemptsInCurrentSitting,
+  confirmedPickFor,
   correctedBefore,
   examForbidden,
   hintRank,
@@ -21,6 +22,9 @@ import {
   itemSpent,
   mayCreateSchedule,
   phaseAfterAction,
+  type RetentionPick,
+  type RetentionPickFilter,
+  type RetentionPickLike,
   SESSION_IDLE_MS,
   slotForAttempt,
   slotsRemaining,
@@ -68,6 +72,8 @@ export interface LearnerStore {
   setSuspendedAt?(sessionId: string, suspendedAt: string | null): void;
   /** S-231: the stored last-activity timestamp, for the idle rule. */
   exerciseUpdatedAt?(sessionId: string): string | null;
+  /** S-248: selective-retention picks, read by `scheduleIfFluent`/`requestSchedule`. */
+  retentionPicks?(filter?: RetentionPickFilter): readonly RetentionPick[];
 }
 
 export class MemoryStore implements LearnerStore {
@@ -75,6 +81,7 @@ export class MemoryStore implements LearnerStore {
   private readonly helps = new Map<string, HelpEvent[]>();
   private readonly suspended = new Map<string, string>();
   private readonly updated = new Map<string, string>();
+  private readonly picks: RetentionPick[] = [];
 
   constructor(private readonly clock: Clock = systemClock) {}
   load(sessionId: string): ExerciseState | null {
@@ -107,6 +114,55 @@ export class MemoryStore implements LearnerStore {
   }
   exerciseUpdatedAt(sessionId: string): string | null {
     return this.updated.get(sessionId) ?? null;
+  }
+  /** S-248 — in-memory picks, for core tests and hosts without SQLite. */
+  retentionPicks(filter: RetentionPickFilter = {}): RetentionPick[] {
+    return this.picks
+      .filter(
+        (pick) =>
+          (filter.sourceId === undefined || pick.sourceId === filter.sourceId) &&
+          (filter.chapterOrd === undefined || pick.chapterOrd === filter.chapterOrd) &&
+          (filter.targetId === undefined || pick.targetId === filter.targetId) &&
+          (filter.itemId === undefined || pick.itemId === filter.itemId) &&
+          (filter.status === undefined || pick.status === filter.status),
+      )
+      .map((pick) => ({ ...pick }));
+  }
+  recordRetentionPick(
+    input: Omit<RetentionPick, "status" | "createdAt" | "decidedAt"> &
+      Partial<Pick<RetentionPick, "status" | "createdAt" | "decidedAt">>,
+  ): RetentionPick {
+    const pick: RetentionPick = {
+      ...input,
+      status: input.status ?? "proposed",
+      createdAt: input.createdAt ?? this.clock.now().toISOString(),
+      decidedAt: input.decidedAt ?? null,
+    };
+    const index = this.picks.findIndex(
+      (candidate) =>
+        candidate.sourceId === pick.sourceId &&
+        candidate.chapterOrd === pick.chapterOrd &&
+        candidate.itemId === pick.itemId,
+    );
+    if (index === -1) this.picks.push(pick);
+    else this.picks[index] = pick;
+    return { ...pick };
+  }
+  decideRetentionPick(
+    sourceId: string,
+    chapterOrd: number,
+    itemId: string,
+    status: Exclude<RetentionPick["status"], "proposed">,
+  ): RetentionPick {
+    const index = this.picks.findIndex(
+      (candidate) =>
+        candidate.sourceId === sourceId && candidate.chapterOrd === chapterOrd && candidate.itemId === itemId,
+    );
+    const current = this.picks[index];
+    if (current === undefined) throw new Error(`unknown retention pick '${itemId}' in chapter ${chapterOrd}`);
+    const next: RetentionPick = { ...current, status, decidedAt: this.clock.now().toISOString() };
+    this.picks[index] = next;
+    return { ...next };
   }
 }
 
@@ -677,7 +733,8 @@ export class Harness {
     question: string,
     dueAt: Date = nextDueAt(0, this.clock.now()),
   ): { ok: true; entry: ScheduleEntry } | { ok: false; reason: string } {
-    if (!mayCreateSchedule(this.state.target, this.state.slots)) {
+    const picks = this.currentPicks();
+    if (!mayCreateSchedule(this.state.target, this.state.slots, picks)) {
       this.violate(
         "schedule_without_fluency",
         `retention=${this.state.target.retention} remaining=${slotsRemaining(this.state.target, this.state.slots).join(",")}`,
@@ -699,16 +756,24 @@ export class Harness {
 
   /**
    * Creates the schedule when the fluency conditions hold and none exists yet;
-   * otherwise returns null and records no violation. The question is the target
-   * statement and the first due date is one heuristic interval from now. Does not
-   * change the phase. Idempotent: an existing entry is left untouched.
+   * otherwise returns null and records no violation. S-248: an effectively
+   * fluent target with a confirmed pick asks for that item (`item:<itemId>`),
+   * never the generic statement; targets without a pick keep the statement.
+   * The first due date is one heuristic interval from now. Does not change the
+   * phase. Idempotent: an existing entry is left untouched.
    */
   scheduleIfFluent(): ScheduleEntry | null {
     if (this.state.schedule) return null;
-    if (!mayCreateSchedule(this.state.target, this.state.slots)) return null;
+    const picks = this.currentPicks();
+    if (!mayCreateSchedule(this.state.target, this.state.slots, picks)) return null;
+    const pick = confirmedPickFor(this.state.target, picks);
+    const question =
+      pick?.itemId !== undefined && pick.itemId.trim() !== ""
+        ? `item:${pick.itemId.trim()}`
+        : this.state.target.statement;
     const entry: ScheduleEntry = {
       targetId: this.state.target.targetId,
-      question: this.state.target.statement,
+      question,
       dueAt: nextDueAt(0, this.clock.now()).toISOString(),
       retrievals: 0,
       archived: false,
@@ -740,11 +805,19 @@ export class Harness {
     if (this.state.retrievalSessionId !== null) {
       return { ok: false, reason: "a retrieval attempt is already open" };
     }
-    this.state.currentItem = {
-      itemId: this.state.target.targetId,
-      publicParameters: this.state.target.publicParameters,
-      kind: "original",
-    };
+    const pickedItemId = itemReferenceId(entry.question);
+    this.state.currentItem =
+      pickedItemId === null
+        ? {
+            itemId: this.state.target.targetId,
+            publicParameters: this.state.target.publicParameters,
+            kind: "original",
+          }
+        : {
+            itemId: pickedItemId,
+            publicParameters: { ...this.state.target.publicParameters, itemId: pickedItemId },
+            kind: "original",
+          };
     this.state.retrievalSessionId = sessionId;
     this.state.phase = "ClosedAttempt";
     this.state.sourceVisibility = "hidden";
@@ -754,6 +827,10 @@ export class Harness {
   }
 
   // ---- internals ------------------------------------------------------------
+
+  private currentPicks(): readonly RetentionPickLike[] {
+    return this.store.retentionPicks?.({ targetId: this.state.target.targetId }) ?? [];
+  }
 
   private hasSlot(slot: SlotKind): boolean {
     return this.state.slots.some((filled) => filled.slot === slot);
@@ -944,4 +1021,12 @@ export class Harness {
   private persist(): void {
     this.store.save(this.state);
   }
+}
+
+/** S-248 — `item:<itemId>` is the schedule question of a picked reading item. */
+function itemReferenceId(question: string): string | null {
+  const prefix = "item:";
+  if (!question.startsWith(prefix)) return null;
+  const itemId = question.slice(prefix.length).trim();
+  return itemId === "" ? null : itemId;
 }
