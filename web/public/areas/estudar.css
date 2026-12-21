@@ -40,3 +40,176 @@
   font-size: 0.82rem;
   margin: var(--space-2) 0 0;
 }
+
+/*
+ * S-245 — the reading block: card, two-page range, quiet chapter toggle and
+ * the side column list of the chapter's blocks.
+ */
+.study-reading-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.study-reading-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.study-reading-heading {
+  font-family: var(--font-serif);
+  font-size: 1.55rem;
+  font-weight: 500;
+  line-height: 1.25;
+  margin: 0;
+}
+
+.study-reading-instruction {
+  color: var(--text);
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.study-reading-actions {
+  align-items: center;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+}
+
+.study-reading-note {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.study-pages-controls {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.88rem;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.study-pages-range {
+  color: var(--muted);
+}
+
+.study-pages-toggle {
+  color: var(--accent);
+  min-height: 40px;
+}
+
+.study-reading-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-4);
+}
+
+.study-reading-done-title {
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  margin: 0;
+}
+
+.study-blocks-host[hidden],
+.study-blocks-host:empty {
+  display: none;
+}
+
+.study-blocks-title {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  margin: 0 0 var(--space-1);
+  text-transform: uppercase;
+}
+
+.study-blocks-origin {
+  color: var(--text);
+  font-size: 0.86rem;
+  margin: 0;
+}
+
+.study-blocks-reason {
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin: var(--space-1) 0 0;
+}
+
+.study-blocks-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.study-block-row {
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: 22px minmax(0, 1fr);
+  padding: var(--space-3) 0;
+}
+
+.study-block-row:last-child {
+  border-bottom: 0;
+}
+
+.study-block-row.current {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin: var(--space-1) calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-2);
+}
+
+.study-block-mark {
+  font-weight: 700;
+}
+
+.study-block-row--done .study-block-mark {
+  color: var(--ok);
+}
+
+.study-block-row--current .study-block-mark {
+  color: var(--accent);
+}
+
+.study-block-row--next .study-block-mark {
+  color: var(--muted);
+}
+
+.study-block-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.study-block-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.study-block-row--next .study-block-title {
+  font-weight: 500;
+}
+
+.study-block-meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+}

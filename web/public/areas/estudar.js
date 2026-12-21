@@ -457,22 +457,273 @@ export function sourcePageUrl(sourceId, page) {
 }
 
 /**
- * The pages the source column may draw: the chapter's range while the harness
- * says the source is visible, and nothing at all while it is hidden. Pure, so
- * the screen and the test agree on what "emptied" means.
+ * The pages the source column may draw: the bound block's range while a block
+ * is bound, the chapter's range otherwise, and nothing at all while the source
+ * is hidden. Pure, so the screen and the test agree on what "emptied" means.
  */
 export function sourcePages(view) {
   if (view === null || typeof view !== "object" || view.sourceVisible !== true) return [];
-  const source = view.source;
-  const chapter = view.chapter;
-  if (source === null || source === undefined || chapter === null || chapter === undefined) return [];
-  const start = Number(chapter.startPage);
-  const end = Number(chapter.endPage);
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return [];
+  const range = pageRangeFor(view);
+  if (range === null) return [];
 
   const pages = [];
-  for (let page = start; page <= end; page += 1) pages.push(page);
+  for (let page = range.start; page <= range.end; page += 1) pages.push(page);
   return pages;
+}
+
+function validPageRange(startValue, endValue) {
+  const start = Number(startValue);
+  const end = Number(endValue);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return null;
+  return { start, end };
+}
+
+function blockRangeOf(block) {
+  if (block === null || typeof block !== "object") return null;
+  return validPageRange(block.startPage, block.endPage);
+}
+
+function chapterRangeOf(view) {
+  const chapter = view !== null && typeof view === "object" ? view.chapter : null;
+  if (chapter === null || typeof chapter !== "object") return null;
+  return validPageRange(chapter.startPage, chapter.endPage);
+}
+
+function pageRangeFor(view) {
+  const blockRange = blockRangeOf(view?.block);
+  if (blockRange !== null) return blockRange;
+  return chapterRangeOf(view);
+}
+
+/** The chapter's full range even while S-244 narrows `view.chapter` to a block. */
+function fullChapterRange(view) {
+  const blockRange = blockRangeOf(view?.block);
+  const chapterRange = chapterRangeOf(view);
+  if (blockRange === null) return chapterRange;
+  const lines = Array.isArray(view?.blocks) ? view.blocks : [];
+  let start = null;
+  let end = null;
+  for (const line of lines) {
+    const range = validPageRange(line?.startPage, line?.endPage);
+    if (range === null) continue;
+    start = start === null ? range.start : Math.min(start, range.start);
+    end = end === null ? range.end : Math.max(end, range.end);
+  }
+  const blocksRange = start === null || end === null ? null : { start, end };
+  if (
+    chapterRange !== null &&
+    (chapterRange.start < blockRange.start || chapterRange.end > blockRange.end) &&
+    chapterRange.start <= blockRange.start &&
+    chapterRange.end >= blockRange.end
+  ) {
+    return chapterRange;
+  }
+  return blocksRange ?? chapterRange ?? blockRange;
+}
+
+function pagesInRange(range) {
+  if (range === null) return [];
+  const pages = [];
+  for (let page = range.start; page <= range.end; page += 1) pages.push(page);
+  return pages;
+}
+
+/* — S-245: reading block screen state (view toggle and two-page offset) — */
+
+let readingViewState = { key: null, wide: false, offset: 0 };
+
+function readingKey(view) {
+  const sourceId = view?.source?.sourceId ?? "";
+  const block = view?.block ?? {};
+  const chapter = fullChapterRange(view);
+  return JSON.stringify([
+    sourceId,
+    view?.chapter?.ord ?? null,
+    block.index ?? null,
+    block.startPage ?? null,
+    block.endPage ?? null,
+    chapter?.start ?? null,
+    chapter?.end ?? null,
+  ]);
+}
+
+/** Resets the per-view toggle and page offset; exported for deterministic tests. */
+export function resetReadingView() {
+  readingViewState = { key: null, wide: false, offset: 0 };
+}
+
+function blockLineFor(view, index) {
+  const lines = Array.isArray(view?.blocks) ? view.blocks : [];
+  return (
+    lines.find((line) => line !== null && typeof line === "object" && line.index === index) ?? lines[index] ?? null
+  );
+}
+
+function boundBlockOf(view) {
+  const block = view !== null && typeof view === "object" ? view.block : null;
+  return block !== null && typeof block === "object" ? block : null;
+}
+
+function boundBlockDone(view) {
+  const block = boundBlockOf(view);
+  if (block === null) return false;
+  const line = blockLineFor(view, block.index);
+  if (line !== null) return line.state === "done";
+  return block.closing === true && view.phase === "Gate";
+}
+
+function blockLabel(block) {
+  if (block.closing === true) return "Fechamento do capítulo";
+  return `Bloco ${Number(block.index) + 1} de ${Number(block.count)}`;
+}
+
+function readingHeading(block) {
+  const range = blockRangeOf(block);
+  if (range === null) return "";
+  if (range.start === range.end) return `Leia a página ${range.start}`;
+  return `Leia as páginas ${range.start} a ${range.end}`;
+}
+
+function boundBlockHeader(view) {
+  const block = boundBlockOf(view);
+  if (block === null) return "Pergunta em aberto";
+  const label = block.closing === true ? "Fechamento do capítulo" : `Bloco ${Number(block.index) + 1}`;
+  const line = blockLineFor(view, block.index);
+  const total = line === null ? 0 : Math.max(0, Number(line.questions) || 0);
+  const answered = line === null ? 0 : Math.max(0, Number(line.answered) || 0);
+  if (total <= 0) return `${label} · livro fechado`;
+  return `${label} · pergunta ${Math.min(total, answered + 1)} de ${total} · livro fechado`;
+}
+
+function sendAreaCommand(options, onCommand, command) {
+  if (typeof onCommand === "function") {
+    onCommand(command);
+    return;
+  }
+  if (options !== null && options !== undefined && typeof options.onCommand === "function") {
+    options.onCommand(command);
+    return;
+  }
+  if (options !== null && options !== undefined && typeof options.send === "function") {
+    options.send(command);
+    return;
+  }
+  const headers = { "Content-Type": "application/json" };
+  if (SESSION_TOKEN.length > 0) headers["X-Learning-OS-Token"] = SESSION_TOKEN;
+  try {
+    void fetch("/api/input", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text: command }),
+    });
+  } catch {
+    // A failed optional command never breaks drawing the reading card.
+  }
+}
+
+function readingInstruction(view, options) {
+  const candidates = [options?.instruction, view?.instruction, view?.tutorInstruction, view?.currentInstruction];
+  for (const value of candidates) {
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return null;
+}
+
+function renderReadingCard(view, documentRef, options) {
+  const doc = documentRef;
+  const block = view.block;
+  const sourceId = typeof view?.source?.sourceId === "string" ? view.source.sourceId : "";
+  const card = domElement(doc, "section", "study-reading-card");
+  card.append(domElement(doc, "p", "study-reading-label", blockLabel(block)));
+  card.append(domElement(doc, "h2", "study-reading-heading", readingHeading(block)));
+  const instruction = readingInstruction(view, options);
+  if (instruction !== null) {
+    card.append(domElement(doc, "p", "study-reading-instruction", instruction));
+  }
+
+  const actions = domElement(doc, "div", "study-reading-actions");
+  if (block.readOnly === true) {
+    const button = markCommand(
+      ui.button(doc, {
+        label: "Continuar lendo",
+        kind: "primary",
+        className: "area-action primary study-reading-continue",
+        onClick: () => sendAreaCommand(options, options?.onCommand, `/study ${sourceId}`),
+      }),
+      "study",
+    );
+    actions.append(button, domElement(doc, "span", "study-reading-note", "Este trecho ainda não tem perguntas."));
+  } else {
+    const button = markCommand(
+      ui.button(doc, {
+        label: "Terminei de ler, pode perguntar",
+        kind: "primary",
+        className: "area-action primary study-reading-close",
+        onClick: () => sendAreaCommand(options, options?.onCommand, "/close"),
+      }),
+      "close",
+    );
+    const line = blockLineFor(view, block.index);
+    const remaining =
+      line === null
+        ? Math.max(0, Number(view?.block?.questions) || 0)
+        : Math.max(0, (Number(line.questions) || 0) - (Number(line.answered) || 0));
+    const note =
+      remaining === 1
+        ? "O livro fecha e vem 1 pergunta sobre este bloco."
+        : `O livro fecha e vêm ${remaining} perguntas sobre este bloco.`;
+    actions.append(button, domElement(doc, "span", "study-reading-note", note));
+  }
+  card.append(actions);
+  return card;
+}
+
+function pagesRangeText(visiblePages, range) {
+  if (visiblePages.length === 0) return "";
+  const first = visiblePages[0];
+  const last = visiblePages[visiblePages.length - 1];
+  const total = `${range.start}–${range.end}`;
+  return first === last ? `Página ${first} de ${total}` : `Páginas ${first}–${last} de ${total}`;
+}
+
+function renderPageImage(doc, page, sourceId, pageUrl, host, eager, onError) {
+  const image = doc.createElement("img");
+  image.className = "source-element";
+  image.src = pageUrl(sourceId, page);
+  image.alt = `página ${page} de ${sourceId}`;
+  image.loading = eager ? "eager" : "lazy";
+  image.setAttribute("loading", eager ? "eager" : "lazy");
+  image.addEventListener("error", () => onError(page, image));
+  host.append(image);
+}
+
+function renderReadingPages(host, view, doc, visiblePages, baseNote, pageUrl) {
+  const sourceId = view.source.sourceId;
+  const failed = [];
+  const note = domElement(doc, "p", "study-source-note", baseNote);
+  const updateNote = () => {
+    note.textContent =
+      failed.length === 0 ? baseNote : failed.map((page) => `Não consegui carregar a página ${page}`).join(" · ");
+  };
+  const onError = (page, image) => {
+    if (typeof host.removeChild === "function" && image?.parentNode === host) {
+      host.removeChild(image);
+    } else if (typeof image?.remove === "function") {
+      image.remove();
+    }
+    if (Array.isArray(host.children)) {
+      const at = host.children.indexOf(image);
+      if (at !== -1) host.children.splice(at, 1);
+    }
+    if (!failed.includes(page)) {
+      failed.push(page);
+      updateNote();
+    }
+  };
+  visiblePages.forEach((page, index) => {
+    renderPageImage(doc, page, sourceId, pageUrl, host, index < 3, onError);
+  });
+  return note;
 }
 
 /** Paints the Capítulos / Revisar / Investigar bar; Investigar starts hidden. */
@@ -860,6 +1111,50 @@ function appendContestControl(container, documentRef, onCommand) {
 }
 
 /**
+ * S-245 — a finished block's card in the chat. It carries only the block
+ * result (or the closing step's chapter result) and one primary action:
+ * `Continuar lendo` asks `/study <sourceId>` to bind the next block with the
+ * source visible again (S-244).
+ */
+export function renderBlockDone(view, container, documentRef, onCommand, options = {}) {
+  const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  container.replaceChildren();
+  const block = boundBlockOf(view);
+  if (block === null) return false;
+
+  const line = blockLineFor(view, block.index);
+  const closing = block.closing === true;
+  let title;
+  if (closing) {
+    const rawOrd = view?.chapter?.ord;
+    const ord = Number.isFinite(Number(rawOrd)) && Number(rawOrd) > 0 ? Math.trunc(Number(rawOrd)) : null;
+    title = ord === null ? "Capítulo concluído" : `Capítulo ${ord} concluído`;
+  } else {
+    const correct = Math.max(0, Number(line?.correct ?? 0));
+    const questions = Math.max(0, Number(line?.questions ?? 0));
+    const noun = questions === 1 ? "certa" : "certas";
+    title = `Bloco ${Number(block.index) + 1} concluído · ${correct} de ${questions} ${noun}`;
+  }
+
+  const card = domElement(doc, "article", "card study-reading-done");
+  card.append(domElement(doc, "p", "study-reading-done-title", title));
+  const sourceId = typeof view?.source?.sourceId === "string" ? view.source.sourceId : "";
+  const button = markCommand(
+    ui.button(doc, {
+      label: "Continuar lendo",
+      kind: "primary",
+      className: "area-action primary study-reading-continue",
+      onClick: () => sendAreaCommand(options, onCommand, `/study ${sourceId}`),
+    }),
+    "study",
+  );
+  card.append(button);
+  container.append(card);
+  container.hidden = false;
+  return true;
+}
+
+/**
  * The current item pinned above the chat while the attempt is closed. Only the
  * prompt and the options reach the DOM; a key is never part of this view.
  *
@@ -872,6 +1167,11 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
   container.replaceChildren();
   const phase = view !== null && typeof view === "object" ? view.phase : null;
   const item = view !== null && typeof view === "object" ? view.item : null;
+  const block = boundBlockOf(view);
+  if (block !== null && view.sourceVisible !== true && boundBlockDone(view)) {
+    renderBlockDone(view, container, doc, onCommand);
+    return;
+  }
   if ((phase !== "ClosedAttempt" && phase !== "Vary") || item === null || item === undefined) {
     container.hidden = true;
     return;
@@ -879,7 +1179,7 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
 
   container.hidden = false;
   const panel = domElement(doc, "section", "study-pinned");
-  panel.append(domElement(doc, "h3", "study-pinned-title", "Pergunta em aberto"));
+  panel.append(domElement(doc, "h3", "study-pinned-title", boundBlockHeader(view)));
   panel.append(domElement(doc, "p", "study-pinned-prompt", item.prompt));
 
   const options = Array.isArray(item.options) ? item.options : [];
@@ -1234,6 +1534,19 @@ export function scoreLine(view) {
 export function renderFim(view, container, documentRef, onCommand) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
   container.replaceChildren();
+  // S-245 — a StudyCurrentView whose bound block is done paints the "Continuar
+  // lendo" card instead of the end-of-activity summary.
+  if (
+    view !== null &&
+    typeof view === "object" &&
+    view.visible === undefined &&
+    Array.isArray(view.blocks) &&
+    boundBlockOf(view) !== null &&
+    boundBlockDone(view)
+  ) {
+    renderBlockDone(view, container, doc, onCommand);
+    return;
+  }
   if (view === null || typeof view !== "object" || view.visible !== true) {
     container.append(domElement(doc, "p", "area-note", "a atividade ainda não terminou."));
     return;
@@ -1396,65 +1709,120 @@ function openVideoEmbed(container, suggestion, documentRef) {
  */
 export function renderSourceColumn(view, container, documentRef, options) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
-  const pageUrl =
-    options !== null && options !== undefined && typeof options.pageUrl === "function"
-      ? options.pageUrl
-      : sourcePageUrl;
+  const opts = options !== null && options !== undefined ? options : {};
+  const pageUrl = typeof opts.pageUrl === "function" ? opts.pageUrl : sourcePageUrl;
+  const closedNote =
+    typeof opts.closedNote === "string" && opts.closedNote.length > 0
+      ? opts.closedNote
+      : "Livro fechado · fonte fechada";
   container.replaceChildren();
 
-  const host = domElement(doc, "div", "study-source-pages");
-  const pages = sourcePages(view);
-  if (pages.length === 0) {
+  const block = boundBlockOf(view);
+  if (view === null || typeof view !== "object" || view.sourceVisible !== true) {
+    resetReadingView();
+    const host = domElement(doc, "div", "study-source-pages");
     host.hidden = true;
     container.append(host);
-    const closedNote =
-      options !== null &&
-      options !== undefined &&
-      typeof options.closedNote === "string" &&
-      options.closedNote.length > 0
-        ? options.closedNote
-        : "Livro fechado · fonte fechada";
+    // S-245 — after a block's questions end, the main column offers the way
+    // back to reading even while the source itself is closed. During a closed
+    // attempt the pinned card below is the single card.
+    if (block !== null && boundBlockDone(view) && view.phase !== "ClosedAttempt" && view.phase !== "Vary") {
+      renderBlockDone(view, container, doc, opts.onCommand, opts);
+      return;
+    }
     container.append(domElement(doc, "p", "study-source-note", closedNote));
     return;
   }
 
+  const pages = sourcePages(view);
+  if (pages.length === 0) {
+    resetReadingView();
+    const host = domElement(doc, "div", "study-source-pages");
+    host.hidden = true;
+    container.append(host, domElement(doc, "p", "study-source-note", closedNote));
+    return;
+  }
+
+  const chapterRange = fullChapterRange(view);
+  if (block === null) {
+    resetReadingView();
+    const host = domElement(doc, "div", "study-source-pages");
+    host.hidden = false;
+    const sourceId = view.source.sourceId;
+    const title = view.source.title ?? sourceId;
+    const baseNote = `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`;
+    const note = renderReadingPages(host, view, doc, pages, baseNote, pageUrl);
+    container.append(host, note);
+    return;
+  }
+
+  const key = readingKey(view);
+  if (readingViewState.key !== key) readingViewState = { key, wide: false, offset: 0 };
+  const wide = readingViewState.wide === true;
+  const blockRange = blockRangeOf(block) ?? chapterRange;
+  const activeRange = wide && chapterRange !== null ? chapterRange : blockRange;
+  const activePages = activeRange === null ? pages : pagesInRange(activeRange);
+  const maxOffset = Math.max(0, activePages.length - 1);
+  if (readingViewState.offset > maxOffset) readingViewState.offset = 0;
+  const offset = Math.max(0, Math.min(readingViewState.offset, maxOffset));
+  if (offset !== readingViewState.offset) readingViewState.offset = offset;
+  const visiblePages = activePages.slice(offset, offset + 2);
+
+  container.append(renderReadingCard(view, doc, opts));
+
+  const host = domElement(doc, "div", "study-source-pages");
   host.hidden = false;
   const sourceId = view.source.sourceId;
   const title = view.source.title ?? sourceId;
-  const baseNote = `${title} · pp. ${view.chapter.startPage}–${view.chapter.endPage}`;
-  const failed = [];
-  const note = domElement(doc, "p", "study-source-note", baseNote);
-  const updateNote = () => {
-    note.textContent =
-      failed.length === 0 ? baseNote : failed.map((page) => `Não consegui carregar a página ${page}`).join(" · ");
-  };
+  const baseNote = `${title} · pp. ${activeRange.start}–${activeRange.end}`;
+  const note = renderReadingPages(host, view, doc, visiblePages, baseNote, pageUrl);
+  container.append(host);
 
-  pages.forEach((page, index) => {
-    const image = doc.createElement("img");
-    image.className = "source-element";
-    image.src = pageUrl(sourceId, page);
-    image.alt = `página ${page} de ${sourceId}`;
-    const eager = index < 3;
-    image.loading = eager ? "eager" : "lazy";
-    image.setAttribute("loading", eager ? "eager" : "lazy");
-    image.addEventListener("error", () => {
-      if (typeof host.removeChild === "function" && image.parentNode === host) {
-        host.removeChild(image);
-      } else if (typeof image.remove === "function") {
-        image.remove();
-      }
-      if (Array.isArray(host.children)) {
-        const at = host.children.indexOf(image);
-        if (at !== -1) host.children.splice(at, 1);
-      }
-      if (!failed.includes(page)) {
-        failed.push(page);
-        updateNote();
-      }
-    });
-    host.append(image);
-  });
-  container.append(host, note);
+  const controls = domElement(doc, "div", "study-pages-controls");
+  controls.append(domElement(doc, "span", "study-pages-range", pagesRangeText(visiblePages, activeRange)));
+  const previous = markCommand(
+    ui.button(doc, {
+      label: "Páginas anteriores",
+      kind: "secondary",
+      className: "area-action study-pages-prev",
+      onClick: () => {
+        if (readingViewState.offset <= 0) return;
+        readingViewState.offset = Math.max(0, readingViewState.offset - 2);
+        renderSourceColumn(view, container, doc, opts);
+      },
+    }),
+    "study",
+  );
+  if (offset <= 0) previous.disabled = true;
+  const next = markCommand(
+    ui.button(doc, {
+      label: "Próximas páginas",
+      kind: "secondary",
+      className: "area-action study-pages-next",
+      onClick: () => {
+        if (readingViewState.offset + 2 >= activePages.length) return;
+        readingViewState.offset += 2;
+        renderSourceColumn(view, container, doc, opts);
+      },
+    }),
+    "study",
+  );
+  if (offset + 2 >= activePages.length) next.disabled = true;
+  const toggle = markCommand(
+    ui.button(doc, {
+      label: wide ? "Ver só este bloco" : "Ver o capítulo inteiro",
+      kind: "quiet",
+      className: "study-pages-toggle",
+      onClick: () => {
+        readingViewState.wide = !wide;
+        readingViewState.offset = 0;
+        renderSourceColumn(view, container, doc, opts);
+      },
+    }),
+    "study",
+  );
+  controls.append(previous, next, toggle);
+  container.append(controls, note);
 }
 
 /* — S-187: the composer's "+" menu — */
