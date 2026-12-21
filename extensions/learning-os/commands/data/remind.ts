@@ -10,7 +10,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-
 import type { CalendarEvent } from "../../../../src/core/calendar-sync.ts";
 import { toIcs } from "../../../../src/core/ics.ts";
 import {
@@ -23,17 +22,18 @@ import {
 import type { Routine } from "../../../../src/core/routine.ts";
 import type { ScheduleEntry } from "../../../../src/core/types.ts";
 import { dayKey, learnerTimeZone } from "../../../../src/core/usage.ts";
+import { notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 export const CALENDAR_FILE = "learning-os.ics";
 export const REMINDER_SETTINGS_FILE = "reminders.json";
 
-const USAGE = "Uso: /remind ics [--out <arquivo>] | /remind status | /remind auto <on|off>.";
+const USAGE = usage("/remind ics [--out <arquivo>] | /remind status | /remind auto <on|off>");
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("remind", {
     description:
-      "Lembretes sem processo residente: /remind ics grava learning-os.ics; /remind status mostra o arquivo e a reescrita.",
+      "Lembretes sem processo residente: grava o calendário .ics e mostra o arquivo e a reescrita automática.",
     handler: async (args, ctx) => {
       const text = (args ?? "").trim();
       try {
@@ -64,7 +64,7 @@ export function register(rt: LearningOsRuntime): void {
         }
         ctx.ui.notify(USAGE, "error");
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui atualizar os lembretes.", technical(messageOf(error))), "error");
       }
     },
   });

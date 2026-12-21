@@ -23,16 +23,20 @@ import {
   type SyncPaths,
   summarizeLearnerDatabase,
 } from "../../../../src/state/sync.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 import { closeStores, openStores } from "../../stores.ts";
 
-const USAGE = "Uso: /sync export [pasta] | /sync import [pasta] [--keep remote|local] | /sync status [pasta]";
+const USAGE = usage("/sync export [pasta] | /sync import [pasta] [--keep remote|local] | /sync status [pasta]");
 
-const REFUSED_WHILE_STUDYING = "Learning_OS: feche a outra sessão do Pi (ou /close) antes de importar.";
+const REFUSED_WHILE_STUDYING = notice(
+  "Feche a outra sessão do Pi antes de importar.",
+  action("Fechar o exercício", "/close"),
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("sync", {
-    description: "Progresso entre dois computadores: /sync export | import | status.",
+    description: "Progresso entre dois computadores: exportar, importar ou ver o estado.",
     handler: async (args, ctx) => {
       const parsed = parseArgs(args ?? "");
       try {
@@ -50,7 +54,7 @@ export function register(rt: LearningOsRuntime): void {
             ctx.ui.notify(USAGE, "info");
         }
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui sincronizar.", technical(messageOf(error))), "error");
       }
     },
   });
@@ -116,7 +120,7 @@ function exportCommand(rt: LearningOsRuntime, requested: string, ctx: ExtensionC
       "info",
     );
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui exportar o pacote.", technical(messageOf(error))), "error");
   }
 }
 
@@ -168,13 +172,13 @@ function importCommand(rt: LearningOsRuntime, requested: string, keep: Keep | nu
       rt.store = stores.store;
       rt.evidence = stores.evidence;
     } catch (error) {
-      ctx.ui.notify(`Learning_OS: não foi possível reabrir os bancos: ${messageOf(error)}`, "error");
+      ctx.ui.notify(notice("Não consegui reabrir os bancos.", technical(messageOf(error))), "error");
       return;
     }
     rt.refreshUi(ctx);
 
     if (failure) {
-      ctx.ui.notify(`Learning_OS: importação falhou: ${failure}`, "error");
+      ctx.ui.notify(notice("Não consegui concluir a importação.", technical(failure)), "error");
       return;
     }
     ctx.ui.notify(
@@ -182,7 +186,7 @@ function importCommand(rt: LearningOsRuntime, requested: string, keep: Keep | nu
       "info",
     );
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui importar o pacote.", technical(messageOf(error))), "error");
   }
 }
 
@@ -199,7 +203,13 @@ function statusCommand(rt: LearningOsRuntime, requested: string, ctx: ExtensionC
 
   const folder = requested.trim() === "" ? configuredFolder() : requested;
   if (folder === "") {
-    lines.push("Pasta de sync: não configurada (use /sync status <pasta> ou defina LEARNING_OS_SYNC_DIR).");
+    lines.push(
+      notice(
+        "Pasta de sync não configurada.",
+        action("Ver o estado do sync", "/sync status <pasta>"),
+        technical("configuração: defina LEARNING_OS_SYNC_DIR"),
+      ),
+    );
     ctx.ui.notify(lines.join("\n"), "info");
     return;
   }
@@ -220,7 +230,7 @@ function statusCommand(rt: LearningOsRuntime, requested: string, ctx: ExtensionC
     lines.push(`Estado: ${statusText(decision)}`);
     ctx.ui.notify(lines.join("\n"), "info");
   } catch (error) {
-    ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+    ctx.ui.notify(notice("Não consegui ler o estado do sync.", technical(messageOf(error))), "error");
   }
 }
 
@@ -232,7 +242,11 @@ function showConflict(rt: LearningOsRuntime, prepared: ReturnType<typeof prepare
       "Conflito: este computador e o outro mudaram desde o último sync.",
       `Este: ${local.attempts} tentativas, última atividade ${local.lastActivity ?? "nunca"}, ${clockText(prepared.localClock)}.`,
       `Outro: ${remote.attempts} tentativas, última atividade ${remote.lastActivity ?? "nunca"}, pacote de ${prepared.bundle.manifest.exportedAt}, ${clockText(prepared.bundle.manifest.clock)}.`,
-      "Use /sync import --keep remote para substituir este computador ou --keep local para reexportar este lado.",
+      notice(
+        "Escolha qual lado manter.",
+        action("Trazer o pacote do outro", "/sync import --keep remote"),
+        action("Manter este computador", "/sync import --keep local"),
+      ),
     ].join("\n"),
     "info",
   );
@@ -241,7 +255,7 @@ function showConflict(rt: LearningOsRuntime, prepared: ReturnType<typeof prepare
 function decisionMessage(decision: SyncDecision, deviceName: string): string {
   switch (decision.kind) {
     case "import":
-      return `Há progresso mais novo de ${deviceName}. Use /sync import para trazer.`;
+      return notice(`Há progresso mais novo de ${deviceName}.`, action("Trazer o progresso", "/sync import"));
     case "nothing_new":
       return "Nada novo: o pacote e este computador estão no mesmo ponto.";
     case "local_newer":
@@ -271,7 +285,15 @@ function statusText(decision: SyncDecision): string {
 function resolveFolder(requested: string, ctx: ExtensionContext): string | null {
   const folder = requested.trim() === "" ? configuredFolder() : requested.trim();
   if (folder === "") {
-    ctx.ui.notify(`Learning_OS: informe a pasta ou defina LEARNING_OS_SYNC_DIR.\n${USAGE}`, "error");
+    ctx.ui.notify(
+      notice(
+        "Informe a pasta do pacote.",
+        action("Exportar para uma pasta", "/sync export <pasta>"),
+        action("Importar de uma pasta", "/sync import <pasta>"),
+        technical("configuração: defina LEARNING_OS_SYNC_DIR"),
+      ),
+      "error",
+    );
     return null;
   }
   return folder;

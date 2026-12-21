@@ -18,6 +18,7 @@ import {
   type Weekday,
 } from "../../../../src/core/routine.ts";
 import { dayKey, learnerTimeZone } from "../../../../src/core/usage.ts";
+import { action, notice, technical, usage } from "../../notice.ts";
 import type { LearningOsRuntime } from "../../runtime.ts";
 
 const DAY_BY_TOKEN: Readonly<Record<string, Weekday>> = {
@@ -47,14 +48,14 @@ const WEEK_ORDER: readonly Weekday[] = [1, 2, 3, 4, 5, 6, 0];
 const SLOT_PATTERN = /^(\d{2}:\d{2})-(\d{2}:\d{2})$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-const USAGE =
-  "Uso: /routine | /routine set <seg|ter|qua|qui|sex|sab|dom> <HH:MM-HH:MM>[,…] [--pausa <min>] | " +
-  "/routine clear <dia> | /routine exception <AAAA-MM-DD> <HH:MM-HH:MM>[,…] | none.";
+const USAGE = usage(
+  "/routine | /routine set <seg|ter|qua|qui|sex|sab|dom> <HH:MM-HH:MM>[,…] [--pausa <min>] | " +
+    "/routine clear <dia> | /routine exception <AAAA-MM-DD> <HH:MM-HH:MM>[,…] | none",
+);
 
 export function register(rt: LearningOsRuntime): void {
   rt.pi.registerCommand("routine", {
-    description:
-      "Rotina de estudo: /routine mostra a semana e a próxima sessão; set, clear e exception editam os horários.",
+    description: "Rotina de estudo: mostra a semana e a próxima sessão; define horários, limpa um dia e cria exceções.",
     handler: async (args, ctx) => {
       const text = (args ?? "").trim();
       try {
@@ -81,7 +82,7 @@ export function register(rt: LearningOsRuntime): void {
         }
         ctx.ui.notify(USAGE, "error");
       } catch (error) {
-        ctx.ui.notify(`Learning_OS: ${messageOf(error)}`, "error");
+        ctx.ui.notify(notice("Não consegui atualizar a rotina.", technical(messageOf(error))), "error");
       }
     },
   });
@@ -104,7 +105,7 @@ function set(rt: LearningOsRuntime, ctx: ExtensionContext, rest: string): void {
     const raw = tokens[pauseAt + 1];
     const minutes = raw === undefined ? Number.NaN : Number(raw);
     if (!Number.isInteger(minutes) || minutes < 0) {
-      ctx.ui.notify("Learning_OS: pausa inválida — use minutos inteiros ≥ 0.", "error");
+      ctx.ui.notify("Pausa inválida — use minutos inteiros ≥ 0.", "error");
       return;
     }
     breakMinutes = minutes;
@@ -141,7 +142,7 @@ function clear(rt: LearningOsRuntime, ctx: ExtensionContext, rest: string): void
 
   const current = rt.store.getRoutine();
   if (current === null) {
-    ctx.ui.notify("Learning_OS: nenhuma rotina configurada para limpar.", "info");
+    ctx.ui.notify("Nenhuma rotina configurada para limpar.", "info");
     return;
   }
   const week = { ...current.week };
@@ -187,7 +188,13 @@ function show(rt: LearningOsRuntime, ctx: ExtensionContext): void {
   const now = new Date();
   const routine = rt.store.getRoutine();
   if (routine === null) {
-    ctx.ui.notify("Learning_OS: nenhuma rotina configurada — use /routine set <dia> <HH:MM-HH:MM>.", "info");
+    ctx.ui.notify(
+      notice(
+        "Ainda não há nenhuma rotina configurada.",
+        action("Configurar a rotina", "/routine set <dia> <HH:MM-HH:MM>"),
+      ),
+      "info",
+    );
     return;
   }
 
