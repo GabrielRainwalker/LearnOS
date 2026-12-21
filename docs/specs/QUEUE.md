@@ -240,7 +240,7 @@
 | S-245 | Estudar shows the reading block and its pages, then returns to reading after the questions | done | S-244, S-243, S-222, S-249 | false |
 | S-246 | The tutor proposes reading blocks per learner (reading_plan); the harness validates | done | S-244 | false |
 | S-247 | Preparar o livro: questions for every chapter after import, with page-span coverage | done | S-242 | false |
-| S-248 | Selective retention: reading targets start as consultar; tutor picks ≤3 per chapter; learner confirms (ADR-023) | running | S-244, S-245, S-247 | false |
+| S-248 | Selective retention: reading targets start as consultar; tutor picks ≤3 per chapter; learner confirms (ADR-023) | review | S-244, S-245, S-247 | false |
 | S-249 | The chapter's pages actually appear while the source is open (renderSourceColumn was never wired) | done | S-222, S-231 | false |
 | S-250 | Conversation without machinery: button commands as labels, hidden kickoff, plain provider errors, one poll per change | done | S-236, S-244 | false |
 | S-251 | /hoje test pinned to a clock: no failure between 23:55 and midnight (Windows job becomes required) | done |  | true |
