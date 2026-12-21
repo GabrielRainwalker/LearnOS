@@ -415,7 +415,7 @@ function installMenuDecoration(nav, runtime) {
   };
   runtime.__menuDecoratedNav = nav;
   // If a shell was already painted before the header mounted, regroup it now.
-  const existing = (nav.children ?? []).filter(isMenuLink);
+  const existing = Array.from(nav.children ?? []).filter(isMenuLink);
   if (existing.length > 0) decorateMenu(runtime, nav, existing, originalReplace, originalAppend);
 }
 
