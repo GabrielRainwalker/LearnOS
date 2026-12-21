@@ -233,7 +233,7 @@
 | S-238 | Plain pt-BR in source commands (library, concursos, banks, synthesis, deepen) | done | S-236, S-233, S-242, S-247 | true |
 | S-239 | Plain pt-BR in background jobs, hooks, widget and tutor tools | running | S-236, S-231, S-246, S-248 | true |
 | S-240 | Plain pt-BR in study, data and course commands | done | S-236, S-244, S-250 | true |
-| S-241 | Plain pt-BR in the web client and views (slot names, client errors) | running | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233, S-243, S-245, S-247, S-248 | false |
+| S-241 | Plain pt-BR in the web client and views (slot names, client errors) | review | S-236, S-219, S-224, S-225, S-226, S-227, S-228, S-229, S-230, S-232, S-233, S-243, S-245, S-247, S-248 | false |
 | S-242 | Bookshelf covers: page 1 through a cover route, simple cover on failure or by choice | done | S-221, S-233 | false |
 | S-243 | Where Estudar opens (session, today's study, last material); Início routes reviews to Revisões | done | S-224, S-225, S-232, S-242 | false |
 | S-244 | Reading blocks: automatic plan, per-learner plans, read → close → answer → read loop to the end of the book (ADR-022) | done | S-221, S-231, S-234 | false |
