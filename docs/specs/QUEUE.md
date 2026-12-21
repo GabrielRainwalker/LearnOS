@@ -248,6 +248,17 @@
 | S-253 | Editorial look (V3.7): Newsreader + Instrument Sans, warm paper, hairlines; tokens and components only | done | S-220 | false |
 | S-254 | Queue status writes serialized: parallel workers no longer collide in the status clone | done |  | false |
 | S-255 | The web client boots in a real DOM in CI (linkedom smoke) and DOM collections are never used as arrays | pending |  | false |
+| S-256 | Shell polish: one Contexto toggle, full subtitle, side column only with own content, not-found page, no raw command strip | pending |  | false |
+| S-257 | Shared controls: choice chips, listbox, status chip, overflow menu, action row, pt-BR formatters; discipline filter as chips | pending |  | false |
+| S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | pending | S-257 | false |
+| S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | pending | S-257 | false |
+| S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | pending | S-257 | false |
+| S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | pending | S-260 | false |
+| S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | pending | S-255, S-257 | false |
+| S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | pending | S-257 | false |
+| S-264 | Estudar and Início: aligned chooser, display names in the model notice, even action groups | pending | S-257 | false |
+| S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | pending | S-257 | false |
+| S-266 | Polish scan: every area in a standards DOM shows no system names, raw counts or native selects | pending | S-255, S-256, S-257, S-258, S-259, S-260, S-261, S-262, S-263, S-264, S-265 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
@@ -294,3 +305,5 @@ Method pass (2026-12-14, Gabriel: "blocos pelo PDF, fechar leitura, perguntas, v
 Browser test of the method (2026-12-14, Gabriel's machine, Callister ch. 1): the chapter pages never render (S-249); button commands, the tutor kickoff and a raw provider 429 fill the conversation (S-250); Biblioteca "Estudar" does not navigate (S-243 §5); reading waits for the model (S-244 §7); all-caps chapter titles keep 4-letter words in caps (S-242 §5). The Moonshot account had no balance, so no tutor turn ran.
 
 V3.7 visual (2026-12-16, Gabriel approved the editorial canvas): S-253 sets the tokens and fonts; S-222 and the area specs S-224…S-230 follow the boards in `docs/design/v3.7/` and wait for S-253.
+
+V3.8 polish (2026-12-21, Gabriel: "vamos deixar o site o mais polido possível" before the tutor test; plan `docs/plans/learning-os-v3.8.md`): S-256…S-266. Wave 1: S-256 and S-257 (disjoint). Wave 2 after S-257: S-258, S-259, S-260, S-262, S-263, S-264, S-265 touch disjoint files (S-262 also waits for S-255). S-261 follows S-260 (same `config.js`). S-266 closes. All stop in review for a browser check. No migrations.
