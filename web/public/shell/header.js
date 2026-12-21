@@ -174,6 +174,13 @@ export function tutorLineText(catalog, state = null) {
   return stateText === null ? `Tutor: ${name}` : `Tutor: ${name} · ${stateText}`;
 }
 
+/** S-250 — the model chip carries the S-207 state until a call succeeds. */
+export function modelChipText(catalog, state = null) {
+  const base = config.modelChipLabel(catalog);
+  const stateText = tutorStateText(catalog, state);
+  return stateText === null || stateText === "carregando" ? base : `${base} · ${stateText}`;
+}
+
 function element(documentRef, tag, className, text) {
   const node = documentRef.createElement(tag);
   if (className) node.className = className;
@@ -669,7 +676,7 @@ export function mountHeader(runtime) {
   };
 
   const updateModelChip = () => {
-    modelChip.textContent = config.modelChipLabel(runtime.catalog);
+    modelChip.textContent = modelChipText(runtime.catalog, runtime.headerState ?? null);
     updateModelsJsonWarning();
     updateTutorNode(runtime);
   };
