@@ -269,7 +269,7 @@ describe("S-64 runtime — objective cumprido", () => {
       const objectiveLine = lines.find((line) => line.startsWith("✓ objetivo cumprido"));
       assert.equal(
         objectiveLine,
-        `✓ objetivo cumprido — /next para seguir · recuperação agendada para ${state.schedule?.dueAt}`,
+        `✓ objetivo cumprido · recuperação agendada para ${state.schedule?.dueAt}.\n↳ Seguir para o próximo: /next`,
         "the panel announces the met objective and the scheduled retrieval",
       );
     } finally {
