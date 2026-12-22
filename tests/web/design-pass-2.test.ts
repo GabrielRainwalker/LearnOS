@@ -73,7 +73,7 @@ const PAGE_HREF = "http://127.0.0.1:9/?t=design-pass-2";
 
 let dom: DomShim;
 let app: AppModule;
-let scanEnabled = true;
+const scanEnabled = true;
 let header: ShimElement;
 let conversation: ShimElement;
 let widgetSection: ShimElement;
@@ -432,7 +432,7 @@ describe("S-187 — design pass 2", () => {
     assert.equal(byClass(languages, "tabs").length, 1, "Idiomas uses the S-176 tabs component");
     assert.equal(byClass(languages, "tab").length, 5, "the five Idiomas sections are tabs");
     assert.ok(byClass(languages, "idiomas-facts").length > 0, "vocabulary is a label/value row");
-    assert.equal(byClass(progress, "progress-section-heading").length, 4, "Tudo has title plus muted subtitle");
+    assert.equal(byClass(progress, "progress-overview-summary").length, 1, "Visão geral has its summary line");
 
     const home = dom.document.createElement("div");
     inicio.renderInicio(INICIO_VIEW, home, () => {}, dom.document, {});
