@@ -76,20 +76,8 @@ const ARRAY_METHODS = new Set([
 const COLLECTION_PROPERTIES = new Set(["children", "childNodes", "options", "elements"]);
 const CHILD_PROPERTIES = new Set(["children", "childNodes"]);
 
-/**
- * The one pre-existing line outside S-255's scope. S-262 fixes the Lembretes
- * tree walk in revisoes.js and removes this allowlist entry.
- */
-const ALLOWLIST: readonly AllowlistEntry[] = [
-  {
-    file: "web/public/areas/revisoes.js",
-    kind: "isArray-fallback",
-    snippet: "Array.isArray(node.children) ? node.children : []",
-    // S-262 fixes dedupeCalendarLine to walk Array.from(node.children) and
-    // removes this allowlist entry.
-    reason: "S-262 fixes the Lembretes tree walk; S-262 removes this entry.",
-  },
-];
+/** Every client file must pass the list-shape guard without exceptions. */
+const ALLOWLIST: readonly AllowlistEntry[] = [];
 
 function normalizeText(node: ts.Node, sourceFile: ts.SourceFile): string {
   return node.getText(sourceFile).replace(/\?\./gu, ".").replace(/\s+/gu, " ").trim();

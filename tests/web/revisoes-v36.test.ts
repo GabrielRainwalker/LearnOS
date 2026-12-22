@@ -311,10 +311,10 @@ describe("S-225 — Revisões V3.7", () => {
 
       assert.match(text, /Callister caps 4–5/u);
       assert.match(text, /Física Básica/u);
-      assert.match(text, /Cap\. 4 · Imperfeições nos Sólidos/u);
+      assert.match(text, /Callister caps 4–5 · Cap\. 4/u);
       assert.match(text, /Reconhecer as imperfeições nos sólidos\./u);
-      assert.match(text, /vence hoje/u);
-      assert.match(text, /atrasada 3 dias/u);
+      assert.match(text, /Vence hoje/u);
+      assert.match(text, /Atrasada · 3 dias/u);
 
       for (const forbidden of ["material-x", "material-y", "callister-cap4-reconhecer", "halliday-cap2-reconhecer"]) {
         assert.equal(text.includes(forbidden), false, `visible text never shows '${forbidden}'`);
@@ -412,9 +412,9 @@ describe("S-225 — Revisões V3.7", () => {
       assert.deepEqual(view.disciplines, ["Callister caps 4–5", "Física Básica"]);
       const { body, location } = render(view);
 
-      const combobox = byClass(body, "combobox")[0];
-      assert.ok(combobox !== undefined, "the filter is the ui.js combobox");
-      const labels = byClass(body, "combobox__option").map((node) => node.textContent.trim());
+      const chips = byClass(body, "choice-chip");
+      assert.ok(chips.length > 0, "the filter is the S-257 chip group");
+      const labels = chips.map((node) => node.textContent.trim());
       assert.ok(labels.includes("Callister caps 4–5"));
       assert.ok(labels.includes("Física Básica"));
       assert.ok(labels.includes("Todas"));
@@ -426,7 +426,7 @@ describe("S-225 — Revisões V3.7", () => {
       );
       assert.equal(textOf(body).includes("adicao-tres-grupos"), false);
 
-      const physics = byClass(body, "combobox__option").find((node) => node.textContent.trim() === "Física Básica");
+      const physics = chips.find((node) => node.textContent.trim() === "Física Básica");
       assert.ok(physics !== undefined);
       physics.dispatchEvent({ type: "click" });
       const filtered = textOf(body);
