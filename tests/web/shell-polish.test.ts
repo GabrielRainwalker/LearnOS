@@ -364,6 +364,11 @@ describe("S-256 — shell polish", () => {
     navigate(page.dom, "#/configuracoes");
     await settle();
     assert.equal(page.dom.document.getElementById("page-title")?.textContent, "Página não encontrada");
+    assert.equal(
+      byClass(page.header, "session-back")[0]?.hidden,
+      true,
+      "the not-found page hides the session back button",
+    );
     assert.match(textOf(page.areaBody), /Esse endereço não existe no Learning_OS\./);
     const link = allNodes(page.areaBody).find(
       (node) => node.tag.toLowerCase() === "a" && node.textContent === "Ir para o Início",

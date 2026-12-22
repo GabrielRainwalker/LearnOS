@@ -1181,7 +1181,7 @@ export function createRouter(runtime) {
       runtime.materialSideHost.hidden = true;
     if (runtime.sessionCrumb !== null && runtime.sessionCrumb !== undefined) runtime.sessionCrumb.hidden = true;
     if (runtime.backToConcursos !== null && runtime.backToConcursos !== undefined)
-      runtime.backToConcursos.hidden = false;
+      runtime.backToConcursos.hidden = true;
     if (typeof runtime.setSwitchMaterialVisible === "function") runtime.setSwitchMaterialVisible(false);
     if (typeof runtime.setEstudarPlanChip === "function") runtime.setEstudarPlanChip(false);
     runtime.areaHeading.textContent = "Página não encontrada";
@@ -1202,7 +1202,6 @@ export function createRouter(runtime) {
       try {
         if (window.location.hash !== "#/inicio") {
           window.location.hash = "#/inicio";
-          if (typeof window.dispatchEvent === "function") window.dispatchEvent({ type: "hashchange" });
         }
       } catch {
         // The anchor still keeps its href when navigation is unavailable.
