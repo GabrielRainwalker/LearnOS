@@ -250,7 +250,7 @@
 | S-255 | The web client boots in a real DOM in CI (linkedom smoke) and DOM collections are never used as arrays | done |  | false |
 | S-256 | Shell polish: one Contexto toggle, full subtitle, side column only with own content, not-found page, no raw command strip | running |  | false |
 | S-257 | Shared controls: choice chips, listbox, status chip, overflow menu, action row, pt-BR formatters; discipline filter as chips | done |  | false |
-| S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | pending | S-257 | false |
+| S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | running | S-257 | false |
 | S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | pending | S-257 | false |
 | S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | pending | S-257 | false |
 | S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | pending | S-260 | false |
