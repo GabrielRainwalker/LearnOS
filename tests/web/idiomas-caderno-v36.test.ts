@@ -341,7 +341,10 @@ describe("S-230 — Idiomas and Caderno in V3.7", () => {
     control(".idiomas-listening-url").value = "https://www.youtube.com/watch?v=abc123";
     control(".idiomas-listening-interval").value = "00:45-02:30";
     control(".idiomas-listening-lang").value = "en";
-    const add = buttonByText(body, "Adicionar trecho");
+    const openForm = byClass(body, "idiomas-listening-add-open")[0];
+    assert.ok(openForm, "the empty state offers Adicionar trecho");
+    openForm.dispatchEvent({ type: "click" });
+    const add = byClass(body, "idiomas-listening-add-submit")[0];
     assert.ok(add, "the form offers Adicionar trecho");
     add.dispatchEvent({ type: "click" });
 
@@ -423,10 +426,11 @@ describe("S-230 — Idiomas and Caderno in V3.7", () => {
 
     const empty = byClass(body, "idiomas-empty");
     assert.ok(empty.length >= 2, "the empty listening and video lists offer an action");
-    const listeningEmpty = empty.find((node) => node.textContent.includes("nenhum trecho de escuta ainda."));
+    const listeningEmpty = empty.find((node) => node.textContent.includes("Nenhum trecho de escuta ainda."));
     assert.ok(listeningEmpty, "the listening empty state is shown");
-    const firstListening = buttonByText(listeningEmpty, "adicionar o primeiro trecho");
+    const firstListening = byClass(listeningEmpty, "idiomas-listening-add-open")[0];
     assert.ok(firstListening, "the listening empty state has its action right next to it");
+    assert.equal(buttonByText(listeningEmpty, "Adicionar trecho"), firstListening);
     const videoEmpty = empty.find((node) => node.textContent.includes("nenhum segmento de vídeo ainda."));
     assert.ok(videoEmpty);
     assert.ok(buttonByText(videoEmpty, "adicionar o primeiro vídeo"));

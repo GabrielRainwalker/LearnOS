@@ -1183,7 +1183,8 @@ describe("S-161 — V3.2 in uat:auto", () => {
 
       assert.equal(buttonsByText(body, "Comparar fontes").length, 1, "only the unlocked subject offers a comparison");
       assert.match(textOf(body), /s161-locked/);
-      assert.match(textOf(body), /fluente|slots|em estudo/);
+      assert.match(textOf(body), /acertar sem ajuda e com a fonte fechada/);
+      assert.doesNotMatch(textOf(body), /fluente/iu, "the internal retention word stays hidden");
       assert.deepEqual(sent, []);
     } finally {
       rmSync(dir, { recursive: true, force: true });

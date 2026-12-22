@@ -1,6 +1,6 @@
 /*
- * S-227 — Aprofundar layout only. Colours, type, hairlines and controls come
- * from the S-253 tokens and components (`app.css`, `components.css`).
+ * S-227/S-265 — Aprofundar layout only. Colours, type, hairlines and controls
+ * come from the S-253 tokens and components (`app.css`, `components.css`).
  */
 
 .aprofundar-explore,
@@ -29,6 +29,18 @@
   max-width: 36rem;
 }
 
+.aprofundar-form-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-start;
+}
+
+.aprofundar-form-actions .area-action {
+  width: auto;
+}
+
 .aprofundar-banner,
 .aprofundar-investigation-card,
 .aprofundar-practice,
@@ -40,27 +52,7 @@
 }
 
 .aprofundar-subject {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  justify-content: space-between;
   min-width: 0;
-}
-
-.aprofundar-subject-main {
-  display: flex;
-  flex: 1 1 18rem;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.aprofundar-subject-actions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 
 .aprofundar-claim,

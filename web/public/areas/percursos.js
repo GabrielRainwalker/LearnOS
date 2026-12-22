@@ -11,7 +11,9 @@ const SESSION_SUFFIX =
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
-const { selectedDiscipline, disciplineHash } = await import(`../discipline-filter.js${FILTER_SUFFIX}`);
+const { selectedDiscipline, disciplineHash, disciplineFilter } = await import(
+  `../discipline-filter.js${FILTER_SUFFIX}`
+);
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
 
 /** S-226 — the per-browser "Mostrar exemplos" switch. */
@@ -343,10 +345,9 @@ function renderCard(card, documentRef, onCommand, options = {}) {
           : "próximo objetivo em andamento";
   const nextBlock = element("div", "percursos-next");
   nextBlock.append(
-    element("span", "kicker percursos-next-label", "próximo"),
+    element("span", "kicker percursos-next-label", "Próximo"),
     element("p", "percursos-next-statement", nextStatement),
   );
-  article.append(nextBlock);
 
   const actions = element("div", "percursos-card-actions");
   const courseId = typeof card?.courseId === "string" ? card.courseId.trim() : "";
@@ -375,7 +376,8 @@ function renderCard(card, documentRef, onCommand, options = {}) {
     markActionCommand(node, action.command);
     actions.append(node);
   }
-  article.append(actions);
+  nextBlock.append(actions);
+  article.append(nextBlock);
 
   const details = element("details", "percursos-targets");
   details.open = false;
@@ -411,6 +413,17 @@ function renderCard(card, documentRef, onCommand, options = {}) {
   details.append(list);
   article.append(details);
 
+  const technical = element("details", "percursos-technical technical-entries");
+  technical.open = false;
+  technical.setAttribute("data-technical", "");
+  technical.append(element("summary", undefined, "Detalhes técnicos"));
+  for (const target of targets) {
+    if (typeof target.targetId === "string" && target.targetId.trim().length > 0) {
+      technical.append(element("span", "percursos-technical-id", target.targetId));
+    }
+  }
+  article.append(technical);
+
   return article;
 }
 
@@ -424,12 +437,14 @@ function emptyState() {
   return wrapper;
 }
 
-function relationsSection(documentRef, onCommand, selectedNow) {
-  const details = element("details", "percursos-relations");
-  details.open = false;
-  details.append(element("summary", undefined, "Relações entre conceitos"));
-  const actions = element("div", "percursos-relation-actions");
+const RELATION_KIND_LABEL = {
+  prerequisite: "pré-requisito",
+  deepening: "aprofundamento",
+  application: "aplicação",
+};
 
+function relationActions(documentRef, onCommand, selectedNow) {
+  const actions = element("div", "percursos-relation-actions");
   const suggest = ui.button(documentRef, {
     label: "Sugerir relações",
     className: "area-action",
@@ -440,7 +455,6 @@ function relationsSection(documentRef, onCommand, selectedNow) {
     },
   });
   markCommand(suggest, "/map suggest");
-
   const relations = ui.button(documentRef, {
     label: "Relações aprovadas",
     className: "area-action",
@@ -449,10 +463,54 @@ function relationsSection(documentRef, onCommand, selectedNow) {
     },
   });
   markCommand(relations, "/map relations");
-
   actions.append(suggest, relations);
-  details.append(actions);
-  return details;
+  return actions;
+}
+
+function relationsSection(documentRef, onCommand, selectedNow, rawRelations, examplesSwitch) {
+  const switchHost = element("div", "percursos-examples");
+  switchHost.append(examplesSwitch);
+  const relations = (Array.isArray(rawRelations) ? rawRelations : []).filter(
+    (relation) =>
+      relation !== null &&
+      typeof relation === "object" &&
+      (relation.status === undefined || relation.status === "proposed" || relation.status === "approved"),
+  );
+
+  if (relations.length === 0) {
+    const hidden = element("div", "percursos-relations-empty");
+    hidden.hidden = true;
+    hidden.append(switchHost, relationActions(documentRef, onCommand, selectedNow));
+    return hidden;
+  }
+
+  const section = element("section", "percursos-relations");
+  const heading = element("div", "percursos-relations-heading");
+  heading.append(element("h2", "card__title percursos-relations-title", "Relações entre conceitos"), switchHost);
+  section.append(heading);
+
+  const list = element("ul", "rule-list percursos-relations-list");
+  for (const relation of relations) {
+    const item = element("li", "percursos-relation");
+    const from = String(relation.fromStatement ?? relation.fromLabel ?? relation.from ?? "");
+    const to = String(relation.toStatement ?? relation.toLabel ?? relation.to ?? "");
+    item.append(element("span", "percursos-relation-path", `${from} → ${to}`));
+    if (typeof relation.kind === "string" && relation.kind.length > 0) {
+      item.append(
+        element("span", "sep", " · "),
+        element("span", "percursos-relation-kind", RELATION_KIND_LABEL[relation.kind] ?? relation.kind),
+      );
+    }
+    if (typeof relation.justification === "string" && relation.justification.length > 0) {
+      item.append(
+        element("span", "sep", " · "),
+        element("span", "percursos-relation-justification", relation.justification),
+      );
+    }
+    list.append(item);
+  }
+  section.append(list, relationActions(documentRef, onCommand, selectedNow));
+  return section;
 }
 
 function routesSection(view) {
@@ -499,24 +557,16 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
   const wanted = selectedDiscipline(currentHash());
   let selected = wanted !== null && disciplineNames.includes(wanted) ? wanted : null;
 
-  let select = null;
-  select = ui.select(documentRef, {
-    className: "select discipline-filter-select",
-    ariaLabel: "Disciplina",
-    options: [{ value: "", label: "Todas" }, ...disciplineNames.map((name) => ({ value: name, label: name }))],
-    value: selected ?? "",
-    onChange: () => {
-      const value = typeof select?.value === "string" ? select.value.trim() : "";
-      selected = value === "" ? null : value;
+  const filterHost = element("div", "percursos-filter");
+  filterHost.append(
+    disciplineFilter(documentRef, disciplineNames, selected, (value) => {
+      selected = value === null ? null : value;
       setHash(disciplineHash(currentHash(), selected));
       paint();
-    },
-  });
-  const filterHost = element("div", "percursos-filter");
-  filterHost.append(ui.field(documentRef, { label: "Disciplina", control: select, className: "discipline-filter" }));
+    }),
+  );
 
   const cardsHost = element("div", "percursos-cards");
-  const relations = relationsSection(documentRef, onCommand, () => selected);
   const routes = routesSection(view);
 
   const examplesSwitch = ui.switchControl(documentRef, {
@@ -529,8 +579,13 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
       paint();
     },
   });
-  const switchHost = element("div", "percursos-examples");
-  switchHost.append(examplesSwitch);
+  const relations = relationsSection(
+    documentRef,
+    onCommand,
+    () => selected,
+    Array.isArray(view.relations) ? view.relations : [],
+    examplesSwitch,
+  );
 
   const matches = (card) => selected === null || card?.discipline === selected || card?.rawDiscipline === selected;
 
@@ -546,52 +601,51 @@ export function renderDisciplines(view, body, onCommand, loadMap) {
     if (realCards.length === 0 && examples.length === 0) {
       cardsHost.append(emptyState());
     }
-
-    // The compatibility/technical ids stay in collapsed technical details: the
-    // learner's cards and expanded lists never print a target id.
-    const technical = element("details", "technical-entries");
-    technical.open = false;
-    technical.setAttribute("data-technical", "");
-    technical.append(element("summary", undefined, "detalhes técnicos"));
-    for (const group of Array.isArray(view.disciplines) ? view.disciplines : []) {
-      if (selected !== null && group?.name !== selected) continue;
-      for (const target of Array.isArray(group?.targets) ? group.targets : []) {
-        if (typeof target?.targetId === "string" && target.targetId.length > 0) {
-          technical.append(element("span", undefined, target.targetId));
-        }
-      }
-    }
-    if (technical.children.length > 1) cardsHost.append(technical);
   };
 
   body.append(filterHost, cardsHost, relations);
   if (routes !== null) body.append(routes);
-  body.append(switchHost);
 
-  // S-200 — the old course selector stays in the DOM for the existing tests
-  // and as an accessible fallback; the cards are the learner's screen.
+  // S-200/S-265 — the old course selector stays hidden as an accessible
+  // fallback; it uses the same chips/listbox controls, never a native select.
   const courses = Array.isArray(view.courses) ? view.courses : [];
   if (courses.length > 0) {
     const legacy = element("div", "percursos-legacy");
     legacy.hidden = true;
-    const courseSelect = ui.select(documentRef, {
-      className: "select percursos-course",
-      ariaLabel: "Percurso",
-    });
-    for (const course of courses) {
-      const option = element("option", undefined, String(course?.title ?? ""));
-      option.value = String(course?.courseId ?? "");
-      courseSelect.append(option);
+    let chosenCourseId = String(courses[0]?.courseId ?? "");
+    const courseItems = courses.map((course) => ({
+      value: String(course?.courseId ?? ""),
+      label: String(course?.title ?? ""),
+    }));
+    if (courseItems.length > 7) {
+      const control = ui.listbox(documentRef, {
+        label: "Percurso",
+        items: courseItems,
+        value: chosenCourseId,
+        className: "percursos-course",
+        onChange: (value) => {
+          chosenCourseId = String(value ?? "");
+        },
+      });
+      legacy.append(control.element);
+    } else {
+      const control = ui.choiceChips(documentRef, {
+        items: courseItems,
+        value: chosenCourseId,
+        ariaLabel: "Percurso",
+        className: "percursos-course",
+        onChange: (value) => {
+          chosenCourseId = String(value ?? "");
+        },
+      });
+      legacy.append(element("span", "percursos-course-caption", "Percurso"), control.element);
     }
-    courseSelect.value = String(courses[0]?.courseId ?? "");
-    legacy.append(ui.field(documentRef, { label: "Percurso", control: courseSelect }));
     const oldNext = ui.button(documentRef, {
       label: "Começar o próximo objetivo",
       className: "area-action percursos-legacy-next",
       onClick: () => {
         if (typeof onCommand !== "function") return;
-        const courseId = typeof courseSelect.value === "string" ? courseSelect.value : "";
-        onCommand(courseId === "" ? "/next" : `/next --course ${courseId}`);
+        onCommand(chosenCourseId === "" ? "/next" : `/next --course ${chosenCourseId}`);
       },
     });
     markActionCommand(oldNext, "/next");

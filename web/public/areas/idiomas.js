@@ -141,6 +141,68 @@ function controlValue(control) {
     : "";
 }
 
+const DEFAULT_LANGUAGE_LABELS = {
+  en: "Inglês",
+  pt: "Português",
+  es: "Espanhol",
+};
+
+function languageLabelOf(languages, code) {
+  const wanted = String(code ?? "").trim();
+  const list = Array.isArray(languages) ? languages : [];
+  const found = list.find(
+    (language) => language !== null && typeof language === "object" && String(language.id ?? "") === wanted,
+  );
+  if (found !== undefined) return String(found.label ?? found.id ?? wanted);
+  return DEFAULT_LANGUAGE_LABELS[wanted] ?? wanted;
+}
+
+function languageCodeOf(languages, value) {
+  const text = String(value ?? "").trim();
+  const list = Array.isArray(languages) ? languages : [];
+  const byCode = list.find(
+    (language) =>
+      language !== null &&
+      typeof language === "object" &&
+      String(language.id ?? "").toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"),
+  );
+  if (byCode !== undefined) return String(byCode.id ?? text);
+  const byLabel = list.find(
+    (language) =>
+      language !== null &&
+      typeof language === "object" &&
+      String(language.label ?? "").toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"),
+  );
+  if (byLabel !== undefined) return String(byLabel.id ?? text);
+  const fallback = Object.entries(DEFAULT_LANGUAGE_LABELS).find(
+    ([, label]) => label.toLocaleLowerCase("pt-BR") === text.toLocaleLowerCase("pt-BR"),
+  );
+  return fallback?.[0] ?? text;
+}
+
+/** "0 cartão(ões) vencido(s)" → "0 cartões vencidos"; counts use ui.plural. */
+function normalizeCounts(text) {
+  let value = String(text ?? "");
+  value = value.replace(/(\d+)\s+cartão\(ões\)\s+vencido\(s\)/gu, (_, count) =>
+    ui.plural(Number(count), "cartão vencido", "cartões vencidos"),
+  );
+  value = value.replace(/(\d+)\s+cartão\(ões\)/gu, (_, count) => ui.plural(Number(count), "cartão", "cartões"));
+  value = value.replace(/(\d+)\s+vencido\(s\)/gu, (_, count) => ui.plural(Number(count), "vencido", "vencidos"));
+  value = value.replace(/(\d+)\s+item\(ns\)/gu, (_, count) => ui.plural(Number(count), "item", "itens"));
+  value = value.replace(/(\d+)\s+pergunta\(ões\)/gu, (_, count) => ui.plural(Number(count), "pergunta", "perguntas"));
+  return value;
+}
+
+function sessionBlockParts(detail, kind) {
+  let text = normalizeCounts(detail);
+  if (kind === "vocabulary") {
+    text = text.replace(/(\d+)\s+cartões vencidos/gu, "$1 cartões").replace(/(\d+)\s+cartão vencido/gu, "$1 cartão");
+  }
+  const match = /^(.*?)\s*·\s*(\d+\s*min)\s*$/u.exec(text);
+  if (match === null) return { text, time: "" };
+  return { text: match[1], time: match[2] };
+}
+
 /** S-230 — the transcript upload kind and the three extensions it accepts. */
 export const TRANSCRIPT_KIND = "transcript";
 export const TRANSCRIPT_ACCEPT = ".txt,.srt,.vtt";
@@ -225,12 +287,9 @@ function sectionTitle(documentRef, text) {
  */
 export function renderListeningSection(view, body, onCommand, documentRef = globalThis.document) {
   const section = element(documentRef, "section", "idiomas-listening-admin");
-  const heading = element(documentRef, "div", "idiomas-section-heading");
-  heading.append(
-    sectionTitle(documentRef, "Listening"),
-    commandButton(documentRef, "Listar trechos", "/listening", () => onCommand("/listening")),
-  );
-  section.append(heading);
+  const languages = Array.isArray(view.languages) ? view.languages : [];
+  const segments = Array.isArray(view.listeningSegments) ? view.listeningSegments : [];
+  const initialLangCode = String(view.selected ?? "en");
 
   const url = ui.input(documentRef, { className: "input idiomas-listening-url", ariaLabel: "Link do trecho" });
   const interval = ui.input(documentRef, {
@@ -238,24 +297,54 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
     placeholder: "00:45-02:30",
     ariaLabel: "Intervalo do trecho",
   });
-  const lang = ui.input(documentRef, { className: "input idiomas-listening-lang", value: "en", ariaLabel: "Idioma" });
+  const lang = ui.input(documentRef, {
+    className: "input idiomas-listening-lang",
+    value: languageLabelOf(languages, initialLangCode),
+    ariaLabel: "Idioma",
+  });
   const title = ui.input(documentRef, { className: "input idiomas-listening-title-input", ariaLabel: "Título" });
+
+  const form = element(documentRef, "div", "idiomas-listening-form");
+  form.hidden = true;
 
   const focusUrl = () => {
     if (typeof url.focus === "function") url.focus();
     if (typeof url.scrollIntoView === "function") url.scrollIntoView();
   };
+  const openForm = () => {
+    form.hidden = false;
+    focusUrl();
+  };
+  const closeForm = () => {
+    form.hidden = true;
+  };
 
-  const segments = Array.isArray(view.listeningSegments) ? view.listeningSegments : [];
+  const heading = element(documentRef, "div", "idiomas-section-heading");
+  heading.append(
+    sectionTitle(documentRef, "Escuta"),
+    commandButton(documentRef, "Listar trechos", "/listening", () => onCommand("/listening")),
+  );
+  if (segments.length > 0) {
+    heading.append(
+      ui.button(documentRef, {
+        label: "Adicionar trecho",
+        kind: "secondary",
+        className: "area-action idiomas-listening-add-open",
+        onClick: openForm,
+      }),
+    );
+  }
+  section.append(heading);
+
   if (segments.length === 0) {
     const empty = element(documentRef, "div", "idiomas-empty");
-    empty.append(element(documentRef, "p", "area-note idiomas-empty-text", "nenhum trecho de escuta ainda."));
+    empty.append(element(documentRef, "p", "area-note idiomas-empty-text", "Nenhum trecho de escuta ainda."));
     empty.append(
       ui.button(documentRef, {
-        label: "adicionar o primeiro trecho",
-        kind: "quiet",
-        className: "idiomas-first-action",
-        onClick: focusUrl,
+        label: "Adicionar trecho",
+        kind: "primary",
+        className: "idiomas-listening-add-open",
+        onClick: openForm,
       }),
     );
     section.append(empty);
@@ -270,7 +359,7 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
         documentRef,
         "span",
         "list-row__meta area-note",
-        `${segment.lang} · ${intervalText(segment.startSec, segment.endSec)} · ${segment.itemCount} item(ns)`,
+        `${languageLabelOf(languages, segment.lang)} · ${intervalText(segment.startSec, segment.endSec)} · ${ui.plural(segment.itemCount, "item", "itens")}`,
       ),
     );
     row.append(
@@ -367,33 +456,52 @@ export function renderListeningSection(view, body, onCommand, documentRef = glob
   });
   transcriptField.append(drop);
 
-  section.append(ui.field(documentRef, { label: "Link do trecho", control: url }));
-  section.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
-  section.append(ui.field(documentRef, { label: "Idioma", control: lang }));
-  section.append(transcriptField);
-  section.append(ui.field(documentRef, { label: "Título (opcional)", control: title }));
-  section.append(
-    commandButton(documentRef, "Adicionar trecho", "/listening add", () => {
-      const transcriptPath =
-        uploadedTranscript.length > 0 ? uploadedTranscript : uploadAttempted ? "" : controlValue(transcript);
-      if (transcriptPath === "") return;
-      const transcriptArgument =
-        uploadedTranscript.length > 0
-          ? `"${uploadedTranscript.replaceAll('"', "'")}"`
-          : commandArgument(transcriptPath);
-      const pieces = [
-        "/listening add",
-        commandArgument(controlValue(url)),
-        commandArgument(controlValue(interval)),
-        "--lang",
-        commandArgument(controlValue(lang)),
-        "--transcript",
-        transcriptArgument,
-      ];
-      if (controlValue(title) !== "") pieces.push("--title", commandArgument(controlValue(title)));
-      onCommand(pieces.join(" "));
+  const submit = markCommand(
+    ui.button(documentRef, {
+      label: "Adicionar trecho",
+      kind: "secondary",
+      className: "area-action idiomas-listening-add-submit",
+      onClick: () => {
+        const transcriptPath =
+          uploadedTranscript.length > 0 ? uploadedTranscript : uploadAttempted ? "" : controlValue(transcript);
+        if (transcriptPath === "") return;
+        const transcriptArgument =
+          uploadedTranscript.length > 0
+            ? `"${uploadedTranscript.replaceAll('"', "'")}"`
+            : commandArgument(transcriptPath);
+        const rawLang = controlValue(lang);
+        const langCode = languageCodeOf(languages, rawLang === "" ? initialLangCode : rawLang);
+        const pieces = [
+          "/listening add",
+          commandArgument(controlValue(url)),
+          commandArgument(controlValue(interval)),
+          "--lang",
+          commandArgument(langCode),
+          "--transcript",
+          transcriptArgument,
+        ];
+        if (controlValue(title) !== "") pieces.push("--title", commandArgument(controlValue(title)));
+        onCommand(pieces.join(" "));
+      },
     }),
+    "/listening add",
   );
+  const cancel = ui.button(documentRef, {
+    label: "Cancelar",
+    kind: "quiet",
+    className: "idiomas-listening-cancel",
+    onClick: closeForm,
+  });
+  const formActions = element(documentRef, "div", "idiomas-form-actions");
+  formActions.append(submit, cancel);
+
+  form.append(ui.field(documentRef, { label: "Link do trecho", control: url }));
+  form.append(ui.field(documentRef, { label: "Intervalo (mm:ss-mm:ss)", control: interval }));
+  form.append(ui.field(documentRef, { label: "Idioma", control: lang }));
+  form.append(transcriptField);
+  form.append(ui.field(documentRef, { label: "Título (opcional)", control: title }));
+  form.append(formActions);
+  section.append(form);
   body.append(section);
 }
 
@@ -482,17 +590,25 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   body.replaceChildren();
 
   const header = element(documentRef, "div", "idiomas-header");
-  const select = ui.select(documentRef, { className: "select idiomas-language", ariaLabel: "Idioma" });
-  for (const language of view.languages ?? []) {
-    const option = element(documentRef, "option", undefined, language.label);
-    option.value = language.id;
-    if (language.id === view.selected) option.selected = true;
-    select.append(option);
-  }
-  const add = element(documentRef, "option", undefined, view.addLanguageLabel ?? ADD_LANGUAGE_LABEL);
-  add.value = "__add";
-  select.append(add);
-  header.append(ui.field(documentRef, { label: "Idioma", control: select }));
+  const languages = Array.isArray(view.languages) ? view.languages : [];
+  const languageGroup = element(documentRef, "div", "idiomas-language-group");
+  const languageChoice = ui.choiceChips(documentRef, {
+    items: languages
+      .filter((language) => language !== null && typeof language === "object")
+      .map((language) => ({ value: String(language.id ?? ""), label: String(language.label ?? language.id ?? "") })),
+    value: view.selected,
+    ariaLabel: "Idioma",
+    className: "idiomas-language",
+  });
+  languageGroup.append(
+    languageChoice.element,
+    ui.button(documentRef, {
+      label: view.addLanguageLabel ?? ADD_LANGUAGE_LABEL,
+      kind: "quiet",
+      className: "idiomas-add-language",
+    }),
+  );
+  header.append(languageGroup);
 
   if (typeof view.streakDays === "number" && view.streakDays > 0) {
     header.append(element(documentRef, "span", "idiomas-streak", `${view.streakDays} dias seguidos`));
@@ -522,25 +638,36 @@ export function renderIdiomas(view, body, onCommand, documentRef = globalThis.do
   const list = element(documentRef, "ul", "rule-list idiomas-session-list");
   for (const block of view.session ?? []) {
     const row = element(documentRef, "li", "list-row idiomas-block");
-    row.append(element(documentRef, "span", "list-row__title idiomas-row-label", block.label));
-    // S-187 — label and value are a row, never "LeituraCallister caps 4-5".
-    row.append(
-      element(documentRef, "span", "sep", " "),
-      element(documentRef, "span", "list-row__meta idiomas-row-value", block.detail),
+    const parts = sessionBlockParts(block.detail, block.kind);
+    const text = element(documentRef, "div", "idiomas-block-text");
+    text.append(
+      element(documentRef, "span", "list-row__title idiomas-row-label", block.label),
+      element(documentRef, "span", "sep", " · "),
+      element(documentRef, "span", "list-row__meta idiomas-row-value idiomas-block-detail", parts.text),
     );
+    row.append(text);
+    const side = element(documentRef, "div", "idiomas-block-side");
+    if (parts.time !== "") {
+      side.append(
+        element(documentRef, "span", "sep", " · "),
+        element(documentRef, "span", "idiomas-block-time", parts.time),
+      );
+    }
     if (typeof block.command === "string" && block.command !== "") {
       const action = block.kind === "vocabulary" ? "Revisar" : block.kind === "reading" ? "Ler" : "Ouvir";
-      row.append(commandButton(documentRef, action, block.command, () => onCommand(block.command)));
+      side.append(commandButton(documentRef, action, block.command, () => onCommand(block.command)));
     }
+    if (side.children.length > 0) row.append(side);
     list.append(row);
   }
   session.append(list);
 
   const vocabulary = element(documentRef, "section", "idiomas-vocabulary");
   const facts = element(documentRef, "dl", "idiomas-facts");
+  const due = Number(view.vocabulary?.due ?? 0);
   facts.append(
     element(documentRef, "dt", undefined, "Cartões vencidos"),
-    element(documentRef, "dd", "idiomas-row-value", String(Number(view.vocabulary?.due ?? 0))),
+    element(documentRef, "dd", "idiomas-row-value", ui.plural(due, "cartão vencido", "cartões vencidos")),
   );
   vocabulary.append(sectionTitle(documentRef, "Vocabulário"), facts);
   const words = element(documentRef, "ul", "rule-list idiomas-word-list");
