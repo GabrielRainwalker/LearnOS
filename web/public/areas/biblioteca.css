@@ -1,0 +1,131 @@
+/*
+ * S-263 — Biblioteca V3.8 layout. The shelf is a grid of equal-height cards,
+ * the cover stands alone, the title wraps to three lines and the two menus
+ * live on the title line. The drop zone is a dashed hairline and the gaps
+ * disclosure uses the V3.7 hairline plus a chevron. Colours and type come from
+ * the S-253 tokens in app.css.
+ */
+
+.library-shelf {
+  align-items: stretch;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.library-card {
+  height: 100%;
+  min-width: 0;
+}
+
+.library-card-head {
+  align-items: flex-start;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.library-card-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.library-card-title {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--text);
+  display: -webkit-box;
+  flex: 1 1 auto;
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.25;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.library-cover {
+  display: block;
+  min-width: 0;
+}
+
+.library-cover-host {
+  display: block;
+  min-width: 0;
+}
+
+.library-drop {
+  align-items: flex-start;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+}
+
+.library-drop-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.library-drop-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  margin: 0;
+}
+
+.library-drop-sentence {
+  margin: 0;
+}
+
+.library-drop-note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+
+.library-gaps {
+  border-top: 1px solid var(--rule);
+  margin-top: var(--space-5);
+  padding-top: var(--space-2);
+}
+
+.library-gaps > summary {
+  align-items: center;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--text-small);
+  font-weight: 500;
+  justify-content: space-between;
+  list-style: none;
+  padding: var(--space-2) 0;
+}
+
+.library-gaps > summary::-webkit-details-marker {
+  display: none;
+}
+
+.library-gaps > summary::marker {
+  content: "";
+}
+
+.library-gaps > summary::after {
+  color: var(--text-muted);
+  content: "▾";
+  margin-left: var(--space-2);
+  transition: transform 120ms ease;
+}
+
+.library-gaps[open] > summary::after {
+  transform: rotate(180deg);
+}

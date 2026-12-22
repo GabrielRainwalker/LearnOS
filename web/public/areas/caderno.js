@@ -28,11 +28,11 @@ const noticeFormat = await import(`../shell/notice-format.js${moduleSuffix(locat
 
 export const AREA_ID = "caderno";
 export const PLACEHOLDER_SPEC = "S-150";
-export const CLOSED_LABEL = "o caderno fecha junto com a fonte";
-/** S-230 — the closed panel says why, when it reopens and where to go. */
-export const CLOSED_WHY = "a fonte está fechada porque há uma tentativa (ou treino) em andamento";
-export const CLOSED_WHEN = "volta quando você responder ou encerrar";
-export const CLOSED_ACTION_LABEL = "ir para a tentativa";
+export const CLOSED_LABEL = "O caderno está fechado durante a tentativa";
+/** S-263 — the closed panel says when it reopens and offers the way back. */
+export const CLOSED_WHY = "Ele volta quando você responder ou encerrar.";
+export const CLOSED_WHEN = CLOSED_WHY;
+export const CLOSED_ACTION_LABEL = "Ir para a tentativa";
 export const CLOSED_DESTINATION_HREF = {
   estudar: "#/estudar",
   concursos: "#/concursos/treinar",
@@ -251,11 +251,6 @@ export function renderCadernoClosed(body, documentRef = globalThis.document, des
   const where = destination === "concursos" ? "concursos" : "estudar";
   body.replaceChildren();
 
-  const panel = element(doc, "section", "caderno-closed notice notice--info");
-  panel.append(element(doc, "strong", "notice__title", CLOSED_LABEL));
-  panel.append(element(doc, "p", "notice__text caderno-closed-why", CLOSED_WHY));
-  panel.append(element(doc, "p", "notice__text caderno-closed-when", CLOSED_WHEN));
-
   const action = element(doc, "a", "btn btn--secondary caderno-closed-action", CLOSED_ACTION_LABEL);
   action.href = CLOSED_DESTINATION_HREF[where];
   action.setAttribute("data-destination", where);
@@ -263,7 +258,13 @@ export function renderCadernoClosed(body, documentRef = globalThis.document, des
     "aria-label",
     where === "concursos" ? `${CLOSED_ACTION_LABEL} em Concursos › Treinar` : `${CLOSED_ACTION_LABEL} em Estudar`,
   );
-  panel.append(action);
+  const panel = ui.notice(doc, {
+    kind: "info",
+    title: CLOSED_LABEL,
+    text: CLOSED_WHY,
+    action,
+    className: "caderno-closed",
+  });
   body.append(panel);
   return body;
 }
@@ -423,19 +424,25 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
   return body;
 }
 
+function targetItems(view, noneLabel) {
+  return [
+    { value: "", label: noneLabel },
+    ...(Array.isArray(view?.targets) ? view.targets : []).map((target) => ({
+      value: textOf(target?.targetId),
+      label: textOf(target?.statement) || textOf(target?.targetId),
+    })),
+  ];
+}
+
 function targetFilterSelect(doc, view, current, onChange) {
-  const select = ui.select(doc, { className: "select caderno-filter-target", ariaLabel: "Filtrar por assunto" });
-  const all = element(doc, "option", undefined, "todos os assuntos");
-  all.value = "";
-  select.append(all);
-  for (const target of Array.isArray(view?.targets) ? view.targets : []) {
-    const option = element(doc, "option", undefined, target.statement || target.targetId);
-    option.value = target.targetId;
-    select.append(option);
-  }
-  select.value = current;
-  select.addEventListener("change", () => onChange(textOf(select.value)));
-  return ui.field(doc, { label: "Filtrar por assunto", control: select });
+  const control = ui.listbox(doc, {
+    label: "Filtrar por assunto",
+    items: targetItems(view, "todos os assuntos"),
+    value: textOf(current),
+    className: "caderno-filter-target",
+    onChange: (value) => onChange(textOf(value)),
+  });
+  return control.element;
 }
 
 function notesSection(doc, notes, selectedKey, onSelect, onFirstNote) {
@@ -543,20 +550,16 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   const composer = element(doc, "div", "caderno-composer");
   composer.append(element(doc, "h3", undefined, "Nova nota"));
 
-  const link = ui.select(doc, { className: "select caderno-new-target", ariaLabel: "Ligar a um assunto" });
-  const none = element(doc, "option", undefined, "sem assunto");
-  none.value = "";
-  link.append(none);
-  for (const target of Array.isArray(view?.targets) ? view.targets : []) {
-    const option = element(doc, "option", undefined, target.statement || target.targetId);
-    option.value = target.targetId;
-    link.append(option);
-  }
-  link.value = textOf(targetFilter);
-  link.addEventListener("change", () => {
-    if (typeof onTarget === "function") onTarget(textOf(link.value));
+  const link = ui.listbox(doc, {
+    label: "Ligar a um assunto",
+    items: targetItems(view, "sem assunto"),
+    value: textOf(targetFilter),
+    className: "caderno-new-target",
+    onChange: (value) => {
+      if (typeof onTarget === "function") onTarget(textOf(value));
+    },
   });
-  composer.append(ui.field(doc, { label: "Ligar a um assunto", control: link }));
+  composer.append(link.element);
 
   const textarea = ui.textarea(doc, {
     className: "textarea caderno-new-text",

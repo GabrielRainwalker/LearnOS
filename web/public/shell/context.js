@@ -48,7 +48,7 @@ export const AREA_CONTEXT = {
   },
   caderno: {
     title: "Caderno",
-    lines: ["Suas notas, ligadas ao alvo ou capítulo que você estuda."],
+    lines: ["Suas notas, ligadas ao assunto ou capítulo que você estuda."],
   },
   config: {
     title: "Configurações",

@@ -601,7 +601,7 @@ describe("S-222 — the V3.7 shell", () => {
       });
       navigate(page.dom, "#/caderno");
       await settle();
-      assert.match(textOf(page.areaBody), /o caderno fecha junto com a fonte/);
+      assert.match(textOf(page.areaBody), /O caderno está fechado durante a tentativa/);
       assert.deepEqual(logged, [], "409 and 423 are expected states");
     } finally {
       console.error = originalError;

@@ -142,9 +142,9 @@ describe("S-209 — Biblioteca as a bookshelf", () => {
     assert.equal(nodesWithClass(body, "library-chapters").length, 0, "the shelf has no chapter list");
     assert.equal(nodesWithClass(body, "library-chapter").length, 0, "not even one chapter row");
     assert.ok(!body.textContent.includes("1. Introdução"), "chapter titles stay on the material page");
-    assert.match(first.textContent, /livro/);
-    assert.match(first.textContent, /1\/2 objetivos/);
-    assert.match(first.textContent, /último estudo 12\/12\/2026/);
+    assert.match(first.textContent, /Livro/);
+    assert.match(first.textContent, /1 de 2 objetivos/);
+    assert.match(first.textContent, /Estudado em 12\/12/);
     assert.ok(
       allNodes(first).some((node) => node.tag === "img" && node.classList.contains("library-card-cover")),
       "a visible source shows its page-1 cover",
