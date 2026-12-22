@@ -248,15 +248,15 @@
 | S-253 | Editorial look (V3.7): Newsreader + Instrument Sans, warm paper, hairlines; tokens and components only | done | S-220 | false |
 | S-254 | Queue status writes serialized: parallel workers no longer collide in the status clone | done |  | false |
 | S-255 | The web client boots in a real DOM in CI (linkedom smoke) and DOM collections are never used as arrays | done |  | false |
-| S-256 | Shell polish: one Contexto toggle, full subtitle, side column only with own content, not-found page, no raw command strip | review |  | false |
+| S-256 | Shell polish: one Contexto toggle, full subtitle, side column only with own content, not-found page, no raw command strip | done |  | false |
 | S-257 | Shared controls: choice chips, listbox, status chip, overflow menu, action row, pt-BR formatters; discipline filter as chips | done |  | false |
-| S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | review | S-257 | false |
-| S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | review | S-257 | false |
-| S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | review | S-257 | false |
+| S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | done | S-257 | false |
+| S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | done | S-257 | false |
+| S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | done | S-257 | false |
 | S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | pending | S-260 | false |
-| S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | review | S-255, S-257 | false |
-| S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | review | S-257 | false |
-| S-264 | Estudar and Início: aligned chooser, display names in the model notice, even action groups | review | S-257 | false |
+| S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | done | S-255, S-257 | false |
+| S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | done | S-257 | false |
+| S-264 | Estudar and Início: aligned chooser, display names in the model notice, even action groups | done | S-257 | false |
 | S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | review | S-257 | false |
 | S-266 | Polish scan: every area in a standards DOM shows no system names, raw counts or native selects | pending | S-255, S-256, S-257, S-258, S-259, S-260, S-261, S-262, S-263, S-264, S-265 | false |
 
