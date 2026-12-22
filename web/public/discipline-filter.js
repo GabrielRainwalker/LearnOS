@@ -1,11 +1,22 @@
 /**
- * S-146 — the shared discipline filter.
+ * S-146 / S-257 — the shared discipline filter.
  *
- * The control is a plain `<select>`: "Todas" first, then the disciplines the
- * view offers. The choice lives in the URL hash as `?d=<discipline>`, so a
- * reload, a bookmark or a shared link keeps the same list. It is display
- * state only: nothing is sent to the server and nothing is stored.
+ * The control is "Todas" first, then the disciplines the view offers: choice
+ * chips for up to 7 disciplines and the shared listbox above that. The choice
+ * lives in the URL hash as `?d=<discipline>`, so a reload, a bookmark or a
+ * shared link keeps the same list. It is display state only: nothing is sent
+ * to the server and nothing is stored.
  */
+
+const SUFFIX = (() => {
+  try {
+    const token = new URL(import.meta.url).searchParams.get("t") ?? "";
+    return token.length > 0 ? `?t=${encodeURIComponent(token)}` : "";
+  } catch {
+    return "";
+  }
+})();
+const { choiceChips, listbox } = await import(`./ui.js${SUFFIX}`);
 
 /** The discipline a hash selects, or null for "Todas". */
 export function selectedDiscipline(hash) {
@@ -27,42 +38,45 @@ export function disciplineHash(hash, discipline) {
 
 /**
  * Builds the filter control. `onChange` receives the chosen discipline, or
- * null for "Todas". The returned element is the label, ready to append.
+ * null for "Todas". The returned element is ready to append.
  */
 export function disciplineFilter(doc, disciplines, selected, onChange) {
-  const label = doc.createElement("label");
-  label.className = "discipline-filter";
+  const names = [];
+  for (const discipline of Array.isArray(disciplines) ? disciplines : []) {
+    if (typeof discipline !== "string" || discipline.trim() === "") continue;
+    names.push(discipline);
+  }
+  const chosen = typeof selected === "string" && selected.trim() !== "" ? selected.trim() : null;
+  const items = [{ value: "", label: "Todas" }, ...names.map((name) => ({ value: name, label: name }))];
+  const notify = (value) => {
+    if (typeof onChange !== "function") return;
+    onChange(value === "" ? null : value);
+  };
+
+  const wrapper = doc.createElement("div");
+  wrapper.className = "discipline-filter";
+  if (names.length > 7) {
+    const control = listbox(doc, {
+      label: "Disciplina",
+      items,
+      value: chosen ?? "",
+      onChange: notify,
+      className: "discipline-filter-listbox",
+    });
+    wrapper.append(control.element);
+    return wrapper;
+  }
 
   const caption = doc.createElement("span");
   caption.className = "discipline-filter-caption";
   caption.textContent = "Disciplina";
-
-  const select = doc.createElement("select");
-  select.className = "discipline-filter-select";
-  select.setAttribute("aria-label", "Disciplina");
-
-  const all = doc.createElement("option");
-  all.value = "";
-  all.textContent = "Todas";
-  select.append(all);
-
-  const chosen = typeof selected === "string" && selected.trim() !== "" ? selected.trim() : null;
-  for (const discipline of disciplines ?? []) {
-    if (typeof discipline !== "string" || discipline.trim() === "") continue;
-    const option = doc.createElement("option");
-    option.value = discipline;
-    option.textContent = discipline;
-    option.selected = discipline === chosen;
-    select.append(option);
-  }
-
-  all.selected = chosen === null;
-  select.value = chosen ?? "";
-  select.addEventListener("change", () => {
-    const value = typeof select.value === "string" ? select.value.trim() : "";
-    if (typeof onChange === "function") onChange(value === "" ? null : value);
+  const control = choiceChips(doc, {
+    items,
+    value: chosen ?? "",
+    ariaLabel: "Disciplina",
+    onChange: notify,
+    className: "discipline-filter-chips",
   });
-
-  label.append(caption, select);
-  return label;
+  wrapper.append(caption, control.element);
+  return wrapper;
 }
