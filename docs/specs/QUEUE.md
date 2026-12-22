@@ -249,7 +249,7 @@
 | S-254 | Queue status writes serialized: parallel workers no longer collide in the status clone | done |  | false |
 | S-255 | The web client boots in a real DOM in CI (linkedom smoke) and DOM collections are never used as arrays | running |  | false |
 | S-256 | Shell polish: one Contexto toggle, full subtitle, side column only with own content, not-found page, no raw command strip | running |  | false |
-| S-257 | Shared controls: choice chips, listbox, status chip, overflow menu, action row, pt-BR formatters; discipline filter as chips | pending |  | false |
+| S-257 | Shared controls: choice chips, listbox, status chip, overflow menu, action row, pt-BR formatters; discipline filter as chips | running |  | false |
 | S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | pending | S-257 | false |
 | S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | pending | S-257 | false |
 | S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | pending | S-257 | false |
