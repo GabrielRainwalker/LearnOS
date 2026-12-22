@@ -47,15 +47,21 @@
 }
 
 .reviews-row {
-  align-items: baseline;
   border-top: 1px solid var(--rule);
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: 7rem minmax(0, 1fr) auto;
+  list-style: none;
+  padding: 0;
+}
+
+.reviews-row .action-row {
+  align-items: flex-start;
   padding: var(--space-4) 0;
 }
 
-.reviews-date {
+.reviews-row .action-row__text {
+  gap: var(--space-1);
+}
+
+.reviews-kicker {
   color: var(--label);
   font-size: var(--text-label);
   font-weight: 600;
@@ -64,15 +70,15 @@
   white-space: nowrap;
 }
 
-.reviews-date.overdue {
+.reviews-kicker.overdue {
   color: var(--warning);
 }
 
-.reviews-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
+.reviews-row .action-row__title {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+  line-height: 1.6;
 }
 
 .reviews-material {
@@ -98,16 +104,8 @@ a.reviews-material:hover .reviews-material-title {
   color: var(--text-muted);
 }
 
-.reviews-statement {
-  font-family: var(--font-serif);
-  font-size: var(--text-reading);
-  line-height: 1.6;
-  margin: 0;
-}
-
-.reviews-actions {
+.reviews-row .action-row__actions {
   align-items: center;
-  display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
@@ -141,6 +139,21 @@ a.reviews-material:hover .reviews-material-title {
   margin: 0 0 var(--space-2);
 }
 
-.reviews-filter {
-  max-width: 22rem;
+.reviews-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.reviews-controls .discipline-filter {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.reviews-routine-link {
+  color: var(--accent);
 }

@@ -294,10 +294,11 @@ describe("S-151 — Revisões and Percursos filters", () => {
       assert.match(text, /adicao-tres-grupos/);
       assert.ok(!text.includes("enade-2026-redes"), "Revisões narrows to the chosen discipline");
 
-      const reviewSelect = allNodes(body).find((node) => node.tag === "select");
-      assert.ok(reviewSelect !== undefined, "Revisões reuses the shared filter");
-      reviewSelect.value = "Ciência de dados";
-      reviewSelect.dispatch("change");
+      const reviewChip = allNodes(body).find(
+        (node) => node.tag === "button" && textOf(node).trim() === "Ciência de dados",
+      );
+      assert.ok(reviewChip !== undefined, "Revisões reuses the shared chip filter");
+      reviewChip.dispatch("click");
       text = textOf(body);
       assert.match(text, /enade-2026-redes/);
       assert.ok(!text.includes("adicao-tres-grupos"), "only the concurso review remains");
