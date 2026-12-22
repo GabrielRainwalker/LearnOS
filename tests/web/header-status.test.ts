@@ -164,7 +164,7 @@ describe("S-207 — the header speaks Portuguese", () => {
     assert.doesNotMatch(textOf(plain), /fase=|fonte=/, "the plain card stays free of engine tokens");
   });
 
-  it("the Biblioteca file input is visually hidden and reachable by the Abrir arquivo button", async () => {
+  it("the Biblioteca file input is visually hidden and reachable by the Escolher arquivo button", async () => {
     const globals = globalThis as unknown as { document: FakeDocument; window: { location: { hash: string } } };
     globals.document = fakeDocument();
     globals.window = { location: { hash: "#/biblioteca" } };
@@ -178,8 +178,8 @@ describe("S-207 — the header speaks Portuguese", () => {
     assert.match(input.className, /\bvisually-hidden\b/, "the input is visually hidden, not removed");
     assert.equal(input.hidden, false, "the input is not display:none/hidden");
 
-    const open = findAll(body, (node) => node.tag === "button" && node.textContent === "Abrir arquivo")[0];
-    assert.ok(open, "the Abrir arquivo button is the only visible picker");
+    const open = findAll(body, (node) => node.tag === "button" && node.textContent === "Escolher arquivo")[0];
+    assert.ok(open, "the Escolher arquivo button is the only visible picker");
     open.dispatch("click");
     assert.equal(input.clickCount, 1, "the button opens the native picker");
 

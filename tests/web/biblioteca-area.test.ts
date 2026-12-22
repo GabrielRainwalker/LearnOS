@@ -307,16 +307,20 @@ describe("S-146 — Biblioteca area", () => {
     assert.match(text, /Mecânica/);
     assert.ok(!text.includes("Estruturas de dados"), "only the Física source is listed");
 
-    const combobox = allNodes(body).find((node) => node.className.split(/\s+/).includes("combobox"));
-    assert.ok(combobox !== undefined, "the filter renders the S-187 combobox");
+    const filter = allNodes(body).find((node) => node.className.split(/\s+/).includes("discipline-filter"));
+    assert.ok(filter !== undefined, "the filter renders the shared discipline filter");
     assert.ok(
       !allNodes(body).some((node) => node.className.split(/\s+/).includes("discipline-filter-select")),
       "the discipline filter is not a native select (S-191)",
     );
-    const option = allNodes(body).find(
-      (node) => node.className.split(/\s+/).includes("combobox__option") && node.textContent === "Ciência de dados",
+    assert.ok(
+      allNodes(filter).some((node) => node.className.split(/\s+/).includes("choice-chip")),
+      "the filter is a chip group (S-257)",
     );
-    assert.ok(option !== undefined, "the list offers every discipline");
+    const option = allNodes(filter).find(
+      (node) => node.className.split(/\s+/).includes("choice-chip") && textOf(node).trim() === "Ciência de dados",
+    );
+    assert.ok(option !== undefined, "the chips offer every discipline");
     option.dispatch("click");
 
     text = textOf(body);

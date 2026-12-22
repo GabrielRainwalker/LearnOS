@@ -327,7 +327,7 @@ describe("S-178 — browser DOM semantics in the web tests", () => {
     const markers: Record<string, string> = {
       inicio: "Olá, Gabriel",
       estudar: "Fixture do tutor",
-      biblioteca: "fonte visível",
+      biblioteca: "Adicionar material",
       aprofundar: "Assuntos liberados",
       concursos: "ENADE 2024",
       idiomas: "Sessão de hoje",

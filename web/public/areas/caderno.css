@@ -1,0 +1,27 @@
+/*
+ * S-263 — Caderno V3.8 layout. The closed state is a proper notice whose
+ * single action is sized to its text, and the two subject controls are the
+ * shared listbox. Colours and type come from the S-253 tokens in app.css.
+ */
+
+.caderno-closed {
+  align-items: flex-start;
+}
+
+.caderno-closed .notice__title {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.caderno-closed-action {
+  align-self: flex-start;
+  width: auto;
+}
+
+.caderno-filter-target,
+.caderno-new-target {
+  max-width: 32rem;
+  width: 100%;
+}

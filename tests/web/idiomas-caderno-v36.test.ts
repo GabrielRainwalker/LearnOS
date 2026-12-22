@@ -22,7 +22,7 @@ import { before, describe, it } from "node:test";
 import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import { MAX_TRANSCRIPT_BYTES } from "../../web/routes/uploads.ts";
 import { type RunningWebServer, startWebServer } from "../../web/server.ts";
-import { CADERNO_CLOSED_WHEN, CADERNO_CLOSED_WHY, CadernoClosedError, caderno } from "../../web/views/caderno.ts";
+import { CadernoClosedError, caderno } from "../../web/views/caderno.ts";
 import { createDom, installDom, type ShimDocument, type ShimElement, type ShimResponse } from "./dom-shim.ts";
 import { assertDesignRules } from "./helpers/design-rules.ts";
 
@@ -462,20 +462,20 @@ describe("S-230 — Idiomas and Caderno in V3.7", () => {
     await settle();
 
     const text = textOf(body);
-    assert.match(text, new RegExp(CADERNO_CLOSED_WHY.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"));
-    assert.match(text, new RegExp(CADERNO_CLOSED_WHEN.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"));
-    assert.match(text, /a fonte está fechada porque há uma tentativa \(ou treino\) em andamento/u);
-    assert.match(text, /volta quando você responder ou encerrar/u);
+    assert.match(text, new RegExp(cadernoModule.CLOSED_LABEL.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"));
+    assert.match(text, new RegExp(cadernoModule.CLOSED_WHY.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"));
+    assert.match(text, /O caderno está fechado durante a tentativa/u);
+    assert.match(text, /Ele volta quando você responder ou encerrar\./u);
     assert.equal(text.includes("lei de bragg"), false, "no note text or title leaks while closed");
 
-    const toTraining = linkByText(body, "ir para a tentativa");
+    const toTraining = linkByText(body, "Ir para a tentativa");
     assert.ok(toTraining, "one action goes back to the attempt");
     assert.equal(toTraining.href, "#/concursos/treinar");
     assert.equal(toTraining.getAttribute("data-destination"), "concursos");
 
     const studyBody = dom.document.createElement("div");
     cadernoModule.renderCadernoClosed(studyBody, dom.document, "estudar");
-    const toStudy = linkByText(studyBody, "ir para a tentativa");
+    const toStudy = linkByText(studyBody, "Ir para a tentativa");
     assert.ok(toStudy);
     assert.equal(toStudy.href, "#/estudar");
     assert.equal(byClass(studyBody, "caderno-notes-list").length, 0, "S-150 hides the note list and titles");
