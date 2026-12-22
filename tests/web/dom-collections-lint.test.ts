@@ -26,8 +26,8 @@ interface Finding {
 
 interface AllowlistEntry {
   file: string;
-  line: number;
   kind: FindingKind;
+  snippet: string;
   reason: string;
 }
 
@@ -77,29 +77,17 @@ const COLLECTION_PROPERTIES = new Set(["children", "childNodes", "options", "ele
 const CHILD_PROPERTIES = new Set(["children", "childNodes"]);
 
 /**
- * Existing lines known to trip the guard. Only S-262's line is in another
- * spec's scope; the other two predate S-255 in files S-255 must not edit.
+ * The one pre-existing line outside S-255's scope. S-262 fixes the Lembretes
+ * tree walk in revisoes.js and removes this allowlist entry.
  */
 const ALLOWLIST: readonly AllowlistEntry[] = [
   {
     file: "web/public/areas/revisoes.js",
-    line: 344,
     kind: "isArray-fallback",
+    snippet: "Array.isArray(node.children) ? node.children : []",
     // S-262 fixes dedupeCalendarLine to walk Array.from(node.children) and
     // removes this allowlist entry.
     reason: "S-262 fixes the Lembretes tree walk; S-262 removes this entry.",
-  },
-  {
-    file: "web/public/shell.js",
-    line: 58,
-    kind: "isArray-fallback",
-    reason: "Pre-existing markActiveMenu fallback outside S-255's files touched; follow-up.",
-  },
-  {
-    file: "web/public/ui-dialog.js",
-    line: 149,
-    kind: "isArray-fallback",
-    reason: "Pre-existing focusableNodes walk outside S-255's files touched; follow-up.",
   },
 ];
 
@@ -197,7 +185,8 @@ function sameCollection(
 ): boolean {
   if (!ts.isPropertyAccessExpression(candidate)) return false;
   if (candidate.name.text !== collection.name.text) return false;
-  return normalizeText(candidate.expression, sourceFile) === normalizeText(collection.expression, sourceFile);
+  const expressionText = (node: ts.Node): string => node.getText(sourceFile).replace(/\s+/gu, " ").trim();
+  return expressionText(candidate) === expressionText(collection);
 }
 
 function scanSource(source: string, fileName: string): Finding[] {
@@ -226,13 +215,7 @@ function scanSource(source: string, fileName: string): Finding[] {
       const collection = collectionArgumentOf(node.condition, sourceFile);
       if (collection !== null && ts.isArrayLiteralExpression(node.whenFalse) && node.whenFalse.elements.length === 0) {
         const trueBranch = node.whenTrue;
-        const direct = sameCollection(trueBranch, collection, sourceFile);
-        const methodCall =
-          ts.isCallExpression(trueBranch) &&
-          ts.isPropertyAccessExpression(trueBranch.expression) &&
-          ARRAY_METHODS.has(trueBranch.expression.name.text) &&
-          sameCollection(trueBranch.expression.expression, collection, sourceFile);
-        if (direct || methodCall) report(node, "isArray-fallback");
+        if (sameCollection(trueBranch, collection, sourceFile)) report(node, "isArray-fallback");
       }
     }
     ts.forEachChild(node, visit);
@@ -262,7 +245,7 @@ function scanClientTree(): Finding[] {
 
 function isAllowlisted(finding: Finding): boolean {
   return ALLOWLIST.some(
-    (entry) => entry.file === finding.file && entry.line === finding.line && entry.kind === finding.kind,
+    (entry) => entry.file === finding.file && entry.kind === finding.kind && entry.snippet === finding.snippet,
   );
 }
 

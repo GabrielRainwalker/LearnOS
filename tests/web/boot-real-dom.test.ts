@@ -163,7 +163,7 @@ interface BrowserGlobals {
 }
 
 const PAGE_HREF = "http://127.0.0.1:9/";
-const PAGE_TOKEN = "s255-token";
+const SENTINEL_PAGE_QUERY = "s255-dom-boot";
 const APP_URL = new URL("../../web/public/app.js", import.meta.url).href;
 const INDEX_FILE = new URL("../../web/public/index.html", import.meta.url);
 
@@ -444,7 +444,7 @@ before(async () => {
   document = rawWindow.document;
   patchSelectValue();
 
-  location = new PageLocation(`${PAGE_HREF}?t=${PAGE_TOKEN}`, "#/estudar");
+  location = new PageLocation(`${PAGE_HREF}?t=${SENTINEL_PAGE_QUERY}`, "#/estudar");
   const storage = new PageStorage();
   const raw = rawWindow as unknown as Record<string, unknown>;
   Object.defineProperty(rawWindow, "location", { value: location, configurable: true, writable: true });
