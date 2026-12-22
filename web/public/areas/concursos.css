@@ -35,6 +35,142 @@
   margin: 0;
 }
 
+.concurso-page-title {
+  margin: 0;
+}
+
+.concurso-trail {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-small);
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.concurso-trail-link {
+  color: var(--text-muted);
+  text-decoration: underline;
+}
+
+.concurso-trail-current {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.concurso-view-all {
+  color: var(--text-muted);
+  margin-left: auto;
+  text-decoration: underline;
+}
+
+.concurso-detail-title {
+  margin-bottom: var(--space-4);
+}
+
+.concurso-index {
+  max-width: 60rem;
+}
+
+.concurso-continue {
+  align-items: center;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+  max-width: 46rem;
+  padding-top: var(--space-3);
+}
+
+.concurso-continue-line {
+  color: var(--text);
+  margin: 0;
+}
+
+.concurso-index-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+
+.concurso-card {
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-3);
+}
+
+.concurso-card-title {
+  color: var(--text);
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.concurso-card-kind,
+.concurso-card-objects,
+.concurso-card-last-exam,
+.concurso-card-countdown {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  margin: 0;
+}
+
+.concurso-card-open,
+.concurso-new-open {
+  align-self: flex-start;
+}
+
+.concurso-new-card {
+  justify-content: flex-end;
+}
+
+.concurso-index-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 46rem;
+}
+
+.concurso-empty-title {
+  color: var(--text);
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.concurso-empty-action {
+  align-self: flex-start;
+}
+
+.concurso-section-row {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
+.concurso-section-name {
+  min-width: 0;
+}
+
+.concurso-section-meta {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  text-align: right;
+}
+
 .concurso-selector {
   align-items: center;
   display: flex;
