@@ -566,3 +566,618 @@ export function loading(doc, { label = "carregando…", onRetry, timeoutMs = LOA
   host.settle = () => globalThis.clearTimeout(timer);
   return host;
 }
+
+/* — S-257: shared controls and pt-BR formatters — */
+
+function eventKey(event) {
+  return typeof event?.key === "string" ? event.key : "";
+}
+
+function preventEvent(event) {
+  if (typeof event?.preventDefault === "function") event.preventDefault();
+}
+
+function focusNode(node) {
+  if (node !== undefined && node !== null && typeof node.focus === "function") node.focus();
+}
+
+function markEvent(seen) {
+  return (event) => {
+    if (event === null || typeof event !== "object" || seen === null) return false;
+    if (seen.has(event)) return true;
+    seen.add(event);
+    return false;
+  };
+}
+
+/**
+ * A single-choice group of chips. For 2–7 options: a radiogroup with roving
+ * focus; arrows move the focus, Space/Enter select.
+ */
+export function choiceChips(doc, options = {}) {
+  const { items: rawItems = [], value, ariaLabel, onChange, className = "" } = options;
+  const items = (Array.isArray(rawItems) ? rawItems : []).filter((item) => item !== null && typeof item === "object");
+  const root = element(doc, "div", ["choice-chips", className].filter(Boolean).join(" "));
+  setAttribute(root, "role", "radiogroup");
+  if (ariaLabel !== undefined && ariaLabel !== null && String(ariaLabel).length > 0) {
+    setAttribute(root, "aria-label", String(ariaLabel));
+  }
+
+  let selectedIndex = items.findIndex((item) => String(item.value ?? "") === String(value ?? ""));
+  if (selectedIndex === -1 && items.length > 0) selectedIndex = 0;
+  let activeIndex = selectedIndex;
+  const chips = [];
+
+  const refresh = () => {
+    chips.forEach((chip, index) => {
+      const selected = index === selectedIndex;
+      const active = index === activeIndex;
+      setAttribute(chip, "aria-checked", selected ? "true" : "false");
+      chip.className = ["choice-chip", selected ? "choice-chip--selected" : ""].filter(Boolean).join(" ");
+      chip.tabIndex = active ? 0 : -1;
+      setAttribute(chip, "tabindex", active ? "0" : "-1");
+    });
+  };
+
+  const choose = (index, notify) => {
+    if (index < 0 || index >= items.length) return;
+    selectedIndex = index;
+    activeIndex = index;
+    refresh();
+    if (notify && typeof onChange === "function") onChange(items[index].value);
+  };
+
+  const move = (index, moveFocus) => {
+    if (items.length === 0) return;
+    activeIndex = ((index % items.length) + items.length) % items.length;
+    refresh();
+    if (moveFocus) focusNode(chips[activeIndex]);
+  };
+
+  const onKeyDown = (index) => (event) => {
+    const key = eventKey(event);
+    if (key === "ArrowRight" || key === "ArrowDown") {
+      preventEvent(event);
+      move((activeIndex === -1 ? index : activeIndex) + 1, true);
+    } else if (key === "ArrowLeft" || key === "ArrowUp") {
+      preventEvent(event);
+      move((activeIndex === -1 ? index : activeIndex) - 1, true);
+    } else if (key === "Home") {
+      preventEvent(event);
+      move(0, true);
+    } else if (key === "End") {
+      preventEvent(event);
+      move(items.length - 1, true);
+    } else if (key === " " || key === "Spacebar" || key === "Enter") {
+      preventEvent(event);
+      choose(activeIndex === -1 ? index : activeIndex, true);
+    }
+  };
+
+  items.forEach((item, index) => {
+    const chip = element(doc, "button", "choice-chip");
+    chip.type = "button";
+    setAttribute(chip, "role", "radio");
+    chip.append(element(doc, "span", "choice-chip__label", String(item.label ?? item.value ?? "")));
+    if (item.count !== undefined && item.count !== null) {
+      chip.append(element(doc, "span", "sep", " "), element(doc, "span", "choice-chip__count", String(item.count)));
+    }
+    listen(chip, "click", () => choose(index, true));
+    listen(chip, "focus", () => {
+      activeIndex = index;
+      refresh();
+    });
+    listen(chip, "keydown", onKeyDown(index));
+    chips.push(chip);
+    root.append(chip);
+  });
+
+  refresh();
+  return {
+    element: root,
+    setValue(next) {
+      const index = items.findIndex((item) => String(item.value ?? "") === String(next ?? ""));
+      if (index !== -1) choose(index, false);
+    },
+    value() {
+      return selectedIndex >= 0 ? items[selectedIndex].value : undefined;
+    },
+  };
+}
+
+/**
+ * A button showing the current label that opens a grouped list of options.
+ * Used where a native select would have more than 7 options.
+ */
+export function listbox(doc, options = {}) {
+  const { label = "", items: rawItems = [], value, onChange, className = "", id } = options;
+  const items = (Array.isArray(rawItems) ? rawItems : []).filter((item) => item !== null && typeof item === "object");
+  const controlId = id !== undefined && id !== null && String(id).length > 0 ? String(id) : nextId("listbox");
+  const listId = `${controlId}-list`;
+
+  const trigger = button(doc, {
+    label: "",
+    kind: "secondary",
+    className: "listbox__button",
+  });
+  setAttribute(trigger, "aria-haspopup", "listbox");
+  setAttribute(trigger, "aria-expanded", "false");
+  setAttribute(trigger, "aria-controls", listId);
+
+  let root;
+  if (typeof label === "string" && label.length > 0) {
+    root = field(doc, {
+      label,
+      control: trigger,
+      className: ["listbox", className].filter(Boolean).join(" "),
+      id: controlId,
+    });
+  } else {
+    trigger.id = controlId;
+    root = element(doc, "div", ["listbox", className].filter(Boolean).join(" "));
+    root.append(trigger);
+  }
+
+  const panel = element(doc, "div", "listbox__panel");
+  panel.id = listId;
+  panel.hidden = true;
+  setAttribute(panel, "role", "listbox");
+  if (typeof label === "string" && label.length > 0) setAttribute(panel, "aria-label", label);
+
+  let selectedIndex = items.findIndex((item) => String(item.value ?? "") === String(value ?? ""));
+  if (selectedIndex === -1 && items.length > 0) selectedIndex = 0;
+  let activeIndex = selectedIndex;
+  let opened = false;
+  let outsideAttached = false;
+  const optionNodes = [];
+
+  const refresh = () => {
+    const current = selectedIndex >= 0 ? items[selectedIndex] : null;
+    trigger.textContent = current !== null ? String(current.label ?? current.value ?? "") : "";
+    optionNodes.forEach((node, index) => {
+      const selected = index === selectedIndex;
+      const active = index === activeIndex;
+      setAttribute(node, "aria-selected", selected ? "true" : "false");
+      node.className = [
+        "listbox__option",
+        active ? "listbox__option--active" : "",
+        selected ? "listbox__option--selected" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+    });
+    if (opened && optionNodes[activeIndex] !== undefined) {
+      setAttribute(trigger, "aria-activedescendant", optionNodes[activeIndex].id);
+    } else if (typeof trigger.removeAttribute === "function") {
+      trigger.removeAttribute("aria-activedescendant");
+    } else {
+      setAttribute(trigger, "aria-activedescendant", "");
+    }
+  };
+
+  const onDocumentClick = (event) => {
+    const target = event?.target;
+    if (target !== undefined && target !== null) {
+      if (target === root || (typeof root.contains === "function" && root.contains(target))) return;
+    }
+    hide(false);
+  };
+
+  const attachOutside = () => {
+    if (outsideAttached || typeof doc.addEventListener !== "function") return;
+    doc.addEventListener("click", onDocumentClick);
+    outsideAttached = true;
+  };
+
+  const detachOutside = () => {
+    if (!outsideAttached) return;
+    if (typeof doc.removeEventListener === "function") doc.removeEventListener("click", onDocumentClick);
+    outsideAttached = false;
+  };
+
+  const hide = (restoreFocus) => {
+    opened = false;
+    panel.hidden = true;
+    setAttribute(trigger, "aria-expanded", "false");
+    detachOutside();
+    refresh();
+    if (restoreFocus) focusNode(trigger);
+  };
+
+  const show = () => {
+    if (opened) return;
+    opened = true;
+    panel.hidden = false;
+    setAttribute(trigger, "aria-expanded", "true");
+    activeIndex = Math.max(selectedIndex, 0);
+    refresh();
+    attachOutside();
+    focusNode(trigger);
+  };
+
+  const choose = (index) => {
+    if (index < 0 || index >= items.length) return;
+    selectedIndex = index;
+    activeIndex = index;
+    refresh();
+    hide(true);
+    if (typeof onChange === "function") onChange(items[index].value);
+  };
+
+  const moveActive = (nextIndex) => {
+    if (items.length === 0) return;
+    activeIndex = ((nextIndex % items.length) + items.length) % items.length;
+    refresh();
+    const active = optionNodes[activeIndex];
+    if (active !== undefined && typeof active.scrollIntoView === "function")
+      active.scrollIntoView({ block: "nearest" });
+  };
+
+  const findLetter = (letter) => {
+    if (items.length === 0) return -1;
+    const needle = letter.toLocaleLowerCase("pt-BR");
+    const plainNeedle = needle.normalize("NFD").replace(/\p{Diacritic}/gu, "");
+    for (let offset = 1; offset <= items.length; offset += 1) {
+      const index = ((((activeIndex === -1 ? 0 : activeIndex) + offset) % items.length) + items.length) % items.length;
+      const label = String(items[index].label ?? items[index].value ?? "").toLocaleLowerCase("pt-BR");
+      const plainLabel = label.normalize("NFD").replace(/\p{Diacritic}/gu, "");
+      if (label.startsWith(needle) || plainLabel.startsWith(plainNeedle)) return index;
+    }
+    return -1;
+  };
+
+  const handledKeys = typeof WeakSet === "function" ? new WeakSet() : null;
+  const alreadyHandled = markEvent(handledKeys);
+  const onKeyDown = (event) => {
+    if (alreadyHandled(event)) return;
+    const key = eventKey(event);
+    if (key === "Escape") {
+      if (opened) {
+        preventEvent(event);
+        hide(true);
+      }
+      return;
+    }
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      preventEvent(event);
+      if (!opened) {
+        show();
+        return;
+      }
+      moveActive(activeIndex + (key === "ArrowDown" ? 1 : -1));
+      return;
+    }
+    if (key === "Home" || key === "End") {
+      if (!opened) return;
+      preventEvent(event);
+      moveActive(key === "Home" ? 0 : items.length - 1);
+      return;
+    }
+    if (key === "Enter" || key === " " || key === "Spacebar") {
+      preventEvent(event);
+      if (!opened) {
+        show();
+        return;
+      }
+      choose(activeIndex);
+      return;
+    }
+    const plainKey = key.length === 1 && !event?.ctrlKey && !event?.metaKey && !event?.altKey;
+    if (plainKey) {
+      if (!opened) show();
+      const found = findLetter(key);
+      if (found !== -1) {
+        preventEvent(event);
+        moveActive(found);
+      }
+    }
+  };
+
+  let lastGroup = null;
+  items.forEach((item, index) => {
+    const group = item.group === undefined || item.group === null ? null : String(item.group);
+    if (group !== null && group !== lastGroup) {
+      const heading = element(doc, "div", "listbox__group-title", group);
+      setAttribute(heading, "role", "presentation");
+      panel.append(heading);
+    }
+    lastGroup = group;
+    const option = element(doc, "button", "listbox__option");
+    option.type = "button";
+    option.tabIndex = -1;
+    option.id = `${controlId}-option-${index}`;
+    setAttribute(option, "role", "option");
+    option.append(element(doc, "span", "listbox__option-label", String(item.label ?? item.value ?? "")));
+    if (typeof item.detail === "string" && item.detail.length > 0) {
+      option.append(element(doc, "span", "sep", " "), element(doc, "span", "listbox__option-detail", item.detail));
+    }
+    listen(option, "click", () => choose(index));
+    optionNodes.push(option);
+    panel.append(option);
+  });
+
+  listen(trigger, "click", () => (opened ? hide(true) : show()));
+  for (const node of [trigger, panel, ...optionNodes]) listen(node, "keydown", onKeyDown);
+  root.append(panel);
+  refresh();
+
+  return {
+    element: root,
+    setValue(next) {
+      const index = items.findIndex((item) => String(item.value ?? "") === String(next ?? ""));
+      if (index === -1) return;
+      selectedIndex = index;
+      activeIndex = index;
+      refresh();
+    },
+    value() {
+      return selectedIndex >= 0 ? items[selectedIndex].value : undefined;
+    },
+    open() {
+      show();
+    },
+    close() {
+      hide(true);
+    },
+  };
+}
+
+/** A small pill with a dot; the tone also changes the marker, not just colour. */
+export function statusChip(doc, { label = "", tone = "muted" } = {}) {
+  const safeTone = tone === "ok" || tone === "warn" || tone === "error" ? tone : "muted";
+  const glyphs = { ok: "✓", warn: "!", error: "×", muted: "–" };
+  const node = element(doc, "span", `status-chip status-chip--${safeTone}`);
+  const dot = element(doc, "span", "status-chip__dot", glyphs[safeTone]);
+  setAttribute(dot, "aria-hidden", "true");
+  node.append(dot, element(doc, "span", "status-chip__label", String(label ?? "")));
+  return node;
+}
+
+/** A "⋯" menu button and its menu of action buttons. */
+export function overflowMenu(doc, options = {}) {
+  const { label = "Mais ações", items: rawItems = [] } = options;
+  const items = (Array.isArray(rawItems) ? rawItems : []).filter((item) => item !== null && typeof item === "object");
+  const root = element(doc, "div", "overflow-menu");
+  const trigger = element(doc, "button", "overflow-menu__trigger", "⋯");
+  trigger.type = "button";
+  setAttribute(trigger, "aria-label", String(label));
+  setAttribute(trigger, "aria-haspopup", "menu");
+  setAttribute(trigger, "aria-expanded", "false");
+
+  const menu = element(doc, "div", "overflow-menu__menu");
+  menu.hidden = true;
+  setAttribute(menu, "role", "menu");
+  setAttribute(menu, "aria-label", String(label));
+
+  let opened = false;
+  let outsideAttached = false;
+  let activeItem = -1;
+  const itemButtons = [];
+
+  const onDocumentClick = (event) => {
+    const target = event?.target;
+    if (target !== undefined && target !== null) {
+      if (target === root || (typeof root.contains === "function" && root.contains(target))) return;
+    }
+    hide(false);
+  };
+
+  const attachOutside = () => {
+    if (outsideAttached || typeof doc.addEventListener !== "function") return;
+    doc.addEventListener("click", onDocumentClick);
+    outsideAttached = true;
+  };
+
+  const detachOutside = () => {
+    if (!outsideAttached) return;
+    if (typeof doc.removeEventListener === "function") doc.removeEventListener("click", onDocumentClick);
+    outsideAttached = false;
+  };
+
+  const hide = (restoreFocus) => {
+    opened = false;
+    menu.hidden = true;
+    setAttribute(trigger, "aria-expanded", "false");
+    detachOutside();
+    if (restoreFocus) focusNode(trigger);
+  };
+
+  const show = () => {
+    if (opened) return;
+    opened = true;
+    menu.hidden = false;
+    setAttribute(trigger, "aria-expanded", "true");
+    activeItem = itemButtons.length > 0 ? 0 : -1;
+    attachOutside();
+    if (itemButtons.length > 0) focusNode(itemButtons[0]);
+    else focusNode(trigger);
+  };
+
+  const focusItem = (index) => {
+    if (itemButtons.length === 0) return;
+    activeItem = ((index % itemButtons.length) + itemButtons.length) % itemButtons.length;
+    focusNode(itemButtons[activeItem]);
+  };
+
+  const handledKeys = typeof WeakSet === "function" ? new WeakSet() : null;
+  const alreadyHandled = markEvent(handledKeys);
+  const onKeyDown = (event) => {
+    if (alreadyHandled(event)) return;
+    const key = eventKey(event);
+    if (key === "Escape") {
+      if (!opened) return;
+      preventEvent(event);
+      hide(true);
+      return;
+    }
+    if (!opened) return;
+    if (key === "ArrowDown") {
+      preventEvent(event);
+      focusItem(activeItem + 1);
+    } else if (key === "ArrowUp") {
+      preventEvent(event);
+      focusItem(activeItem - 1);
+    } else if (key === "Home") {
+      preventEvent(event);
+      focusItem(0);
+    } else if (key === "End") {
+      preventEvent(event);
+      focusItem(itemButtons.length - 1);
+    }
+  };
+
+  listen(trigger, "click", () => (opened ? hide(true) : show()));
+  items.forEach((item, index) => {
+    const itemButton = element(
+      doc,
+      "button",
+      ["overflow-menu__item", item.danger === true ? "overflow-menu__item--danger" : ""].filter(Boolean).join(" "),
+    );
+    itemButton.type = "button";
+    itemButton.textContent = String(item.label ?? "");
+    setAttribute(itemButton, "role", "menuitem");
+    listen(itemButton, "focus", () => {
+      activeItem = index;
+    });
+    listen(itemButton, "click", () => {
+      hide(false);
+      if (typeof item.onClick === "function") item.onClick();
+    });
+    itemButtons.push(itemButton);
+    menu.append(itemButton);
+  });
+
+  for (const node of [root, trigger, menu, ...itemButtons]) listen(node, "keydown", onKeyDown);
+  root.append(trigger, menu);
+  root.button = trigger;
+  root.menu = menu;
+  root.open = show;
+  root.close = () => hide(true);
+  root.isOpen = () => opened;
+  return root;
+}
+
+/** One row with the text on the left and its actions right-aligned beside it. */
+export function actionRow(doc, { title = "", meta, value, actions = [] } = {}) {
+  const row = element(doc, "div", "action-row");
+  const text = element(doc, "div", "action-row__text");
+  text.append(element(doc, "span", "action-row__title", String(title ?? "")));
+  if (typeof meta === "string" && meta.length > 0) {
+    text.append(element(doc, "span", "sep", " "), element(doc, "span", "action-row__meta", meta));
+  }
+  if (typeof value === "string" && value.length > 0) {
+    text.append(element(doc, "span", "sep", " "), element(doc, "span", "action-row__value", value));
+  }
+  const actionsBox = element(doc, "div", "action-row__actions");
+  for (const action of Array.isArray(actions) ? actions : []) {
+    if (action !== undefined && action !== null) actionsBox.append(action);
+  }
+  row.append(text, actionsBox);
+  return row;
+}
+
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
+
+/** Human-readable bytes in pt-BR: `284 KB`, `1,2 MB`. */
+export function formatBytes(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "0 B";
+  const sign = number < 0 ? "-" : "";
+  let size = Math.abs(number);
+  let unit = 0;
+  while (size >= 1024 && unit < BYTE_UNITS.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${sign}${Math.round(size)} B`;
+  const rounded = Math.round(size * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(".", ",");
+  return `${sign}${text} ${BYTE_UNITS[unit]}`;
+}
+
+function asDate(value) {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === "string" || typeof value === "number") {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return null;
+}
+
+function zonedParts(date, timeZone) {
+  const formatter = new Intl.DateTimeFormat("pt-BR", {
+    timeZone,
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = {};
+  for (const part of formatter.formatToParts(date)) {
+    if (part.type !== "literal") parts[part.type] = part.value;
+  }
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    weekday: String(parts.weekday ?? "").replace(/\.$/u, ""),
+  };
+}
+
+/** `hoje`, `ontem`, `anteontem`, then `seg 15/12` or `15/12/2025`. */
+export function formatRelativeDay(iso, now = new Date(), timeZone = "UTC") {
+  const date = asDate(iso);
+  const reference = asDate(now);
+  if (date === null || reference === null) return "";
+  const zone = typeof timeZone === "string" && timeZone.length > 0 ? timeZone : "UTC";
+  let target;
+  let current;
+  try {
+    target = zonedParts(date, zone);
+    current = zonedParts(reference, zone);
+  } catch {
+    return "";
+  }
+  const dayTarget = Date.UTC(target.year, target.month - 1, target.day);
+  const dayCurrent = Date.UTC(current.year, current.month - 1, current.day);
+  const difference = Math.round((dayCurrent - dayTarget) / 86_400_000);
+  if (difference === 0) return "hoje";
+  if (difference === 1) return "ontem";
+  if (difference === 2) return "anteontem";
+  const day = String(target.day).padStart(2, "0");
+  const month = String(target.month).padStart(2, "0");
+  if (target.year !== current.year) return `${day}/${month}/${target.year}`;
+  return `${target.weekday} ${day}/${month}`;
+}
+
+/** The time of day in the given zone: `20:10`. */
+export function formatTime(iso, timeZone = "UTC") {
+  const date = asDate(iso);
+  if (date === null) return "";
+  const zone = typeof timeZone === "string" && timeZone.length > 0 ? timeZone : "UTC";
+  try {
+    const formatter = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const parts = {};
+    for (const part of formatter.formatToParts(date)) {
+      if (part.type !== "literal") parts[part.type] = part.value;
+    }
+    let hour = String(parts.hour ?? "00").padStart(2, "0");
+    if (hour === "24") hour = "00";
+    const minute = String(parts.minute ?? "00").padStart(2, "0");
+    return `${hour}:${minute}`;
+  } catch {
+    return "";
+  }
+}
+
+/** `1 questão`, `15 questões`, `0 cartões`. */
+export function plural(n, singular, pluralForm) {
+  const count = Number(n);
+  const shown = Number.isFinite(count) ? count : n;
+  return `${shown} ${count === 1 ? singular : pluralForm}`;
+}
