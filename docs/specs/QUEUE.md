@@ -254,7 +254,7 @@
 | S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | review | S-257 | false |
 | S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | running | S-257 | false |
 | S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | pending | S-260 | false |
-| S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | pending | S-255, S-257 | false |
+| S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | running | S-255, S-257 | false |
 | S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | pending | S-257 | false |
 | S-264 | Estudar and Início: aligned chooser, display names in the model notice, even action groups | pending | S-257 | false |
 | S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | pending | S-257 | false |
