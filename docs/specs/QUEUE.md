@@ -252,7 +252,7 @@
 | S-257 | Shared controls: choice chips, listbox, status chip, overflow menu, action row, pt-BR formatters; discipline filter as chips | done |  | false |
 | S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | running | S-257 | false |
 | S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | running | S-257 | false |
-| S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | pending | S-257 | false |
+| S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | running | S-257 | false |
 | S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | pending | S-260 | false |
 | S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | pending | S-255, S-257 | false |
 | S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | pending | S-257 | false |
