@@ -84,23 +84,112 @@ function element(tag, className, text) {
   return node;
 }
 
-function appendActions(container, actions, onCommand) {
-  for (const action of actions ?? []) {
-    if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      const button = ui.button(document, {
-        label: action.label,
-        className: "area-action",
-        onClick: () => onCommand(action.command),
-      });
-      container.append(button);
+/**
+ * S-256 — the human labels of the Atalhos strip, keyed by command family.
+ * An action whose family is not here is not painted.
+ */
+export const AREA_ACTION_LABELS = Object.freeze({
+  next: "Ver o próximo passo",
+  routine: "Abrir a rotina",
+  library: "Abrir a Biblioteca",
+  coverage: "Ver a cobertura",
+});
+
+function commandFamily(command) {
+  return (
+    String(command ?? "")
+      .trim()
+      .replace(/^\/+/, "")
+      .split(/\s+/u)[0] ?? ""
+  );
+}
+
+function collectCommandFamilies(root) {
+  const families = new Set();
+  const visit = (node, inheritedHidden) => {
+    if (node === null || node === undefined || typeof node !== "object") return;
+    const hidden =
+      inheritedHidden === true ||
+      node.hidden === true ||
+      (typeof node.getAttribute === "function" && node.getAttribute("hidden") !== null);
+    if (!hidden && typeof node.getAttribute === "function") {
+      const raw = node.getAttribute("data-command");
+      if (typeof raw === "string" && raw.trim().length > 0) {
+        const family = commandFamily(raw);
+        if (family.length > 0) families.add(family);
+      }
     }
+    const children = node.children;
+    if (children !== undefined && children !== null) {
+      for (const child of Array.from(children)) visit(child, hidden);
+    }
+  };
+  visit(root, false);
+  return families;
+}
+
+function clearAreaActions(actions) {
+  if (actions === null || actions === undefined || typeof actions.replaceChildren !== "function") return;
+  actions.replaceChildren();
+  actions.hidden = true;
+  if (typeof actions.setAttribute === "function") actions.setAttribute("hidden", "");
+}
+
+/**
+ * S-256 — the strip only keeps actions the area body does not already offer,
+ * labels them from the single family map, and hides itself when empty.
+ */
+function paintAreaActions(actions, body, viewActions, onCommand) {
+  if (actions === null || actions === undefined || typeof actions.replaceChildren !== "function") return;
+  actions.replaceChildren();
+  const doc = actions.ownerDocument ?? (typeof document === "undefined" ? globalThis.document : document);
+  const bodyFamilies = collectCommandFamilies(body);
+  const buttons = [];
+  for (const action of Array.isArray(viewActions) ? viewActions : []) {
+    if (action === null || typeof action !== "object" || typeof action.command !== "string") continue;
+    const family = commandFamily(action.command);
+    if (family.length === 0 || bodyFamilies.has(family)) continue;
+    const label = AREA_ACTION_LABELS[family];
+    if (typeof label !== "string" || label.length === 0) continue;
+    const button = ui.button(doc, {
+      label,
+      kind: "secondary",
+      className: "area-action",
+      onClick: () => {
+        if (typeof onCommand === "function") onCommand(action.command);
+      },
+    });
+    if (typeof button.setAttribute === "function") button.setAttribute("data-command", family);
+    buttons.push(button);
   }
+  if (buttons.length === 0) {
+    actions.hidden = true;
+    if (typeof actions.setAttribute === "function") actions.setAttribute("hidden", "");
+    return;
+  }
+  actions.hidden = false;
+  if (typeof actions.removeAttribute === "function") actions.removeAttribute("hidden");
+  const caption = doc.createElement("p");
+  caption.className = "area-actions__caption";
+  caption.textContent = "Atalhos";
+  actions.append(caption, ...buttons);
+}
+
+/** S-256 — the not-found page is an unknown hash, never Estudar. */
+function isKnownRoute(hash) {
+  const raw = typeof hash === "string" ? hash : "";
+  const withoutHash = raw.startsWith("#") ? raw.slice(1) : raw;
+  const routePart = withoutHash.split("?")[0] ?? "";
+  const parts = routePart.split("/").filter((part) => part.length > 0);
+  const head = parts[0] ?? "";
+  if (head.length === 0 || head === "provas") return true;
+  return shell.MENU.some((entry) => entry.id === head);
 }
 
 /** Draws one `/api/view/<area>` payload with `textContent` only. */
 export function renderAreaView(view, body, actions, onCommand, loadMap, options = {}) {
   body.replaceChildren();
-  actions.replaceChildren();
+  clearAreaActions(actions);
   if (view === null || typeof view !== "object") {
     body.append(element("p", "area-note", "vista indisponível."));
     return;
@@ -112,7 +201,7 @@ export function renderAreaView(view, body, actions, onCommand, loadMap, options 
   else if (view.area === "reviews") renderReviews(view, body, onCommand);
   else body.append(element("p", "area-note", "vista desconhecida."));
 
-  appendActions(actions, view.actions, onCommand);
+  paintAreaActions(actions, body, view.actions, onCommand);
 }
 
 export const SESSION_HASH = "#/concursos/sessao";
@@ -766,7 +855,7 @@ export function createRouter(runtime) {
     runtime.areaPanel.hidden = false;
     runtime.areaHeading.textContent = "Concursos";
     runtime.areaBody.replaceChildren(loadingFor(() => void showProvasArea(viewId, id)));
-    runtime.areaActions.replaceChildren();
+    clearAreaActions(runtime.areaActions);
     if (menu !== null) shell.markActiveMenu(menu, "concursos");
     runtime.currentArea = "concursos";
     runtime.renderContext();
@@ -777,7 +866,8 @@ export function createRouter(runtime) {
       });
       if (!response.ok) throw new Error(`vista ${response.status}`);
       const view = await response.json();
-      renderProvasView(view, runtime.areaBody, runtime.areaActions, document, {
+      const scratchActions = document.createElement("div");
+      renderProvasView(view, runtime.areaBody, scratchActions, document, {
         open: (nextView, nextId) => void showProvasArea(nextView, nextId),
         onCommand: (command) => void runtime.send(command),
         figureUrl: (assetId) => runtime.sourceUrl(`/api/figure/${encodeURIComponent(assetId)}`),
@@ -791,6 +881,7 @@ export function createRouter(runtime) {
         });
         runtime.areaBody.prepend(cardHost);
       }
+      paintAreaActions(runtime.areaActions, runtime.areaBody, view?.actions, (command) => void runtime.send(command));
     } catch (error) {
       runtime.areaBody.replaceChildren(
         areaError(`falha ao carregar a área: ${String(error)}`, () => void showProvasArea(viewId, id)),
@@ -1021,12 +1112,12 @@ export function createRouter(runtime) {
     // through the header's "/" button.
     form.hidden = true;
     if (runtime.footerElement !== null && runtime.footerElement !== undefined) runtime.footerElement.hidden = true;
-    runtime.commandToggle.hidden = false;
+    runtime.commandToggle.hidden = true;
     runtime.commandBar.close();
     runtime.commandToggle.setAttribute("aria-expanded", "false");
     runtime.areaHeading.textContent = label;
     runtime.areaBody.replaceChildren(loadingFor(() => void showArea(area)));
-    runtime.areaActions.replaceChildren();
+    clearAreaActions(runtime.areaActions);
     if (menu !== null) shell.markActiveMenu(menu, area);
     runtime.currentArea = area;
     renderDueLine();
@@ -1071,6 +1162,61 @@ export function createRouter(runtime) {
   };
   runtime.showArea = showArea;
 
+  /** S-256 — an unknown hash paints a not-found page instead of falling into Estudar. */
+  const paintNotFound = () => {
+    setAreaStylesheet("");
+    runtime.areaView = null;
+    runtime.conversation.hidden = true;
+    runtime.areaPanel.hidden = false;
+    form.hidden = true;
+    if (runtime.footerElement !== null && runtime.footerElement !== undefined) runtime.footerElement.hidden = true;
+    if (runtime.commandBar !== null && runtime.commandBar !== undefined) runtime.commandBar.close();
+    if (runtime.commandToggle !== null && runtime.commandToggle !== undefined) {
+      runtime.commandToggle.hidden = true;
+      runtime.commandToggle.setAttribute("aria-expanded", "false");
+    }
+    if (runtime.materialHomeHost !== null && runtime.materialHomeHost !== undefined)
+      runtime.materialHomeHost.hidden = true;
+    if (runtime.materialSideHost !== null && runtime.materialSideHost !== undefined)
+      runtime.materialSideHost.hidden = true;
+    if (runtime.sessionCrumb !== null && runtime.sessionCrumb !== undefined) runtime.sessionCrumb.hidden = true;
+    if (runtime.backToConcursos !== null && runtime.backToConcursos !== undefined)
+      runtime.backToConcursos.hidden = false;
+    if (typeof runtime.setSwitchMaterialVisible === "function") runtime.setSwitchMaterialVisible(false);
+    if (typeof runtime.setEstudarPlanChip === "function") runtime.setEstudarPlanChip(false);
+    runtime.areaHeading.textContent = "Página não encontrada";
+    clearAreaActions(runtime.areaActions);
+
+    const section = document.createElement("section");
+    section.className = "not-found";
+    const sentence = document.createElement("p");
+    sentence.className = "not-found__text";
+    sentence.textContent = "Esse endereço não existe no Learning_OS.";
+    const link = document.createElement("a");
+    link.className = "area-action not-found__link";
+    link.href = "#/inicio";
+    link.setAttribute("href", "#/inicio");
+    link.textContent = "Ir para o Início";
+    link.addEventListener("click", (event) => {
+      if (typeof event?.preventDefault === "function") event.preventDefault();
+      try {
+        if (window.location.hash !== "#/inicio") {
+          window.location.hash = "#/inicio";
+          if (typeof window.dispatchEvent === "function") window.dispatchEvent({ type: "hashchange" });
+        }
+      } catch {
+        // The anchor still keeps its href when navigation is unavailable.
+      }
+    });
+    section.append(sentence, link);
+    runtime.areaBody.replaceChildren(section);
+    if (menu !== null) shell.markActiveMenu(menu, null);
+    runtime.currentArea = "nao_encontrada";
+    renderDueLine();
+    runtime.renderWidget();
+    runtime.renderContext();
+  };
+
   /** `#/provas/...` is the old hash; it now lives under Concursos. */
   const canonicalHash = (hash) =>
     hash.startsWith("#/provas") ? `#/concursos/provas${hash.slice("#/provas".length)}` : hash;
@@ -1089,6 +1235,13 @@ export function createRouter(runtime) {
     if (canonical !== hash) {
       window.location.replace(canonical);
       void showArea("concursos");
+      return;
+    }
+    if (!isKnownRoute(hash)) {
+      const key = `nao-encontrada/${hash}`;
+      if (key === runtime.routed) return;
+      runtime.routed = key;
+      paintNotFound();
       return;
     }
     // The discipline filter appends `?d=…` to the hash; the query is display
