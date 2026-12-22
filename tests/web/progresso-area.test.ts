@@ -322,7 +322,7 @@ function requiredTarget(byId: ReadonlyMap<string, Target>, targetId: string): Ta
 }
 
 describe("S-151 — Progresso area", () => {
-  it("Tudo shows the four sections collapsed and expandable", async () => {
+  it("Visão geral is the default and no longer stacks Tudo details", async () => {
     installGlobals("#/progresso");
     const progresso = await loadProgresso();
     const fixture = makeFixture();
@@ -333,21 +333,16 @@ describe("S-151 — Progresso area", () => {
       const sections = allNodes(body).filter(
         (node) => node.tag === "details" && node.className.includes("progress-section"),
       );
-      assert.equal(sections.length, 4, "Estudo, Concursos, Provas and Mapa");
+      assert.equal(sections.length, 0, "the old Tudo details stack is gone");
+      const tabs = allNodes(body).filter((node) => node.tag === "a" && node.className.includes("progress-tab"));
       assert.deepEqual(
-        sections.map(
-          (section) =>
-            allNodes(section).find((node) => node.className.includes("progress-section-title"))?.textContent ?? "",
-        ),
-        ["Estudo", "Concursos", "Provas", "Mapa"],
+        tabs.map((tab) => tab.textContent),
+        ["Visão geral", "Estudo", "Concursos", "Padrões que se repetem", "Mapa", "Uso e custo"],
       );
-      for (const section of sections) {
-        assert.equal(section.open, false, "Tudo starts with every section collapsed");
-        assert.ok(
-          allNodes(section).some((node) => node.tag === "summary"),
-          "a collapsed section can be expanded by its summary",
-        );
-      }
+      assert.ok(
+        allNodes(body).some((node) => node.className.includes("progress-overview-summary")),
+        "Visão geral renders its summary",
+      );
     } finally {
       fixture.cleanup();
     }
@@ -358,17 +353,27 @@ describe("S-151 — Progresso area", () => {
     const progresso = await loadProgresso();
     const fixture = makeFixture();
     try {
+      const overview = fakeNode("div");
+      progresso.renderProgress(fixture.view, overview, () => {});
+      assert.match(textOf(overview), /Estruturas de dados/);
+      assert.match(textOf(overview), /0 de 2 capítulos em aplicar ou além/);
+
+      installGlobals("#/progresso/estudo/livro-a");
       const body = fakeNode("div");
       progresso.renderProgress(fixture.view, body, () => {});
       const text = textOf(body);
 
       assert.match(text, /Estruturas de dados/);
-      assert.match(text, /2 capítulos/);
-      assert.match(text, /Cap\. 1 · Listas/);
-      assert.match(text, /Cap\. 2 · Árvores/);
-      assert.match(text, /reconhecer 1\/1/);
-      assert.match(text, /aplicar 0\/1/);
-      assert.match(text, /relacionar 0\/0/);
+      assert.match(text, /Cap\. 1/);
+      assert.match(text, /Listas/);
+      assert.match(text, /Cap\. 2/);
+      assert.match(text, /Árvores/);
+      assert.match(text, /reconhecer/);
+      assert.match(text, /1 de 1/);
+      assert.match(text, /aplicar/);
+      assert.match(text, /0 de 1/);
+      assert.match(text, /—/);
+      assert.doesNotMatch(text, /0\/0/);
     } finally {
       fixture.cleanup();
     }
@@ -389,8 +394,8 @@ describe("S-151 — Progresso area", () => {
       assert.match(text, /algoritmos/);
       assert.match(text, /50%/);
       assert.match(text, /enade-2024/);
-      assert.match(text, /último 1\/2/);
-      assert.match(text, /melhor 1\/2/);
+      assert.match(text, /último 1 de 2/);
+      assert.match(text, /melhor 1 de 2/);
     } finally {
       fixture.cleanup();
     }

@@ -565,7 +565,7 @@ function readClassifiedKinds(evidence: DatabaseSync): Map<string, MaterialKind> 
  * attempt's `target_json` is read directly so a retired target still dates the
  * material it came from.
  */
-function lastStudiedBySource(learner: DatabaseSync | null): Map<string, string> {
+export function lastStudiedBySource(learner: DatabaseSync | null): Map<string, string> {
   const last = new Map<string, string>();
   if (learner === null) return last;
 

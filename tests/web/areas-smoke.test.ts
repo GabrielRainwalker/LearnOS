@@ -333,7 +333,7 @@ describe("S-178 — browser DOM semantics in the web tests", () => {
       idiomas: "Sessão de hoje",
       percursos: "bragg-2theta",
       revisoes: "Rotina",
-      progresso: "Tudo",
+      progresso: "Visão geral",
       caderno: "Notas recentes",
       config: "Modelo do tutor",
     };
