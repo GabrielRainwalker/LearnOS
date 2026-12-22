@@ -526,7 +526,7 @@ describe("S-174 — a saved key restarts Pi", () => {
       const notice = await waitForEvent(
         stream,
         "model_notice",
-        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+        (data) => typeof data["message"] === "string" && data["message"].includes("Kimi K3"),
       );
       assert.match(String(notice["message"]), /ainda não está disponível/);
 
@@ -664,7 +664,7 @@ describe("S-174 — a saved key restarts Pi", () => {
       const notice = await waitForEvent(
         stream,
         "model_notice",
-        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+        (data) => typeof data["message"] === "string" && data["message"].includes("Kimi K3"),
       );
       const message = String(notice["message"]);
       assert.match(message, /ainda não está disponível/, "the notice is in pt-BR");
@@ -740,7 +740,7 @@ describe("S-174 — a saved key restarts Pi", () => {
       const notice = await waitForEvent(
         stream,
         "model_notice",
-        (data) => typeof data["message"] === "string" && data["message"].includes("moonshot/kimi-k3"),
+        (data) => typeof data["message"] === "string" && data["message"].includes("Kimi K3"),
       );
       const message = String(notice["message"]);
       assert.match(message, /ainda não está disponível/);

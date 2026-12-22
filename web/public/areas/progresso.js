@@ -1,10 +1,10 @@
 /**
- * S-151 — the Progresso area: Tudo, Estudo, Concursos, Provas and Mapa.
+ * S-151 / S-258 — the Progresso area: Visão geral, Estudo, Concursos,
+ * Padrões que se repetem, Mapa and Uso e custo.
  *
- * Tudo stacks the other four as collapsed `<details>`; each specialised tab
- * paints one of them. Every number comes from the read-only view payload (or
- * from `/api/view/map` for the drawing); the page never calls the model and
- * never writes state. The category progress is evidence, not a grade.
+ * Every number comes from the read-only view payload (or from `/api/view/map`
+ * for the drawing); the page never calls the model and never writes state. The
+ * category progress is evidence, not a grade.
  */
 
 const SESSION_TOKEN =
@@ -15,18 +15,15 @@ const MODULE_SUFFIX = SESSION_TOKEN.length > 0 ? `?t=${encodeURIComponent(SESSIO
 const ui = await import(`../ui.js${MODULE_SUFFIX}`);
 
 const TABS = [
-  { id: "tudo", label: "Tudo", hash: "#/progresso" },
+  { id: "visao", label: "Visão geral", hash: "#/progresso" },
   { id: "estudo", label: "Estudo", hash: "#/progresso/estudo" },
   { id: "concursos", label: "Concursos", hash: "#/progresso/concursos" },
-  { id: "provas", label: "Provas", hash: "#/progresso/provas" },
-  { id: "mapa", label: "Mapa", hash: "#/progresso/mapa" },
   { id: "padroes", label: "Padrões que se repetem", hash: "#/progresso/padroes" },
-  { id: "geral", label: "Visão geral", hash: "#/progresso/geral" },
+  { id: "mapa", label: "Mapa", hash: "#/progresso/mapa" },
   { id: "uso", label: "Uso e custo", hash: "#/progresso/uso" },
-  { id: "cobertura", label: "Cobertura", hash: "#/progresso/cobertura" },
-  { id: "portfolio", label: "Portfólio", hash: "#/progresso/portfolio" },
-  { id: "rubricas", label: "Correções automáticas", hash: "#/progresso/rubricas" },
 ];
+
+const LEGACY_TABS = new Set(["provas", "cobertura", "portfolio", "rubricas"]);
 
 const MARK_GLYPH = { met: "✓", open: "·", gap: "⚠" };
 const MARK_STATE = { met: "dominado", open: "não visto", gap: "lacuna" };
@@ -60,17 +57,11 @@ function element(tag, className, text) {
   return node;
 }
 
-function appendList(title, lines) {
-  const section = element("section", "area-group");
-  section.append(element("h3", undefined, title));
-  if (lines.length === 0) {
-    section.append(element("p", "area-note", "nada registrado."));
-    return section;
-  }
-  const list = element("ul", "area-list");
-  for (const line of lines) list.append(element("li", undefined, line));
-  section.append(list);
-  return section;
+function anchor(className, text, href) {
+  const node = element("a", className, text);
+  node.href = href;
+  node.setAttribute("href", href);
+  return node;
 }
 
 function currentHash() {
@@ -84,12 +75,28 @@ function queryParam(hash, name) {
   return new URLSearchParams(hash.slice(index + 1)).get(name);
 }
 
-/** `#/progresso/<tab>`; anything unknown is Tudo. */
-function progressTab(hash) {
+function decodePart(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * S-258 — the route of a Progresso hash. `#/progresso` and `#/progresso/geral`
+ * open Visão geral; `#/progresso/estudo/<sourceId>` opens one material; the old
+ * pages keep their hashes and show a back link to Visão geral.
+ */
+function progressRoute(hash) {
   const clean = typeof hash === "string" ? hash.split("?")[0] : "";
-  const match = /^#\/progresso(?:\/([a-z]+))?$/.exec(clean);
-  const tab = match?.[1] ?? "tudo";
-  return TABS.some((entry) => entry.id === tab) ? tab : "tudo";
+  const match = /^#\/progresso(?:\/([^/]+))?(?:\/(.+))?$/.exec(clean);
+  const part = match?.[1] === undefined ? "" : decodePart(match[1]);
+  const rest = match?.[2] === undefined ? null : decodePart(match[2]);
+  if (part === "" || part === "geral" || part === "tudo" || part === "visao") return { tab: "visao", sourceId: null };
+  if (part === "estudo") return { tab: "estudo", sourceId: rest };
+  if (TABS.some((entry) => entry.id === part) || LEGACY_TABS.has(part)) return { tab: part, sourceId: null };
+  return { tab: "visao", sourceId: null };
 }
 
 function percent(value) {
@@ -195,6 +202,17 @@ function patternMaterialLine(pattern) {
   return line;
 }
 
+function patternItem(pattern) {
+  const item = element("li", "progress-pattern");
+  item.append(element("span", "pattern-skill", String(pattern?.skillLabel ?? pattern?.skill ?? "")));
+  item.append(element("p", "pattern-hypothesis", hypothesisOf(pattern)));
+  item.append(element("p", "pattern-counts", patternCounts(pattern)));
+  const last = patternDate(pattern?.lastAt);
+  if (last.length > 0) item.append(element("p", "pattern-last", `última tentativa em ${last}`));
+  item.append(patternMaterialLine(pattern));
+  return item;
+}
+
 function renderPadroes(view, container, onCommand) {
   const section = element("section", "progress-command padroes progress-patterns");
   section.append(element("h3", undefined, "Padrões que se repetem"));
@@ -215,42 +233,434 @@ function renderPadroes(view, container, onCommand) {
   }
 
   const list = element("ul", "progress-pattern-list");
-  for (const pattern of patterns) {
-    const item = element("li", "progress-pattern");
-    item.append(element("span", "pattern-skill", String(pattern?.skillLabel ?? pattern?.skill ?? "")));
-    item.append(element("p", "pattern-hypothesis", hypothesisOf(pattern)));
-    item.append(element("p", "pattern-counts", patternCounts(pattern)));
-    const last = patternDate(pattern?.lastAt);
-    if (last.length > 0) item.append(element("p", "pattern-last", `última tentativa em ${last}`));
-    item.append(patternMaterialLine(pattern));
-    list.append(item);
-  }
+  for (const pattern of patterns) list.append(patternItem(pattern));
   section.append(list);
   container.append(section);
 }
 
 /* ------------------------------------------- S-200 Visão geral / uso / etc -- */
 
-function renderGeral(view, container, onCommand) {
-  const section = element("section", "progress-command geral");
-  section.append(element("h3", undefined, "Visão geral"));
-  section.append(
-    commandButton("Ver o progresso", "/progress", onCommand),
-    element("p", "area-note", "os padrões que se repetem são a única visão que cruza materiais."),
-  );
+/* ------------------------------------------- S-258 Progresso em 3 níveis -- */
 
-  const patterns = patternsOf(view);
-  section.append(
-    appendList(
-      "Padrões que se repetem",
-      patterns.map((pattern) => {
-        const materials = (Array.isArray(pattern.materials) ? pattern.materials : [])
-          .map((material) => material.title ?? material.sourceId)
-          .join(", ");
-        return `${pattern.skillLabel ?? pattern.skill} · ${hypothesisOf(pattern)} · ${patternCounts(pattern)} · ${materials}`;
-      }),
+const CATEGORIES = ["reconhecer", "aplicar", "relacionar"];
+const STAGE_LABELS = {
+  sem_perguntas: "sem perguntas",
+  nao_iniciado: "não iniciado",
+  em_andamento: "em andamento",
+  reconhecer: "em reconhecer",
+  aplicar: "em aplicar",
+  relacionar: "em relacionar",
+};
+
+function categoryProgressOf(chapter, category) {
+  const progress = chapter?.byCategory?.[category];
+  return {
+    met: Number(progress?.met ?? 0),
+    total: Number(progress?.total ?? 0),
+  };
+}
+
+function chapterStageOf(chapter) {
+  if (typeof chapter?.stage === "string") return chapter.stage;
+  const progress = CATEGORIES.map((category) => categoryProgressOf(chapter, category));
+  if (progress.every((entry) => entry.total === 0)) return "sem_perguntas";
+  if (progress.every((entry) => entry.met === 0)) return "nao_iniciado";
+  const complete = (entry) => entry.total > 0 && entry.met >= entry.total;
+  if (progress.every(complete)) return "relacionar";
+  if (complete(progress[0]) && complete(progress[1])) return "aplicar";
+  if (complete(progress[0])) return "reconhecer";
+  return "em_andamento";
+}
+
+function chapterNumber(chapter, index) {
+  const number = Number(chapter?.number);
+  return Number.isFinite(number) && number > 0 ? number : index + 1;
+}
+
+function chaptersOf(book) {
+  return Array.isArray(book?.chapters) ? book.chapters : [];
+}
+
+function bookDue(book) {
+  if (typeof book?.dueCount === "number" && Number.isFinite(book.dueCount)) return book.dueCount;
+  return chaptersOf(book).reduce((total, chapter) => total + Number(chapter?.dueCount ?? 0), 0);
+}
+
+function advancedChapters(book) {
+  return chaptersOf(book).filter((chapter) => {
+    const stage = chapterStageOf(chapter);
+    return stage === "aplicar" || stage === "relacionar";
+  }).length;
+}
+
+function isConcluded(book) {
+  const chapters = chaptersOf(book);
+  return chapters.length > 0 && chapters.every((chapter) => chapterStageOf(chapter) === "relacionar");
+}
+
+function isNotStarted(book) {
+  return chaptersOf(book).every((chapter) => {
+    const stage = chapterStageOf(chapter);
+    return stage === "nao_iniciado" || stage === "sem_perguntas";
+  });
+}
+
+function titleOf(book) {
+  return String(book?.title ?? book?.sourceId ?? "");
+}
+
+function sortBooks(books, sort) {
+  const list = [...books];
+  const byTitle = (left, right) => titleOf(left).localeCompare(titleOf(right), "pt-BR");
+  if (sort === "relembrar") {
+    list.sort((left, right) => bookDue(right) - bookDue(left) || byTitle(left, right));
+  } else if (sort === "avanco") {
+    list.sort(
+      (left, right) =>
+        advancedChapters(left) - advancedChapters(right) ||
+        chaptersOf(left).length - chaptersOf(right).length ||
+        byTitle(left, right),
+    );
+  } else {
+    const time = (book) => {
+      const parsed = typeof book?.lastStudiedAt === "string" ? Date.parse(book.lastStudiedAt) : Number.NaN;
+      return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+    };
+    list.sort((left, right) => time(right) - time(left) || byTitle(left, right));
+  }
+  return list;
+}
+
+function matchesFilter(book, filter) {
+  if (filter === "concluidos") return isConcluded(book);
+  if (filter === "nao_iniciados") return isNotStarted(book);
+  if (filter === "andamento") return !isConcluded(book) && !isNotStarted(book);
+  return true;
+}
+
+function stripCell(chapter, index) {
+  const stage = chapterStageOf(chapter);
+  const due = Number(chapter?.dueCount ?? 0);
+  const classes = ["progress-strip-cell", `stage-${stage}`];
+  if (due > 0) classes.push("due", "due-ring");
+  const cell = element("span", classes.join(" "));
+  cell.setAttribute("role", "listitem");
+  const stageLabel = STAGE_LABELS[stage] ?? stage;
+  const label = `Cap. ${chapterNumber(chapter, index)} · ${String(chapter?.title ?? "")} · ${stageLabel}${
+    due > 0 ? ` · ${due} para relembrar` : ""
+  }`;
+  cell.title = label;
+  cell.setAttribute("title", label);
+  cell.setAttribute("aria-label", label);
+  return cell;
+}
+
+function materialRow(book) {
+  const row = element("article", "progress-material-row");
+  const head = element("div", "progress-material-head");
+  head.append(element("h3", "progress-material-title", titleOf(book)));
+  const due = bookDue(book);
+  if (due > 0) head.append(element("span", "progress-due-badge", `${due} para relembrar`));
+  row.append(head);
+
+  const chapters = chaptersOf(book);
+  if (chapters.length === 0) {
+    row.append(element("p", "area-note progress-material-empty", "sem capítulos ainda"));
+  } else {
+    const strip = element("div", "progress-chapter-strip");
+    strip.setAttribute("role", "list");
+    chapters.forEach((chapter, index) => {
+      strip.append(stripCell(chapter, index));
+    });
+    row.append(strip);
+    row.append(
+      element(
+        "p",
+        "progress-material-count",
+        `${advancedChapters(book)} de ${chapters.length} capítulos em aplicar ou além`,
+      ),
+    );
+  }
+
+  row.append(
+    anchor(
+      "btn btn--secondary progress-material-action",
+      "Ver capítulos",
+      `#/progresso/estudo/${encodeURIComponent(String(book?.sourceId ?? ""))}`,
     ),
   );
+  return row;
+}
+
+function finishedDetails(books, open) {
+  const details = element("details", "progress-finished");
+  details.open = open === true;
+  details.append(element("summary", "progress-finished-summary", `${books.length} materiais concluídos`));
+  for (const book of books) details.append(materialRow(book));
+  return details;
+}
+
+function renderEstudo(books, container) {
+  const section = element("section", "progress-study");
+  if (books.length === 0) {
+    section.append(emptyNote("nenhum material ainda."));
+    container.append(section);
+    return;
+  }
+
+  let sort = "recentes";
+  let filter = "todos";
+  const controls = element("div", "progress-controls");
+  const rowsHost = element("div", "progress-material-rows");
+
+  const paintRows = () => {
+    rowsHost.replaceChildren();
+    const filtered = sortBooks(books, sort).filter((book) => matchesFilter(book, filter));
+    if (filter === "concluidos") {
+      if (filtered.length === 0) rowsHost.append(emptyNote("nenhum material neste filtro."));
+      else rowsHost.append(finishedDetails(filtered, true));
+      return;
+    }
+    const active = filtered.filter((book) => !isConcluded(book));
+    const finished = filtered.filter((book) => isConcluded(book));
+    if (active.length === 0 && finished.length === 0) {
+      rowsHost.append(emptyNote("nenhum material neste filtro."));
+      return;
+    }
+    for (const book of active) rowsHost.append(materialRow(book));
+    if (finished.length > 0) rowsHost.append(finishedDetails(finished, false));
+  };
+
+  const sortChips = ui.choiceChips(document, {
+    ariaLabel: "Ordenar materiais",
+    value: sort,
+    items: [
+      { value: "recentes", label: "Recentes" },
+      { value: "relembrar", label: "Mais para relembrar" },
+      { value: "avanco", label: "Menos avanço" },
+    ],
+    onChange: (value) => {
+      sort = String(value);
+      paintRows();
+    },
+  });
+  const filterChips = ui.choiceChips(document, {
+    ariaLabel: "Filtrar materiais",
+    value: filter,
+    items: [
+      { value: "todos", label: "Todos" },
+      { value: "andamento", label: "Em andamento" },
+      { value: "nao_iniciados", label: "Não iniciados" },
+      { value: "concluidos", label: "Concluídos" },
+    ],
+    onChange: (value) => {
+      filter = String(value);
+      paintRows();
+    },
+  });
+  controls.append(sortChips.element, filterChips.element);
+  section.append(
+    controls,
+    element(
+      "p",
+      "progress-legend",
+      "Cada célula é um capítulo. Quanto mais escura, mais avançado: em andamento, reconhecer, aplicar, relacionar. Vazio: não iniciado. Pontilhado: sem perguntas. Anel: para relembrar.",
+    ),
+    rowsHost,
+  );
+  paintRows();
+  container.append(section);
+}
+
+function renderMaterialDetail(view, sourceId, container) {
+  const section = element("section", "progress-detail");
+  const back = anchor("progress-back", "← Estudo", "#/progresso/estudo");
+  section.append(back);
+
+  const books = Array.isArray(view?.estudo) ? view.estudo : [];
+  const book = books.find((entry) => String(entry?.sourceId ?? "") === sourceId);
+  if (book === undefined) {
+    section.append(element("p", "area-note", "Material não encontrado"));
+    container.append(section);
+    return;
+  }
+
+  section.append(element("h3", "progress-material-title", titleOf(book)));
+  const chapters = chaptersOf(book);
+  if (chapters.length === 0) {
+    section.append(emptyNote("sem capítulos ainda"));
+    container.append(section);
+    return;
+  }
+
+  const list = element("div", "progress-detail-chapters");
+  chapters.forEach((chapter, index) => {
+    const row = element("article", "progress-detail-chapter");
+    const main = element("div", "progress-detail-chapter-main");
+    const head = element("div", "progress-detail-chapter-head");
+    head.append(
+      element("span", "progress-detail-chapter-number", `Cap. ${chapterNumber(chapter, index)}`),
+      element("span", "sep", " "),
+      element("span", "progress-detail-chapter-title", String(chapter?.title ?? "")),
+    );
+    main.append(head);
+
+    if (chapterStageOf(chapter) === "sem_perguntas") {
+      main.append(element("p", "area-note progress-detail-empty", "ainda sem perguntas"));
+    } else {
+      const bars = element("div", "progress-chapter-bars");
+      for (const category of CATEGORIES) {
+        const progress = categoryProgressOf(chapter, category);
+        if (progress.total === 0) {
+          const item = element("div", `progress-detail-category ${category}`);
+          item.append(element("span", "progress__label", category), element("span", "progress-detail-dash", "—"));
+          bars.append(item);
+        } else {
+          bars.append(
+            ui.progressBar(document, {
+              value: progress.total > 0 ? progress.met / progress.total : 0,
+              label: category,
+              detail: `${progress.met} de ${progress.total}`,
+              className: `progress-chapter-bar ${category}`,
+            }),
+          );
+        }
+      }
+      main.append(bars);
+    }
+    row.append(main);
+    const due = Number(chapter?.dueCount ?? 0);
+    if (due > 0) row.append(element("span", "progress-due-badge progress-detail-due", `${due} para relembrar`));
+    list.append(row);
+  });
+  section.append(list);
+  container.append(section);
+}
+
+function concursoTotals(concurso) {
+  const objects = Array.isArray(concurso?.objects) ? concurso.objects : [];
+  return {
+    met: objects.reduce((total, object) => total + Number(object?.met ?? 0), 0),
+    total: objects.reduce((total, object) => total + Number(object?.total ?? 0), 0),
+  };
+}
+
+function renderOtherRecords(view) {
+  const box = element("section", "progress-other-records");
+  box.append(element("h3", undefined, "Outros registros"));
+  const provas = view?.provas ?? {};
+  const examCount = Number(provas.examCount ?? 0);
+  const coverage = view?.coverage ?? {};
+  const coverageLines = Array.isArray(coverage.lines) ? coverage.lines : [];
+  const portfolio = view?.portfolio ?? {};
+  const counts = Array.isArray(portfolio.counts) ? portfolio.counts : [];
+  const nonzero = counts.filter((count) => Number(count?.value ?? 0) !== 0);
+  const rubrics = Array.isArray(view?.rubrics) ? view.rubrics : [];
+  const entries = [
+    [
+      "Provas",
+      "#/progresso/provas",
+      examCount > 0 ? `${examCount} ${examCount === 1 ? "simulado" : "simulados"}` : "nada ainda",
+    ],
+    [
+      "Cobertura",
+      "#/progresso/cobertura",
+      coverageLines.length > 0
+        ? `${coverageLines.length} ${coverageLines.length === 1 ? "percurso" : "percursos"}`
+        : "nada ainda",
+    ],
+    [
+      "Portfólio",
+      "#/progresso/portfolio",
+      nonzero.length > 0
+        ? nonzero.map((count) => `${portfolioLabel(count.label)}: ${count.value}`).join(" · ")
+        : "nada ainda",
+    ],
+    [
+      "Correções automáticas",
+      "#/progresso/rubricas",
+      rubrics.length > 0 ? `${rubrics.length} ${rubrics.length === 1 ? "correção" : "correções"}` : "nada ainda",
+    ],
+  ];
+  const list = element("ul", "progress-other-list");
+  for (const [label, href, detail] of entries) {
+    const item = element("li", "progress-other-record");
+    const link = anchor("progress-other-link", label, href);
+    item.append(link, element("span", "sep", " "), element("span", "progress-other-detail", detail));
+    list.append(item);
+  }
+  box.append(list);
+  return box;
+}
+
+function renderVisaoGeral(view, container, onCommand) {
+  const section = element("section", "progress-overview");
+  const books = Array.isArray(view?.estudo) ? view.estudo : [];
+  const advanced = books.reduce((total, book) => total + advancedChapters(book), 0);
+  const due = books.reduce((total, book) => total + bookDue(book), 0);
+  section.append(
+    element(
+      "p",
+      "progress-overview-summary",
+      `${ui.plural(books.length, "material", "materiais")} · ${advanced} ${
+        advanced === 1 ? "capítulo" : "capítulos"
+      } em aplicar ou além · ${due} para relembrar`,
+    ),
+  );
+  if (typeof onCommand === "function") {
+    section.append(commandButton("Ver o progresso", "/progress", onCommand));
+  }
+
+  const recent = sortBooks(books, "recentes").slice(0, 5);
+  if (recent.length > 0) {
+    const recentBox = element("div", "progress-overview-recent");
+    for (const book of recent) recentBox.append(materialRow(book));
+    section.append(recentBox);
+  }
+  const seeAll = anchor("progress-see-all", `Ver todos (${books.length})`, "#/progresso/estudo");
+  section.append(seeAll);
+
+  const concursos = Array.isArray(view?.concursos) ? view.concursos : [];
+  if (concursos.length > 0) {
+    const box = element("section", "progress-overview-concursos");
+    box.append(element("h3", undefined, "Concursos"));
+    const list = element("ul", "progress-concurso-lines");
+    for (const concurso of concursos) {
+      const totals = concursoTotals(concurso);
+      const item = element("li", "progress-concurso-line");
+      const link = anchor(
+        "progress-concurso-link",
+        `${String(concurso?.name ?? "")} · ${totals.met} de ${totals.total} objetos`,
+        "#/concursos/progresso",
+      );
+      item.append(link);
+      list.append(item);
+    }
+    box.append(list);
+    section.append(box);
+  }
+
+  const patterns = patternsOf(view).slice(0, 3);
+  if (patterns.length > 0) {
+    const box = element("section", "progress-overview-patterns");
+    box.append(element("h3", undefined, "Padrões que se repetem"));
+    const list = element("ul", "progress-pattern-list");
+    for (const pattern of patterns) list.append(patternItem(pattern));
+    box.append(list);
+    section.append(box);
+  }
+
+  section.append(renderOtherRecords(view));
+
+  const monthCost = Number(view?.usage?.month?.costUsd ?? 0);
+  const footer = element("p", "progress-cost-footer");
+  const costLink = anchor(
+    "progress-cost-link",
+    `Uso do modelo neste mês: US$ ${formatUsd(monthCost)}`,
+    "#/progresso/uso",
+  );
+  footer.append(costLink);
+  section.append(footer);
   container.append(section);
 }
 
@@ -336,14 +746,16 @@ function renderPortfolio(view, container, onCommand) {
   section.append(element("h3", undefined, "Portfólio"));
   section.append(commandButton("Ver o portfólio", "/portfolio", onCommand));
   const portfolio = view?.portfolio ?? {};
-  const counts = Array.isArray(portfolio.counts) ? portfolio.counts : [];
+  const counts = (Array.isArray(portfolio.counts) ? portfolio.counts : []).filter(
+    (count) => Number(count?.value ?? 0) !== 0,
+  );
   const closed = Array.isArray(portfolio.closed) ? portfolio.closed : [];
   const list = element("ul", "progress-portfolio-lines");
   for (const count of counts) list.append(line(portfolioLabel(count.label), String(count.value)));
   for (const investigation of closed) {
     list.append(line(investigation.investigationId, investigation.outcome ?? "sem avaliação"));
   }
-  section.append(list.children.length > 0 ? list : emptyNote("nada registrado."));
+  section.append(list.children.length > 0 ? list : emptyNote("nada ainda"));
   container.append(section);
 }
 
@@ -388,43 +800,6 @@ function renderRubricas(view, container, onCommand) {
 
 /* ---------------------------------------------------------------- Estudo -- */
 
-function renderEstudo(books, container) {
-  if (books.length === 0) {
-    container.append(emptyNote("nenhum livro com capítulos."));
-    return;
-  }
-
-  for (const book of books) {
-    const card = element("article", "progress-book");
-    card.append(element("h3", undefined, book.title ?? book.sourceId));
-    const chapters = Array.isArray(book.chapters) ? book.chapters : [];
-    card.append(element("p", "area-note", `${chapters.length} capítulos`));
-    if (chapters.length === 0) {
-      card.append(emptyNote("sem capítulos definidos."));
-      container.append(card);
-      continue;
-    }
-
-    const list = element("ul", "progress-chapters");
-    for (const chapter of chapters) {
-      const row = element("li", "progress-chapter");
-      row.append(element("span", "chapter-title", `Cap. ${chapter.ord} · ${chapter.title}`));
-      const categories = element("span", "chapter-categories");
-      for (const category of ["reconhecer", "aplicar", "relacionar"]) {
-        const progress = chapter.byCategory?.[category] ?? { met: 0, total: 0 };
-        if (categories.children.length > 0) categories.append(element("span", "sep", " · "));
-        categories.append(
-          element("span", `chapter-category ${category}`, `${category} ${progress.met}/${progress.total}`),
-        );
-      }
-      row.append(element("span", "sep", " "), categories);
-      list.append(row);
-    }
-    card.append(list);
-    container.append(card);
-  }
-}
-
 /* ------------------------------------------------------------- Concursos -- */
 
 function renderConcursos(concursos, container) {
@@ -449,7 +824,7 @@ function renderConcursos(concursos, container) {
       objectsSection.append(emptyNote("edital sem objetos."));
     } else {
       const list = element("ul", "progress-object-list");
-      for (const object of objects) list.append(line(object.label, `${object.met}/${object.total}`));
+      for (const object of objects) list.append(line(object.label, `${object.met} de ${object.total}`));
       objectsSection.append(list);
     }
     card.append(objectsSection);
@@ -463,7 +838,7 @@ function renderConcursos(concursos, container) {
       const list = element("ul", "progress-simulation-list");
       for (const simulation of simulations) {
         const date = dateText(String(simulation.submittedAt ?? "")) || "sem data";
-        list.append(line(`${date} · ${simulation.bankId}`, `${simulation.correct}/${simulation.total}`));
+        list.append(line(`${date} · ${simulation.bankId}`, `${simulation.correct} de ${simulation.total}`));
       }
       simSection.append(list);
     }
@@ -511,7 +886,7 @@ function renderProvas(provas, container) {
       list.append(
         line(
           `${bank.bankId} · ${bank.exams} simulados`,
-          `último ${last.correct}/${last.total} · melhor ${best.correct}/${best.total}`,
+          `último ${last.correct} de ${last.total} · melhor ${best.correct} de ${best.total}`,
         ),
       );
     }
@@ -753,73 +1128,47 @@ function renderMapa(view, container, deps, onCommand) {
   mountMap(container, view, deps, onCommand);
 }
 
-/* -------------------------------------------------------------- Tudo -- */
-
-function section(title, detail, render) {
-  const box = element("details", "progress-section");
-  box.open = false;
-  const summary = element("summary", "progress-section-summary");
-  const heading = element("span", "progress-section-heading");
-  heading.append(element("span", "progress-section-title", title));
-  // S-187 — a title and a muted subtitle, never "Estudolivros e capítulos".
-  if (detail !== undefined)
-    heading.append(element("span", "sep", " "), element("span", "progress-section-detail", detail));
-  summary.append(heading);
-  box.append(summary);
-  const content = element("div", "progress-section-body");
-  render(content);
-  box.append(content);
-  return box;
-}
-
-function renderTudo(view, body, deps, onCommand) {
-  const estudo = Array.isArray(view.estudo) ? view.estudo : [];
-  const concursos = Array.isArray(view.concursos) ? view.concursos : [];
-
-  body.append(
-    section("Estudo", "livros e capítulos", (content) => {
-      renderEstudo(estudo, content);
-    }),
-  );
-  body.append(
-    section("Concursos", "simulados e objetos do edital", (content) => {
-      renderConcursos(concursos, content);
-    }),
-  );
-  body.append(
-    section("Provas", "acerto por assunto", (content) => {
-      renderProvas(view.provas ?? {}, content);
-    }),
-  );
-  body.append(
-    section("Mapa", "mapa de conceitos", (content) => {
-      renderMapa(view, content, deps, onCommand);
-    }),
-  );
-}
-
 /* ----------------------------------------------------------- entry point -- */
+
+function legacyPage(tab, view, container, onCommand) {
+  const section = element("section", `progress-command ${tab} progress-legacy`);
+  const back = anchor("progress-back", "← Visão geral", "#/progresso");
+  section.append(back);
+  if (tab === "provas") renderProvas(view?.provas ?? {}, section);
+  else if (tab === "cobertura") renderCobertura(view ?? {}, section, onCommand);
+  else if (tab === "portfolio") renderPortfolio(view ?? {}, section, onCommand);
+  else if (tab === "rubricas") renderRubricas(view ?? {}, section, onCommand);
+  container.append(section);
+}
 
 export function renderProgress(view, body, onCommand, deps = {}) {
   if (typeof body.replaceChildren === "function") body.replaceChildren();
 
-  const tab = progressTab(currentHash());
-  body.append(tabNav(tab));
+  const route = progressRoute(currentHash());
+  const active = TABS.some((entry) => entry.id === route.tab) ? route.tab : null;
+  body.append(tabNav(active));
 
-  const container = element("div", `progress-tab-content ${tab}`);
-  if (tab === "tudo") renderTudo(view ?? {}, container, deps, onCommand);
-  else if (tab === "estudo") renderEstudo(Array.isArray(view?.estudo) ? view.estudo : [], container);
-  else if (tab === "concursos") renderConcursos(Array.isArray(view?.concursos) ? view.concursos : [], container);
-  else if (tab === "provas") renderProvas(view?.provas ?? {}, container);
-  else if (tab === "mapa") renderMapa(view ?? {}, container, deps, onCommand);
-  else if (tab === "padroes") renderPadroes(view ?? {}, container, onCommand);
+  const container = element("div", `progress-tab-content ${route.tab}`);
+  if (route.tab === "visao") renderVisaoGeral(view ?? {}, container, onCommand);
+  else if (route.tab === "estudo") {
+    if (typeof route.sourceId === "string" && route.sourceId.length > 0) {
+      renderMaterialDetail(view ?? {}, route.sourceId, container);
+    } else {
+      renderEstudo(Array.isArray(view?.estudo) ? view.estudo : [], container);
+    }
+  } else if (route.tab === "concursos")
+    renderConcursos(Array.isArray(view?.concursos) ? view.concursos : [], container);
+  else if (route.tab === "padroes") renderPadroes(view ?? {}, container, onCommand);
+  else if (route.tab === "mapa") renderMapa(view ?? {}, container, deps, onCommand);
+  else if (route.tab === "uso") renderUso(view ?? {}, container, onCommand);
+  else if (LEGACY_TABS.has(route.tab)) legacyPage(route.tab, view ?? {}, container, onCommand);
   body.append(container);
 
   // S-200 — each command section stays in the DOM so its control is always
-  // reachable (the palette can open the area); only the active tab is shown.
+  // reachable (the palette can open the area). S-258 shows the active page
+  // above; these hidden copies keep every command control in the area.
   const commandSections = element("div", "progress-command-sections");
   const commands = [
-    ["geral", (wrapper) => renderGeral(view ?? {}, wrapper, onCommand)],
     ["uso", (wrapper) => renderUso(view ?? {}, wrapper, onCommand)],
     ["cobertura", (wrapper) => renderCobertura(view ?? {}, wrapper, onCommand)],
     ["portfolio", (wrapper) => renderPortfolio(view ?? {}, wrapper, onCommand)],
@@ -827,34 +1176,9 @@ export function renderProgress(view, body, onCommand, deps = {}) {
   ];
   for (const [id, render] of commands) {
     const wrapper = element("div", `progress-command-section ${id}`);
-    wrapper.hidden = tab !== id;
+    wrapper.hidden = true;
     render(wrapper);
     commandSections.append(wrapper);
   }
   body.append(commandSections);
-
-  // The S-112 registries stay available at the bottom of the area. S-212 — only
-  // patterns cross materials; gaps and attempts stay on their material page.
-  const patterns = patternsOf(view).map((pattern) => {
-    const materials = (Array.isArray(pattern.materials) ? pattern.materials : [])
-      .map((material) => material.title ?? material.sourceId)
-      .join(", ");
-    return `${pattern.skillLabel ?? pattern.skill} · ${hypothesisOf(pattern)} · ${patternCounts(pattern)} · ${materials}`;
-  });
-  const portfolio = view?.portfolio ?? {};
-  const counts = (portfolio.counts ?? []).map((count) => `${portfolioLabel(count.label)}: ${count.value}`);
-  const closed = (portfolio.closed ?? []).map(
-    (investigation) =>
-      `${investigation.investigationId} · ${investigation.question} · ${investigation.outcome ?? "sem avaliação"}`,
-  );
-  const usage = view?.usage ?? {};
-  const money = (totals) => `US$ ${formatUsd(Number(totals?.costUsd ?? 0))} · ${totals?.requests ?? 0} requisições`;
-
-  const registries = element("div", "progress-registries");
-  registries.append(appendList("Padrões que se repetem", patterns));
-  registries.append(appendList("Portfólio", [...counts, ...closed]));
-  registries.append(
-    appendList("Uso", [`sessão: ${money(usage.session)}`, `hoje: ${money(usage.day)}`, `mês: ${money(usage.month)}`]),
-  );
-  body.append(registries);
 }

@@ -110,10 +110,10 @@ describe("S-219 — plain words in Progresso", () => {
     const progresso = await loadProgresso();
     const view = {
       portfolio: {
-        counts: Object.keys(DIAGNOSIS_LABELS).map((code) => ({
+        counts: Object.keys(DIAGNOSIS_LABELS).map((code, index) => ({
           countId: `diagnosis:${code}`,
           label: `diagnósticos registrados: ${code}`,
-          value: 0,
+          value: index + 1,
           evidence: [],
         })),
         closed: [],

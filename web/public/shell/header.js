@@ -31,6 +31,9 @@ export const MENU_GROUPS = [
 /** S-222 — Configurações stays below the three groups. */
 export const MENU_BOTTOM = ["config"];
 
+/** S-256 — the sentinel area that paints the unknown-hash page. */
+export const NOT_FOUND_AREA = "nao_encontrada";
+
 /** S-181 — the stored theme wins over the browser preference. */
 export function storedThemeChoice(doc = globalThis.document) {
   return shell.storedThemeChoice(doc);
@@ -420,6 +423,7 @@ function installMenuDecoration(nav, runtime) {
 }
 
 function pageHeaderModel(area, state) {
+  if (area === NOT_FOUND_AREA) return { title: "Página não encontrada", line: "" };
   const label =
     shell.MENU.find((entry) => entry.id === area)?.label ?? (area === "estudar" ? "Estudar" : "Learning_OS");
   const plain = context.plainContextForArea(area, state);
@@ -601,6 +605,8 @@ export function mountHeader(runtime) {
   // S-187 — the composer lives in Estudar only. Every other area gets a small
   // "/" button in the header; the one-line command bar stays closed by default.
   // S-222 — the visible search button opens the same command palette.
+  // S-187/S-256 — the command bar stays available to the palette, but its
+  // raw "/" button is never shown in the header.
   const commandToggle = ui.button(document, {
     label: "/",
     kind: "quiet",
@@ -609,6 +615,7 @@ export function mountHeader(runtime) {
   });
   commandToggle.setAttribute("aria-label", "abrir barra de comando");
   commandToggle.setAttribute("aria-expanded", "false");
+  commandToggle.hidden = true;
   const commandBar = ui.commandBar(document, {
     onSubmit: (text) => {
       commandToggle.setAttribute("aria-expanded", "false");
@@ -646,23 +653,31 @@ export function mountHeader(runtime) {
     });
   }
 
-  // S-222 — a toggle in the page header shows or hides the side column; the
-  // choice is remembered per area in localStorage.
-  const contextToggle = ui.button(document, {
-    label: "Contexto",
-    kind: "quiet",
-    className: "context-toggle",
-    onClick: () => {
-      contextColumn.toggle();
-      updateHeaderChrome();
-    },
-  });
-  contextToggle.id = "context-toggle";
+  // S-222/S-256 — exactly one toggle shows or hides the side column; the
+  // index.html toggle is adopted instead of adding a second one.
+  const toggleContextColumn = () => {
+    contextColumn.toggle();
+    updateHeaderChrome();
+  };
+  let contextToggle = document.getElementById("context-toggle");
+  if (contextToggle === null) {
+    contextToggle = ui.button(document, {
+      label: "Contexto",
+      kind: "quiet",
+      className: "context-toggle",
+      onClick: toggleContextColumn,
+    });
+    contextToggle.id = "context-toggle";
+    if (headerElement !== null) headerElement.append(contextToggle);
+  } else {
+    addClass(contextToggle, "context-toggle");
+    if (contextToggle.parentNode === null && headerElement !== null) headerElement.append(contextToggle);
+    contextToggle.addEventListener("click", toggleContextColumn);
+  }
   contextToggle.title = "mostrar ou ocultar o contexto da área";
   contextToggle.setAttribute("aria-label", "mostrar ou ocultar o contexto da área");
   contextToggle.setAttribute("aria-expanded", "false");
   runtime.contextToggle = contextToggle;
-  if (headerElement !== null) headerElement.append(contextToggle);
 
   // S-187 — the footer is the Estudar composer; every other area hides it.
   const footerElement = typeof form.closest === "function" ? form.closest("footer") : form.parentElement;

@@ -401,15 +401,23 @@ export function contextColumnKey(area) {
   return `${CONTEXT_COLUMN_PREFIX}${name}`;
 }
 
-/** True when the area actually has something for the side column. */
-export function contextColumnUseful(_area, state = {}) {
+/**
+ * S-256 — the side column only appears by default when the area context has
+ * more than the description already shown under the page title: Estudar's
+ * next step, a widget, a running session or another real context line.
+ */
+export function contextColumnUseful(area, state = {}) {
   if (state === null || typeof state !== "object") return false;
   if (state.sessionActive === true || state.sessionIdle === true) return true;
   if (trainingInProgress(state)) return true;
   if (state.contextUseful === true || state.hasContext === true) return true;
   if (Array.isArray(state.contextLines) && state.contextLines.length > 0) return true;
   if (Array.isArray(state.widget) && state.widget.length > 0) return true;
-  return false;
+  const plain = plainContextForArea(area, state);
+  const lines = Array.isArray(plain.lines)
+    ? plain.lines.filter((line) => typeof line === "string" && line.trim().length > 0)
+    : [];
+  return lines.length > 1;
 }
 
 function contextStorage(runtime) {

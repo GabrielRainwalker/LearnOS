@@ -34,7 +34,7 @@ import { regionCropAssetId } from "../../src/ingestion/question-regions.ts";
 import { loadCatalogSet } from "../../src/packs/catalog.ts";
 import type { BankStats, QuestionBankOrigin, QuestionKind, QuestionMeta } from "../../src/state/evidence-store.ts";
 import { listProfiles, type ProfilePaths } from "../../src/state/profiles.ts";
-import type { ExamCurrentView, SimulationViewState, ViewAction } from "./index.ts";
+import type { ExamCurrentView, SimulationViewState, View, ViewAction } from "./index.ts";
 import { progressoConcursos, readExamResult, readExamResults, recurrences } from "./progresso.ts";
 import type { ViewBuilder } from "./registry.ts";
 
@@ -43,7 +43,12 @@ export { readExamResults };
 type Row = Record<string, SQLOutputValue>;
 
 /** The views this area adds; the `provas.*` ids below are its aliases. */
-export const CONCURSOS_VIEWS = ["concursos.visao", "concursos.progresso", "concursos.edital-draft"] as const;
+export const CONCURSOS_VIEWS = [
+  "concursos.index",
+  "concursos.visao",
+  "concursos.progresso",
+  "concursos.edital-draft",
+] as const;
 
 export type ConcursosViewArea = (typeof CONCURSOS_VIEWS)[number];
 
@@ -71,6 +76,35 @@ export function isProvasView(value: string): value is ProvasView {
 export interface ConcursoSelectorLine {
   profileId: string;
   title: string;
+}
+
+/** S-259 — the last simulation result the index card shows. */
+export interface ConcursoCardLastExam {
+  examId: string;
+  correct: number;
+  total: number;
+  submittedAt: string;
+}
+
+/** S-259 — one concurso card of the index. */
+export interface ConcursoIndexCard {
+  profileId: string;
+  title: string;
+  kindLine: string;
+  objectsMet: number;
+  objectsTotal: number;
+  lastExam?: ConcursoCardLastExam;
+  examDate?: string;
+}
+
+/** S-259 — `#/concursos`, the list to choose a concurso from. */
+export interface ConcursosIndexView {
+  area: "concursos.index";
+  profiles: ConcursoSelectorLine[];
+  selectedProfileId: string | null;
+  cards: ConcursoIndexCard[];
+  timeZone: string;
+  actions: ViewAction[];
 }
 
 /**
@@ -177,6 +211,9 @@ export interface ProvasViewContext {
   estimate?: BankBuildEstimate;
   /** S-229 — the concurso the selector at the top chose. */
   selectedProfileId?: string | null;
+  /** S-259 — catalog targets and learner zone for the index cards. */
+  targets?: readonly Target[];
+  timeZone?: string;
 }
 
 /**
@@ -261,6 +298,9 @@ export interface ProvasPerfisView {
   profiles: ExamProfileLine[];
   concursoProfiles: ConcursoSelectorLine[];
   selectedProfileId: string | null;
+  /** S-259 — the index cards; the client opens `concursos.index` from here. */
+  cards?: ConcursoIndexCard[];
+  timeZone?: string;
   /** S-199 — the learner profiles the "Perfil" selector switches. */
   learnerProfiles: string[];
   activeLearnerProfile: string | null;
@@ -501,6 +541,88 @@ function selectorOf(profiles: readonly ExamProfile[]): ConcursoSelectorLine[] {
 function selectedId(profiles: readonly ExamProfile[], chosen: string | undefined): string | null {
   if (chosen !== undefined && profiles.some((profile) => profile.profileId === chosen)) return chosen;
   return profiles[0]?.profileId ?? null;
+}
+
+/** S-259 — the learner's routine time zone, else the fallback the caller read. */
+function routineTimeZone(learner: DatabaseSync | null, fallback: string): string {
+  if (learner === null) return fallback;
+  try {
+    const row = learner.prepare("SELECT json FROM routine WHERE id = 1").get() as Row | undefined;
+    if (row === undefined) return fallback;
+    const parsed = JSON.parse(String(row["json"])) as { timeZone?: unknown };
+    if (typeof parsed.timeZone === "string" && parsed.timeZone.trim().length > 0) return parsed.timeZone.trim();
+  } catch {
+    // A profile without a routine table still has the fallback zone.
+  }
+  return fallback;
+}
+
+function buildIndexCards(
+  profiles: readonly ExamProfile[],
+  progress: ReturnType<typeof progressoConcursos>,
+  selected: string | null,
+): ConcursoIndexCard[] {
+  const byProfile = new Map(progress.map((entry) => [entry.profileId, entry]));
+  const cards = profiles.map((profile): ConcursoIndexCard => {
+    const p = byProfile.get(profile.profileId);
+    const last = p?.simulations[0];
+    const kindLine = [
+      typeof profile.board === "string" ? profile.board.trim() : "",
+      profile.year === undefined || profile.year === null ? "" : String(profile.year),
+    ]
+      .filter((part) => part.length > 0)
+      .join(" · ");
+    return {
+      profileId: profile.profileId,
+      title: profile.title,
+      kindLine,
+      objectsMet: (p?.objects ?? []).filter((object) => object.total > 0 && object.met === object.total).length,
+      objectsTotal: profile.knowledge.length,
+      ...(last === undefined
+        ? {}
+        : {
+            lastExam: {
+              examId: last.examId,
+              correct: last.correct,
+              total: last.total,
+              submittedAt: last.submittedAt,
+            },
+          }),
+      ...(typeof profile.examDate === "string" && profile.examDate.length > 0 ? { examDate: profile.examDate } : {}),
+    };
+  });
+
+  return cards.sort((left, right) => {
+    if (left.profileId === selected && right.profileId !== selected) return -1;
+    if (right.profileId === selected && left.profileId !== selected) return 1;
+    const leftDate = left.examDate ?? "";
+    const rightDate = right.examDate ?? "";
+    if (leftDate.length > 0 && rightDate.length > 0 && leftDate !== rightDate) return leftDate.localeCompare(rightDate);
+    if (leftDate.length > 0 && rightDate.length === 0) return -1;
+    if (rightDate.length > 0 && leftDate.length === 0) return 1;
+    return left.title.localeCompare(right.title, "pt-BR");
+  });
+}
+
+/** S-259 — the index: every concurso with its progress and last simulation. */
+export function concursosIndex(
+  evidence: DatabaseSync | null,
+  learner: DatabaseSync | null,
+  targets: readonly Target[],
+  context: { selectedProfileId?: string | null; timeZone?: string } = {},
+): ConcursosIndexView {
+  const profiles = readProfiles(evidence);
+  const id = selectedId(profiles, context.selectedProfileId ?? undefined);
+  const progress = progressoConcursos(evidence, learner, targets);
+  const zone = routineTimeZone(learner, context.timeZone ?? "UTC");
+  return {
+    area: "concursos.index",
+    profiles: selectorOf(profiles),
+    selectedProfileId: id,
+    cards: buildIndexCards(profiles, progress, id),
+    timeZone: zone,
+    actions: [],
+  };
 }
 
 /**
@@ -1095,12 +1217,16 @@ export function provasPerfisView(evidence: DatabaseSync | null, context: ProvasV
     };
   });
   const shared = provasSharedView(context);
+  const chosen = selectedId(profiles, context.selectedProfileId ?? undefined);
+  const progress = progressoConcursos(evidence, context.learner ?? null, context.targets ?? []);
 
   return {
     area: "provas.perfis",
     profiles: lines,
     concursoProfiles: selectorOf(profiles),
-    selectedProfileId: selectedId(profiles, context.selectedProfileId ?? undefined),
+    selectedProfileId: chosen,
+    cards: buildIndexCards(profiles, progress, chosen),
+    timeZone: routineTimeZone(context.learner ?? null, context.timeZone ?? "UTC"),
     ...shared,
     actions: provasActions(),
   };
@@ -1976,6 +2102,16 @@ function existingQuestionIds(evidence: DatabaseSync, questionIds: readonly strin
 }
 
 export const views: Record<string, ViewBuilder> = {
+  "concursos.index": ({ databases, options, paths, timeZone }) =>
+    concursosIndex(
+      databases.evidence,
+      databases.learner,
+      (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+      {
+        ...(options.id === undefined ? {} : { selectedProfileId: options.id }),
+        timeZone,
+      },
+    ) as unknown as View,
   "concursos.visao": ({ databases, options, paths }) =>
     concursosVisao(databases.evidence, options.id, { paths, learner: databases.learner }),
   "concursos.progresso": ({ databases, options, paths }) =>
@@ -1994,10 +2130,12 @@ export const views: Record<string, ViewBuilder> = {
       (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
       options.id,
     ),
-  "provas.perfis": ({ databases, paths, options }) =>
+  "provas.perfis": ({ databases, paths, options, timeZone }) =>
     provasPerfisView(databases.evidence, {
       paths,
       learner: databases.learner,
+      targets: (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+      timeZone,
       ...(options.id === undefined ? {} : { selectedProfileId: options.id }),
     }),
   "provas.bancos": ({ databases, paths, options }) =>

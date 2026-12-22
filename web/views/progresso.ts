@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { isFrontOrBackMatter } from "../../src/core/chapters.ts";
 import type { ExamProfile, ExamResult, ExamResultSummary } from "../../src/core/exam.ts";
 import { blockingGaps, type Gap, type GapEvent, openGaps } from "../../src/core/gaps.ts";
 import type { ConceptRelationKind, MapMark } from "../../src/core/map.ts";
@@ -39,6 +40,7 @@ import type {
 import { dayKey, monthKey, type UsageTotals } from "../../src/core/usage.ts";
 import { type CoverageReport, coverage } from "../../src/ingestion/coverage.ts";
 import { type CatalogSet, loadCatalogSet } from "../../src/packs/catalog.ts";
+import { lastStudiedBySource, materialChapterTitle, materialTitle } from "./biblioteca.ts";
 import type { GapLine, PortfolioView, ProgressView, RecurrenceLine, UsageView } from "./index.ts";
 import type { ViewBuilder } from "./registry.ts";
 
@@ -54,16 +56,35 @@ export interface CategoryProgress {
   total: number;
 }
 
+export type ChapterStage = "sem_perguntas" | "nao_iniciado" | "em_andamento" | "reconhecer" | "aplicar" | "relacionar";
+
 export interface ProgressoChapter {
   ord: number;
+  number: number;
   title: string;
   byCategory: Record<ReadingCategory, CategoryProgress>;
+  dueCount: number;
+  stage: ChapterStage;
 }
 
 export interface ProgressoBook {
   sourceId: string;
   title: string;
+  lastStudiedAt: string | null;
+  dueCount: number;
   chapters: ProgressoChapter[];
+}
+
+/** S-258 — the stage of a chapter from its three reading categories. */
+export function chapterStage(byCategory: Readonly<Record<ReadingCategory, CategoryProgress>>): ChapterStage {
+  const progress = READING_CATEGORIES.map((category) => byCategory[category] ?? { met: 0, total: 0 });
+  if (progress.every((entry) => entry.total === 0)) return "sem_perguntas";
+  if (progress.every((entry) => entry.met === 0)) return "nao_iniciado";
+  const complete = (entry: CategoryProgress): boolean => entry.total > 0 && entry.met >= entry.total;
+  if (progress.every(complete)) return "relacionar";
+  if (complete(progress[0] as CategoryProgress) && complete(progress[1] as CategoryProgress)) return "aplicar";
+  if (complete(progress[0] as CategoryProgress)) return "reconhecer";
+  return "em_andamento";
 }
 
 export interface ProgressoConcursoObject {
@@ -283,18 +304,20 @@ function collectSourceIds(target: Target, ids: Set<string>): void {
 }
 
 /**
- * Each source with its chapters and, per chapter, how many targets of each
- * reading category are already met. A chapter without targets of a category
- * reports `0 / 0`, never a made-up denominator.
+ * Each source with its main chapters and, per chapter, how many targets of each
+ * reading category are already met. S-258: front and back matter is dropped,
+ * the title matches Biblioteca, main chapters are numbered and due reviews are
+ * counted per material and per chapter.
  */
 export function progressoEstudo(
   evidence: DatabaseSync | null,
   learner: DatabaseSync | null,
   targets: readonly Target[],
+  now: Date = new Date(),
 ): ProgressoBook[] {
   if (evidence === null) return [];
 
-  const sourceRows = evidence.prepare("SELECT source_id, title FROM sources ORDER BY source_id").all() as Row[];
+  const sourceRows = evidence.prepare("SELECT source_id, title, origin FROM sources ORDER BY source_id").all() as Row[];
   const chapterRows = evidence
     .prepare("SELECT source_id, ord, title FROM source_chapters ORDER BY source_id, ord")
     .all() as Row[];
@@ -309,11 +332,21 @@ export function progressoEstudo(
 
   const filled = filledSlotsByTarget(learner);
   const progress = categoryProgress(targets, filled);
+  const lastStudied = lastStudiedBySource(learner);
+  const due = dueTargetsBySource(learner, targets, now);
 
   return sourceRows.map((row): ProgressoBook => {
     const sourceId = String(row["source_id"]);
-    const title = typeof row["title"] === "string" ? row["title"] : sourceId;
-    const chapters = (chaptersBySource.get(sourceId) ?? []).map((chapter): ProgressoChapter => {
+    const title = materialTitle(
+      typeof row["title"] === "string" ? row["title"] : undefined,
+      typeof row["origin"] === "string" ? row["origin"] : undefined,
+      sourceId,
+    );
+    let position = 0;
+    const chapters: ProgressoChapter[] = [];
+    for (const chapter of chaptersBySource.get(sourceId) ?? []) {
+      if (isFrontOrBackMatter(chapter.title)) continue;
+      position += 1;
       const byCategory = {} as Record<ReadingCategory, CategoryProgress>;
       for (const category of READING_CATEGORIES) {
         byCategory[category] = progress.get(`${sourceId}\u0000${chapter.ord}\u0000${category}`) ?? {
@@ -321,10 +354,78 @@ export function progressoEstudo(
           total: 0,
         };
       }
-      return { ord: chapter.ord, title: chapter.title, byCategory };
-    });
-    return { sourceId, title, chapters };
+      chapters.push({
+        ord: chapter.ord,
+        number: position,
+        title: materialChapterTitle(chapter.title),
+        byCategory,
+        dueCount: due.chapter.get(`${sourceId}\u0000${chapter.ord}`) ?? 0,
+        stage: chapterStage(byCategory),
+      });
+    }
+    return {
+      sourceId,
+      title,
+      lastStudiedAt: lastStudied.get(sourceId) ?? null,
+      dueCount: due.source.get(sourceId) ?? 0,
+      chapters,
+    };
   });
+}
+
+interface DueTargets {
+  source: Map<string, number>;
+  chapter: Map<string, number>;
+}
+
+/** Schedule entries due by `now`, grouped by the source and chapter of their target. */
+function dueTargetsBySource(learner: DatabaseSync | null, targets: readonly Target[], now: Date): DueTargets {
+  const due: DueTargets = { source: new Map(), chapter: new Map() };
+  if (learner === null || !hasTable(learner, "schedule")) return due;
+
+  const rows = learner.prepare("SELECT target_id, due_at FROM schedule WHERE archived = 0").all() as Row[];
+  const nowMs = now.getTime();
+  const dueRows = rows.filter((row) => {
+    const at = Date.parse(String(row["due_at"]));
+    return Number.isFinite(at) && at <= nowMs;
+  });
+  if (dueRows.length === 0) return due;
+
+  const byId = new Map(targets.map((target) => [target.targetId, target]));
+  const exerciseRows = learner.prepare("SELECT DISTINCT target_json FROM exercises").all() as Row[];
+  for (const row of exerciseRows) {
+    let target: Target;
+    try {
+      target = JSON.parse(String(row["target_json"])) as Target;
+    } catch {
+      continue;
+    }
+    if (target !== null && typeof target === "object" && !byId.has(target.targetId)) {
+      byId.set(target.targetId, target);
+    }
+  }
+
+  for (const row of dueRows) {
+    const target = byId.get(String(row["target_id"]));
+    if (target === undefined) continue;
+    const ord = target.publicParameters?.["chapterOrd"];
+    for (const sourceId of directSourceIdsOfTarget(target)) {
+      due.source.set(sourceId, (due.source.get(sourceId) ?? 0) + 1);
+      if (isPositiveInteger(ord)) {
+        const key = `${sourceId}\u0000${ord}`;
+        due.chapter.set(key, (due.chapter.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  return due;
+}
+
+function directSourceIdsOfTarget(target: Target): string[] {
+  const ids = new Set<string>();
+  const publicSource = target.publicParameters?.["sourceId"];
+  if (typeof publicSource === "string" && publicSource.length > 0) ids.add(publicSource);
+  for (const sourceId of target.sourceIds ?? []) if (sourceId.length > 0) ids.add(sourceId);
+  return [...ids];
 }
 
 /**
@@ -876,7 +977,7 @@ export function progressView(
     ),
     portfolio: portfolioView(learner),
     usage: usageView(learner, timeZone, now),
-    estudo: progressoEstudo(evidence, learner, catalog.targets),
+    estudo: progressoEstudo(evidence, learner, catalog.targets, now),
     concursos: progressoConcursos(evidence, learner, catalog.targets),
     provas: {
       skills: summary.skills,
@@ -1043,11 +1144,12 @@ export const views: Record<string, ViewBuilder> = {
       timeZone,
       now,
     ),
-  "progresso.estudo": ({ databases, options, paths }) =>
+  "progresso.estudo": ({ databases, options, now, paths }) =>
     progressoEstudo(
       databases.evidence,
       databases.learner,
       (options.catalog ?? loadCatalogSet(paths.catalogDir)).targets,
+      now,
     ),
   "progresso.concursos": ({ databases, options, paths }) =>
     progressoConcursos(

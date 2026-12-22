@@ -391,8 +391,8 @@ describe("S-211 — Estudar by material", () => {
       assert.ok(first !== undefined);
       const firstText = textOf(first);
       assert.match(firstText, new RegExp(TITLE_B));
-      assert.match(firstText, /revisões hoje:\s*1/u);
-      assert.match(firstText, /1\/1 objetivos/u);
+      assert.match(firstText, /1 revisão hoje/u);
+      assert.match(firstText, /1 de 1 objetivos/u);
 
       const open = allNodes(first).find((node) => node.tag === "button" && node.textContent === "Continuar");
       assert.ok(open !== undefined);
@@ -400,7 +400,7 @@ describe("S-211 — Estudar by material", () => {
       assert.equal(opened.length, 1);
       assert.equal((opened[0] as { sourceId: string }).sourceId, SOURCE_B);
 
-      const shelf = allNodes(body).filter((node) => node.className === "estudar-choose-item");
+      const shelf = allNodes(body).filter((node) => node.className.split(/\s+/).includes("estudar-choose-row"));
       assert.equal(shelf.length, 3, "Escolher outro material lists the whole shelf");
     } finally {
       fixture.cleanup();

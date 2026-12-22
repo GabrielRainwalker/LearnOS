@@ -337,20 +337,25 @@ body[data-context="hidden"] {
   min-width: 0;
 }
 
-/* S-222 — no global header bar: each area opens with a one-line page header. */
+/* S-222/S-256 — no global header bar: each area opens with a page header:
+   the title on the first line, the whole description on its own line under
+   it, and the search/toggle controls beside them. */
 header,
 .page-header {
   align-items: center;
   border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-wrap: nowrap;
-  gap: var(--space-3);
+  column-gap: var(--space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  row-gap: 2px;
   min-height: 0;
-  padding: 20px var(--space-6) 16px;
+  padding: 12px var(--space-6) 10px;
 }
 
 .page-header__heading,
 header > h1 {
+  grid-column: 1;
+  grid-row: 1;
   margin: 0;
 }
 
@@ -365,16 +370,20 @@ header h1 {
 
 .page-context {
   color: var(--text-muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-ui);
+  grid-column: 1;
+  grid-row: 2;
+  line-height: 1.5;
   margin: 0;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .page-search {
-  margin-left: auto;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: end;
   min-height: 40px;
   white-space: nowrap;
 }
@@ -390,8 +399,17 @@ header h1 {
 
 .context-toggle {
   font-size: var(--text-sm);
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  justify-self: end;
   min-height: 36px;
   padding: 0 var(--space-2);
+}
+
+header > .models-json-warning,
+header > .session-crumb,
+header > .command-bar {
+  grid-column: 1 / -1;
 }
 
 #connection {
@@ -675,9 +693,33 @@ header h1 {
 }
 
 .area-actions {
+  align-items: center;
+  border-top: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+  padding-top: var(--space-3);
+}
+
+.area-actions[hidden] {
+  display: none;
+}
+
+.area-actions__caption {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  margin: 0 var(--space-1) 0 0;
+}
+
+.not-found {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.not-found__text {
+  margin: 0;
 }
 
 /* — Context column — */
@@ -991,7 +1033,7 @@ footer {
   margin-left: auto;
 }
 
-.command-toggle {
+header .command-toggle {
   display: none;
   font-family: var(--font-mono);
   min-width: 2.4rem;

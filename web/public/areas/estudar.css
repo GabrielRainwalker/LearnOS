@@ -213,3 +213,127 @@
   color: var(--muted);
   font-size: 0.82rem;
 }
+
+/* — S-264: the Estudar chooser (no material open) — */
+.estudar-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.estudar-due-notice {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+  margin: 0;
+}
+
+.estudar-due-notice .notice__text {
+  margin: 0;
+}
+
+.estudar-due-review {
+  min-height: 24px;
+  padding: 0;
+}
+
+.estudar-continue,
+.estudar-choose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.estudar-continue-heading,
+.estudar-choose-heading,
+.estudar-concursos-title {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+.estudar-continue-heading {
+  font-size: var(--text-section);
+}
+
+.estudar-choose-heading,
+.estudar-concursos-title {
+  font-size: var(--text-reading);
+}
+
+.estudar-continue-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.estudar-continue-card {
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.estudar-continue-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  font-weight: 500;
+  line-height: 1.3;
+  margin: 0;
+}
+
+.estudar-continue-meta {
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin: 0;
+}
+
+.estudar-continue-card .area-action {
+  margin-top: var(--space-2);
+}
+
+.estudar-choose-list,
+.estudar-concursos-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.estudar-choose-list .action-row,
+.estudar-concursos-list .action-row {
+  border-top: 1px solid var(--rule);
+  padding: var(--space-3) 0;
+}
+
+.estudar-choose-list .action-row:first-child,
+.estudar-concursos-list .action-row:first-child {
+  border-top: 0;
+}
+
+/* Align the material-screen due line with the content column until the chooser
+   shows its own notice in the conversation. */
+#main-column > .estudar-due-line {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-4) var(--space-6) 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+#main-column:has(.estudar-home:not([hidden])) > .estudar-due-line {
+  display: none;
+}

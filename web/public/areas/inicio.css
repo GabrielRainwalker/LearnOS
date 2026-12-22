@@ -56,12 +56,20 @@
   gap: var(--space-3);
 }
 
+.inicio-agora-secondary .inicio-secondary-link {
+  font-size: var(--text-ui);
+  min-height: 24px;
+  padding: 0;
+}
+
 .inicio-routine-invite {
   align-items: center;
   display: flex;
+  flex: 2 1 34rem;
   flex-wrap: wrap;
   gap: var(--space-3);
   justify-content: space-between;
+  min-width: 0;
 }
 
 .inicio-routine-invite-text {
@@ -158,12 +166,14 @@
 }
 
 .inicio-concurso-actions {
+  align-items: stretch;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .inicio-concurso-action {
+  line-height: 1.2;
   min-height: var(--control-height);
 }
 
