@@ -783,19 +783,103 @@ export function renderCapitulos(view, container, documentRef, onCommand) {
 }
 
 /**
- * S-211 — the Estudar screen with no active session: one "Continuar de onde
- * parou" card per material with work in progress, the shelf under "Escolher
- * outro material" and the Concursos card. Opening a card hands the material to
- * the caller, which decides between `/study-resume` and `/study` (app.js).
+ * S-264 — the review count of the chooser. `dueCount` is used when the caller
+ * provides it; otherwise each continue card's reviewsToday is summed.
+ */
+function chooserReviewCount(view, cards) {
+  for (const candidate of [view?.dueCount, view?.reviewsDue, Array.isArray(view?.due) ? view.due.length : null]) {
+    if (typeof candidate === "number" && Number.isFinite(candidate)) return Math.max(0, Math.trunc(candidate));
+  }
+  let total = 0;
+  for (const card of cards) {
+    const count = Number(card?.reviewsToday ?? 0);
+    if (Number.isFinite(count)) total += Math.max(0, Math.trunc(count));
+  }
+  return total;
+}
+
+function continueMeta(card) {
+  const parts = [];
+  if (card?.chapter !== null && card?.chapter !== undefined) {
+    const ord = Number(card.chapter.ord);
+    const title = typeof card.chapter.title === "string" ? card.chapter.title.trim() : "";
+    const chapter = `Cap. ${Number.isFinite(ord) ? ord : 1}${title.length > 0 ? ` · ${title}` : ""}`;
+    parts.push(chapter);
+  } else {
+    parts.push("Sem capítulo em aberto");
+  }
+  const met = Math.max(0, Math.trunc(Number(card?.progress?.met ?? 0)));
+  const total = Math.max(0, Math.trunc(Number(card?.progress?.total ?? 0)));
+  parts.push(`${met} de ${total} objetivos`);
+  const reviews = Math.max(0, Math.trunc(Number(card?.reviewsToday ?? 0)));
+  parts.push(`${ui.plural(reviews, "revisão", "revisões")} hoje`);
+  return parts.join(" · ");
+}
+
+function sourceKindLabel(source) {
+  const raw = source?.kind ?? source?.origin;
+  if (typeof raw !== "string" || raw.trim().length === 0) return "Livro";
+  const lower = raw.trim().toLowerCase();
+  if (lower === "book" || lower === "livro" || lower === "pdf") return "Livro";
+  if (lower === "apostila" || lower === "notes" || lower === "handout") return "Apostila";
+  return "Livro";
+}
+
+function sourceMeta(source) {
+  const chapters = Array.isArray(source?.chapters) ? source.chapters.length : 0;
+  return `${sourceKindLabel(source)} · ${ui.plural(chapters, "capítulo", "capítulos")}`;
+}
+
+function concursoRowsOf(view) {
+  const list = Array.isArray(view?.concursos)
+    ? view.concursos
+    : Array.isArray(view?.concursosInProgress)
+      ? view.concursosInProgress
+      : Array.isArray(view?.examProfiles)
+        ? view.examProfiles
+        : [];
+  if (list.length > 0) return list;
+  const total = Number(view?.concursosInProgress ?? 0);
+  if (!Number.isFinite(total) || total <= 0) return [];
+  return [{ title: `${ui.plural(Math.trunc(total), "concurso", "concursos")} em andamento` }];
+}
+
+function concursoHref() {
+  // S-259 has not landed yet; the index is the one existing Concursos address.
+  return "#/concursos";
+}
+
+/**
+ * S-211 — the Estudar screen with no active session: the review notice, one
+ * "Continuar de onde parou" card per material with work in progress, the shelf
+ * under "Escolher outro material" as action rows and the Concursos rows.
+ * Opening a material hands it to the caller, which decides between
+ * `/study-resume` and `/study` (app.js). S-264 aligns the chooser with V3.7.
  */
 export function renderContinue(view, container, documentRef, handlers = {}) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
   container.replaceChildren();
+  const cards =
+    view !== null && typeof view === "object" && Array.isArray(view.continueCards) ? view.continueCards : [];
+
+  const reviewCount = chooserReviewCount(view, cards);
+  if (reviewCount > 0) {
+    const reviewAction = domElement(doc, "a", "area-action quiet notice-action estudar-due-review", "Ver revisões");
+    reviewAction.href = "#/revisoes";
+    if (typeof reviewAction.setAttribute === "function") reviewAction.setAttribute("href", "#/revisoes");
+    container.append(
+      ui.notice(doc, {
+        kind: "info",
+        text: ui.plural(reviewCount, "revisão esperando", "revisões esperando"),
+        action: reviewAction,
+        className: "estudar-due-notice",
+      }),
+    );
+  }
+
   const section = domElement(doc, "section", "estudar-continue");
   section.append(domElement(doc, "h2", "estudar-continue-heading", "Continuar de onde parou"));
 
-  const cards =
-    view !== null && typeof view === "object" && Array.isArray(view.continueCards) ? view.continueCards : [];
   if (cards.length === 0) {
     section.append(domElement(doc, "p", "area-note", "nada em andamento."));
   } else {
@@ -803,26 +887,12 @@ export function renderContinue(view, container, documentRef, handlers = {}) {
     for (const card of cards) {
       const item = domElement(doc, "article", "estudar-continue-card");
       item.append(domElement(doc, "h3", "estudar-continue-title", String(card?.title ?? card?.sourceId ?? "material")));
-      const chapter =
-        card?.chapter === null || card?.chapter === undefined
-          ? "sem capítulo em aberto"
-          : `cap. ${Number(card.chapter.ord)} · ${String(card.chapter.title ?? "")}`;
-      item.append(domElement(doc, "p", "estudar-continue-chapter", chapter));
-      item.append(
-        domElement(
-          doc,
-          "p",
-          "estudar-continue-progress",
-          `${Number(card?.progress?.met ?? 0)}/${Number(card?.progress?.total ?? 0)} objetivos`,
-        ),
-      );
-      item.append(
-        domElement(doc, "p", "estudar-continue-reviews", `revisões hoje: ${Number(card?.reviewsToday ?? 0)}`),
-      );
+      item.append(domElement(doc, "p", "estudar-continue-meta", continueMeta(card)));
       item.append(
         ui.button(doc, {
           label: "Continuar",
-          className: "area-action estudar-continue-open",
+          kind: "primary",
+          className: "area-action primary estudar-continue-open",
           onClick: () => {
             if (typeof handlers.open === "function") handlers.open(card);
           },
@@ -836,40 +906,54 @@ export function renderContinue(view, container, documentRef, handlers = {}) {
   const choose = domElement(doc, "section", "estudar-choose");
   choose.append(domElement(doc, "h3", "estudar-choose-heading", "Escolher outro material"));
   const sources = view !== null && typeof view === "object" && Array.isArray(view.sources) ? view.sources : [];
-  const shelf = domElement(doc, "ul", "estudar-choose-list");
+  const shelf = domElement(doc, "div", "estudar-choose-list");
   for (const source of sources) {
-    const item = domElement(doc, "li", "estudar-choose-item");
-    item.append(
-      domElement(doc, "span", "estudar-choose-title", String(source?.title ?? source?.sourceId ?? "material")),
-    );
-    item.append(
-      ui.button(doc, {
-        label: "Estudar",
-        className: "area-action estudar-choose-open",
-        onClick: () => {
-          if (typeof handlers.open === "function") handlers.open(source);
-        },
-      }),
-    );
-    shelf.append(item);
+    const open = ui.button(doc, {
+      label: "Estudar",
+      className: "area-action estudar-choose-open",
+      onClick: () => {
+        if (typeof handlers.open === "function") handlers.open(source);
+      },
+    });
+    const row = ui.actionRow(doc, {
+      title: String(source?.title ?? source?.sourceId ?? "material"),
+      meta: sourceMeta(source),
+      actions: [open],
+    });
+    row.className = `${row.className} estudar-choose-row`.trim();
+    shelf.append(row);
   }
-  if (sources.length === 0) shelf.append(domElement(doc, "li", "area-note", "nenhum material importado."));
+  if (sources.length === 0) shelf.append(domElement(doc, "p", "area-note", "nenhum material importado."));
   choose.append(shelf);
   section.append(choose);
 
-  if (Number(view?.concursosInProgress ?? 0) > 0) {
-    const concursos = domElement(doc, "section", "estudar-concursos-card");
-    concursos.append(domElement(doc, "h3", "estudar-concursos-title", "Concursos em andamento"));
-    concursos.append(
-      ui.button(doc, {
-        label: "Ver Concursos",
-        className: "area-action estudar-concursos-open",
-        onClick: () => {
-          if (typeof handlers.concursos === "function") handlers.concursos();
-        },
-      }),
-    );
-    section.append(concursos);
+  const concursos = concursoRowsOf(view);
+  if (concursos.length > 0) {
+    const concursosSection = domElement(doc, "section", "estudar-concursos");
+    concursosSection.append(domElement(doc, "h3", "estudar-concursos-title", "Concursos em andamento"));
+    const rows = domElement(doc, "div", "estudar-concursos-list");
+    for (const concurso of concursos) {
+      const open = domElement(doc, "a", "btn btn--secondary area-action estudar-concursos-open", "Abrir");
+      open.href = concursoHref();
+      if (typeof open.setAttribute === "function") open.setAttribute("href", concursoHref());
+      if (typeof open.addEventListener === "function") {
+        open.addEventListener("click", (event) => {
+          if (typeof handlers.concursos === "function") {
+            if (event !== undefined && event !== null && typeof event.preventDefault === "function")
+              event.preventDefault();
+            handlers.concursos();
+          }
+        });
+      }
+      const row = ui.actionRow(doc, {
+        title: String(concurso?.title ?? concurso?.profileId ?? concurso?.id ?? "Concurso em andamento"),
+        actions: [open],
+      });
+      row.className = `${row.className} estudar-concursos-row`.trim();
+      rows.append(row);
+    }
+    concursosSection.append(rows);
+    section.append(concursosSection);
   }
 
   container.append(section);

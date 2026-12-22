@@ -111,10 +111,16 @@ export async function loadCatalogView(ctx: ServerContext): Promise<CatalogView> 
 }
 
 /**
- * S-206 — the pt-BR notice for a model the child does not know yet.
+ * S-264 — the pt-BR notice for a model the child does not know yet. The
+ * catalog's display name is shown; the bare id is only the fallback when the
+ * catalog has no name for that model.
  */
-function modelNoticeText(model: ModelRef): string {
-  return `o modelo escolhido (${model.provider}/${model.id}) ainda não está disponível; confira a chave em Configurações`;
+export function modelNoticeText(model: ModelRef, catalog: CatalogView | null = null): string {
+  const models = Array.isArray(catalog?.models) ? catalog.models : [];
+  const entry = models.find((candidate) => candidate.provider === model.provider && candidate.id === model.id);
+  const label = typeof entry?.label === "string" ? entry.label.trim() : "";
+  const shown = label.length > 0 && label !== model.id ? label : model.id;
+  return `O ${shown} ainda não está disponível. Confira a chave em Configurações.`;
 }
 
 function announceModelNotice(ctx: ServerContext, message: string | null): void {
@@ -188,7 +194,7 @@ export async function restartPi(ctx: ServerContext): Promise<void> {
   const pending = ctx.config.pendingModel;
   if (pending !== null) {
     if (!(await waitForModel(ctx, pending))) {
-      announceModelNotice(ctx, modelNoticeText(pending));
+      announceModelNotice(ctx, modelNoticeText(pending, await loadCatalogView(ctx)));
     } else {
       try {
         await ctx.pi.setModel(pending.provider, pending.id);
@@ -197,7 +203,7 @@ export async function restartPi(ctx: ServerContext): Promise<void> {
         ctx.config.pendingModel = null;
         announceModelNotice(ctx, null);
       } catch {
-        announceModelNotice(ctx, modelNoticeText(pending));
+        announceModelNotice(ctx, modelNoticeText(pending, await loadCatalogView(ctx)));
       }
     }
   }
@@ -228,7 +234,7 @@ export async function checkStartupModel(ctx: ServerContext): Promise<void> {
   if (state === undefined || ctx.isClosing()) return;
   const model = state["model"];
   if (isRecord(model) && model["provider"] === provider && model["id"] === id) return;
-  announceModelNotice(ctx, modelNoticeText({ provider, id }));
+  announceModelNotice(ctx, modelNoticeText({ provider, id }, await loadCatalogView(ctx)));
 }
 
 async function readConfigBody(ctx: RouteContext): Promise<Record<string, unknown> | null> {

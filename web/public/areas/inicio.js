@@ -521,11 +521,15 @@ function paintHome(view, body, doc, onCommand) {
   home.append(paintAgora(view, doc, onCommand));
 
   const layout = element(doc, "div", "inicio-layout");
-  layout.append(paintPlan(view, doc, onCommand));
-
   const context = element(doc, "div", "inicio-context");
-  if (hasRoutine(view)) context.append(differentPanel(view, doc, onCommand));
-  else context.append(routineInvitation(doc));
+  if (hasRoutine(view)) {
+    layout.append(paintPlan(view, doc, onCommand));
+    context.append(differentPanel(view, doc, onCommand));
+  } else {
+    // S-264 — no routine: the invitation takes the left column's place instead
+    // of an empty "Hoje · sem plano" card, and the right column never repeats it.
+    layout.append(routineInvitation(doc));
+  }
   const concurso = concursoSection(view.concurso, doc, onCommand);
   if (concurso !== null) context.append(concurso);
   context.append(weekSection(view.week, doc, view.date));
@@ -770,21 +774,23 @@ function concursoSection(concurso, doc, onCommand) {
   section.append(track);
 
   section.append(
+    element(doc, "p", "inicio-concurso-studied area-note", `${concurso.studied} de ${concurso.total} objetos`),
+  );
+  section.append(
     element(
       doc,
       "p",
-      "area-note",
-      `${concurso.studied} de ${concurso.total} objetos · mais fraco: ${concurso.weakest.label} ` +
-        `(${percent(concurso.weakest.percent)})`,
+      "inicio-concurso-weakest area-note",
+      `Mais fraco: ${concurso.weakest.label} (${percent(concurso.weakest.percent)})`,
     ),
   );
   const actions = element(doc, "div", "inicio-concurso-actions");
   for (const action of concurso.actions ?? []) {
     if (action !== null && typeof action === "object" && typeof action.command === "string") {
-      const quiet = action.label === "treinar o mais fraco";
+      const mapped = concursoActionLabel(action.label);
       actions.append(
-        button(doc, action.label, action.command, onCommand, {
-          kind: quiet ? "quiet" : "secondary",
+        button(doc, mapped.label, action.command, onCommand, {
+          kind: mapped.kind,
           className: "inicio-concurso-action",
         }),
       );
@@ -792,6 +798,14 @@ function concursoSection(concurso, doc, onCommand) {
   }
   section.append(actions);
   return section;
+}
+
+function concursoActionLabel(label) {
+  const lower = String(label ?? "").toLowerCase();
+  if (lower.includes("estudar")) return { label: "Estudar o mais fraco", kind: "primary" };
+  if (lower.includes("treinar")) return { label: "Treinar", kind: "secondary" };
+  if (lower.includes("edital")) return { label: "Ver edital", kind: "secondary" };
+  return { label: String(label ?? ""), kind: "secondary" };
 }
 
 function weekSection(week, doc, todayDate) {
