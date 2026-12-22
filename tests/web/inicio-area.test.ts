@@ -261,7 +261,7 @@ describe("S-147 — Início area", () => {
       assert.match(text, /Hoje ·/);
       assert.match(text, /Revisão/);
       assert.match(text, /ENADE 2026/);
-      assert.match(text, /mais fraco: Lei de Bragg/);
+      assert.match(text, /Mais fraco: Lei de Bragg/);
       assert.match(text, /Esta semana/);
       assert.match(text, /ter.*(exceção|sem estudo)/);
     } finally {
