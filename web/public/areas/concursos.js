@@ -33,6 +33,9 @@ export const PROVAS_TABS = [
 /** S-229 — the canonical hash of the training tab and the old provas alias. */
 export const TREINAR_HASH = "#/concursos/treinar";
 
+/** S-259 — tab ids are reserved words; none can open a profile by itself. */
+const CONCURSO_TAB_IDS = new Set(CONCURSO_TABS.map((tab) => tab.id));
+
 /** The hash a Concursos route should land on; `#/concursos/provas` is Treinar. */
 export function concursoHashTarget(hash) {
   if (typeof hash !== "string") return hash;
@@ -40,16 +43,80 @@ export function concursoHashTarget(hash) {
   return path === "#/concursos/provas" ? TREINAR_HASH : hash;
 }
 
-/** S-229 — redirects the old Provas hash in place, like the S-142 router did. */
-export function redirectOldConcursoHash(windowRef = typeof window !== "undefined" ? window : undefined) {
+/** S-259 — parses `#/concursos`, `#/concursos/<id>` and `#/concursos/<id>/<tab>`. */
+export function concursoRouteForHash(hash) {
+  const path = typeof hash === "string" ? hash.split("?")[0] : "";
+  if (path !== "#/concursos" && !path.startsWith("#/concursos/")) return { kind: "other" };
+  if (path === "#/concursos" || path === "#/concursos/") return { kind: "index" };
+  const raw = path
+    .slice("#/concursos/".length)
+    .split("/")
+    .filter((part) => part.length > 0);
+  let segments;
+  try {
+    segments = raw.map((part) => decodeURIComponent(part));
+  } catch {
+    segments = raw;
+  }
+  if (segments.length === 1) {
+    const only = segments[0] ?? "";
+    if (CONCURSO_TAB_IDS.has(only)) return { kind: "legacy-tab", tab: only };
+    return { kind: "detail", profileId: only, tab: "visao" };
+  }
+  if (segments.length >= 2) {
+    const profileId = segments[0] ?? "";
+    const second = segments[1] ?? "";
+    const tab = CONCURSO_TAB_IDS.has(second) ? second : "visao";
+    return { kind: "detail", profileId, tab };
+  }
+  return { kind: "index" };
+}
+
+/** S-259 — a profile id equal to a tab id opens with its tab, never single-segment. */
+export function concursoDetailHash(profileId, tab) {
+  const id = encodeURIComponent(String(profileId ?? ""));
+  const chosen = typeof tab === "string" && CONCURSO_TAB_IDS.has(tab) ? tab : "visao";
+  if (chosen === "visao" && !CONCURSO_TAB_IDS.has(String(profileId ?? ""))) return `#/concursos/${id}`;
+  return `#/concursos/${id}/${chosen}`;
+}
+
+/** S-259 — a legacy single-tab hash lands on the selected concurso's tab. */
+export function legacyConcursoTabTarget(hash, selectedProfileId) {
+  const route = concursoRouteForHash(hash);
+  if (route.kind !== "legacy-tab") return typeof hash === "string" ? hash : "";
+  const selected = typeof selectedProfileId === "string" ? selectedProfileId.trim() : "";
+  if (selected.length === 0) return "#/concursos";
+  return `#/concursos/${encodeURIComponent(selected)}/${route.tab}`;
+}
+
+function selectedIdOf(value) {
+  if (typeof value === "string") return value.trim();
+  if (value === null) return "";
+  if (value !== null && typeof value === "object") return selectedConcursoId(value);
+  return undefined;
+}
+
+/** S-229/S-259 — redirects old Provas hashes and legacy single-tab hashes in place. */
+export function redirectOldConcursoHash(windowRef = typeof window !== "undefined" ? window : undefined, selected) {
   const location = windowRef?.location;
   if (location === null || location === undefined) return null;
   const current = typeof location.hash === "string" ? location.hash : "";
-  const target = concursoHashTarget(current);
+  const oldTarget = concursoHashTarget(current);
+  if (oldTarget !== current) {
+    writeRedirect(location, oldTarget);
+    return oldTarget;
+  }
+  const wanted = selectedIdOf(selected);
+  if (wanted === undefined) return null;
+  const target = legacyConcursoTabTarget(current, wanted);
   if (target === current) return null;
+  writeRedirect(location, target);
+  return target;
+}
+
+function writeRedirect(location, target) {
   if (typeof location.replace === "function") location.replace(target);
   else location.hash = target;
-  return target;
 }
 
 /** S-229 — the learner profile name as the screen says it, never `default`. */
@@ -1295,7 +1362,6 @@ function renderVisao(view, body, documentRef, handlers) {
     body.append(commandButton(documentRef, "adicionar concurso", "/concurso add", handlers.onCommand));
   } else {
     const overview = domElement(documentRef, "section", "area-group concurso-overview");
-    overview.append(domElement(documentRef, "h2", "concurso-title", profile.title ?? "Concursos"));
     const facts = [
       profile.board,
       profile.year === undefined || profile.year === null ? "" : String(profile.year),
@@ -1306,22 +1372,25 @@ function renderVisao(view, body, documentRef, handlers) {
     overview.append(domElement(documentRef, "p", "area-note", facts.join(" · ")));
 
     const knowledge = Array.isArray(profile.knowledge) ? profile.knowledge : [];
-    const sections = domElement(documentRef, "ul", "area-list concurso-list");
+    const sections = domElement(documentRef, "ul", "area-list concurso-list concurso-section-list");
     for (const section of profile.sections ?? []) {
       const skills = Array.isArray(section.skillLabels)
         ? section.skillLabels
         : Array.isArray(section.skills)
           ? section.skills.map((skill) => skillDisplayLabel(skill, knowledge))
           : [];
-      sections.append(
+      const row = domElement(documentRef, "li", "concurso-section-row");
+      row.append(domElement(documentRef, "span", "concurso-section-name", section.label));
+      row.append(
         domElement(
           documentRef,
-          "li",
-          undefined,
-          `${section.label} · ${section.kindLabel ?? concursoKindLabel(section.kind)} · ${section.count} questão(ões)` +
+          "span",
+          "concurso-section-meta",
+          `${section.kindLabel ?? concursoKindLabel(section.kind)} · ${ui.plural(section.count, "questão", "questões")}` +
             (skills.length > 0 ? ` · ${skills.join(", ")}` : ""),
         ),
       );
+      sections.append(row);
     }
     overview.append(domElement(documentRef, "h3", undefined, "Seções"), sections);
 
@@ -1441,7 +1510,7 @@ function renderEstudar(view, body, documentRef, handlers) {
     card.append(domElement(documentRef, "h3", "estudar-object-title", object.label));
 
     const facts = [
-      `${object.pastQuestions} questão(ões) nas provas importadas`,
+      `${ui.plural(object.pastQuestions, "questão", "questões")} nas provas importadas`,
       object.accuracy === null ? "ainda não treinado" : `${Math.round(object.accuracy * 100)}% de acerto`,
       `${object.sources} fonte(s) aprovada(s)`,
       `${object.pendingCandidates} candidato(s) aguardando aprovação`,
@@ -1635,7 +1704,7 @@ function renderProgresso(view, body, documentRef, handlers) {
         documentRef,
         "li",
         undefined,
-        `${formatDateText(String(simulation.submittedAt ?? "")) || "sem data"} · ${simulation.correct}/${simulation.total} acerto(s)`,
+        `${formatDateText(String(simulation.submittedAt ?? "")) || "sem data"} · ${simulation.correct}/${simulation.total} ${simulation.correct === 1 ? "acerto" : "acertos"}`,
       ),
     );
   }
@@ -2195,7 +2264,7 @@ function renderProfileLine(profile, container, documentRef, handlers) {
     ),
   );
   const knowledge = Array.isArray(profile.knowledge) ? profile.knowledge : [];
-  const sectionList = domElement(documentRef, "ul", "area-list concurso-list");
+  const sectionList = domElement(documentRef, "ul", "area-list concurso-list concurso-section-list");
   for (const section of profile.sections ?? []) {
     // S-192 — kinds and skill ids reach the card already labelled by the view.
     const skills = Array.isArray(section.skillLabels)
@@ -2203,15 +2272,18 @@ function renderProfileLine(profile, container, documentRef, handlers) {
       : Array.isArray(section.skills)
         ? section.skills.map((skill) => skillDisplayLabel(skill, knowledge))
         : [];
-    sectionList.append(
+    const row = domElement(documentRef, "li", "concurso-section-row");
+    row.append(domElement(documentRef, "span", "concurso-section-name", section.label));
+    row.append(
       domElement(
         documentRef,
-        "li",
-        undefined,
-        `${section.label} · ${section.kindLabel ?? concursoKindLabel(section.kind)} · ${section.count} questão(ões)` +
+        "span",
+        "concurso-section-meta",
+        `${section.kindLabel ?? concursoKindLabel(section.kind)} · ${ui.plural(section.count, "questão", "questões")}` +
           (skills.length > 0 ? ` · ${skills.join(", ")}` : ""),
       ),
     );
+    sectionList.append(row);
   }
   card.append(sectionList);
   if (knowledge.length > 0) {
@@ -2245,7 +2317,7 @@ function renderProfileLine(profile, container, documentRef, handlers) {
         documentRef,
         "span",
         "area-note profile-bank-attempts",
-        `${Number(bank.attemptCount ?? 0)} simulado(s)`,
+        `${Number(bank.attemptCount ?? 0)} ${Number(bank.attemptCount ?? 0) === 1 ? "simulado" : "simulados"}`,
       ),
       removeBankButton(documentRef, bank, handlers),
     );
@@ -2277,7 +2349,7 @@ function renderProvasBancos(view, body, documentRef, handlers) {
         "p",
         "area-note",
         `${stats.total ?? bank.questionCount} questões · ${stats.withFigures ?? 0} com figura` +
-          ` · ${Number(bank.attemptCount ?? 0)} simulado(s)` +
+          ` · ${Number(bank.attemptCount ?? 0)} ${Number(bank.attemptCount ?? 0) === 1 ? "simulado" : "simulados"}` +
           (kinds.length > 0 ? ` · ${kinds}` : "") +
           (skills.length > 0 ? ` · ${skills}` : ""),
       ),
@@ -2472,7 +2544,7 @@ function renderProvasDesempenho(view, body, documentRef) {
         documentRef,
         skillDisplayLabel(skill.skill),
         skill.accuracy,
-        `${Math.round(skill.accuracy * 100)}% · ${skill.answered} questão(ões)`,
+        `${Math.round(skill.accuracy * 100)}% · ${ui.plural(skill.answered, "questão", "questões")}`,
       ),
     );
   }
@@ -2541,14 +2613,82 @@ function selectedConcursoLine(view) {
   return profiles.find((profile) => profile.profileId === selected) ?? profiles[0] ?? null;
 }
 
-/** S-229 — one header, one "Trocar de concurso" selector for every tab. */
-function renderConcursoHeader(view, body, documentRef, handlers, active) {
+/** S-259 — the learner's time zone: the view's routine, else the browser's. */
+function learnerZone(view) {
+  if (typeof view?.timeZone === "string" && view.timeZone.trim().length > 0) return view.timeZone.trim();
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (typeof zone === "string" && zone.length > 0) return zone;
+  } catch {
+    // Keep UTC when the runtime has no zone.
+  }
+  return "UTC";
+}
+
+function calendarDayNumber(iso, timeZone) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    const parts = {};
+    for (const part of new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(ms))) {
+      if (part.type !== "literal") parts[part.type] = part.value;
+    }
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / 86_400_000;
+  } catch {
+    return null;
+  }
+}
+
+function daysUntilExam(examDate, timeZone, now = new Date()) {
+  const target = calendarDayNumber(examDate, timeZone);
+  const today = calendarDayNumber(now.toISOString(), timeZone);
+  if (target === null || today === null) return null;
+  return Math.max(0, Math.round(target - today));
+}
+
+function currentHashOf(documentRef) {
+  try {
+    const view = documentRef?.defaultView ?? (typeof window !== "undefined" ? window : null);
+    const hash = view?.location?.hash;
+    return typeof hash === "string" ? hash : "";
+  } catch {
+    return "";
+  }
+}
+
+function navigateHash(documentRef, hash) {
+  try {
+    const view = documentRef?.defaultView ?? (typeof window !== "undefined" ? window : null);
+    const location = view?.location;
+    if (location === null || location === undefined) return;
+    if (location.hash === hash) return;
+    location.hash = hash;
+  } catch {
+    // Navigation is display state only; the caller still opens the view.
+  }
+}
+
+function openConcurso(profileId, tabId, documentRef, handlers, navigate = true) {
+  const tab = CONCURSO_TABS.find((entry) => entry.id === tabId) ?? CONCURSO_TABS[0];
+  const id = String(profileId ?? "");
+  if (id.length === 0) return;
+  if (navigate !== false) {
+    navigateHash(documentRef, concursoDetailHash(id, tab.id === "visao" ? undefined : tab.id));
+  }
+  if (typeof handlers.open === "function") handlers.open(tab.view, id);
+}
+
+function renderConcursoHeader(view, body, documentRef, handlers, active, legacySwitcher) {
   const head = domElement(documentRef, "header", "concurso-page-head");
   const profiles = concursoProfilesOf(view);
   const selected = selectedConcursoLine(view);
-  const title = typeof selected?.title === "string" && selected.title.length > 0 ? selected.title : "Concursos";
   const heading = domElement(documentRef, "div", "concurso-page-heading");
-  heading.append(domElement(documentRef, "h2", "concurso-title", title));
+  heading.append(domElement(documentRef, "h2", "concurso-title concurso-page-title", "Concursos"));
   const facts = [
     typeof selected?.board === "string" ? selected.board : "",
     selected?.year === undefined || selected?.year === null ? "" : String(selected.year),
@@ -2559,7 +2699,7 @@ function renderConcursoHeader(view, body, documentRef, handlers, active) {
   if (facts.length > 0) heading.append(domElement(documentRef, "p", "concurso-context", facts.join(" · ")));
   head.append(heading);
 
-  if (profiles.length > 0) {
+  if (legacySwitcher === true && profiles.length > 0) {
     const row = domElement(documentRef, "div", "concurso-selector");
     const currentTab = CONCURSO_TABS.find((tab) => tab.id === active) ?? CONCURSO_TABS[0];
     const picker = ui.combobox(documentRef, {
@@ -2582,13 +2722,139 @@ function renderConcursoHeader(view, body, documentRef, handlers, active) {
   body.append(head);
 }
 
+function renderConcursoTrail(title, body, documentRef) {
+  const trail = domElement(documentRef, "nav", "concurso-trail");
+  trail.setAttribute("aria-label", "Trilha do concurso");
+  const home = domElement(documentRef, "a", "concurso-trail-link", "Concursos");
+  home.href = "#/concursos";
+  home.setAttribute("href", "#/concursos");
+  const separator = domElement(documentRef, "span", "concurso-trail-separator", "›");
+  const current = domElement(documentRef, "span", "concurso-trail-current", title);
+  const all = domElement(documentRef, "a", "concurso-view-all", "Ver todos");
+  all.href = "#/concursos";
+  all.setAttribute("href", "#/concursos");
+  trail.append(home, separator, current, all);
+  body.append(trail);
+  return trail;
+}
+
+function renderConcursoDetailHeading(title, body, documentRef) {
+  const heading = domElement(documentRef, "h2", "concurso-title concurso-detail-title", title);
+  body.append(heading);
+  return heading;
+}
+
+function renderConcursosIndex(view, body, documentRef, handlers) {
+  const cards = Array.isArray(view?.cards) ? view.cards : [];
+  if (cards.length === 0) {
+    const empty = domElement(documentRef, "section", "concurso-index-empty");
+    empty.append(domElement(documentRef, "h2", "concurso-empty-title", "Comece cadastrando um concurso"));
+    empty.append(
+      domElement(
+        documentRef,
+        "p",
+        "area-note concurso-empty-text",
+        "Cadastre o edital ou um perfil para começar a estudar.",
+      ),
+    );
+    empty.append(
+      commandButton(
+        documentRef,
+        "Cadastrar concurso",
+        "/concurso add",
+        handlers.onCommand,
+        "area-action primary concurso-empty-action",
+      ),
+    );
+    body.append(empty);
+    return;
+  }
+
+  const zone = learnerZone(view);
+  const selectedId = typeof view.selectedProfileId === "string" ? view.selectedProfileId : "";
+  const selectedCard = cards.find((card) => card.profileId === selectedId) ?? null;
+  if (selectedCard !== null) {
+    const strip = domElement(documentRef, "section", "concurso-continue");
+    strip.append(domElement(documentRef, "p", "concurso-continue-line", `Continuar: ${selectedCard.title}`));
+    strip.append(
+      ui.button(documentRef, {
+        label: "Abrir",
+        kind: "primary",
+        className: "area-action primary concurso-continue-open",
+        onClick: () => openConcurso(selectedCard.profileId, "visao", documentRef, handlers),
+      }),
+    );
+    body.append(strip);
+  }
+
+  const host = domElement(documentRef, "section", "concurso-index");
+  const grid = domElement(documentRef, "div", "concurso-index-grid");
+  for (const card of cards) {
+    const article = domElement(documentRef, "article", "concurso-card concurso-card-profile");
+    article.append(domElement(documentRef, "h3", "concurso-card-title", card.title));
+    if (typeof card.kindLine === "string" && card.kindLine.length > 0) {
+      article.append(domElement(documentRef, "p", "concurso-card-kind", card.kindLine));
+    }
+    article.append(
+      domElement(
+        documentRef,
+        "p",
+        "concurso-card-objects",
+        `${card.objectsMet} de ${ui.plural(card.objectsTotal, "objeto de conhecimento", "objetos de conhecimento")}`,
+      ),
+    );
+    if (card.lastExam !== undefined && card.lastExam !== null) {
+      const relative =
+        typeof card.lastExam.submittedAt === "string"
+          ? ui.formatRelativeDay(card.lastExam.submittedAt, new Date(), zone)
+          : "";
+      const result = `${card.lastExam.correct}/${card.lastExam.total} ${card.lastExam.correct === 1 ? "acerto" : "acertos"}`;
+      article.append(
+        domElement(
+          documentRef,
+          "p",
+          "concurso-card-last-exam",
+          `último simulado: ${result}${relative.length > 0 ? ` · ${relative}` : ""}`,
+        ),
+      );
+    } else {
+      article.append(domElement(documentRef, "p", "concurso-card-last-exam", "nenhum simulado ainda"));
+    }
+    if (typeof card.examDate === "string" && card.examDate.length > 0) {
+      const days = daysUntilExam(card.examDate, zone);
+      if (days !== null) {
+        article.append(
+          domElement(documentRef, "p", "concurso-card-countdown", `faltam ${ui.plural(days, "dia", "dias")}`),
+        );
+      }
+    }
+    article.append(
+      ui.button(documentRef, {
+        label: "Abrir",
+        className: "area-action concurso-card-open",
+        onClick: () => openConcurso(card.profileId, "visao", documentRef, handlers),
+      }),
+    );
+    grid.append(article);
+  }
+  const newCard = domElement(documentRef, "article", "concurso-card concurso-new-card");
+  newCard.append(
+    commandButton(documentRef, "Novo concurso", "/concurso add", handlers.onCommand, "area-action concurso-new-open"),
+  );
+  grid.append(newCard);
+  host.append(grid);
+  body.append(host);
+}
+
 function renderConcursoTabs(active, body, documentRef, handlers, selectedId) {
+  const route = concursoRouteForHash(currentHashOf(documentRef));
+  const navigate = route.kind !== "index";
   const tabs = ui.tabs(documentRef, {
     items: CONCURSO_TABS.map((tab) => ({
       id: tab.id,
       label: tab.label,
       className: "concurso-tab",
-      onClick: () => handlers.open?.(tab.view, selectedId),
+      onClick: () => openConcurso(selectedId, tab.id, documentRef, handlers, navigate),
     })),
     active,
     ariaLabel: "Seções do concurso",
@@ -2679,24 +2945,61 @@ function renderBancosTab(view, body, documentRef, handlers, legacy) {
 export function renderConcursosView(view, body, actions, documentRef, handlers = {}) {
   body.replaceChildren();
   actions.replaceChildren();
+  const windowRef =
+    typeof window !== "undefined" && window?.location ? window : (documentRef?.defaultView ?? undefined);
+  const valid = view !== null && typeof view === "object";
+  const area = valid ? view.area : "";
+  const selectedId = valid ? selectedConcursoId(view) : "";
   try {
-    redirectOldConcursoHash(
-      typeof window !== "undefined" && window?.location ? window : (documentRef?.defaultView ?? undefined),
-    );
+    redirectOldConcursoHash(windowRef, valid ? selectedId : undefined);
   } catch {
     // A document without a location cannot redirect; the visible area still paints.
   }
-  const area = view !== null && typeof view === "object" ? view.area : "";
-  const active = concursoTabFor(area);
-  const selectedId = selectedConcursoId(view);
+  const hash = currentHashOf(documentRef);
+  const route = concursoRouteForHash(hash);
+  if (valid && typeof handlers.open === "function") {
+    if (route.kind === "index" && area !== "concursos.index") {
+      if (area === "provas.perfis" && Array.isArray(view.cards)) {
+        handlers.open("concursos.index");
+      }
+    } else if (route.kind === "detail" && route.profileId.length > 0) {
+      const tab = CONCURSO_TABS.find((entry) => entry.id === route.tab) ?? CONCURSO_TABS[0];
+      const matchesView = tab.id === "visao" ? area === "concursos.visao" : area === tab.view;
+      const viewProfile = typeof view?.profile?.profileId === "string" ? view.profile.profileId : selectedId;
+      const matchesProfile = viewProfile === route.profileId;
+      if (!matchesView || !matchesProfile) handlers.open(tab.view, route.profileId);
+    }
+  }
 
-  renderConcursoHeader(view, body, documentRef, handlers, active);
-  renderConcursoTabs(active, body, documentRef, handlers, selectedId);
-
-  if (view === null || typeof view !== "object") {
+  if (!valid) {
+    renderConcursoHeader(view, body, documentRef, handlers, null, false);
     body.append(domElement(documentRef, "p", "area-note", "Não consegui carregar esta tela. Tente de novo."));
     return;
   }
+
+  if (area === "concursos.index") {
+    renderConcursoHeader(view, body, documentRef, handlers, null, false);
+    renderConcursosIndex(view, body, documentRef, handlers);
+    appendActions(actions, view.actions ?? [], handlers.onCommand, documentRef);
+    return;
+  }
+
+  const active = concursoTabFor(area);
+  const selected = selectedConcursoLine(view);
+  const selectedTitle =
+    typeof selected?.title === "string" && selected.title.length > 0
+      ? selected.title
+      : typeof view.title === "string" && view.title.length > 0
+        ? view.title
+        : "Concursos";
+  const legacySwitcher = route.kind === "index" && !Array.isArray(view.cards);
+
+  renderConcursoHeader(view, body, documentRef, handlers, active, legacySwitcher);
+  if (area !== "concursos.edital-draft") {
+    renderConcursoTrail(selectedTitle, body, documentRef);
+    renderConcursoDetailHeading(selectedTitle, body, documentRef);
+  }
+  renderConcursoTabs(active, body, documentRef, handlers, selectedId);
 
   if (view.area === "concursos.visao") renderVisao(view, body, documentRef, handlers);
   else if (view.area === "concursos.edital-draft") renderEditalDraft(view, body, documentRef, handlers);
