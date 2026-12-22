@@ -8,7 +8,7 @@
   align-items: start;
   display: grid;
   gap: var(--space-6);
-  grid-template-columns: 180px minmax(0, 720px);
+  grid-template-columns: 180px minmax(0, 760px);
 }
 
 .config-nav {
@@ -19,6 +19,21 @@
   min-width: 0;
   position: sticky;
   top: var(--space-5);
+}
+
+.config-nav__item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.config-nav__value {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  padding: 0 var(--space-3) var(--space-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .config-nav__link {
@@ -45,7 +60,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 720px;
+  max-width: 760px;
   min-width: 0;
 }
 
@@ -57,6 +72,10 @@
   min-width: 0;
   padding-top: var(--space-5);
   scroll-margin-top: var(--space-5);
+}
+
+.config-section[hidden] {
+  display: none;
 }
 
 .config-section:first-child {
@@ -122,6 +141,72 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+.config-key-row {
+  flex-wrap: wrap;
+}
+
+.config-key-row .action-row__text {
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.config-key-row .action-row__title {
+  white-space: nowrap;
+}
+
+.key-state {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.key-ending,
+.key-missing {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.key-row-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.key-editor-row {
+  align-items: flex-end;
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.key-editor-row[hidden] {
+  display: none;
+}
+
+.config-technical {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-4);
+}
+
+.config-technical__summary {
+  cursor: pointer;
+}
+
+.listbox__option--disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.model-legacy {
+  display: none;
 }
 
 .missing-key-item {
@@ -197,5 +282,13 @@
 
   .config-content {
     max-width: none;
+  }
+
+  .config-key-row {
+    flex-wrap: wrap;
+  }
+
+  .config-key-row .action-row__text {
+    flex-wrap: wrap;
   }
 }

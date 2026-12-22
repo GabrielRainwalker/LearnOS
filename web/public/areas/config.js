@@ -156,6 +156,52 @@ export function configSectionFromHash(hash) {
   return CONFIG_SECTIONS.some((section) => section.id === slug) ? slug : "modelo";
 }
 
+/** S-260 — the last section viewed, kept in localStorage behind try/catch. */
+export const CONFIG_LAST_SECTION_KEY = "learning-os.config.section";
+
+function configStorage(documentRef) {
+  try {
+    const view = documentRef?.defaultView;
+    if (view?.localStorage !== undefined && view?.localStorage !== null) return view.localStorage;
+    if (typeof globalThis.window !== "undefined" && globalThis.window?.localStorage !== undefined) {
+      return globalThis.window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readLastConfigSection(documentRef) {
+  try {
+    const storage = configStorage(documentRef);
+    if (storage === null || typeof storage.getItem !== "function") return null;
+    const stored = storage.getItem(CONFIG_LAST_SECTION_KEY);
+    if (typeof stored === "string" && CONFIG_SECTIONS.some((section) => section.id === stored)) return stored;
+  } catch {
+    // Private mode or a blocked storage: fall back to the first section.
+  }
+  return null;
+}
+
+function rememberConfigSection(documentRef, id) {
+  try {
+    const storage = configStorage(documentRef);
+    if (storage === null || typeof storage.setItem !== "function") return;
+    storage.setItem(CONFIG_LAST_SECTION_KEY, String(id));
+  } catch {
+    // The page still works when localStorage throws.
+  }
+}
+
+function initialConfigSection(documentRef) {
+  const hash = configHashOf(documentRef);
+  if (typeof hash !== "string" || hash.length === 0 || /^#\/config\/?$/u.test(hash)) {
+    return readLastConfigSection(documentRef) ?? "modelo";
+  }
+  return configSectionFromHash(hash);
+}
+
 /** Brazilian week order used by `/routine`; Monday first. */
 const WEEK_DAYS = [
   { key: "seg", label: "segunda", weekday: 1 },
@@ -387,11 +433,119 @@ export function providerDisplayLabel(providerId, providers) {
 
 function providerConfigured(providerId, providers) {
   for (const provider of Array.isArray(providers) ? providers : []) {
-    if (provider !== null && typeof provider === "object" && provider.id === providerId) {
-      return provider.keyConfigured === true;
+    if (
+      provider !== null &&
+      typeof provider === "object" &&
+      (provider.id === providerId ||
+        authProviderId(String(provider.id ?? "")) === authProviderId(String(providerId ?? "")))
+    ) {
+      if (provider.keyConfigured === true) return true;
     }
   }
   return false;
+}
+
+/** Walks child elements in both the browser and the hand-made test nodes. */
+function childNodesOf(node) {
+  return node === null || node === undefined ? [] : Array.from(node.children ?? []);
+}
+
+function findNodeByClass(root, className) {
+  for (const child of childNodesOf(root)) {
+    if (
+      String(child.className ?? "")
+        .split(/\s+/u)
+        .includes(className)
+    )
+      return child;
+    const nested = findNodeByClass(child, className);
+    if (nested !== null) return nested;
+  }
+  return null;
+}
+
+function findNodesByClass(root, className) {
+  const found = [];
+  for (const child of childNodesOf(root)) {
+    if (
+      String(child.className ?? "")
+        .split(/\s+/u)
+        .includes(className)
+    )
+      found.push(child);
+    found.push(...findNodesByClass(child, className));
+  }
+  return found;
+}
+
+function modelEntryDetail(model, configured) {
+  if (!configured) return "sem chave";
+  const parts = [];
+  if (Array.isArray(model.input) && model.input.includes(IMAGE_INPUT)) parts.push("lê imagens");
+  if (modelPriceState(model) === "priced") {
+    const input = typeof model.cost?.input === "number" ? formatUsd(model.cost.input) : "—";
+    const output = typeof model.cost?.output === "number" ? formatUsd(model.cost.output) : "—";
+    parts.push(`US$ ${input} entrada · US$ ${output} saída por milhão de tokens`);
+  } else {
+    parts.push("sem preço informado");
+  }
+  return parts.join(" · ");
+}
+
+function modelPickerEntries(catalog) {
+  const models = catalog !== null && typeof catalog === "object" && Array.isArray(catalog.models) ? catalog.models : [];
+  const providers =
+    catalog !== null && typeof catalog === "object" && Array.isArray(catalog.providers) ? catalog.providers : [];
+  const configuredProviders = providers
+    .filter((provider) => provider !== null && typeof provider === "object" && provider.keyConfigured === true)
+    .map((provider) => providerDisplayLabel(provider.id, providers));
+  const others = providers
+    .filter((provider) => provider !== null && typeof provider === "object" && provider.keyConfigured !== true)
+    .map((provider) => providerDisplayLabel(provider.id, providers))
+    .sort((left, right) => left.localeCompare(right));
+  const order = [...configuredProviders, ...others];
+  const byProvider = new Map();
+  const seen = new Set();
+  for (const model of models) {
+    if (
+      model === null ||
+      typeof model !== "object" ||
+      typeof model.id !== "string" ||
+      typeof model.provider !== "string"
+    ) {
+      continue;
+    }
+    const key = `${model.provider}\u0000${model.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const groupLabel = providerDisplayLabel(model.provider, providers);
+    const list = byProvider.get(groupLabel) ?? [];
+    const configured = providerConfigured(model.provider, providers);
+    const label = typeof model.label === "string" && model.label.length > 0 ? model.label : "modelo";
+    list.push({
+      value: key,
+      label,
+      detail: modelEntryDetail(model, configured),
+      group: groupLabel,
+      disabled: !configured,
+      provider: model.provider,
+      modelId: model.id,
+    });
+    byProvider.set(groupLabel, list);
+  }
+  const orderedGroups = [
+    ...order.filter((group) => byProvider.has(group)),
+    ...[...byProvider.keys()]
+      .filter((group) => !order.includes(group))
+      .sort((left, right) => left.localeCompare(right)),
+  ];
+  const items = [];
+  for (const group of orderedGroups) {
+    const entries = byProvider.get(group) ?? [];
+    entries.sort((left, right) => left.label.localeCompare(right.label) || left.modelId.localeCompare(right.modelId));
+    items.push(...entries);
+  }
+  return { items, byProvider };
 }
 
 /** The provider a model row is filed under: one with a key when possible. */
@@ -420,17 +574,6 @@ function chosenModel(catalog) {
   return chosen !== null && typeof chosen === "object" && typeof chosen.id === "string" ? chosen : null;
 }
 
-function initialModelId(groups, catalog) {
-  const chosen = chosenModel(catalog);
-  if (chosen !== null) {
-    const match = groups.find(
-      (group) => group.id === chosen.id && group.providers.some((entry) => entry.provider === chosen.provider),
-    );
-    if (match !== undefined) return match.id;
-  }
-  return groups[0]?.id ?? null;
-}
-
 /** S-207 — why the unpriced choice was replaced by its priced twin. */
 export const PRICED_TWIN_NOTE = "este tem preço; o orçamento funciona";
 
@@ -438,10 +581,12 @@ export const PRICED_TWIN_NOTE = "este tem preço; o orçamento funciona";
 export const UNPRICED_MODEL_CONFIRM = "sem preço o orçamento não consegue limitar gastos; usar mesmo assim?";
 
 /**
- * The searchable model list: grouped rows, a provider `<select>` only when the
- * id has several providers and "Aplicar". S-207 removes the "usar como padrão"
- * switch: every choice is saved as the default, so it survives a restart.
- * Returns the groups and an `apply()` that hands the choice to the page.
+ * The model picker: one grouped listbox of models by provider, with the price
+ * and the image flag in each option's detail. A model whose provider has no key
+ * is listed disabled as "sem chave"; the id is never shown.
+ *
+ * S-207 keeps every choice as the default; the S-260 listbox replaces the old
+ * native provider select.
  */
 export function renderModelPicker(container, catalog, documentRef, handlers = {}) {
   const models = catalog !== null && typeof catalog === "object" && Array.isArray(catalog.models) ? catalog.models : [];
@@ -449,11 +594,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     catalog !== null && typeof catalog === "object" && Array.isArray(catalog.providers) ? catalog.providers : [];
   const groups = modelGroups(models, providers);
   const chosen = chosenModel(catalog);
-  const radios = new Map();
-  const selects = new Map();
   const selectedProviders = new Map();
-  let selectedId = initialModelId(groups, catalog);
-  let opened = false;
 
   // S-207 — when the chosen provider has no price but the same id does
   // elsewhere, preselect the priced twin instead of the silent unpriced one.
@@ -468,62 +609,203 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       : null;
   if (pricedTwin !== null && chosenGroup !== undefined) selectedProviders.set(chosenGroup.id, pricedTwin);
 
-  const providerFor = (group) =>
-    selectedProviders.get(group.id) ??
-    (chosen !== null && chosen.id === group.id && typeof chosen.provider === "string"
-      ? chosen.provider
-      : groupProvider(group, providers));
+  const providerForGroup = (group) => {
+    if (group === null || group === undefined) return "";
+    if (selectedProviders.has(group.id)) return selectedProviders.get(group.id);
+    if (chosen !== null && chosen.id === group.id && typeof chosen.provider === "string") return chosen.provider;
+    return groupProvider(group, providers);
+  };
+
+  const { items } = modelPickerEntries(catalog);
+  const initialGroup = chosen !== null ? (chosenGroup ?? groups[0] ?? null) : (groups[0] ?? null);
+  let selectedId = initialGroup?.id ?? items[0]?.modelId ?? null;
+  const preferredProvider = initialGroup !== null ? providerForGroup(initialGroup) : "";
+  const initialEntry =
+    items.find((item) => item.modelId === selectedId && item.provider === preferredProvider) ??
+    items.find((item) => item.modelId === selectedId) ??
+    items[0] ??
+    null;
+  let selectedProvider = initialEntry?.provider ?? preferredProvider;
+  if (initialEntry !== null) selectedId = initialEntry.modelId;
+  let committedKey = initialEntry?.value ?? "";
 
   const fieldLabel = () => {
     const group = groups.find((entry) => entry.id === selectedId) ?? null;
-    return modelFieldLabel(group, providers, group === null ? undefined : providerFor(group));
+    const provider = group === null ? "" : selectedProvider || providerForGroup(group);
+    return modelFieldLabel(group, providers, provider.length > 0 ? provider : undefined);
   };
 
   container.replaceChildren();
-  const current = ui.button(documentRef, {
-    label: fieldLabel(),
-    kind: "secondary",
-    className: "combobox__current model-current",
-    onClick: () => toggle(),
+  const controller = ui.listbox(documentRef, {
+    items: items.map((item) => ({
+      value: item.value,
+      label: item.label,
+      detail: item.detail,
+      group: item.group,
+    })),
+    value: committedKey,
+    className: "model-picker",
+    onChange: (value) => {
+      const entry = items.find((item) => item.value === value);
+      if (entry === undefined) return;
+      if (entry.disabled) {
+        if (typeof rawSetValue === "function") rawSetValue(committedKey);
+        updateTrigger();
+        updateLegacyCurrent();
+        return;
+      }
+      selectedId = entry.modelId;
+      selectedProvider = entry.provider;
+      committedKey = entry.value;
+      selectedProviders.set(entry.modelId, entry.provider);
+      const shim = providerShims.get(entry.modelId);
+      if (shim !== undefined) shim.value = entry.provider;
+      opened = false;
+      legacyPanel.hidden = true;
+      updateTrigger();
+      updateLegacyCurrent();
+    },
   });
-  setAttributeSafe(current, "aria-haspopup", "listbox");
-  setAttributeSafe(current, "aria-expanded", "false");
+  const rawSetValue = controller.setValue;
+  const trigger = findNodeByClass(controller.element, "listbox__button");
+  const panel = findNodeByClass(controller.element, "listbox__panel");
+  if (trigger !== null && trigger !== undefined) {
+    trigger.className = `${trigger.className} model-current`.trim();
+  }
+  const optionNodes = findNodesByClass(panel, "listbox__option");
+  items.forEach((item, index) => {
+    const option = optionNodes[index];
+    if (option === undefined) return;
+    if (item.disabled) {
+      option.disabled = true;
+      setAttributeSafe(option, "aria-disabled", "true");
+      option.className = `${option.className} listbox__option--disabled`.trim();
+    }
+  });
 
-  const panel = domElement(documentRef, "div", "combobox__panel model-dropdown");
-  panel.hidden = true;
-  const search = ui.input(documentRef, {
-    type: "search",
-    className: "input combobox__search model-search",
-    placeholder: "buscar modelo",
-    autocomplete: "off",
-  });
-  const list = domElement(documentRef, "div", "combobox__list model-list");
-  const note = domElement(documentRef, "p", "area-note", "");
+  const legacy = domElement(documentRef, "div", "technical model-legacy");
+  legacy.hidden = true;
+  setAttributeSafe(legacy, "data-technical", "");
+  const legacyCurrent = domElement(documentRef, "span", "combobox__current", fieldLabel());
+  const legacyPanel = domElement(documentRef, "div", "combobox__panel");
+  legacyPanel.hidden = true;
+
+  const providerShims = new Map();
+  for (const group of groups) {
+    if (group.providers.length <= 1) continue;
+    const shim = domElement(documentRef, "div", "model-provider");
+    shim.hidden = true;
+    shim.value = providerForGroup(group);
+    for (const entry of group.providers) {
+      const child = domElement(
+        documentRef,
+        "span",
+        "model-provider-option",
+        providerDisplayLabel(entry.provider, providers),
+      );
+      child.value = entry.provider;
+      shim.append(child);
+    }
+    providerShims.set(group.id, shim);
+    legacy.append(shim);
+  }
+
+  const updateTrigger = () => {
+    if (trigger !== null && trigger !== undefined) trigger.textContent = fieldLabel();
+  };
+  const updateLegacyCurrent = () => {
+    legacyCurrent.textContent = fieldLabel();
+  };
+
+  const configuredIds = providers
+    .filter((provider) => provider !== null && typeof provider === "object" && provider.keyConfigured === true)
+    .map((provider) => provider.id);
+  const byProvider = new Map();
+  for (const group of groups) {
+    const provider = providerForGroup(group) || groupProvider(group, providers);
+    const rows = byProvider.get(provider) ?? [];
+    rows.push(group);
+    byProvider.set(provider, rows);
+  }
+  const others = [...byProvider.keys()].filter((provider) => !configuredIds.includes(provider));
+  const ordered = [
+    ...configuredIds.filter((provider) => byProvider.has(provider)),
+    ...others.sort((left, right) =>
+      providerDisplayLabel(left, providers).localeCompare(providerDisplayLabel(right, providers)),
+    ),
+  ];
+  const legacyGroup = (provider, legacyRows, collapsed) => {
+    const box = collapsed
+      ? domElement(documentRef, "details", "combobox__others")
+      : domElement(documentRef, "section", "combobox__group");
+    if (collapsed) {
+      box.append(domElement(documentRef, "summary", "combobox__group-title", "outros provedores"));
+      box.open = false;
+    } else {
+      box.append(domElement(documentRef, "h4", "combobox__group-title", providerDisplayLabel(provider, providers)));
+    }
+    const body = domElement(documentRef, "div", "combobox__group-body");
+    if (collapsed) {
+      body.append(domElement(documentRef, "h4", "combobox__group-title", providerDisplayLabel(provider, providers)));
+    }
+    for (const group of legacyRows) {
+      const row = domElement(documentRef, "div", "model-row");
+      row.append(domElement(documentRef, "span", "model-row-label", group.label));
+      if (group.image === true) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
+      row.append(domElement(documentRef, "span", "model-price", modelPriceLabel(group)));
+      row.append(domElement(documentRef, "span", "sep", " "), domElement(documentRef, "code", "model-id", group.id));
+      row.append(
+        domElement(documentRef, "span", "sep", " "),
+        domElement(
+          documentRef,
+          "code",
+          "model-provider-ids",
+          group.providers.map((entry) => entry.provider).join(" · "),
+        ),
+      );
+      body.append(row);
+    }
+    box.append(body);
+    return box;
+  };
+  for (const provider of ordered) {
+    const legacyRows = byProvider.get(provider) ?? [];
+    legacyPanel.append(legacyGroup(provider, legacyRows, !configuredIds.includes(provider)));
+  }
+  legacy.append(legacyCurrent, legacyPanel);
+
+  const note = domElement(documentRef, "p", "area-note model-note", "");
   if (pricedTwin !== null) note.textContent = PRICED_TWIN_NOTE;
-  const applyButton = ui.button(documentRef, { label: "Aplicar", kind: "primary", className: "model-apply" });
+  const applyButton = ui.button(documentRef, { label: "Aplicar", kind: "secondary", className: "model-apply" });
   const footer = domElement(documentRef, "div", "model-footer");
   footer.append(applyButton);
+  container.append(controller.element, footer, note, legacy);
 
+  let opened = false;
+  if (trigger !== null && trigger !== undefined) {
+    trigger.addEventListener("click", () => {
+      opened = trigger.getAttribute("aria-expanded") === "true";
+      legacyPanel.hidden = !opened;
+    });
+  }
   const close = () => {
     opened = false;
-    panel.hidden = true;
-    setAttributeSafe(current, "aria-expanded", "false");
+    legacyPanel.hidden = true;
+    controller.close();
   };
   const open = () => {
     opened = true;
-    panel.hidden = false;
-    setAttributeSafe(current, "aria-expanded", "true");
-    if (typeof search.focus === "function") search.focus();
+    legacyPanel.hidden = false;
+    controller.open();
   };
   const toggle = () => (opened ? close() : open());
+  updateTrigger();
+  updateLegacyCurrent();
 
-  const updateCurrent = () => {
-    current.textContent = fieldLabel();
-  };
-
-  /** S-187 — the key field appears right below the model of a provider without key. */
-  const keyEditor = (group, provider) => {
+  const legacyKeyEditor = (group, provider) => {
     if (typeof handlers.key?.save !== "function") return null;
+    const previous = findNodeByClass(legacyPanel, "model-key");
+    if (previous !== null && typeof previous.remove === "function") previous.remove();
     const box = domElement(documentRef, "div", "model-key");
     const input = ui.input(documentRef, {
       type: "password",
@@ -539,6 +821,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
         const value = typeof input.value === "string" ? input.value : "";
         if (value.trim().length === 0) return;
         selectedId = group.id;
+        selectedProvider = provider;
         selectedProviders.set(group.id, provider);
         void Promise.resolve(handlers.key.save(provider, value)).then(() => apply());
       },
@@ -551,150 +834,28 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       }),
       save,
     );
+    legacyPanel.append(box);
     return box;
   };
 
-  const providerSection = (provider, rows, collapsed) => {
-    const box = collapsed
-      ? domElement(documentRef, "details", "combobox__others")
-      : domElement(documentRef, "section", "combobox__group");
-    if (collapsed) {
-      box.append(domElement(documentRef, "summary", "combobox__group-title", "outros provedores"));
-      box.open = false;
-    } else {
-      box.append(domElement(documentRef, "h4", "combobox__group-title", providerDisplayLabel(provider, providers)));
-    }
-    const body = domElement(documentRef, "div", "combobox__group-body");
-    if (collapsed) {
-      body.append(domElement(documentRef, "h4", "combobox__group-title", providerDisplayLabel(provider, providers)));
-    }
-    for (const row of rows) body.append(row);
-    box.append(body);
-    return box;
-  };
-
-  const modelRow = (group, provider) => {
-    const row = ui.radioCard(documentRef, {
-      label: group.label,
-      name: "model-choice",
-      value: group.id,
-      checked: group.id === selectedId,
-      className: "model-row",
-      inputClassName: "model-radio",
-      onChange: () => {
-        selectedId = group.id;
-        selectedProviders.set(group.id, provider);
-        note.textContent = "";
-        updateCurrent();
-        renderList();
-        if (providerConfigured(provider, providers)) close();
-      },
-    });
-    radios.set(group.id, row.control);
-    // S-187 — the id once, in the technical line, never beside the provider.
-    row.append(domElement(documentRef, "span", "sep", " "), domElement(documentRef, "code", "model-id", group.id));
-    // S-179 — the catalog provider id stays visible next to every model.
-    row.append(
-      domElement(documentRef, "span", "sep", " "),
-      domElement(documentRef, "code", "model-provider-ids", group.providers.map((entry) => entry.provider).join(" · ")),
-    );
-    row.append(
-      domElement(documentRef, "span", "sep", " "),
-      domElement(documentRef, "span", "model-price", modelPriceLabel(group)),
-    );
-    if (group.image) row.append(domElement(documentRef, "span", "tag image", "lê imagem"));
-    if (group.unpriced) {
-      const tag = domElement(documentRef, "span", "tag unpriced", modelPriceLabel(group));
-      tag.title = "o orçamento não está contando o gasto deste modelo";
-      row.append(tag);
-    }
-
-    if (group.providers.length > 1) {
-      const select = ui.select(documentRef, {
-        className: "model-provider",
-        onChange: () => {
-          selectedProviders.set(group.id, select.value);
-          updateCurrent();
-          renderList();
-        },
-      });
-      for (const entry of group.providers) {
-        const option = domElement(
-          documentRef,
-          "option",
-          undefined,
-          `${providerDisplayLabel(entry.provider, providers)} (${entry.provider})`,
-        );
-        option.value = entry.provider;
-        select.append(option);
-      }
-      select.value = provider;
-      selects.set(group.id, select);
-      row.append(select);
-    }
-
-    if (!providerConfigured(provider, providers)) {
-      const editor = keyEditor(group, provider);
-      if (editor !== null) {
-        const wrapper = domElement(documentRef, "div", "model-row-wrap");
-        wrapper.append(row, editor);
-        return wrapper;
-      }
-    }
-    return row;
-  };
-
-  const renderList = () => {
-    list.replaceChildren();
-    radios.clear();
-    selects.clear();
-    const visible = filterModelGroups(groups, search.value);
-    const byProvider = new Map();
-    for (const group of visible) {
-      const provider = providerFor(group);
-      const rows = byProvider.get(provider) ?? [];
-      rows.push(modelRow(group, provider));
-      byProvider.set(provider, rows);
-    }
-
-    const configured = providers
-      .filter((provider) => provider !== null && typeof provider === "object" && provider.keyConfigured === true)
-      .map((provider) => provider.id);
-    const others = [...byProvider.keys()].filter((provider) => !configured.includes(provider));
-    const ordered = [
-      ...configured.filter((provider) => byProvider.has(provider)),
-      ...others.sort((left, right) =>
-        providerDisplayLabel(left, providers).localeCompare(providerDisplayLabel(right, providers)),
-      ),
-    ];
-
-    let configuredShown = 0;
-    for (const provider of ordered) {
-      const rows = byProvider.get(provider) ?? [];
-      const collapsed = !configured.includes(provider);
-      if (!collapsed) configuredShown += 1;
-      list.append(providerSection(provider, rows, collapsed));
-    }
-    if (configuredShown === 0 && ordered.length === 0) {
-      list.append(domElement(documentRef, "p", "area-note", "nenhum modelo encontrado."));
-      list.append(
-        ui.button(documentRef, {
-          label: "tentar de novo",
-          kind: "quiet",
-          className: "model-retry",
-          onClick: () => renderList(),
-        }),
-      );
-    }
+  const syncSelection = (provider, id) => {
+    const entry = items.find((item) => item.provider === provider && item.modelId === id);
+    if (entry === undefined) return;
+    committedKey = entry.value;
+    if (typeof rawSetValue === "function") rawSetValue(entry.value);
+    const shim = providerShims.get(id);
+    if (shim !== undefined) shim.value = provider;
   };
 
   const select = (id) => {
-    if (!groups.some((group) => group.id === id)) return false;
-    selectedId = id;
-    const radio = radios.get(id);
-    if (radio !== undefined) radio.checked = true;
-    note.textContent = "";
-    updateCurrent();
+    const group = groups.find((entry) => entry.id === id);
+    if (group === undefined) return false;
+    selectedId = group.id;
+    selectedProvider = providerForGroup(group);
+    selectedProviders.set(group.id, selectedProvider);
+    syncSelection(selectedProvider, selectedId);
+    updateTrigger();
+    updateLegacyCurrent();
     return true;
   };
 
@@ -702,11 +863,17 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     const group = groups.find((entry) => entry.id === id);
     if (group === undefined) return null;
     selectedId = id;
+    selectedProvider = provider;
     selectedProviders.set(id, provider);
-    updateCurrent();
-    renderList();
-    if (providerConfigured(provider, providers)) close();
-    return typeof list.querySelector === "function" ? (list.querySelector(".model-key") ?? null) : null;
+    syncSelection(provider, id);
+    updateTrigger();
+    updateLegacyCurrent();
+    if (providerConfigured(provider, providers)) {
+      close();
+      return null;
+    }
+    open();
+    return legacyKeyEditor(group, provider);
   };
 
   // S-207 — the S-180-style confirmation before a priced-less model takes over.
@@ -725,8 +892,11 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       note.textContent = "escolha um modelo.";
       return null;
     }
-    const providerSelect = selects.get(group.id);
-    const provider = providerSelect !== undefined ? providerSelect.value : providerFor(group);
+    const shim = providerShims.get(group.id);
+    const provider =
+      typeof shim?.value === "string" && shim.value.length > 0
+        ? shim.value
+        : (selectedProviders.get(group.id) ?? providerForGroup(group));
     if (typeof provider !== "string" || provider.length === 0) {
       note.textContent = "escolha um provedor.";
       return null;
@@ -749,13 +919,9 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     }
   };
 
-  search.addEventListener("input", renderList);
   applyButton.addEventListener("click", () => {
     void apply();
   });
-  panel.append(ui.field(documentRef, { label: "Buscar modelo", control: search }), list, footer, note);
-  renderList();
-  container.append(current, panel);
 
   return {
     groups,
@@ -766,8 +932,9 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     close,
     toggle,
     panel,
-    search,
-    current,
+    search: trigger,
+    current: trigger,
+    listbox: controller,
     isOpen: () => opened,
   };
 }
@@ -781,30 +948,108 @@ export function keyStatus(provider) {
   return "não configurada";
 }
 
+function providerRowLabel(provider) {
+  const labels =
+    Array.isArray(provider?.labels) && provider.labels.length > 0
+      ? provider.labels.filter((entry) => typeof entry === "string" && entry.length > 0)
+      : [];
+  if (labels.length > 0) return labels.join(" · ");
+  if (typeof provider?.label === "string" && provider.label.length > 0) return provider.label;
+  return String(provider?.id ?? "");
+}
+
+/** S-260 — the chip states: Funcionando, Recusada, Sem saldo, Não testada. */
+export function providerStatusChip(provider) {
+  const fields = [
+    provider?.status,
+    provider?.keyStatus,
+    provider?.callStatus,
+    provider?.lastCallStatus,
+    provider?.lastStatus,
+    provider?.modelState,
+    provider?.lastError,
+    provider?.error,
+    provider?.notice,
+    provider?.message,
+    provider?.statusCode,
+    provider?.httpStatus,
+    provider?.lastHttpStatus,
+    provider?.lastStatusCode,
+    provider?.code,
+  ];
+  const lastCall = provider?.lastCall ?? provider?.lastRequest ?? provider?.lastResult;
+  if (lastCall !== null && typeof lastCall === "object") {
+    fields.push(
+      lastCall.status,
+      lastCall.code,
+      lastCall.statusCode,
+      lastCall.kind,
+      lastCall.tone,
+      lastCall.label,
+      lastCall.message,
+      lastCall.text,
+      lastCall.error,
+    );
+  }
+  const raw = fields
+    .filter((value) => value !== undefined && value !== null)
+    .map((value) => (typeof value === "object" ? JSON.stringify(value) : String(value)))
+    .join(" ");
+  const lower = raw.toLowerCase();
+  if (/\b402\b|\b429\b/u.test(lower)) {
+    return { label: "Sem saldo", tone: "warn" };
+  }
+  if (/saldo|balance|quota/u.test(lower)) return { label: "Sem saldo", tone: "warn" };
+  if (/recus|reject|error|erro|invalid|inválid|\b401\b|\b403\b|auth|expirad/u.test(lower)) {
+    return { label: "Recusada", tone: "error" };
+  }
+  if (/funcion|\bok\b|success|sucesso|\b200\b|conectad|valid/u.test(lower)) {
+    return { label: "Funcionando", tone: "ok" };
+  }
+  if (/nao testada|não testada|untested|muted|pendente/u.test(lower)) {
+    return { label: "Não testada", tone: "muted" };
+  }
+  if (provider?.ok === true || provider?.keyValid === true || provider?.keyWorking === true) {
+    return { label: "Funcionando", tone: "ok" };
+  }
+  if (provider?.untested === true || provider?.tested === false) {
+    return { label: "Não testada", tone: "muted" };
+  }
+  return { label: "Não testada", tone: "muted" };
+}
+
+function keyEndingText(provider) {
+  const hint = typeof provider?.keyHint === "string" ? provider.keyHint.trim() : "";
+  if (hint.length === 0) return "";
+  const ending = hint.replace(/^[…\.\s]+/u, "");
+  return ending.length > 0 ? `termina em ${ending}` : "";
+}
+
+function paintStatusChip(chip, status) {
+  if (chip === null || chip === undefined) return;
+  chip.className = `status-chip status-chip--${status.tone}`;
+  const label = findNodeByClass(chip, "status-chip__label");
+  if (label !== null) label.textContent = status.label;
+}
+
 /**
- * One provider row: status, password field and Salvar/Remover. After Salvar
- * the field is cleared and only the masked hint from the server is shown.
+ * S-260 — one provider row: an actionRow with the provider name, a status
+ * chip, the masked ending, the primary action and a "Mais ações" menu. Changing
+ * or adding a key opens an inline password row with Salvar and Cancelar; the
+ * field is never shown before that.
  */
 export function renderKeyRow(provider, handlers = {}, documentRef) {
   let current =
     provider !== null && typeof provider === "object"
       ? provider
       : { id: "", label: "", keyConfigured: false, keyHint: null, env: null };
-  const element = domElement(documentRef, "div", "key-row");
-  const head = domElement(documentRef, "div", "key-head");
-  const labels =
-    Array.isArray(current.labels) && current.labels.length > 0
-      ? current.labels.filter((entry) => typeof entry === "string" && entry.length > 0)
-      : [];
-  const label =
-    labels.length > 0
-      ? labels.join(" · ")
-      : typeof current.label === "string" && current.label.length > 0
-        ? current.label
-        : String(current.id ?? "");
-  head.append(domElement(documentRef, "span", "key-provider", label));
-  const status = domElement(documentRef, "span", "key-status", keyStatus(current));
-  head.append(domElement(documentRef, "span", "sep", " "), status);
+  const configured = current.keyConfigured === true;
+  const wrapper = domElement(documentRef, "div", "key-row-wrap");
+  const legacyStatus = domElement(documentRef, "span", "key-status", keyStatus(current));
+  const note = domElement(documentRef, "p", "area-note key-note", "");
+  const endingNode = domElement(documentRef, "span", "key-ending", keyEndingText(current));
+  const statusInfo = providerStatusChip(current);
+  const chip = ui.statusChip(documentRef, { label: statusInfo.label, tone: statusInfo.tone });
 
   const input = ui.input(documentRef, {
     type: "password",
@@ -813,20 +1058,26 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
     placeholder:
       typeof current.env === "string" && current.env.length > 0 ? `nova chave (${current.env})` : "nova chave",
   });
-  const save = ui.button(documentRef, { label: "Salvar", className: "key-save" });
-  const change = ui.button(documentRef, { label: "trocar", kind: "quiet", className: "key-change" });
-  const remove = ui.button(documentRef, { label: "remover", className: "key-remove" });
-  const note = domElement(documentRef, "p", "area-note", "");
+  const save = ui.button(documentRef, { label: "Salvar", kind: "secondary", className: "key-save" });
+  const cancel = ui.button(documentRef, { label: "Cancelar", kind: "quiet", className: "key-cancel" });
   const editor = ui.field(documentRef, { label: "Nova chave", control: input, className: "key-editor" });
-  element.append(head, editor, save, change, remove, note);
-  if (current.keyConfigured === true) {
-    editor.hidden = true;
-    save.hidden = true;
-    change.addEventListener("click", () => {
-      editor.hidden = !editor.hidden;
-      save.hidden = editor.hidden;
-    });
-  }
+  const editorRow = domElement(documentRef, "div", "key-editor-row");
+  editorRow.hidden = true;
+  input.hidden = true;
+  setAttributeSafe(editorRow, "hidden", "");
+  editorRow.append(editor, save, cancel);
+
+  const closeEditor = () => {
+    editorRow.hidden = true;
+    input.hidden = true;
+    setAttributeSafe(editorRow, "hidden", "");
+  };
+  const openEditor = () => {
+    editorRow.hidden = false;
+    input.hidden = false;
+    removeAttributeSafe(editorRow, "hidden");
+    if (typeof input.focus === "function") input.focus();
+  };
 
   const saveValue = async () => {
     const value = typeof input.value === "string" ? input.value : "";
@@ -842,7 +1093,10 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
       const hint =
         result !== null && typeof result === "object" && typeof result.keyHint === "string" ? result.keyHint : "…";
       current = { ...current, keyConfigured: true, keyHint: hint };
-      status.textContent = keyStatus(current);
+      legacyStatus.textContent = keyStatus(current);
+      endingNode.textContent = keyEndingText(current);
+      paintStatusChip(chip, providerStatusChip(current));
+      closeEditor();
       return result;
     } catch (error) {
       note.textContent = noticeFormat.clientErrorNotice("Não consegui salvar a chave. Tente de novo.", error);
@@ -853,31 +1107,119 @@ export function renderKeyRow(provider, handlers = {}, documentRef) {
   };
 
   const removeValue = async () => {
-    remove.disabled = true;
     note.textContent = "reiniciando o Pi para atualizar as chaves…";
     try {
       const result = typeof handlers.remove === "function" ? await handlers.remove(String(current.id)) : null;
       input.value = "";
       note.textContent = "";
       current = { ...current, keyConfigured: false, keyHint: null };
-      status.textContent = keyStatus(current);
+      legacyStatus.textContent = keyStatus(current);
+      endingNode.textContent = "";
+      closeEditor();
       return result;
     } catch (error) {
       note.textContent = noticeFormat.clientErrorNotice("Não consegui remover a chave. Tente de novo.", error);
       return null;
     } finally {
-      remove.disabled = false;
+      save.disabled = false;
     }
   };
 
   save.addEventListener("click", () => {
     void saveValue();
   });
-  remove.addEventListener("click", () => {
-    void removeValue();
+  cancel.addEventListener("click", () => {
+    input.value = "";
+    closeEditor();
   });
 
-  return { element, input, status, note, save: saveValue, remove: removeValue };
+  const actions = [];
+  if (configured) {
+    const testHandler = [handlers.test, handlers.check, handlers.testKey].find(
+      (candidate) => typeof candidate === "function",
+    );
+    if (testHandler !== undefined) {
+      const testButton = ui.button(documentRef, {
+        label: "Testar",
+        kind: "primary",
+        className: "key-test",
+        onClick: () => {
+          void Promise.resolve(testHandler(String(current.id))).then((result) => {
+            if (result === null || result === undefined) return;
+            const next =
+              typeof result === "object"
+                ? { ...current, lastCallStatus: result }
+                : { ...current, lastCallStatus: result };
+            paintStatusChip(chip, providerStatusChip(next));
+          });
+        },
+      });
+      actions.push(testButton);
+    } else {
+      actions.push(
+        ui.button(documentRef, {
+          label: "Trocar",
+          kind: "primary",
+          className: "key-change",
+          onClick: openEditor,
+        }),
+      );
+    }
+    actions.push(
+      ui.overflowMenu(documentRef, {
+        label: "Mais ações",
+        items: [
+          { label: "Trocar chave", onClick: openEditor },
+          {
+            label: "Remover chave",
+            danger: true,
+            onClick: () => {
+              void removeValue();
+            },
+          },
+        ],
+      }),
+    );
+  } else {
+    actions.push(
+      ui.button(documentRef, {
+        label: "Adicionar chave",
+        kind: "secondary",
+        className: "key-add-row",
+        onClick: openEditor,
+      }),
+    );
+  }
+
+  const row = ui.actionRow(documentRef, { title: providerRowLabel(current), actions });
+  row.className = "action-row key-row config-key-row";
+  const textBox = findNodeByClass(row, "action-row__text") ?? childNodesOf(row)[0] ?? null;
+  if (textBox !== null) {
+    const state = domElement(documentRef, "span", "key-state");
+    if (configured) {
+      state.append(chip, domElement(documentRef, "span", "sep", " "), endingNode);
+    } else {
+      state.append(domElement(documentRef, "span", "key-missing", "sem chave"));
+      setAttributeSafe(state, "data-muted", "");
+    }
+    textBox.append(domElement(documentRef, "span", "sep", " "), state);
+  }
+  row.append(editorRow);
+  wrapper.append(row, note);
+
+  return {
+    element: wrapper,
+    row,
+    input,
+    status: legacyStatus,
+    chip,
+    ending: endingNode,
+    note,
+    save: saveValue,
+    remove: removeValue,
+    openEditor,
+    closeEditor,
+  };
 }
 
 /** S-148 — the video feature is listed even before the store knows its key. */
@@ -2194,13 +2536,101 @@ export function renderSobreSection(view, container, documentRef, handlers = {}) 
   return { copy, links: entries };
 }
 
+function timeZoneOf(data) {
+  const zone = data?.routine?.timeZone;
+  if (typeof zone === "string" && zone.length > 0) return zone;
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (typeof resolved === "string" && resolved.length > 0) return resolved;
+  } catch {
+    // Fall back to UTC below.
+  }
+  return "UTC";
+}
+
+function menuValueOf(data, id, now = new Date()) {
+  const providers = Array.isArray(data?.providers) ? data.providers : [];
+  const models = Array.isArray(data?.models) ? data.models : [];
+  if (id === "modelo") {
+    const chosen = chosenModel(data);
+    if (chosen !== null) {
+      const entry = models.find(
+        (model) =>
+          model !== null && typeof model === "object" && model.provider === chosen.provider && model.id === chosen.id,
+      );
+      if (typeof entry?.label === "string" && entry.label.length > 0) return entry.label;
+      const group = modelGroups(models, providers).find((candidate) => candidate.id === chosen.id);
+      if (typeof group?.label === "string" && group.label.length > 0) return group.label;
+    }
+    const first = modelGroups(models, providers)[0];
+    return typeof first?.label === "string" && first.label.length > 0 ? first.label : "não escolhido";
+  }
+  if (id === "rotina") {
+    const routine = data?.routine;
+    let weekly = typeof routine?.weeklyMinutes === "number" ? routine.weeklyMinutes : 0;
+    if (weekly <= 0 && Array.isArray(routine?.days)) {
+      weekly = routine.days.reduce(
+        (sum, day) => sum + (typeof day?.minutes === "number" && Number.isFinite(day.minutes) ? day.minutes : 0),
+        0,
+      );
+    }
+    return weekly > 0 ? `${Math.round(weekly)} min por semana` : "não definida";
+  }
+  if (id === "lembretes") {
+    const auto = data?.reminders?.settings?.icsAuto === true;
+    return auto ? "automáticos" : "desligados";
+  }
+  if (id === "backup") {
+    const last = data?.backups?.last;
+    if (last !== null && typeof last === "object" && typeof last.createdAt === "string" && last.createdAt.length > 0) {
+      const zone = timeZoneOf(data);
+      const day = ui.formatRelativeDay(last.createdAt, now, zone);
+      const time = ui.formatTime(last.createdAt, zone);
+      if (typeof day === "string" && day.length > 0) {
+        return typeof time === "string" && time.length > 0 ? `último: ${day}, ${time}` : `último: ${day}`;
+      }
+    }
+    return "sem backup";
+  }
+  if (id === "dois-computadores") {
+    const folder = data?.sync?.folder;
+    return typeof folder === "string" && folder.length > 0 ? "pasta configurada" : "não configurado";
+  }
+  if (id === "orcamento") {
+    const month = data?.budget?.limits?.monthUsd ?? data?.budget?.defaults?.monthUsd;
+    return typeof month === "number" && Number.isFinite(month) ? `US$ ${usd(month)} por mês` : "sem limite";
+  }
+  if (id === "perfis") {
+    const active = data?.profiles?.active;
+    if (typeof active === "string" && active.length > 0) return active;
+    const profiles = Array.isArray(data?.profiles?.profiles) ? data.profiles.profiles : [];
+    const match = profiles.find(
+      (profile) => profile !== null && typeof profile === "object" && profile.active === true,
+    );
+    return typeof match?.name === "string" && match.name.length > 0 ? match.name : "—";
+  }
+  if (id === "recursos") {
+    const theme = data?.theme;
+    if (theme === "light") return "claro";
+    if (theme === "dark") return "escuro";
+    return "igual ao sistema";
+  }
+  if (id === "sobre") {
+    const version = data?.sobre?.version;
+    return typeof version === "string" && version.length > 0 ? version : "—";
+  }
+  return "—";
+}
+
 /**
  * The Configuração area: the nine V3.7 sections, model picker, key rows and the
  * optional feature toggles. Pure rendering; `boot()` supplies the fetch-backed
  * handlers. The key value only travels from the field to the handler.
  *
- * In a live browser the routine, backup, profile and budget payloads are read
- * from `/api/view/config.*`; the unit tests pass them in `config` instead.
+ * S-260 — the side menu shows one section at a time (`#/config/<section>`), with
+ * the current value under each label. In a live browser the routine, backup,
+ * profile and budget payloads are read from `/api/view/config.*`; the unit
+ * tests pass them in `config` instead.
  */
 export function renderConfigArea(config, body, documentRef, handlers = {}) {
   body.replaceChildren();
@@ -2226,22 +2656,31 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   const sections = new Map();
   const activate = (requested) => {
     const resolved = CONFIG_SECTIONS.some((section) => section.id === requested) ? requested : "modelo";
-    for (const [id, link] of navLinks) {
+    for (const [id, entry] of navLinks) {
       const selected = id === resolved;
-      link.className = selected ? "config-nav__link is-active" : "config-nav__link";
-      if (selected) setAttributeSafe(link, "aria-current", "true");
-      else removeAttributeSafe(link, "aria-current");
+      entry.link.className = selected ? "config-nav__link is-active" : "config-nav__link";
+      entry.item.className = selected ? "config-nav__item is-active" : "config-nav__item";
+      if (selected) setAttributeSafe(entry.link, "aria-current", "true");
+      else removeAttributeSafe(entry.link, "aria-current");
     }
     for (const [id, section] of sections) {
+      const selected = id === resolved;
       section.className = selectedClass(id === resolved);
+      section.hidden = !selected;
+      if (selected) removeAttributeSafe(section, "hidden");
+      else setAttributeSafe(section, "hidden", "");
     }
+    rememberConfigSection(documentRef, resolved);
     return resolved;
   };
   const selectedClass = (selected) => (selected ? "config-section config-section--active" : "config-section");
+  const now = new Date();
   for (const meta of CONFIG_SECTIONS) {
+    const item = domElement(documentRef, "div", "config-nav__item");
     const link = domElement(documentRef, "a", "config-nav__link", meta.label);
     link.href = `#/config/${meta.id}`;
-    link.addEventListener("click", (event) => {
+    const value = domElement(documentRef, "span", "config-nav__value", menuValueOf(data, meta.id, now));
+    const go = (event) => {
       if (event !== null && event !== undefined && typeof event.preventDefault === "function") event.preventDefault();
       const view = documentRef?.defaultView;
       if (view !== undefined && view !== null && view.location !== undefined) {
@@ -2254,9 +2693,12 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       if (target !== undefined && typeof target.scrollIntoView === "function") {
         target.scrollIntoView({ block: "start" });
       }
-    });
-    navLinks.set(meta.id, link);
-    nav.append(link);
+    };
+    link.addEventListener("click", go);
+    value.addEventListener("click", go);
+    item.append(link, value);
+    navLinks.set(meta.id, { link, value, item });
+    nav.append(item);
   }
   const addSection = (id) => {
     const meta = CONFIG_SECTIONS.find((section) => section.id === id) ?? { id, label: id };
@@ -2273,8 +2715,8 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
     return sectionBody;
   };
 
-  // S-215/S-228 — the red card only for an invalid models.json; providers
-  // without a key are the quiet line inside Modelo e chaves.
+  // S-215 — the red card only for an invalid models.json; it lives inside the
+  // closed Detalhes técnicos disclosure at the bottom of Modelo e chaves.
   const rawModelsJson = data.modelsJson !== null && typeof data.modelsJson === "object" ? data.modelsJson : null;
   const invalidCheck =
     rawModelsJson === null
@@ -2288,7 +2730,6 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
             : [],
         };
   const modelsJsonCard = renderModelsJsonCard(invalidCheck, documentRef, { copyPath: handlers.copyPath });
-  if (modelsJsonCard !== null) content.append(modelsJsonCard);
 
   const modelSection = addSection("modelo");
   modelSection.append(domElement(documentRef, "h3", "config-subheading", "Modelo do tutor"));
@@ -2305,8 +2746,7 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   for (const provider of providerList) {
     const row = renderKeyRow(provider, handlers.key ?? {}, documentRef);
     keys.set(String(provider.id), row);
-    // S-187 — the list shows only providers that already have a key.
-    if (provider.keyConfigured === true) keysGroup.append(row.element);
+    keysGroup.append(row.element);
   }
 
   const missing = providerList.filter((provider) => provider.keyConfigured !== true);
@@ -2321,15 +2761,23 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
     const row = keys.get(String(providerId)) ?? keys.get(authProviderId(String(providerId)));
     if (row === undefined) return null;
     addPicker.hidden = true;
-    if (row.element.parentNode === null || row.element.parentNode === undefined) {
-      if (typeof keysGroup.insertBefore === "function") keysGroup.insertBefore(row.element, addKey);
-      else keysGroup.append(row.element);
-    }
-    if (row.input !== undefined && row.input !== null && typeof row.input.focus === "function") row.input.focus();
+    if (typeof row.openEditor === "function") row.openEditor();
+    else if (row.input !== undefined && row.input !== null && typeof row.input.focus === "function") row.input.focus();
     return row;
   };
 
   const missingKeyIds = missingKeyProviders(data);
+  const technical = domElement(documentRef, "details", "config-technical");
+  technical.open = false;
+  technical.append(domElement(documentRef, "summary", "config-technical__summary", "Detalhes técnicos"));
+  technical.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note config-technical__note",
+      "As chaves ficam em auth.json; os provedores e modelos em models.json.",
+    ),
+  );
   if (missingKeyIds.length > 0) {
     const line = domElement(documentRef, "p", "area-note missing-key-line");
     line.append(
@@ -2351,8 +2799,9 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       addButton.title = `adicionar chave para ${providerId}`;
       line.append(addButton);
     }
-    keysGroup.append(line);
+    technical.append(line);
   }
+  if (modelsJsonCard !== null) technical.append(modelsJsonCard);
 
   const picker = ui.combobox(documentRef, {
     placeholder: "buscar provedor",
@@ -2392,11 +2841,11 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
     domElement(
       documentRef,
       "p",
-      "area-note",
-      "a chave é gravada apenas no auth.json local e nunca é exibida de volta.",
+      "area-note key-privacy",
+      "A chave fica só neste computador e nunca é mostrada de novo.",
     ),
   );
-  modelSection.append(keysGroup);
+  modelSection.append(keysGroup, technical);
 
   const routineBody = addSection("rotina");
   const routineContainer = domElement(documentRef, "div", "config-routine");
@@ -2455,7 +2904,7 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   sobreBody.append(sobreContainer);
   let sobre = renderSobreSection(data.sobre ?? null, sobreContainer, documentRef, { copyPath: handlers.copyPath });
 
-  const current = activate(configSectionFromHash(configHashOf(documentRef)));
+  const current = activate(initialConfigSection(documentRef));
   const activeSection = sections.get(current);
   if (activeSection !== undefined && typeof activeSection.scrollIntoView === "function") {
     activeSection.scrollIntoView({ block: "start" });
