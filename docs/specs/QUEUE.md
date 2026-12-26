@@ -253,11 +253,11 @@
 | S-258 | Progresso: visual overview per material (chapter strip), chapter drill-down, six tabs | done | S-257 | false |
 | S-259 | Concursos: index to choose from, detail per concurso with a trail, title once | done | S-257 | false |
 | S-260 | Configurações 1/2: one section at a time, grouped model listbox, aligned key rows | done | S-257 | false |
-| S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | review | S-260 | false |
+| S-261 | Configurações 2/2: routine by rows, readable backups, budget and reminders laid out | done | S-260 | false |
 | S-262 | Revisões: aligned review row, real Lembretes controls (HTMLCollection bug), discipline chips | done | S-255, S-257 | false |
 | S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | done | S-257 | false |
 | S-264 | Estudar and Início: aligned chooser, display names in the model notice, even action groups | done | S-257 | false |
-| S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | review | S-257 | false |
+| S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | done | S-257 | false |
 | S-266 | Polish scan: every area in a standards DOM shows no system names, raw counts or native selects | pending | S-255, S-256, S-257, S-258, S-259, S-260, S-261, S-262, S-263, S-264, S-265 | false |
 | S-267 | Routine rows keep every time range of a day (S-261 review: multi-slot days collapsed) | pending | S-261 | false |
 
