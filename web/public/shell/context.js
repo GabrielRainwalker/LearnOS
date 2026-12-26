@@ -402,9 +402,11 @@ export function contextColumnKey(area) {
 }
 
 /**
- * S-256 — the side column only appears by default when the area context has
- * more than the description already shown under the page title: Estudar's
- * next step, a widget, a running session or another real context line.
+ * S-256/S-268 — the side column only appears by default when the area context
+ * has more than the description already shown under the page title: Estudar's
+ * next step (and its blocks), a running session, or another real context line.
+ * The raw widget snapshot is always present while Pi runs, so it is not by
+ * itself evidence that an area has its own content.
  */
 export function contextColumnUseful(area, state = {}) {
   if (state === null || typeof state !== "object") return false;
@@ -412,7 +414,6 @@ export function contextColumnUseful(area, state = {}) {
   if (trainingInProgress(state)) return true;
   if (state.contextUseful === true || state.hasContext === true) return true;
   if (Array.isArray(state.contextLines) && state.contextLines.length > 0) return true;
-  if (Array.isArray(state.widget) && state.widget.length > 0) return true;
   const plain = plainContextForArea(area, state);
   const lines = Array.isArray(plain.lines)
     ? plain.lines.filter((line) => typeof line === "string" && line.trim().length > 0)
