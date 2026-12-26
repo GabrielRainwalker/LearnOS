@@ -260,7 +260,7 @@
 | S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | done | S-257 | false |
 | S-266 | Polish scan: every area in a standards DOM shows no system names, raw counts or native selects | done | S-255, S-256, S-257, S-258, S-259, S-260, S-261, S-262, S-263, S-264, S-265 | false |
 | S-267 | Routine rows keep every time range of a day (S-261 review: multi-slot days collapsed) | done | S-261 | false |
-| S-268 | Shell in a real browser: header grows with its text, side column really collapses, switches styled | running |  | false |
+| S-268 | Shell in a real browser: header grows with its text, side column really collapses, switches styled | review |  | false |
 | S-269 | Configurações in a real browser: short provider list, one-step model choice, no placeholder dashes | running |  | false |
 | S-270 | Areas in a real browser: Concursos index layout, one card menu, discipline names, consistent counts | running |  | false |
 | S-271 | Closing the browser closes Learning_OS (SSE idle exit), tray follows, Pi process tree killed on Windows | pending | S-269 | false |
