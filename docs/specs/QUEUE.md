@@ -258,7 +258,7 @@
 | S-263 | Biblioteca and Caderno: menu off the cover, wrapping titles, real drop zone, plain words | done | S-257 | false |
 | S-264 | Estudar and Início: aligned chooser, display names in the model notice, even action groups | done | S-257 | false |
 | S-265 | Aprofundar, Idiomas and Percursos: sized buttons, plain words, chips, no floating disclosures | done | S-257 | false |
-| S-266 | Polish scan: every area in a standards DOM shows no system names, raw counts or native selects | pending | S-255, S-256, S-257, S-258, S-259, S-260, S-261, S-262, S-263, S-264, S-265 | false |
+| S-266 | Polish scan: every area in a standards DOM shows no system names, raw counts or native selects | running | S-255, S-256, S-257, S-258, S-259, S-260, S-261, S-262, S-263, S-264, S-265 | false |
 | S-267 | Routine rows keep every time range of a day (S-261 review: multi-slot days collapsed) | pending | S-261 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
