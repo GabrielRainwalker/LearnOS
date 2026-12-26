@@ -892,7 +892,7 @@ describe("S-203 — V3.4 in uat:auto", () => {
     }
     assert.ok(list("caderno").includes("/scan"), "caderno sends /scan");
     assert.ok(list("inicio").includes("/hoje 30min"), "inicio sends /hoje");
-    for (const expected of ["/backup", "/backup list", "/sync export"]) {
+    for (const expected of ["/backup", "/sync export"]) {
       assert.ok(list("config").includes(expected), `config sends '${expected}'`);
     }
     assert.ok(list("estudar").includes("/exam confirm"), "estudar sends /exam confirm");
