@@ -29,6 +29,7 @@ interface DomNode {
   localName?: string;
   id?: string;
   className?: string;
+  value?: string;
   hidden?: boolean;
   open?: boolean;
   textContent: string | null;
@@ -183,6 +184,31 @@ const CONFIG_SECTIONS = [
   "recursos",
   "sobre",
 ];
+const TUTOR_MESSAGE = String(VIEWS.tutor?.message ?? "");
+const SCREEN_MARKERS: Record<string, string[]> = {
+  "#/inicio": ["Início", "An Introduction to Mechanics"],
+  "#/estudar": ["An Introduction to Mechanics"],
+  "#/biblioteca": ["Biblioteca", "An Introduction to Mechanics"],
+  "#/aprofundar": ["Aprofundar", "Reconhecer os vetores"],
+  "#/concursos": ["Concursos", "ENADE 2026 — Engenharia de Computação"],
+  "#/idiomas": ["Idiomas", "Tidal power"],
+  "#/percursos": ["Percursos", "Cristalografia"],
+  "#/revisoes": ["Revisões", "Difusão nos sólidos"],
+  "#/progresso": ["Progresso", "An Introduction to Mechanics"],
+  "#/caderno": ["Caderno", "Lei de Bragg"],
+  "#/config": ["Configurações", "Modelo e chaves"],
+  [`#/progresso/estudo/${SOURCE_ID}`]: ["An Introduction to Mechanics", "Vetores e cinemática"],
+  [`#/concursos/${PROFILE_ID}`]: ["ENADE 2026 — Engenharia de Computação", "Concursos"],
+  "#/config/modelo": ["Modelo e chaves"],
+  "#/config/rotina": ["Rotina", "19:00", "20:00", "20:30", "21:30"],
+  "#/config/lembretes": ["Lembretes"],
+  "#/config/backup": ["Backup", "Antes de atualizar o banco"],
+  "#/config/dois-computadores": ["Dois computadores"],
+  "#/config/orcamento": ["Orçamento"],
+  "#/config/perfis": ["Perfis"],
+  "#/config/recursos": ["Recursos"],
+  "#/config/sobre": ["Sobre"],
+};
 
 const SOURCE_IDS = new Set(
   ((VIEWS.materials?.sources as { sourceId?: string }[] | undefined) ?? [])
@@ -223,7 +249,16 @@ const fetchStub: ShimFetch = async (input) => {
   if (path === "/api/config/features") return reply(200, { features: CATALOG.features ?? [] });
   if (path === "/api/widget") return reply(200, { widget: [], status: null });
   if (path === "/api/version") return reply(200, { stale: false });
-  if (path === "/api/input") return reply(200, {});
+  if (path === "/api/input") {
+    queueMicrotask(() => {
+      const events = FakeEventSource.instances.find((instance) => instance.url.includes("/api/events"));
+      events?.emit("pi", {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: TUTOR_MESSAGE }] },
+      });
+    });
+    return reply(200, {});
+  }
   if (path === "/api/commands") return reply(200, { commands: [] });
   if (path === "/api/ui-pending") return reply(200, { dialogs: [] });
   if (path === "/api/scan") return reply(404, {});
@@ -345,7 +380,7 @@ before(async () => {
   const events = FakeEventSource.instances.find((instance) => instance.url.includes("/api/events"));
   events?.emit("pi", {
     type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: "Fixture do tutor" }] },
+    message: { role: "assistant", content: [{ type: "text", text: TUTOR_MESSAGE }] },
   });
   await settle();
 
@@ -393,6 +428,21 @@ function summaryOf(details: DomNode): DomNode | null {
   return null;
 }
 
+function controlValue(node: DomNode): string | null {
+  const tag = tagOf(node);
+  if (tag === "input") {
+    const type = String(node.getAttribute("type") ?? "text").toLowerCase();
+    if (["checkbox", "radio", "hidden", "file", "button", "submit", "reset", "image"].includes(type)) return null;
+    const value = typeof node.value === "string" ? node.value : (node.getAttribute("value") ?? "");
+    return value.length > 0 ? value : null;
+  }
+  if (tag === "textarea") {
+    const value = typeof node.value === "string" ? node.value : (node.textContent ?? "");
+    return value.length > 0 ? value : null;
+  }
+  return null;
+}
+
 function visibleTextNodes(root: DomNode): string[] {
   const out: string[] = [];
   const visit = (node: DomNode): void => {
@@ -405,6 +455,11 @@ function visibleTextNodes(root: DomNode): string[] {
     if (isClosedDetails(node)) {
       const summary = summaryOf(node);
       if (summary !== null) visit(summary);
+      return;
+    }
+    const value = controlValue(node);
+    if (value !== null) {
+      out.push(value);
       return;
     }
     for (const child of Array.from(node.childNodes ?? [])) visit(child);
@@ -476,6 +531,26 @@ function screenFailures(check: (screen: Screen) => string[]): string[] {
 }
 
 describe("S-266 — polish scan", () => {
+  it("every scanned screen rendered its fixture content", () => {
+    const failures: string[] = [];
+    for (const screen of screens) {
+      const markers = SCREEN_MARKERS[screen.name];
+      if (markers === undefined) {
+        failures.push(`${screen.name}: no markers declared`);
+        continue;
+      }
+      if (screen.text.length < 80) {
+        failures.push(`${screen.name}: visible text has ${screen.text.length} characters`);
+      }
+      const loading = /carregando|não foi possível|erro ao carregar/iu.exec(screen.text);
+      if (loading !== null) failures.push(`${screen.name}: loading or error text "${loading[0]}"`);
+      for (const marker of markers) {
+        if (!screen.text.includes(marker)) failures.push(`${screen.name}: missing marker "${marker}"`);
+      }
+    }
+    assert.deepEqual(failures, [], failures.join("\n"));
+  });
+
   it("no screen shows a source slug, profile id or backup id", () => {
     const failures = screenFailures((screen) => {
       const problems: string[] = [];
