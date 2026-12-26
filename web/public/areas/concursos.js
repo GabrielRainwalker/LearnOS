@@ -2688,7 +2688,6 @@ function renderConcursoHeader(view, body, documentRef, handlers, active, legacyS
   const profiles = concursoProfilesOf(view);
   const selected = selectedConcursoLine(view);
   const heading = domElement(documentRef, "div", "concurso-page-heading");
-  heading.append(domElement(documentRef, "h2", "concurso-title concurso-page-title", "Concursos"));
   const facts = [
     typeof selected?.board === "string" ? selected.board : "",
     selected?.year === undefined || selected?.year === null ? "" : String(selected.year),
@@ -2697,7 +2696,7 @@ function renderConcursoHeader(view, body, documentRef, handlers, active, legacyS
       : "",
   ].filter((entry) => typeof entry === "string" && entry.length > 0);
   if (facts.length > 0) heading.append(domElement(documentRef, "p", "concurso-context", facts.join(" · ")));
-  head.append(heading);
+  if (heading.children.length > 0 || (legacySwitcher === true && profiles.length > 0)) head.append(heading);
 
   if (legacySwitcher === true && profiles.length > 0) {
     const row = domElement(documentRef, "div", "concurso-selector");
@@ -2719,7 +2718,7 @@ function renderConcursoHeader(view, body, documentRef, handlers, active, legacyS
     row.append(picker);
     head.append(row);
   }
-  body.append(head);
+  if (head.children.length > 0) body.append(head);
 }
 
 function renderConcursoTrail(title, body, documentRef) {
@@ -2773,21 +2772,22 @@ function renderConcursosIndex(view, body, documentRef, handlers) {
   const zone = learnerZone(view);
   const selectedId = typeof view.selectedProfileId === "string" ? view.selectedProfileId : "";
   const selectedCard = cards.find((card) => card.profileId === selectedId) ?? null;
+  const host = domElement(documentRef, "section", "concurso-index");
   if (selectedCard !== null) {
-    const strip = domElement(documentRef, "section", "concurso-continue");
-    strip.append(domElement(documentRef, "p", "concurso-continue-line", `Continuar: ${selectedCard.title}`));
-    strip.append(
-      ui.button(documentRef, {
-        label: "Abrir",
-        kind: "primary",
-        className: "area-action primary concurso-continue-open",
-        onClick: () => openConcurso(selectedCard.profileId, "visao", documentRef, handlers),
-      }),
-    );
-    body.append(strip);
+    const open = ui.button(documentRef, {
+      label: "Abrir",
+      kind: "primary",
+      className: "area-action primary concurso-continue-open",
+      onClick: () => openConcurso(selectedCard.profileId, "visao", documentRef, handlers),
+    });
+    const strip = ui.actionRow(documentRef, {
+      title: `Continuar: ${selectedCard.title}`,
+      actions: [open],
+    });
+    strip.className = `${strip.className} concurso-continue`.trim();
+    host.append(strip);
   }
 
-  const host = domElement(documentRef, "section", "concurso-index");
   const grid = domElement(documentRef, "div", "concurso-index-grid");
   for (const card of cards) {
     const article = domElement(documentRef, "article", "concurso-card concurso-card-profile");
@@ -2838,6 +2838,7 @@ function renderConcursosIndex(view, body, documentRef, handlers) {
     grid.append(article);
   }
   const newCard = domElement(documentRef, "article", "concurso-card concurso-new-card");
+  newCard.append(domElement(documentRef, "p", "concurso-new-line", "Cadastrar outro concurso"));
   newCard.append(
     commandButton(documentRef, "Novo concurso", "/concurso add", handlers.onCommand, "area-action concurso-new-open"),
   );
