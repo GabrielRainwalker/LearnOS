@@ -601,8 +601,14 @@ describe("S-260 — Configurações V3.8", () => {
     assert.ok(hasClass(nextChip!, "status-chip--ok"));
     assert.equal(byClass(nextChip!, "status-chip__label")[0]?.textContent, "Funcionando");
 
-    const balanceRow = byClass(body, "config-key-row").find((candidate) => textOf(candidate).includes("sem chave"));
-    assert.ok(balanceRow, "the missing rows sit beside the configured row");
+    const otherButton = buttonByText(body, "Adicionar chave de outro provedor");
+    otherButton.dispatch("click");
+    const picker = byClass(body, "key-add-picker")[0];
+    assert.ok(picker, "the other providers open from the one action");
+    assert.ok(
+      byClass(picker, "listbox__option-label").some((node) => node.textContent === "OpenCode Go"),
+      "the providers without a key are available from the other-providers listbox",
+    );
   });
 
   it("the new-key field appears only after Trocar chave", async () => {
@@ -645,19 +651,12 @@ describe("S-260 — Configurações V3.8", () => {
     config.renderConfigArea(configFixture(), body, fakeDocument("#/config/modelo"));
 
     const rows = byClass(body, "config-key-row");
-    const missingRows = rows.filter((row) => byClass(row, "key-missing").length > 0);
-    assert.equal(missingRows.length, 2, "each provider without a key is its own row");
-    for (const name of ["OpenCode Go", "OpenAI"]) {
-      const row = missingRows.find((candidate) => textOf(candidate).includes(name));
-      assert.ok(row, `${name} has a row`);
-      assert.equal(byClass(row, "key-missing")[0]?.textContent, "sem chave");
-      const add = buttonByText(row, "Adicionar chave");
-      assert.equal(add.textContent, "Adicionar chave");
-    }
+    assert.equal(rows.length, 1, "the keyed provider is the only key row");
+    assert.ok(textOf(rows[0]!).includes("Moonshot AI"));
     const addButtons = allNodes(body).filter(
       (node) => node.tag === "button" && node.textContent.trim() === "Adicionar chave",
     );
-    assert.equal(addButtons.length, 2, "Adicionar chave appears once per provider without a key");
+    assert.equal(addButtons.length, 0, "providers without a key are no longer rows of their own");
     const other = buttonByText(body, "Adicionar chave de outro provedor");
     assert.ok(hasClass(other, "btn--secondary"));
     assert.equal(
@@ -665,6 +664,14 @@ describe("S-260 — Configurações V3.8", () => {
         (node) => node.tag === "button" && node.textContent.trim() === "Adicionar chave de outro provedor",
       ).length,
       1,
+    );
+    other.dispatch("click");
+    const picker = byClass(body, "key-add-picker")[0];
+    assert.ok(picker);
+    assert.deepEqual(
+      byClass(picker, "listbox__option-label").map((node) => node.textContent),
+      ["OpenAI", "OpenCode Go"],
+      "every provider without a key is listed once, sorted by name",
     );
   });
 
@@ -703,8 +710,8 @@ describe("S-260 — Configurações V3.8", () => {
     const details = byTag(body, "details").filter((node) =>
       byTag(node, "summary").some((summary) => summary.textContent === "Detalhes técnicos"),
     );
-    assert.equal(details.length, 1, "one Detalhes técnicos disclosure");
-    const disclosure = details[0]!;
+    const disclosure = details.find((node) => textOf(node).includes("models.json"));
+    assert.ok(disclosure, "the model technical details disclosure exists");
     assert.equal(disclosure.open, false, "the disclosure starts closed");
     assert.match(textOf(disclosure), /models\.json/u);
     assert.match(textOf(disclosure), /auth\.json/u);
