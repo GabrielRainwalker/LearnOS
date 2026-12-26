@@ -518,7 +518,7 @@ describe("S-228 — Configurações V3.7", () => {
     assert.ok(view.links.some((link) => link.href.includes("docs/design/")));
   });
 
-  it("an empty routine day is one line", async () => {
+  it("an empty routine day is one row with the switch off", async () => {
     const config = await loadConfig();
     const body = fakeNode("div");
     config.renderRoutineSection(
@@ -552,18 +552,21 @@ describe("S-228 — Configurações V3.7", () => {
     assert.equal(byClass(grid, "routine-day").length, 7, "the grid still paints seven days");
     const empty = byClass(grid, "routine-day").find((row) => /terça/.test(textOf(row)));
     assert.ok(empty, "Tuesday is rendered");
-    assert.match(empty.className, /\bis-empty\b/);
-    assert.match(textOf(empty), /terça.*sem estudo.*editar/);
+    assert.match(empty.className, /\broutine-day--off\b/);
+    assert.match(textOf(empty), /terça.*estudo neste dia/);
     assert.equal(
-      allNodes(empty).filter((node) => node.tag === "input").length,
+      allNodes(empty).filter((node) => node.tag === "input" && node.type === "time").length,
       0,
-      "an empty day starts with no empty input pair",
+      "an off day starts with no time inputs",
     );
-    buttonByText(empty, "editar").dispatch("click");
+    const toggle = allNodes(empty).find((node) => node.getAttribute("role") === "switch");
+    assert.ok(toggle, "the day has its switch");
+    toggle.checked = true;
+    toggle.dispatch("change");
     assert.equal(
-      allNodes(empty).filter((node) => node.tag === "input").length,
+      allNodes(empty).filter((node) => node.tag === "input" && node.type === "time").length,
       2,
-      "editar reveals the start and minutes fields",
+      "turning the day on reveals the start and end time fields",
     );
   });
 
