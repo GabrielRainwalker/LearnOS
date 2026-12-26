@@ -1,0 +1,1038 @@
+{
+  "tutor": {
+    "message": "Fixture do tutor: vamos estudar An Introduction to Mechanics com calma, um passo de cada vez, e fechar o capítulo sobre vetores."
+  },
+  "inicio": {
+    "area": "inicio",
+    "date": "2026-12-26",
+    "dateLabel": "sábado, 26 de dezembro",
+    "greeting": "Olá, Gabriel",
+    "routine": {
+      "timeZone": "America/Sao_Paulo",
+      "minutes": 120,
+      "slots": [{ "start": "19:00", "end": "21:00" }],
+      "exception": false,
+      "label": "19:00–21:00"
+    },
+    "plan": [
+      {
+        "kind": "review",
+        "label": "Revisão de Bragg",
+        "minutes": 25,
+        "command": "/retrieve",
+        "route": "revisoes"
+      },
+      {
+        "kind": "continue",
+        "label": "Continuar · An Introduction to Mechanics",
+        "minutes": 40,
+        "command": "/study an-introduction-to-mechanics",
+        "sourceId": "an-introduction-to-mechanics",
+        "route": "estudar"
+      }
+    ],
+    "plannedMinutes": 65,
+    "minutesAvailable": 120,
+    "concurso": {
+      "profileId": "enade-ecomp-2026",
+      "title": "ENADE 2026 — Engenharia de Computação",
+      "studied": 1,
+      "total": 2,
+      "percent": 0.5,
+      "weakest": {
+        "label": "Algoritmos",
+        "targetId": "enade-ecomp-2026-algoritmos",
+        "percent": 0.25,
+        "skill": "algoritmos"
+      },
+      "actions": [
+        { "label": "estudar o mais fraco", "command": "/concurso study enade-ecomp-2026 algoritmos" },
+        {
+          "label": "treinar o mais fraco",
+          "command": "/exam --profile enade-ecomp-2026 --skills algoritmos --n 10 --diagnostic"
+        },
+        { "label": "edital", "command": "/concurso show enade-ecomp-2026" }
+      ]
+    },
+    "resume": {
+      "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+      "label": "Reconhecer os vetores",
+      "missing": ["responder sem o livro"],
+      "command": "/study an-introduction-to-mechanics-cap2-reconhecer"
+    },
+    "week": [
+      {
+        "date": "2026-12-21",
+        "weekday": 1,
+        "minutes": 60,
+        "exception": false,
+        "label": "seg",
+        "note": null,
+        "attempts": 2,
+        "reviewsDone": true,
+        "isToday": false
+      },
+      {
+        "date": "2026-12-22",
+        "weekday": 2,
+        "minutes": 0,
+        "exception": false,
+        "label": "ter",
+        "note": null,
+        "attempts": 0,
+        "reviewsDone": false,
+        "isToday": false
+      },
+      {
+        "date": "2026-12-26",
+        "weekday": 6,
+        "minutes": 120,
+        "exception": false,
+        "label": "sáb",
+        "note": null,
+        "attempts": 1,
+        "reviewsDone": false,
+        "isToday": true
+      }
+    ],
+    "dueCount": 1,
+    "lastMaterial": {
+      "sourceId": "an-introduction-to-mechanics",
+      "title": "An Introduction to Mechanics",
+      "chapter": { "ord": 2, "title": "Vetores e cinemática" },
+      "progress": { "met": 1, "total": 3 },
+      "sessionId": null,
+      "reviewsToday": 1,
+      "lastStudiedAt": "2026-12-26T10:00:00.000Z"
+    },
+    "onboarding": { "dismissed": true, "steps": [] },
+    "actions": []
+  },
+  "materials": {
+    "area": "materials",
+    "closed": false,
+    "disciplines": ["Cristalografia", "Ciência dos Materiais"],
+    "sources": [
+      {
+        "sourceId": "an-introduction-to-mechanics",
+        "title": "An Introduction to Mechanics",
+        "author": "Daniel Kleppner",
+        "kind": "book",
+        "pages": 120,
+        "chapterCount": 3,
+        "itemCount": 12,
+        "progress": { "met": 1, "total": 3 },
+        "lastStudiedAt": "2026-12-26T10:00:00.000Z",
+        "cover": {
+          "kind": "simple",
+          "page": 1,
+          "url": "/api/source/an-introduction-to-mechanics/cover.png"
+        },
+        "discipline": "Cristalografia",
+        "chapters": [
+          {
+            "ord": 1,
+            "number": 1,
+            "title": "CONTENTS",
+            "startPage": 1,
+            "endPage": 4,
+            "itemCount": 0,
+            "targetCount": 0,
+            "targetId": null,
+            "met": 0,
+            "matter": true
+          },
+          {
+            "ord": 2,
+            "number": 1,
+            "title": "Vetores e cinemática",
+            "startPage": 5,
+            "endPage": 24,
+            "itemCount": 4,
+            "targetCount": 2,
+            "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+            "met": 1,
+            "matter": false
+          },
+          {
+            "ord": 3,
+            "number": 2,
+            "title": "Leis de Newton",
+            "startPage": 25,
+            "endPage": 44,
+            "itemCount": 4,
+            "targetCount": 1,
+            "targetId": "an-introduction-to-mechanics-cap3-reconhecer",
+            "met": 0,
+            "matter": false
+          },
+          {
+            "ord": 4,
+            "number": 3,
+            "title": "Dinâmica dos fluidos",
+            "startPage": 45,
+            "endPage": 64,
+            "itemCount": 4,
+            "targetCount": 0,
+            "targetId": null,
+            "met": 0,
+            "matter": false
+          },
+          {
+            "ord": 5,
+            "number": 4,
+            "title": "PREFACE",
+            "startPage": 65,
+            "endPage": 68,
+            "itemCount": 0,
+            "targetCount": 0,
+            "targetId": null,
+            "met": 0,
+            "matter": true
+          },
+          {
+            "ord": 6,
+            "number": 5,
+            "title": "INDEX",
+            "startPage": 69,
+            "endPage": 72,
+            "itemCount": 0,
+            "targetCount": 0,
+            "targetId": null,
+            "met": 0,
+            "matter": true
+          }
+        ],
+        "reviewItems": [],
+        "figureList": [],
+        "actions": []
+      },
+      {
+        "sourceId": "callister",
+        "title": "Callister — Ciência e Engenharia de Materiais",
+        "kind": "book",
+        "pages": 80,
+        "chapterCount": 2,
+        "itemCount": 8,
+        "progress": { "met": 2, "total": 2 },
+        "lastStudiedAt": null,
+        "cover": {
+          "kind": "simple",
+          "page": 1,
+          "url": "/api/source/callister/cover.png"
+        },
+        "discipline": "Ciência dos Materiais",
+        "chapters": [
+          {
+            "ord": 1,
+            "number": 1,
+            "title": "Imperfeições nos sólidos",
+            "startPage": 1,
+            "endPage": 40,
+            "itemCount": 4,
+            "targetCount": 1,
+            "targetId": "callister-cap1-reconhecer",
+            "met": 1,
+            "matter": false
+          },
+          {
+            "ord": 2,
+            "number": 2,
+            "title": "Difusão",
+            "startPage": 41,
+            "endPage": 80,
+            "itemCount": 4,
+            "targetCount": 1,
+            "targetId": "callister-cap2-reconhecer",
+            "met": 1,
+            "matter": false
+          }
+        ],
+        "reviewItems": [],
+        "figureList": [],
+        "actions": []
+      }
+    ],
+    "gaps": [],
+    "videoCount": 0,
+    "syntheses": [
+      {
+        "synthesisId": "syn-0001",
+        "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+        "targetStatement": "Reconhecer os vetores",
+        "version": 1,
+        "status": "aprovada",
+        "sourceIds": ["an-introduction-to-mechanics"],
+        "statementCount": 2
+      }
+    ],
+    "actions": []
+  },
+  "aprofundar": {
+    "area": "aprofundar",
+    "closed": false,
+    "exploring": false,
+    "selected": "an-introduction-to-mechanics-cap2-reconhecer",
+    "subjects": [
+      {
+        "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+        "statement": "Reconhecer os vetores",
+        "discipline": "Cristalografia",
+        "unlocked": true,
+        "reason": null,
+        "filledSlots": ["closed_production", "new_item_execution"],
+        "missingSlots": [],
+        "comparisonOpen": true,
+        "sourceIds": ["an-introduction-to-mechanics"],
+        "actions": [
+          {
+            "label": "comparar",
+            "command": "/deepen an-introduction-to-mechanics-cap2-reconhecer"
+          }
+        ]
+      },
+      {
+        "targetId": "an-introduction-to-mechanics-cap3-reconhecer",
+        "statement": "Aplicar a Lei de Bragg",
+        "discipline": "Cristalografia",
+        "unlocked": false,
+        "reason": "para liberar: acertar sem ajuda, com a fonte fechada. Ao completar, o assunto fica fluente.",
+        "filledSlots": [],
+        "missingSlots": ["closed_production"],
+        "comparisonOpen": false,
+        "sourceIds": ["an-introduction-to-mechanics"],
+        "actions": [
+          {
+            "label": "estudar",
+            "command": "/study an-introduction-to-mechanics-cap3-reconhecer"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "sourceId": "an-introduction-to-mechanics",
+        "title": "An Introduction to Mechanics",
+        "role": "base",
+        "label": "livro base",
+        "inSynthesis": true
+      }
+    ],
+    "candidates": [],
+    "synthesis": null,
+    "drafts": [],
+    "investigation": null,
+    "actions": []
+  },
+  "provasPerfis": {
+    "area": "provas.perfis",
+    "profiles": [],
+    "concursoProfiles": [
+      { "profileId": "enade-ecomp-2026", "title": "ENADE 2026 — Engenharia de Computação" },
+      { "profileId": "enade-ecomp-2025", "title": "ENADE 2025 — Engenharia de Computação" }
+    ],
+    "selectedProfileId": "enade-ecomp-2026",
+    "cards": [
+      {
+        "profileId": "enade-ecomp-2026",
+        "title": "ENADE 2026 — Engenharia de Computação",
+        "kindLine": "INEP/ENADE · 2026",
+        "objectsMet": 1,
+        "objectsTotal": 2,
+        "lastExam": {
+          "examId": "exam-1",
+          "correct": 1,
+          "total": 2,
+          "submittedAt": "2026-12-20T10:00:00.000Z"
+        },
+        "examDate": "2027-01-10"
+      },
+      {
+        "profileId": "enade-ecomp-2025",
+        "title": "ENADE 2025 — Engenharia de Computação",
+        "kindLine": "INEP/ENADE · 2025",
+        "objectsMet": 0,
+        "objectsTotal": 1
+      }
+    ],
+    "learnerProfiles": ["default", "gabriel"],
+    "activeLearnerProfile": "default",
+    "shippedProfiles": [],
+    "buildEstimate": {
+      "callsPerPage": 3,
+      "tokensPerCall": 1500,
+      "model": null,
+      "inputPerMTok": null,
+      "outputPerMTok": null
+    },
+    "actions": []
+  },
+  "concursosIndex": {
+    "area": "concursos.index",
+    "profiles": [
+      { "profileId": "enade-ecomp-2026", "title": "ENADE 2026 — Engenharia de Computação" },
+      { "profileId": "enade-ecomp-2025", "title": "ENADE 2025 — Engenharia de Computação" }
+    ],
+    "selectedProfileId": "enade-ecomp-2026",
+    "cards": [
+      {
+        "profileId": "enade-ecomp-2026",
+        "title": "ENADE 2026 — Engenharia de Computação",
+        "kindLine": "INEP/ENADE · 2026",
+        "objectsMet": 1,
+        "objectsTotal": 2,
+        "lastExam": {
+          "examId": "exam-1",
+          "correct": 1,
+          "total": 2,
+          "submittedAt": "2026-12-20T10:00:00.000Z"
+        },
+        "examDate": "2027-01-10"
+      },
+      {
+        "profileId": "enade-ecomp-2025",
+        "title": "ENADE 2025 — Engenharia de Computação",
+        "kindLine": "INEP/ENADE · 2025",
+        "objectsMet": 0,
+        "objectsTotal": 1
+      }
+    ],
+    "timeZone": "America/Sao_Paulo",
+    "actions": []
+  },
+  "concursosVisao": {
+    "area": "concursos.visao",
+    "profile": {
+      "profileId": "enade-ecomp-2026",
+      "title": "ENADE 2026 — Engenharia de Computação",
+      "board": "INEP/ENADE",
+      "year": 2026,
+      "examDate": "2027-01-10",
+      "durationMinutes": 240,
+      "optionsPerQuestion": 5,
+      "sections": [
+        {
+          "id": "fg",
+          "label": "Formação Geral",
+          "kind": "multiple_choice",
+          "kindLabel": "múltipla escolha",
+          "count": 15,
+          "skills": ["fg_formacao_geral"],
+          "skillLabels": ["Formação Geral"]
+        },
+        {
+          "id": "ce",
+          "label": "Componente Específico",
+          "kind": "discursive",
+          "kindLabel": "discursiva",
+          "count": 5,
+          "skills": ["ce_algoritmos"],
+          "skillLabels": ["Algoritmos"]
+        }
+      ],
+      "knowledge": [
+        { "skill": "fg_formacao_geral", "label": "Formação Geral", "description": "Ler e interpretar textos" },
+        { "skill": "ce_algoritmos", "label": "Algoritmos", "description": "Estruturas de dados" }
+      ],
+      "scoringNotes": "A nota final soma as duas partes.",
+      "banks": [],
+      "actions": []
+    },
+    "profiles": [
+      { "profileId": "enade-ecomp-2026", "title": "ENADE 2026 — Engenharia de Computação" },
+      { "profileId": "enade-ecomp-2025", "title": "ENADE 2025 — Engenharia de Computação" }
+    ],
+    "rules": [
+      {
+        "key": "durationMinutes",
+        "value": 240,
+        "origin": { "kind": "edital", "ref": "p. 1" },
+        "status": "confirmed"
+      },
+      {
+        "key": "optionsPerQuestion",
+        "value": 5,
+        "origin": { "kind": "edital", "ref": "p. 1" },
+        "status": "draft"
+      }
+    ],
+    "learnerProfiles": ["default", "gabriel"],
+    "activeLearnerProfile": "default",
+    "shippedProfiles": [],
+    "buildEstimate": {
+      "callsPerPage": 3,
+      "tokensPerCall": 1500,
+      "model": null,
+      "inputPerMTok": null,
+      "outputPerMTok": null
+    },
+    "actions": []
+  },
+  "idiomas": {
+    "area": "idiomas",
+    "selected": "en",
+    "languages": [
+      { "id": "en", "label": "Inglês", "available": true },
+      { "id": "pt", "label": "Português", "available": true },
+      { "id": "es", "label": "Espanhol", "available": true }
+    ],
+    "addLanguageLabel": "+ adicionar idioma",
+    "session": [
+      {
+        "kind": "vocabulary",
+        "label": "Vocabulário",
+        "detail": "0 cartão(ões) vencido(s) · 6 min",
+        "command": null
+      },
+      {
+        "kind": "listening",
+        "label": "Escuta",
+        "detail": "Tidal power · 2 perguntas · 7 min",
+        "command": "/listening items listening-1"
+      }
+    ],
+    "minutes": 20,
+    "noLookup": true,
+    "streakDays": 3,
+    "vocabulary": {
+      "due": 0,
+      "words": [{ "text": "turbine", "origin": "mistake", "segmentTitle": "Tidal power" }]
+    },
+    "readings": [],
+    "listening": null,
+    "listeningSegments": [
+      {
+        "segmentId": "listening-1",
+        "title": "Tidal power",
+        "lang": "en",
+        "startSec": 45,
+        "endSec": 150,
+        "url": "https://www.youtube.com/watch?v=abc123",
+        "level": "B1",
+        "itemCount": 2
+      }
+    ],
+    "videos": [],
+    "actions": []
+  },
+  "disciplines": {
+    "area": "disciplines",
+    "disciplines": [{ "name": "Cristalografia", "targets": [] }],
+    "courses": [
+      {
+        "courseId": "crystallography",
+        "title": "Cristalografia",
+        "discipline": "Cristalografia",
+        "targets": []
+      }
+    ],
+    "cards": [
+      {
+        "courseId": "crystallography",
+        "title": "Cristalografia",
+        "discipline": "Cristalografia",
+        "rawDiscipline": "Cristalografia",
+        "demo": false,
+        "materialPath": false,
+        "met": 1,
+        "total": 2,
+        "nextTarget": {
+          "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+          "statement": "Reconhecer os vetores",
+          "mark": "open"
+        },
+        "targets": [
+          {
+            "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+            "statement": "Reconhecer os vetores",
+            "discipline": "Cristalografia",
+            "retention": "fluente",
+            "mark": "met",
+            "markLabel": "cumprido",
+            "blockedBy": null,
+            "glyph": "✓",
+            "actions": [
+              {
+                "label": "estudar",
+                "command": "/study an-introduction-to-mechanics-cap2-reconhecer"
+              }
+            ]
+          },
+          {
+            "targetId": "an-introduction-to-mechanics-cap3-reconhecer",
+            "statement": "Aplicar a Lei de Bragg",
+            "discipline": "Cristalografia",
+            "retention": "fluente",
+            "mark": "open",
+            "markLabel": "em andamento",
+            "blockedBy": null,
+            "glyph": "·",
+            "actions": [
+              {
+                "label": "estudar",
+                "command": "/study an-introduction-to-mechanics-cap3-reconhecer"
+              }
+            ]
+          }
+        ],
+        "actions": [{ "label": "mapa", "command": "/map --course crystallography" }]
+      }
+    ],
+    "examples": [],
+    "sources": [{ "sourceId": "an-introduction-to-mechanics", "title": "An Introduction to Mechanics" }],
+    "routes": [],
+    "relations": [],
+    "actions": []
+  },
+  "reviews": {
+    "area": "reviews",
+    "disciplines": ["Cristalografia", "Ciência dos Materiais"],
+    "due": [
+      {
+        "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+        "question": "O que são vetores?",
+        "statement": "5. Difusão nos sólidos",
+        "dueAt": "2026-12-15T12:00:00.000Z",
+        "retrievals": 0,
+        "discipline": "Cristalografia",
+        "disciplineText": "Cristalografia",
+        "concurso": null,
+        "actions": [
+          {
+            "label": "retomar",
+            "command": "/study an-introduction-to-mechanics-cap2-reconhecer"
+          },
+          { "label": "recuperar", "command": "/retrieve" }
+        ],
+        "materialId": "an-introduction-to-mechanics",
+        "materialTitle": "An Introduction to Mechanics",
+        "chapter": "Cap. 2 · Vetores e cinemática",
+        "chapterOrd": 2,
+        "chapterTitle": "Vetores e cinemática",
+        "resumeSessionId": null,
+        "dueLabel": "atrasada 11 dias",
+        "demo": false
+      }
+    ],
+    "routine": {
+      "timeZone": "America/Sao_Paulo",
+      "next": { "date": "2026-12-27", "slot": { "start": "19:00", "end": "21:00" } }
+    },
+    "now": "2026-12-26T12:00:00.000Z",
+    "timeZone": "America/Sao_Paulo",
+    "nextDueAt": null,
+    "actions": [
+      { "label": "recuperar", "command": "/retrieve" },
+      { "label": "rotina", "command": "/routine" },
+      { "label": "próximo", "command": "/next" }
+    ],
+    "reminders": {
+      "path": "/dados/learning-os/learning-os.ics",
+      "settings": { "icsAuto": false },
+      "status": "reescrita automática: desligada",
+      "actions": []
+    }
+  },
+  "progress": {
+    "area": "progress",
+    "estudo": [
+      {
+        "sourceId": "an-introduction-to-mechanics",
+        "title": "An Introduction to Mechanics",
+        "lastStudiedAt": "2026-12-26T10:00:00.000Z",
+        "dueCount": 1,
+        "chapters": [
+          {
+            "ord": 2,
+            "number": 1,
+            "title": "Vetores e cinemática",
+            "byCategory": {
+              "reconhecer": { "met": 1, "total": 2 },
+              "aplicar": { "met": 0, "total": 1 },
+              "relacionar": { "met": 0, "total": 0 }
+            },
+            "dueCount": 0,
+            "stage": "em_andamento"
+          },
+          {
+            "ord": 3,
+            "number": 2,
+            "title": "Leis de Newton",
+            "byCategory": {
+              "reconhecer": { "met": 0, "total": 0 },
+              "aplicar": { "met": 0, "total": 0 },
+              "relacionar": { "met": 0, "total": 0 }
+            },
+            "dueCount": 0,
+            "stage": "sem_perguntas"
+          },
+          {
+            "ord": 4,
+            "number": 3,
+            "title": "Dinâmica dos fluidos",
+            "byCategory": {
+              "reconhecer": { "met": 1, "total": 1 },
+              "aplicar": { "met": 1, "total": 1 },
+              "relacionar": { "met": 0, "total": 1 }
+            },
+            "dueCount": 1,
+            "stage": "aplicar"
+          }
+        ]
+      },
+      {
+        "sourceId": "callister",
+        "title": "Callister — Ciência e Engenharia de Materiais",
+        "lastStudiedAt": null,
+        "dueCount": 0,
+        "chapters": [
+          {
+            "ord": 1,
+            "number": 1,
+            "title": "Imperfeições nos sólidos",
+            "byCategory": {
+              "reconhecer": { "met": 1, "total": 1 },
+              "aplicar": { "met": 1, "total": 1 },
+              "relacionar": { "met": 1, "total": 1 }
+            },
+            "dueCount": 0,
+            "stage": "relacionar"
+          }
+        ]
+      }
+    ],
+    "concursos": [
+      {
+        "profileId": "enade-ecomp-2026",
+        "name": "ENADE 2026 — Engenharia de Computação",
+        "simulations": [],
+        "objects": [{ "label": "Algoritmos", "met": 1, "total": 2 }, { "label": "Redes", "met": 0, "total": 1 }]
+      },
+      {
+        "profileId": "enade-ecomp-2025",
+        "name": "ENADE 2025 — Engenharia de Computação",
+        "simulations": [],
+        "objects": [{ "label": "Algoritmos", "met": 0, "total": 1 }]
+      }
+    ],
+    "provas": { "skills": [], "banks": [], "examCount": 0, "text": "" },
+    "recurrences": [],
+    "patterns": [],
+    "gaps": [],
+    "portfolio": {
+      "counts": [
+        { "label": "diagnósticos registrados: sem_modelo", "value": 2 },
+        { "label": "diagnósticos registrados: sem_acesso", "value": 0 }
+      ],
+      "closed": []
+    },
+    "rubrics": [],
+    "usage": {
+      "session": { "costUsd": 0, "requests": 0 },
+      "day": { "costUsd": 0, "requests": 0 },
+      "month": { "costUsd": 1.25, "requests": 3 },
+      "timeZone": "America/Sao_Paulo"
+    },
+    "coverage": { "courses": [], "lines": [] },
+    "mapCourses": [],
+    "actions": []
+  },
+  "caderno": {
+    "area": "caderno",
+    "notes": [
+      {
+        "at": "2026-12-26T09:05",
+        "text": "Lei de Bragg: os planos difratam o feixe.",
+        "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+        "phase": "ClosedAttempt",
+        "file": "/dados/learning-os/notas/2026-12-26.md",
+        "target": {
+          "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+          "statement": "Reconhecer os vetores",
+          "discipline": "Cristalografia",
+          "sourceId": "an-introduction-to-mechanics",
+          "sourceTitle": "An Introduction to Mechanics",
+          "chapterOrd": 2,
+          "chapterTitle": "Vetores e cinemática"
+        }
+      }
+    ],
+    "query": "",
+    "targetId": null,
+    "total": 1,
+    "folder": "/dados/learning-os/notas",
+    "exportPath": "/api/notebook/export",
+    "targets": [
+      {
+        "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+        "statement": "Reconhecer os vetores",
+        "discipline": "Cristalografia"
+      }
+    ],
+    "actions": [{ "label": "nota de hoje", "command": "/note" }]
+  },
+  "configRotina": {
+    "area": "config.rotina",
+    "timeZone": "America/Sao_Paulo",
+    "weeklyMinutes": 300,
+    "days": [
+      {
+        "weekday": 1,
+        "key": "seg",
+        "label": "segunda",
+        "minutes": 120,
+        "slots": [{ "start": "19:00", "end": "20:00" }, { "start": "20:30", "end": "21:30" }],
+        "start": "19:00",
+        "end": "21:30",
+        "text": "19:00–20:00 · 20:30–21:30"
+      },
+      {
+        "weekday": 2,
+        "key": "ter",
+        "label": "terça",
+        "minutes": 0,
+        "slots": [],
+        "start": null,
+        "end": null,
+        "text": "—"
+      },
+      {
+        "weekday": 3,
+        "key": "qua",
+        "label": "quarta",
+        "minutes": 60,
+        "slots": [{ "start": "19:00", "end": "20:00" }],
+        "start": "19:00",
+        "end": "20:00",
+        "text": "19:00–20:00"
+      },
+      {
+        "weekday": 4,
+        "key": "qui",
+        "label": "quinta",
+        "minutes": 0,
+        "slots": [],
+        "start": null,
+        "end": null,
+        "text": "—"
+      },
+      {
+        "weekday": 5,
+        "key": "sex",
+        "label": "sexta",
+        "minutes": 60,
+        "slots": [{ "start": "19:00", "end": "20:00" }],
+        "start": "19:00",
+        "end": "20:00",
+        "text": "19:00–20:00"
+      },
+      {
+        "weekday": 6,
+        "key": "sáb",
+        "label": "sábado",
+        "minutes": 60,
+        "slots": [{ "start": "10:00", "end": "11:00" }],
+        "start": "10:00",
+        "end": "11:00",
+        "text": "10:00–11:00"
+      },
+      {
+        "weekday": 0,
+        "key": "dom",
+        "label": "domingo",
+        "minutes": 0,
+        "slots": [],
+        "start": null,
+        "end": null,
+        "text": "—"
+      }
+    ],
+    "exceptions": [
+      {
+        "date": "2026-12-30",
+        "minutes": 60,
+        "slots": [{ "start": "10:00", "end": "11:00" }],
+        "text": "10:00–11:00"
+      }
+    ],
+    "actions": [{ "label": "rotina no terminal", "command": "/routine" }],
+    "sobre": {
+      "version": "3.8.0",
+      "commit": "abc1234",
+      "dataFolder": "/dados/learning-os",
+      "folder": "/dados/learning-os",
+      "piVersion": "1.5.2",
+      "nodeVersion": "v22.13.0",
+      "links": [
+        { "label": "Plano V3.6", "href": "https://example.test/plano" },
+        { "label": "Guia de voz", "href": "https://example.test/voz" }
+      ],
+      "docs": [
+        { "label": "Plano V3.6", "href": "https://example.test/plano" },
+        { "label": "Guia de voz", "href": "https://example.test/voz" }
+      ]
+    },
+    "reminders": {
+      "path": "/dados/learning-os/learning-os.ics",
+      "settings": { "icsAuto": false },
+      "status": "reescrita automática: desligada",
+      "actions": []
+    }
+  },
+  "configBackups": {
+    "area": "config.backups",
+    "folder": "/dados/learning-os",
+    "last": {
+      "backupId": "learner-20261226T231000Z-pre-migration",
+      "kind": "learner",
+      "file": "/dados/learning-os/backups/learner-20261226T231000Z-pre-migration.sqlite",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 290816,
+      "createdAt": "2026-12-26T23:10:00.000Z",
+      "reason": "pre-migration"
+    },
+    "records": [
+      {
+        "backupId": "learner-20261226T231000Z-pre-migration",
+        "kind": "learner",
+        "file": "/dados/learning-os/backups/learner-20261226T231000Z-pre-migration.sqlite",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "bytes": 290816,
+        "createdAt": "2026-12-26T23:10:00.000Z",
+        "reason": "pre-migration"
+      },
+      {
+        "backupId": "learner-20261226T221000Z-pre-repair",
+        "kind": "learner",
+        "file": "/dados/learning-os/backups/learner-20261226T221000Z-pre-repair.sqlite",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "bytes": 204800,
+        "createdAt": "2026-12-26T22:10:00.000Z",
+        "reason": "pre-repair"
+      },
+      {
+        "backupId": "learner-20261226T211000Z-pre-restore",
+        "kind": "learner",
+        "file": "/dados/learning-os/backups/learner-20261226T211000Z-pre-restore.sqlite",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+        "bytes": 198656,
+        "createdAt": "2026-12-26T21:10:00.000Z",
+        "reason": "pre-restore"
+      },
+      {
+        "backupId": "evidence-20261226T201000Z-pre-sync",
+        "kind": "evidence",
+        "file": "/dados/learning-os/backups/evidence-20261226T201000Z-pre-sync.sqlite",
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+        "bytes": 150528,
+        "createdAt": "2026-12-26T20:10:00.000Z",
+        "reason": "pre-sync"
+      },
+      {
+        "backupId": "learner-20261225T201000Z-pre-profile-move",
+        "kind": "learner",
+        "file": "/dados/learning-os/backups/learner-20261225T201000Z-pre-profile-move.sqlite",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "bytes": 145408,
+        "createdAt": "2026-12-25T20:10:00.000Z",
+        "reason": "pre-profile-move"
+      },
+      {
+        "backupId": "learner-20261224T201000Z-manual",
+        "kind": "learner",
+        "file": "/dados/learning-os/backups/learner-20261224T201000Z-manual.sqlite",
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "bytes": 140288,
+        "createdAt": "2026-12-24T20:10:00.000Z",
+        "reason": "manual"
+      }
+    ],
+    "actions": [
+      { "label": "Fazer backup agora", "command": "/backup" },
+      { "label": "Listar backups", "command": "/backup list" }
+    ]
+  },
+  "configSync": {
+    "area": "config.sync",
+    "deviceName": "este computador",
+    "folder": "/dados/sync",
+    "autoExport": true,
+    "lastSync": "2026-12-25T12:00:00.000Z",
+    "status": "nothing_new",
+    "statusText": "nada novo nos dois lados",
+    "conflict": null,
+    "error": null,
+    "actions": [
+      { "label": "Exportar agora", "command": "/sync export /dados/sync" },
+      { "label": "Trazer do outro computador", "command": "/sync import /dados/sync" }
+    ]
+  },
+  "configOrcamento": {
+    "area": "config.orcamento",
+    "limits": { "sessionUsd": 1.25, "monthUsd": 10 },
+    "defaults": { "sessionUsd": 0.5, "monthUsd": 10 },
+    "usage": { "sessionUsd": 0.25, "dayUsd": 1.1, "monthUsd": 4.3 },
+    "actions": []
+  },
+  "configPerfis": {
+    "area": "config.perfis",
+    "active": "gabriel",
+    "profiles": [{ "name": "gabriel", "active": true }],
+    "actions": []
+  },
+  "estudarCapitulos": {
+    "area": "estudar.capitulos",
+    "sources": [
+      {
+        "sourceId": "an-introduction-to-mechanics",
+        "title": "An Introduction to Mechanics",
+        "chapters": [
+          {
+            "ord": 2,
+            "title": "Vetores e cinemática",
+            "startPage": 5,
+            "endPage": 24,
+            "targets": 2,
+            "met": 1
+          }
+        ],
+        "resumeSessionId": null
+      },
+      {
+        "sourceId": "callister",
+        "title": "Callister — Ciência e Engenharia de Materiais",
+        "chapters": [
+          {
+            "ord": 1,
+            "title": "Imperfeições nos sólidos",
+            "startPage": 1,
+            "endPage": 40,
+            "targets": 1,
+            "met": 1
+          }
+        ],
+        "resumeSessionId": null
+      }
+    ],
+    "continueCards": [
+      {
+        "sourceId": "an-introduction-to-mechanics",
+        "title": "An Introduction to Mechanics",
+        "chapter": { "ord": 2, "title": "Vetores e cinemática" },
+        "progress": { "met": 1, "total": 2 },
+        "reviewsToday": 1,
+        "sessionId": null,
+        "lastStudiedAt": "2026-12-26T10:00:00.000Z"
+      }
+    ],
+    "concursosInProgress": 2,
+    "actions": [{ "label": "biblioteca", "command": "/library" }]
+  },
+  "materialHistory": {
+    "sourceId": "an-introduction-to-mechanics",
+    "sessions": [],
+    "attempts": [],
+    "gaps": [],
+    "reviews": []
+  }
+}

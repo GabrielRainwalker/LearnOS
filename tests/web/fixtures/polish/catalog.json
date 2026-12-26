@@ -1,0 +1,46 @@
+{
+  "current": { "provider": "moonshot", "id": "kimi-k3" },
+  "default": { "provider": "moonshot", "id": "kimi-k3" },
+  "providers": [
+    {
+      "id": "moonshot",
+      "label": "Moonshot AI",
+      "labels": ["Moonshot AI"],
+      "keyConfigured": true,
+      "keyHint": "…1234",
+      "env": "MOONSHOT_API_KEY"
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "labels": ["OpenCode Go"],
+      "keyConfigured": false,
+      "keyHint": null,
+      "env": "OPENCODE_GO_API_KEY"
+    }
+  ],
+  "models": [
+    {
+      "provider": "moonshot",
+      "id": "kimi-k3",
+      "label": "Kimi K3",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "cost": { "input": 3, "output": 15 }
+    },
+    {
+      "provider": "opencode-go",
+      "id": "glm-5",
+      "label": "GLM 5",
+      "reasoning": false,
+      "input": ["text"],
+      "cost": { "input": 1, "output": 2 }
+    }
+  ],
+  "features": [],
+  "modelsJson": {
+    "path": "/dados/learning-os/models.json",
+    "providers": ["opencode-go"],
+    "issues": []
+  }
+}
