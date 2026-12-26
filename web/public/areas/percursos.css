@@ -1,11 +1,19 @@
 /*
- * S-226 — Percursos layout only. Colours, type and spacing come from the
+ * S-226/S-265 — Percursos layout only. Colours, type and spacing come from the
  * S-253 tokens and the shared components in `components.css`.
  */
 
 .percursos-filter {
   margin-bottom: var(--space-4);
-  max-width: 320px;
+  max-width: 100%;
+}
+
+.percursos-discipline-filter,
+.discipline-filter {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .percursos-cards {
@@ -48,20 +56,53 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
-.percursos-targets {
+.percursos-targets,
+.percursos-technical {
   border-top: 1px solid var(--rule);
   padding-top: var(--space-3);
 }
 
-.percursos-targets > summary {
+.percursos-targets > summary,
+.percursos-technical > summary {
   cursor: pointer;
   min-height: var(--control-height);
   display: flex;
   align-items: center;
+  list-style: none;
+}
+
+.percursos-targets > summary {
   color: var(--accent);
   font-weight: 500;
+}
+
+.percursos-technical > summary {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.percursos-targets > summary::-webkit-details-marker,
+.percursos-technical > summary::-webkit-details-marker {
+  display: none;
+}
+
+.percursos-targets > summary::after,
+.percursos-technical > summary::after {
+  content: "▾";
+  margin-left: auto;
+}
+
+.percursos-targets[open] > summary::after,
+.percursos-technical[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.percursos-technical-id {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .percursos-target {
@@ -98,14 +139,32 @@
   padding-top: var(--space-3);
 }
 
-.percursos-relations > summary {
-  cursor: pointer;
-  min-height: var(--control-height);
-  display: flex;
+.percursos-relations-heading {
   align-items: center;
-  font-family: var(--font-serif);
-  font-size: var(--text-section);
-  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+}
+
+.percursos-relations-title {
+  margin: 0;
+}
+
+.percursos-relations-list {
+  margin-top: var(--space-2);
+}
+
+.percursos-relation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.percursos-relation-path {
+  min-width: 0;
 }
 
 .percursos-relation-actions {
@@ -134,9 +193,7 @@
 }
 
 .percursos-examples {
-  margin-top: var(--space-5);
-  border-top: 1px solid var(--rule);
-  padding-top: var(--space-3);
+  margin: 0;
 }
 
 .percursos-empty {

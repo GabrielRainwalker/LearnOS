@@ -323,8 +323,14 @@ describe("S-200 — study areas without commands", () => {
     const run = recorder();
     percursos.renderDisciplines(PERCURSOS, body, run.onCommand);
 
-    const course = control(body, ".percursos-course");
-    course.value = "difracao";
+    const course = allNodes(body).find(
+      (node) =>
+        node.tag.toLowerCase() === "button" &&
+        node.getAttribute("role") === "radio" &&
+        node.textContent.trim() === "Difração",
+    );
+    assert.ok(course !== undefined, "the course choice renders as chips");
+    click(course);
     click(buttonByText(body, "Começar o próximo objetivo"));
     assert.deepEqual(run.sent, ["/next --course difracao"]);
     assert.equal(mapEntry("next", "").status, "web");
@@ -346,7 +352,8 @@ describe("S-200 — study areas without commands", () => {
     control(body, ".idiomas-listening-interval").value = "00:45-02:30";
     control(body, ".idiomas-listening-lang").value = "en";
     control(body, ".idiomas-listening-transcript-path").value = "tidal.vtt";
-    click(buttonByText(body, "Adicionar trecho"));
+    click(control(body, ".idiomas-listening-add-open"));
+    click(control(body, ".idiomas-listening-add-submit"));
     assert.equal(
       run.sent[0],
       "/listening add https://www.youtube.com/watch?v=abc123 00:45-02:30 --lang en --transcript tidal.vtt",

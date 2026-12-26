@@ -273,13 +273,15 @@ describe("S-151 — Revisões and Percursos filters", () => {
       const routes = fakeNode("div");
       percursos.renderDisciplines(disciplines, routes, () => {});
       let text = textOf(routes);
-      assert.match(text, /adicao-tres-grupos/);
       assert.ok(!text.includes("enade-2026-redes"), "only Aritmética is listed");
+      const arithmeticChip = allNodes(routes).find(
+        (node) => node.tag === "button" && textOf(node).trim() === "Aritmética",
+      );
+      assert.equal(arithmeticChip?.attrs["aria-checked"], "true", "the shared filter checks the chosen chip");
 
-      const select = allNodes(routes).find((node) => node.tag === "select");
-      assert.ok(select !== undefined, "the shared filter renders a select");
-      select.value = "Ciência de dados";
-      select.dispatch("change");
+      const chip = allNodes(routes).find((node) => node.tag === "button" && textOf(node).trim() === "Ciência de dados");
+      assert.ok(chip !== undefined, "the shared filter renders chips");
+      chip.dispatch("click");
       text = textOf(routes);
       assert.match(text, /enade-2026-redes/);
       assert.ok(!text.includes("adicao-tres-grupos"), "the other discipline replaces the list");

@@ -307,11 +307,12 @@ describe("S-227 — Aprofundar in the V3.7 look", () => {
       dom.document,
     );
     const text = body.textContent;
-    assert.match(text, /para liberar: acertar sem ajuda, com a fonte fechada/u);
+    assert.match(text, /Para liberar: acertar sem ajuda e com a fonte fechada, depois um item novo do mesmo tipo\./u);
+    assert.doesNotMatch(text, /fluente/iu, "the internal retention word never reaches the learner");
     assert.doesNotMatch(text, /closed_production|new_item_execution|later_retrieval|unlabelled_selection/u);
     assert.deepEqual(buttonsByText(body, "Comparar fontes"), [], "a locked subject offers no comparison");
-    const study = buttonsByText(body, "estudar este");
-    assert.equal(study.length, 1, "the locked subject offers 'estudar este'");
+    const study = buttonsByText(body, "Estudar este");
+    assert.equal(study.length, 1, "the locked subject offers 'Estudar este'");
     study[0]?.dispatchEvent({ type: "click" });
     assert.deepEqual(sent, [`/study ${locked.targetId}`]);
   });

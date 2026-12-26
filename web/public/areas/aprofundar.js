@@ -83,8 +83,8 @@ function element(documentRef, tag, className, text) {
   return node;
 }
 
-function button(documentRef, label, onClick, dataCommand) {
-  const node = ui.button(documentRef, { label, className: "area-action", onClick });
+function button(documentRef, label, onClick, dataCommand, kind = "secondary") {
+  const node = ui.button(documentRef, { label, kind, className: "area-action", onClick });
   return markCommand(node, dataCommand);
 }
 
@@ -134,7 +134,8 @@ export function renderExplore(view, body, onCommand, documentRef = globalThis.do
 
   const topic = ui.input(documentRef, { className: "input aprofundar-explore-topic", ariaLabel: "Tema" });
   section.append(ui.field(documentRef, { label: "Tema (opcional)", control: topic }));
-  section.append(
+  const actions = element(documentRef, "div", "aprofundar-form-actions");
+  actions.append(
     button(
       documentRef,
       "Conversa livre",
@@ -143,8 +144,10 @@ export function renderExplore(view, body, onCommand, documentRef = globalThis.do
         onCommand(value === "" ? "/explore" : `/explore ${commandArgument(value)}`);
       },
       "explore",
+      "primary",
     ),
   );
+  section.append(actions);
   section.append(
     element(
       documentRef,
@@ -207,7 +210,8 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
       ariaLabel: "Pergunta da investigação",
     });
     section.append(ui.field(documentRef, { label: "Pergunta", control: question }));
-    section.append(
+    const actions = element(documentRef, "div", "aprofundar-form-actions");
+    actions.append(
       button(
         documentRef,
         "Investigar",
@@ -216,9 +220,8 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
           onCommand(value === "" ? "/investigate" : `/investigate ${commandArgument(value)}`);
         },
         "investigate",
+        "primary",
       ),
-    );
-    section.append(
       button(
         documentRef,
         "Ver a previsão do tutor",
@@ -226,6 +229,7 @@ export function renderInvestigate(view, body, onCommand, documentRef = globalThi
         "investigate prediction",
       ),
     );
+    section.append(actions);
     section.append(
       element(
         documentRef,
@@ -362,22 +366,11 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
       "li",
       subject.comparisonOpen ? "aprofundar-subject open" : "aprofundar-subject locked",
     );
-    const main = element(documentRef, "div", "aprofundar-subject-main");
-    main.append(element(documentRef, "strong", "aprofundar-subject-title", subject.statement || "Assunto"));
-    main.append(
-      element(
-        documentRef,
-        "span",
-        subject.comparisonOpen ? "aprofundar-subject-note open" : "aprofundar-subject-note locked",
-        subject.comparisonOpen ? "fluente · liberado" : (subject.reason ?? "bloqueado"),
-      ),
-    );
-    row.append(main);
-    const controls = element(documentRef, "div", "aprofundar-subject-actions");
+    const actions = [];
     if (subject.comparisonOpen) {
-      controls.append(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`), "deepen"));
+      actions.push(button(documentRef, "Comparar fontes", () => onCommand(`/deepen ${subject.targetId}`), "deepen"));
       if (view.closed !== true) {
-        controls.append(
+        actions.push(
           button(
             documentRef,
             "Estado da comparação",
@@ -387,9 +380,17 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
         );
       }
     } else {
-      controls.append(button(documentRef, "estudar este", () => onCommand(`/study ${subject.targetId}`), "study"));
+      actions.push(button(documentRef, "Estudar este", () => onCommand(`/study ${subject.targetId}`), "study"));
     }
-    row.append(controls);
+    row.append(
+      ui.actionRow(documentRef, {
+        title: subject.statement || "Assunto",
+        meta: subject.comparisonOpen
+          ? "Liberado para aprofundar"
+          : "Para liberar: acertar sem ajuda e com a fonte fechada, depois um item novo do mesmo tipo.",
+        actions,
+      }),
+    );
     list.append(row);
   }
   if (subjects.length > 0) section.append(list);
@@ -400,7 +401,7 @@ export function renderSubjects(view, body, onCommand, documentRef = globalThis.d
         documentRef,
         "p",
         "area-note",
-        "Nenhum assunto liberado ainda: um assunto só libera quando você fica fluente nele em Estudar.",
+        "Nenhum assunto liberado ainda: um assunto só libera quando você acerta sem ajuda, com a fonte fechada, em Estudar.",
       ),
     );
     section.append(button(documentRef, "Ver a biblioteca", () => onCommand("/library"), "library"));

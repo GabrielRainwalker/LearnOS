@@ -1,5 +1,5 @@
 /*
- * S-230 — Idiomas layout, following the editorial lists of Livro.dc.html.
+ * S-230/S-265 — Idiomas layout, following the editorial lists of Livro.dc.html.
  * Only spacing, alignment and structure live here; colour and type come from
  * the S-253 tokens in app.css and the shared components in components.css.
  */
@@ -13,11 +13,19 @@
 }
 
 .idiomas-header {
-  align-items: end;
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-4);
   justify-content: space-between;
+}
+
+.idiomas-language-group {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
 }
 
 .idiomas-session,
@@ -30,7 +38,7 @@
 }
 
 .idiomas-section-heading {
-  align-items: baseline;
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
@@ -56,6 +64,34 @@
   justify-content: space-between;
 }
 
+.idiomas-block {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.idiomas-block-text {
+  align-items: baseline;
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.idiomas-block-side {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.idiomas-block-time {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .idiomas-listening-title,
 .idiomas-video-title {
   font-family: var(--font-serif);
@@ -74,6 +110,19 @@
 
 .idiomas-empty-text {
   margin: 0;
+}
+
+.idiomas-listening-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.idiomas-form-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .idiomas-transcript-field {
@@ -114,7 +163,7 @@
   margin: 0;
 }
 
-.idiomas-video-admin .field,
-.idiomas-listening-admin .field {
+.idiomas-listening-admin .field,
+.idiomas-video-admin .field {
   max-width: 44rem;
 }
