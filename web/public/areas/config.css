@@ -262,7 +262,15 @@
 }
 
 .routine-day-fields {
-  align-items: center;
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.routine-slot {
+  align-items: flex-end;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -275,6 +283,20 @@
 
 .routine-day-fields .field__label {
   font-size: var(--text-xs);
+}
+
+.routine-slot-error {
+  color: var(--warning);
+  flex-basis: 100%;
+  font-size: var(--text-xs);
+}
+
+.routine-slot-error[hidden] {
+  display: none;
+}
+
+.routine-add-slot {
+  align-self: flex-start;
 }
 
 .routine-day-duration {

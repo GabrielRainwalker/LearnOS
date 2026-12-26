@@ -1349,10 +1349,10 @@ function folderArgument(folder) {
 }
 
 /**
- * S-261 — the "Rotina" section as one row per weekday (Monday first): a switch,
- * the two inline time inputs when the day is on, and the computed duration.
+ * S-261/S-267 — the "Rotina" section as one row per weekday (Monday first): a
+ * switch, one line per stored slot when the day is on, and the summed duration.
  * "Salvar rotina" sends the existing `/routine set`/`/routine clear` commands
- * for the days edited since the last save.
+ * for the days edited since the last save, keeping every line of the day.
  */
 export function renderRoutineSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -1379,25 +1379,29 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   unsavedNode.hidden = true;
   setAttributeSafe(unsavedNode, "hidden", "");
   const weeklyNode = domElement(documentRef, "p", "routine-weekly-total", "");
-  const markDirty = () => {
-    unsavedNode.textContent = "alterações não salvas";
-    unsavedNode.hidden = false;
-    removeAttributeSafe(unsavedNode, "hidden");
+  const syncUnsaved = () => {
+    if (dirtyKeys.size > 0) {
+      unsavedNode.textContent = "alterações não salvas";
+      unsavedNode.hidden = false;
+      removeAttributeSafe(unsavedNode, "hidden");
+    } else {
+      unsavedNode.textContent = "";
+      unsavedNode.hidden = true;
+      setAttributeSafe(unsavedNode, "hidden", "");
+    }
   };
-  const markClean = () => {
-    dirtyKeys.clear();
-    unsavedNode.textContent = "";
-    unsavedNode.hidden = true;
-    setAttributeSafe(unsavedNode, "hidden", "");
-  };
+  const markDirty = () => syncUnsaved();
 
   const entries = [];
-  const minutesOfState = (state) => {
-    if (!state.on) return 0;
-    const start = clockOf(state.start);
-    const end = clockOf(state.end);
+  const minutesOfSlot = (slot) => {
+    const start = clockOf(slot?.start);
+    const end = clockOf(slot?.end);
     if (start === null || end === null || end <= start) return 0;
     return end - start;
+  };
+  const minutesOfState = (state) => {
+    if (!state.on) return 0;
+    return state.slots.reduce((sum, slot) => sum + minutesOfSlot(slot), 0);
   };
   const updateWeekly = (override) => {
     const total =
@@ -1405,51 +1409,129 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     weeklyNode.textContent = `${formatDuration(total)} por semana`;
     return total;
   };
+  const slotErrors = (state) => {
+    const errors = state.slots.map(() => "");
+    const valid = [];
+    state.slots.forEach((slot, index) => {
+      const start = clockOf(slot.start);
+      const end = clockOf(slot.end);
+      if (start === null || end === null || end <= start) {
+        errors[index] = "O fim vem antes do início";
+        return;
+      }
+      valid.push({ index, start, end });
+    });
+    for (let left = 0; left < valid.length; left += 1) {
+      for (let right = left + 1; right < valid.length; right += 1) {
+        const first = valid[left];
+        const second = valid[right];
+        if (first === undefined || second === undefined) continue;
+        if (first.start < second.end && second.start < first.end) {
+          if (errors[first.index].length === 0) errors[first.index] = "Horários se sobrepõem";
+          if (errors[second.index].length === 0) errors[second.index] = "Horários se sobrepõem";
+        }
+      }
+    }
+    return errors;
+  };
+  const paintSlotErrors = (state, errors) => {
+    state.slotInputs.forEach((slotView, index) => {
+      const message = errors[index] ?? "";
+      slotView.errorNode.textContent = message;
+      slotView.errorNode.hidden = message.length === 0;
+      if (message.length === 0) setAttributeSafe(slotView.errorNode, "hidden", "");
+      else removeAttributeSafe(slotView.errorNode, "hidden");
+    });
+  };
+
+  const addSlot = (entry) => {
+    const { state, key } = entry;
+    const lastEnd = normalizedClock(state.slots.at(-1)?.end, "19:00");
+    const nextStart = addMinutes(lastEnd, 60) ?? "23:59";
+    const nextEnd = addMinutes(nextStart, 60) ?? "23:59";
+    state.slots.push({ start: nextStart, end: nextEnd });
+    dirtyKeys.add(key);
+    paintDay(entry);
+    markDirty();
+    updateWeekly();
+  };
+  const removeSlot = (entry, index) => {
+    const { state, key } = entry;
+    state.slots.splice(index, 1);
+    if (state.slots.length === 0) state.on = false;
+    dirtyKeys.add(key);
+    paintDay(entry);
+    markDirty();
+    updateWeekly();
+  };
 
   const paintDay = (entry) => {
     const { state, row, fields, duration, key } = entry;
     row.className = state.on ? "routine-day" : "routine-day routine-day--off";
+    if (state.switchInput !== null) state.switchInput.checked = state.on;
     fields.replaceChildren();
-    state.startInput = null;
-    state.endInput = null;
+    state.slotInputs = [];
     if (state.on) {
-      const startInput = markCommand(
-        ui.input(documentRef, {
-          type: "time",
-          className: "input routine-start routine-time",
-          value: state.start,
-        }),
-        "routine set",
-      );
-      const endInput = markCommand(
-        ui.input(documentRef, {
-          type: "time",
-          className: "input routine-end routine-time",
-          value: state.end,
-        }),
-        "routine set",
-      );
-      const onTime = () => {
-        state.start = startInput.value;
-        state.end = endInput.value;
-        dirtyKeys.add(key);
-        const minutes = minutesOfState(state);
-        duration.textContent = formatDuration(minutes);
-        markDirty();
-        updateWeekly();
-      };
-      startInput.addEventListener("input", onTime);
-      startInput.addEventListener("change", onTime);
-      endInput.addEventListener("input", onTime);
-      endInput.addEventListener("change", onTime);
-      state.startInput = startInput;
-      state.endInput = endInput;
+      if (state.slots.length === 0) state.slots = [{ start: "19:00", end: "20:00" }];
+      state.slots.forEach((slot, index) => {
+        const slotNode = domElement(documentRef, "div", "routine-slot");
+        const startInput = markCommand(
+          ui.input(documentRef, {
+            type: "time",
+            className: "input routine-start routine-time",
+            value: slot.start,
+          }),
+          "routine set",
+        );
+        const endInput = markCommand(
+          ui.input(documentRef, {
+            type: "time",
+            className: "input routine-end routine-time",
+            value: slot.end,
+          }),
+          "routine set",
+        );
+        const errorNode = domElement(documentRef, "span", "routine-slot-error", "");
+        errorNode.hidden = true;
+        setAttributeSafe(errorNode, "hidden", "");
+        const onTime = () => {
+          slot.start = startInput.value;
+          slot.end = endInput.value;
+          dirtyKeys.add(key);
+          paintSlotErrors(state, slotErrors(state));
+          duration.textContent = formatDuration(minutesOfState(state));
+          markDirty();
+          updateWeekly();
+        };
+        startInput.addEventListener("input", onTime);
+        startInput.addEventListener("change", onTime);
+        endInput.addEventListener("input", onTime);
+        endInput.addEventListener("change", onTime);
+        const removeButton = ui.button(documentRef, {
+          label: "Remover",
+          kind: "quiet",
+          className: "routine-remove-slot",
+          onClick: () => removeSlot(entry, index),
+        });
+        slotNode.append(
+          ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
+          ui.field(documentRef, { label: "Fim", control: endInput, className: "routine-end-field" }),
+          removeButton,
+          errorNode,
+        );
+        fields.append(slotNode);
+        state.slotInputs.push({ startInput, endInput, errorNode });
+      });
       fields.append(
-        ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
-        ui.field(documentRef, { label: "Fim", control: endInput, className: "routine-end-field" }),
+        ui.button(documentRef, {
+          label: "Adicionar horário",
+          className: "routine-add-slot",
+          onClick: () => addSlot(entry),
+        }),
       );
     }
     duration.textContent = state.on ? formatDuration(minutesOfState(state)) : "";
+    paintSlotErrors(state, state.on ? slotErrors(state) : []);
   };
 
   const grid = domElement(documentRef, "div", "routine-grid");
@@ -1458,15 +1540,26 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
     const key = typeof day.key === "string" && day.key.length > 0 ? day.key : fallback.key;
     const minutesValue = typeof day.minutes === "number" && Number.isFinite(day.minutes) ? day.minutes : 0;
-    const slotList = Array.isArray(day.slots) ? day.slots : [];
-    const on = minutesValue > 0 || slotList.length > 0;
-    const start = normalizedClock(typeof day.start === "string" ? day.start : slotList[0]?.start, "19:00");
+    const rawSlots = Array.isArray(day.slots)
+      ? day.slots.filter((slot) => slot !== null && typeof slot === "object")
+      : [];
+    const on = minutesValue > 0 || rawSlots.length > 0;
+    const start = normalizedClock(typeof day.start === "string" ? day.start : rawSlots[0]?.start, "19:00");
     const derivedEnd = addMinutes(start, minutesValue > 0 ? minutesValue : 60) ?? "20:00";
-    const end = normalizedClock(typeof day.end === "string" ? day.end : slotList.at(-1)?.end, derivedEnd);
+    const end = normalizedClock(typeof day.end === "string" ? day.end : rawSlots.at(-1)?.end, derivedEnd);
+    let slots = rawSlots.map((slot, index) => ({
+      start: normalizedClock(slot.start, index === 0 ? start : "19:00"),
+      end: normalizedClock(slot.end, index === 0 ? end : "20:00"),
+    }));
+    if (slots.length === 0 && minutesValue > 0) slots = [{ start, end }];
+    const pauseSource = [day.breakMinutes, ...rawSlots.map((slot) => slot.breakMinutes)].find(
+      (value) => typeof value === "number" && Number.isFinite(value),
+    );
+    const pause = pauseSource === undefined ? null : Math.max(0, Math.round(pauseSource));
     const label = typeof day.label === "string" && day.label.length > 0 ? day.label : fallback.label;
     const row = domElement(documentRef, "div", on ? "routine-day" : "routine-day routine-day--off");
     const labelNode = domElement(documentRef, "span", "routine-day-label", label);
-    const state = { on, start, end, startInput: null, endInput: null, switchInput: null };
+    const state = { on, slots, pause, slotInputs: [], switchInput: null };
     const switchRow = ui.switchControl(documentRef, {
       label: "estudo neste dia",
       className: "routine-day-switch",
@@ -1474,6 +1567,7 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
       checked: on,
       onChange: (checked) => {
         state.on = checked === true;
+        if (state.on && state.slots.length === 0) state.slots.push({ start: "19:00", end: "20:00" });
         dirtyKeys.add(key);
         paintDay(entry);
         markDirty();
@@ -1499,19 +1593,25 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
     days.set(key, {
       row,
       get startInput() {
-        return state.startInput;
+        return state.slotInputs[0]?.startInput ?? null;
       },
       get endInput() {
-        return state.endInput;
+        return state.slotInputs[0]?.endInput ?? null;
       },
       get switchInput() {
         return state.switchInput;
       },
       get minutesInput() {
-        return state.startInput;
+        return state.slotInputs[0]?.startInput ?? null;
+      },
+      get slotInputs() {
+        return state.slotInputs.map((slotView) => ({
+          startInput: slotView.startInput,
+          endInput: slotView.endInput,
+        }));
       },
       save: () => {
-        const commands = saveEntries([entry]);
+        const commands = saveSelected([entry]);
         return commands[0] ?? null;
       },
     });
@@ -1523,16 +1623,30 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
       if (!dirtyKeys.has(entry.key)) continue;
       if (!entry.state.on) {
         commands.push(`/routine clear ${entry.key}`);
+        dirtyKeys.delete(entry.key);
         continue;
       }
-      const start = normalizedClock(entry.state.start, "19:00");
-      const end = normalizedClock(entry.state.end, "20:00");
-      const startMin = clockOf(start);
-      const endMin = clockOf(end);
-      if (startMin === null || endMin === null || endMin <= startMin) continue;
-      commands.push(`/routine set ${entry.key} ${start}-${end}`);
+      const errors = slotErrors(entry.state);
+      paintSlotErrors(entry.state, errors);
+      if (errors.some((message) => message.length > 0)) continue;
+      const ordered = [...entry.state.slots]
+        .map((slot) => ({
+          start: clockText(clockOf(slot.start) ?? 19 * 60),
+          end: clockText(clockOf(slot.end) ?? 20 * 60),
+        }))
+        .sort((left, right) => (clockOf(left.start) ?? 0) - (clockOf(right.start) ?? 0));
+      if (ordered.length === 0) continue;
+      const ranges = ordered.map((slot) => `${slot.start}-${slot.end}`).join(",");
+      const pause = entry.state.pause === null ? "" : ` --pausa ${entry.state.pause}`;
+      commands.push(`/routine set ${entry.key} ${ranges}${pause}`);
+      dirtyKeys.delete(entry.key);
     }
     for (const command of commands) onCommand(command);
+    return commands;
+  };
+  const saveSelected = (selected) => {
+    const commands = saveEntries(selected);
+    syncUnsaved();
     return commands;
   };
 
@@ -1554,8 +1668,11 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
         for (const entry of entries) {
           if (!weekdays.has(entry.key) || entry === source) continue;
           entry.state.on = source.state.on;
-          entry.state.start = source.state.start;
-          entry.state.end = source.state.end;
+          entry.state.slots = source.state.slots.map((slot) => ({ ...slot }));
+          entry.state.pause = source.state.pause;
+          if (entry.state.on && entry.state.slots.length === 0) {
+            entry.state.slots.push({ start: "19:00", end: "20:00" });
+          }
           if (entry.state.switchInput !== null) entry.state.switchInput.checked = entry.state.on;
           dirtyKeys.add(entry.key);
           paintDay(entry);
@@ -1589,8 +1706,7 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
       kind: "primary",
       className: "routine-save",
       onClick: () => {
-        const commands = saveEntries(entries);
-        markClean();
+        const commands = saveSelected(entries);
         return commands;
       },
     }),
@@ -1666,11 +1782,7 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   );
   container.append(form);
 
-  const save = () => {
-    const commands = saveEntries(entries);
-    markClean();
-    return commands;
-  };
+  const save = () => saveSelected(entries);
   return { days, addException, save };
 }
 
