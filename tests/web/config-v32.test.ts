@@ -38,8 +38,9 @@ interface FakeDocument {
 }
 
 interface RoutineDayHandle {
-  minutesInput: FakeNode;
   startInput: FakeNode;
+  endInput: FakeNode;
+  switchInput: FakeNode;
   save(): string | null;
 }
 
@@ -166,6 +167,7 @@ function routineView(): unknown {
   return {
     area: "config.rotina",
     timeZone: "UTC",
+    now: "2026-12-01T12:00:00.000Z",
     weeklyMinutes: 60,
     days: [
       {
@@ -216,15 +218,18 @@ describe("S-148 — Configurações V3.2", () => {
 
     const monday = section.days.get("seg");
     assert.ok(monday, "the Monday row is rendered");
-    assert.equal(monday.minutesInput.value, "60");
     assert.equal(monday.startInput.value, "19:00");
+    assert.equal(monday.endInput.value, "20:00");
 
-    monday.minutesInput.value = "120";
-    monday.minutesInput.dispatch("change");
+    monday.endInput.value = "21:00";
+    monday.endInput.dispatch("change");
+    assert.deepEqual(commands, [], "changes wait for Salvar rotina");
+    buttonByText(body, "Salvar rotina").dispatch("click");
     assert.deepEqual(commands, ["/routine set seg 19:00-21:00"]);
 
-    monday.minutesInput.value = "0";
-    monday.minutesInput.dispatch("change");
+    monday.switchInput.checked = false;
+    monday.switchInput.dispatch("change");
+    buttonByText(body, "Salvar rotina").dispatch("click");
     assert.deepEqual(commands.at(-1), "/routine clear seg");
 
     assert.match(textOf(body), /Adicionar exceção/);
@@ -250,13 +255,16 @@ describe("S-148 — Configurações V3.2", () => {
 
     assert.equal(section.records.length, 1);
     assert.match(textOf(body), /pasta de dados: \/home\/learner\/LearningOS/);
-    assert.match(textOf(body), /learner-20261130T120000Z-manual/);
+    assert.match(textOf(body), /12:00 — Feito por você/);
+    assert.doesNotMatch(textOf(body), /learner-20261130T120000Z-manual/);
 
     buttonByText(body, "Restaurar").dispatch("click");
     assert.deepEqual(commands, [], "nothing is sent before the confirmation");
-    assert.match(textOf(body), /Confirmar restauração/);
+    assert.match(textOf(body), /Antes, o estado atual vira um backup 'Antes de restaurar'/);
 
-    buttonByText(body, "Confirmar restauração").dispatch("click");
+    const confirmButton = allNodes(body).find((node) => node.className.split(/\s+/u).includes("backup-confirm-yes"));
+    assert.ok(confirmButton, "the confirmation offers Restaurar");
+    confirmButton.dispatch("click");
     assert.deepEqual(commands, ["/backup restore learner-20261130T120000Z-manual"]);
 
     buttonByText(body, "Fazer backup agora").dispatch("click");

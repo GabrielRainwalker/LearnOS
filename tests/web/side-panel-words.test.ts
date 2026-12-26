@@ -359,6 +359,7 @@ describe("S-191 — side panel in plain words", () => {
       {
         area: "config.rotina",
         timeZone: "UTC",
+        now: "2026-12-01T12:00:00.000Z",
         weeklyMinutes: 60,
         days,
         exceptions: [{ date: "2026-12-10", minutes: 0, slots: [], text: "—" }],

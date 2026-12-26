@@ -1248,6 +1248,95 @@ function clockOf(value) {
   return hours * 60 + minutes;
 }
 
+/** `90` → `1 h 30 min`; zero-level units are omitted. */
+export function formatDuration(minutes) {
+  const total = Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  if (hours > 0 && rest > 0) return `${hours} h ${rest} min`;
+  if (hours > 0) return `${hours} h`;
+  return `${rest} min`;
+}
+
+const TIME_ZONE_LABELS = {
+  "America/Sao_Paulo": "Horário de Brasília",
+  "America/Bahia": "Horário de Brasília",
+  "America/Fortaleza": "Horário de Fortaleza",
+  "America/Recife": "Horário de Recife",
+  "America/Belem": "Horário de Belém",
+  "America/Manaus": "Horário de Manaus",
+  "America/Cuiaba": "Horário de Cuiabá",
+  "America/Porto_Velho": "Horário de Porto Velho",
+  "America/Rio_Branco": "Horário do Acre",
+  "America/Noronha": "Horário de Noronha",
+};
+
+/** Plain words for a time zone; the IANA id only lives inside the details. */
+export function timeZoneLabel(zone) {
+  if (typeof zone !== "string" || zone.length === 0) return "Horário local";
+  if (Object.hasOwn(TIME_ZONE_LABELS, zone)) return TIME_ZONE_LABELS[zone];
+  if (zone === "UTC" || zone === "Etc/UTC") return "Horário UTC";
+  return "Horário local";
+}
+
+function resolvedTimeZone() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (typeof zone === "string" && zone.length > 0) return zone;
+  } catch {
+    // Fall back to UTC below.
+  }
+  return "UTC";
+}
+
+function learnerTimeZoneOf(view, handlers = {}) {
+  const candidates = [view?.timeZone, handlers?.timeZone, view?.routine?.timeZone];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.length > 0) return candidate;
+  }
+  return resolvedTimeZone();
+}
+
+function dateValue(value) {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+}
+
+function dateKeyInZone(date, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+    const values = {};
+    for (const part of parts) {
+      if (part.type !== "literal") values[part.type] = part.value;
+    }
+    if (values.year && values.month && values.day) return `${values.year}-${values.month}-${values.day}`;
+  } catch {
+    // Fall through to UTC.
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function clockText(totalMinutes) {
+  const bounded = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  return `${String(Math.floor(bounded / 60)).padStart(2, "0")}:${String(bounded % 60).padStart(2, "0")}`;
+}
+
+function normalizedClock(value, fallback) {
+  const parsed = clockOf(value);
+  if (parsed !== null) return clockText(parsed);
+  const fallbackParsed = clockOf(fallback);
+  return clockText(fallbackParsed ?? 19 * 60);
+}
+
 function commandOf(handlers) {
   return typeof handlers.onCommand === "function" ? handlers.onCommand : () => {};
 }
@@ -1260,9 +1349,10 @@ function folderArgument(folder) {
 }
 
 /**
- * The "Rotina" week grid: minutes per day and the future exceptions. Editing a
- * day sends `/routine set <dia> <início>-<fim>` (or `/routine clear <dia>` for
- * zero minutes); "Adicionar exceção" sends `/routine exception <data> …`.
+ * S-261 — the "Rotina" section as one row per weekday (Monday first): a switch,
+ * the two inline time inputs when the day is on, and the computed duration.
+ * "Salvar rotina" sends the existing `/routine set`/`/routine clear` commands
+ * for the days edited since the last save.
  */
 export function renderRoutineSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -1270,130 +1360,267 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   const days = new Map();
   if (view === null || typeof view !== "object") {
     container.append(ui.loading(documentRef, { label: "carregando rotina…" }));
-    return { days, addException: () => null };
+    return { days, addException: () => null, save: () => [] };
   }
 
   const timeZone = typeof view.timeZone === "string" && view.timeZone.length > 0 ? view.timeZone : "UTC";
-  const weekly = typeof view.weeklyMinutes === "number" ? view.weeklyMinutes : 0;
-  container.append(domElement(documentRef, "p", "area-note", `${timeZone} · ${weekly} min por semana`));
-
-  const grid = domElement(documentRef, "div", "routine-grid");
+  const nowRef = dateValue(view.now) ?? dateValue(handlers.now) ?? new Date();
+  const todayKey = dateKeyInZone(nowRef, timeZone);
   const given = Array.isArray(view.days) ? view.days.filter((day) => day !== null && typeof day === "object") : [];
-  // S-191 — the design is always a seven-day week. A partial view still paints
-  // every day: the missing ones read zero minutes and can be filled in.
   const listed = WEEK_DAYS.map((fallback) => {
     const match = given.find(
       (day) => day.key === fallback.key || (typeof day.key !== "string" && day.weekday === fallback.weekday),
     );
     return match === undefined ? { ...fallback, minutes: 0 } : { ...fallback, ...match };
   });
+
+  const dirtyKeys = new Set();
+  const unsavedNode = domElement(documentRef, "span", "routine-unsaved", "");
+  unsavedNode.hidden = true;
+  setAttributeSafe(unsavedNode, "hidden", "");
+  const weeklyNode = domElement(documentRef, "p", "routine-weekly-total", "");
+  const markDirty = () => {
+    unsavedNode.textContent = "alterações não salvas";
+    unsavedNode.hidden = false;
+    removeAttributeSafe(unsavedNode, "hidden");
+  };
+  const markClean = () => {
+    dirtyKeys.clear();
+    unsavedNode.textContent = "";
+    unsavedNode.hidden = true;
+    setAttributeSafe(unsavedNode, "hidden", "");
+  };
+
+  const entries = [];
+  const minutesOfState = (state) => {
+    if (!state.on) return 0;
+    const start = clockOf(state.start);
+    const end = clockOf(state.end);
+    if (start === null || end === null || end <= start) return 0;
+    return end - start;
+  };
+  const updateWeekly = (override) => {
+    const total =
+      override !== undefined ? override : entries.reduce((sum, entry) => sum + minutesOfState(entry.state), 0);
+    weeklyNode.textContent = `${formatDuration(total)} por semana`;
+    return total;
+  };
+
+  const paintDay = (entry) => {
+    const { state, row, fields, duration, key } = entry;
+    row.className = state.on ? "routine-day" : "routine-day routine-day--off";
+    fields.replaceChildren();
+    state.startInput = null;
+    state.endInput = null;
+    if (state.on) {
+      const startInput = markCommand(
+        ui.input(documentRef, {
+          type: "time",
+          className: "input routine-start routine-time",
+          value: state.start,
+        }),
+        "routine set",
+      );
+      const endInput = markCommand(
+        ui.input(documentRef, {
+          type: "time",
+          className: "input routine-end routine-time",
+          value: state.end,
+        }),
+        "routine set",
+      );
+      const onTime = () => {
+        state.start = startInput.value;
+        state.end = endInput.value;
+        dirtyKeys.add(key);
+        const minutes = minutesOfState(state);
+        duration.textContent = formatDuration(minutes);
+        markDirty();
+        updateWeekly();
+      };
+      startInput.addEventListener("input", onTime);
+      startInput.addEventListener("change", onTime);
+      endInput.addEventListener("input", onTime);
+      endInput.addEventListener("change", onTime);
+      state.startInput = startInput;
+      state.endInput = endInput;
+      fields.append(
+        ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
+        ui.field(documentRef, { label: "Fim", control: endInput, className: "routine-end-field" }),
+      );
+    }
+    duration.textContent = state.on ? formatDuration(minutesOfState(state)) : "";
+  };
+
+  const grid = domElement(documentRef, "div", "routine-grid");
   for (const day of listed) {
     if (day === null || typeof day !== "object") continue;
     const fallback = WEEK_DAYS.find((entry) => entry.weekday === day.weekday) ?? WEEK_DAYS[0];
     const key = typeof day.key === "string" && day.key.length > 0 ? day.key : fallback.key;
     const minutesValue = typeof day.minutes === "number" && Number.isFinite(day.minutes) ? day.minutes : 0;
-    const empty = minutesValue <= 0;
-    const row = domElement(documentRef, "div", empty ? "routine-day is-empty" : "routine-day");
-    const labelNode = domElement(
-      documentRef,
-      "span",
-      "routine-day-label",
-      typeof day.label === "string" ? day.label : key,
-    );
-    const state = { startInput: null, minutesInput: null };
-
-    const save = () => {
-      if (state.startInput === null || state.minutesInput === null) return null;
-      const minutes = Math.max(0, Math.round(Number(state.minutesInput.value)));
-      if (!Number.isFinite(minutes)) return null;
-      const start = clockOf(state.startInput.value) ?? clockOf(day.start) ?? clockOf("19:00");
-      const formatted = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
-      if (minutes <= 0) {
-        onCommand(`/routine clear ${key}`);
-        return `/routine clear ${key}`;
-      }
-      const end = addMinutes(formatted, minutes);
-      const command = `/routine set ${key} ${formatted}-${end}`;
-      onCommand(command);
-      return command;
+    const slotList = Array.isArray(day.slots) ? day.slots : [];
+    const on = minutesValue > 0 || slotList.length > 0;
+    const start = normalizedClock(typeof day.start === "string" ? day.start : slotList[0]?.start, "19:00");
+    const derivedEnd = addMinutes(start, minutesValue > 0 ? minutesValue : 60) ?? "20:00";
+    const end = normalizedClock(typeof day.end === "string" ? day.end : slotList.at(-1)?.end, derivedEnd);
+    const label = typeof day.label === "string" && day.label.length > 0 ? day.label : fallback.label;
+    const row = domElement(documentRef, "div", on ? "routine-day" : "routine-day routine-day--off");
+    const labelNode = domElement(documentRef, "span", "routine-day-label", label);
+    const state = { on, start, end, startInput: null, endInput: null, switchInput: null };
+    const switchRow = ui.switchControl(documentRef, {
+      label: "estudo neste dia",
+      className: "routine-day-switch",
+      inputClassName: "toggle-input routine-day-switch-input",
+      checked: on,
+      onChange: (checked) => {
+        state.on = checked === true;
+        dirtyKeys.add(key);
+        paintDay(entry);
+        markDirty();
+        updateWeekly();
+      },
+    });
+    state.switchInput = switchRow.control;
+    const fields = domElement(documentRef, "div", "routine-day-fields");
+    const duration = domElement(documentRef, "span", "routine-day-duration", "");
+    const entry = {
+      key,
+      row,
+      labelNode,
+      fields,
+      duration,
+      state,
+      switchControl: switchRow,
     };
-
-    const buildFields = () => {
-      const startInput = markCommand(
-        ui.input(documentRef, {
-          type: "text",
-          className: "input routine-start",
-          value: typeof day.start === "string" ? day.start : "19:00",
-          placeholder: "HH:MM",
-        }),
-        "routine set",
-      );
-      const minutesInput = markCommand(
-        ui.input(documentRef, {
-          type: "number",
-          className: "input routine-minutes",
-          min: 0,
-          step: 5,
-          value: String(minutesValue),
-        }),
-        "routine set",
-      );
-      minutesInput.addEventListener("change", save);
-      startInput.addEventListener("change", save);
-      state.startInput = startInput;
-      state.minutesInput = minutesInput;
-      return [
-        ui.field(documentRef, { label: "Início", control: startInput, className: "routine-start-field" }),
-        ui.field(documentRef, { label: "Minutos", control: minutesInput, className: "routine-minutes-field" }),
-      ];
-    };
-
-    if (!empty) {
-      row.append(labelNode, ...buildFields());
-    } else {
-      // S-228 — a day without minutes is one quiet line until the learner edits it.
-      const edit = markCommand(
-        ui.button(documentRef, {
-          label: "editar",
-          kind: "quiet",
-          className: "routine-day__edit",
-          onClick: () => {
-            row.className = "routine-day routine-day--editing";
-            row.replaceChildren(labelNode, ...buildFields());
-          },
-        }),
-        "routine set",
-      );
-      row.append(
-        labelNode,
-        domElement(documentRef, "span", "sep", " · "),
-        domElement(documentRef, "span", "routine-day__empty", "sem estudo"),
-        domElement(documentRef, "span", "sep", " · "),
-        edit,
-      );
-    }
+    row.append(labelNode, switchRow, fields, duration);
+    paintDay(entry);
     grid.append(row);
+    entries.push(entry);
     days.set(key, {
       row,
       get startInput() {
         return state.startInput;
       },
-      get minutesInput() {
-        return state.minutesInput;
+      get endInput() {
+        return state.endInput;
       },
-      save,
+      get switchInput() {
+        return state.switchInput;
+      },
+      get minutesInput() {
+        return state.startInput;
+      },
+      save: () => {
+        const commands = saveEntries([entry]);
+        return commands[0] ?? null;
+      },
     });
   }
+
+  const saveEntries = (selected) => {
+    const commands = [];
+    for (const entry of selected) {
+      if (!dirtyKeys.has(entry.key)) continue;
+      if (!entry.state.on) {
+        commands.push(`/routine clear ${entry.key}`);
+        continue;
+      }
+      const start = normalizedClock(entry.state.start, "19:00");
+      const end = normalizedClock(entry.state.end, "20:00");
+      const startMin = clockOf(start);
+      const endMin = clockOf(end);
+      if (startMin === null || endMin === null || endMin <= startMin) continue;
+      commands.push(`/routine set ${entry.key} ${start}-${end}`);
+    }
+    for (const command of commands) onCommand(command);
+    return commands;
+  };
+
+  updateWeekly(
+    typeof view.weeklyMinutes === "number" && Number.isFinite(view.weeklyMinutes)
+      ? view.weeklyMinutes
+      : entries.reduce((sum, entry) => sum + minutesOfState(entry.state), 0),
+  );
   container.append(grid);
 
-  const exceptions = domElement(documentRef, "ul", "rule-list routine-exceptions");
-  for (const entry of Array.isArray(view.exceptions) ? view.exceptions : []) {
-    const text = typeof entry.text === "string" ? entry.text : "—";
-    exceptions.append(
-      domElement(documentRef, "li", "routine-exception-line", `${formatDateText(String(entry.date ?? ""))} · ${text}`),
-    );
+  const copyButton = markCommand(
+    ui.button(documentRef, {
+      label: "Copiar para os dias úteis",
+      className: "routine-copy-weekdays",
+      onClick: () => {
+        const source = entries.find((entry) => entry.key === "seg") ?? entries[0];
+        if (source === undefined) return;
+        const weekdays = new Set(["seg", "ter", "qua", "qui", "sex"]);
+        for (const entry of entries) {
+          if (!weekdays.has(entry.key) || entry === source) continue;
+          entry.state.on = source.state.on;
+          entry.state.start = source.state.start;
+          entry.state.end = source.state.end;
+          if (entry.state.switchInput !== null) entry.state.switchInput.checked = entry.state.on;
+          dirtyKeys.add(entry.key);
+          paintDay(entry);
+        }
+        markDirty();
+        updateWeekly();
+      },
+    }),
+    "routine set",
+  );
+
+  const footer = domElement(documentRef, "div", "routine-footer");
+  const timeZoneRow = domElement(documentRef, "div", "routine-timezone-row");
+  const plainZone = timeZoneLabel(timeZone);
+  timeZoneRow.append(
+    domElement(documentRef, "span", "routine-timezone-label", "Fuso horário"),
+    domElement(documentRef, "span", "routine-timezone-value", plainZone),
+  );
+  const timeZoneDetails = domElement(documentRef, "details", "routine-timezone-details technical");
+  timeZoneDetails.open = false;
+  timeZoneDetails.append(
+    domElement(documentRef, "summary", "routine-timezone-summary", "Detalhes do fuso horário"),
+    domElement(documentRef, "p", "area-note", `${plainZone} (${timeZone})`),
+  );
+  timeZoneRow.append(timeZoneDetails);
+  footer.append(copyButton, weeklyNode, timeZoneRow, unsavedNode);
+
+  const saveButton = markCommand(
+    ui.button(documentRef, {
+      label: "Salvar rotina",
+      kind: "primary",
+      className: "routine-save",
+      onClick: () => {
+        const commands = saveEntries(entries);
+        markClean();
+        return commands;
+      },
+    }),
+    "routine",
+  );
+  footer.append(saveButton);
+  container.append(footer);
+
+  const futureExceptions = (Array.isArray(view.exceptions) ? view.exceptions : []).filter((entry) => {
+    if (entry === null || typeof entry !== "object") return false;
+    const date = typeof entry.date === "string" ? entry.date : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    return date >= todayKey;
+  });
+  if (futureExceptions.length > 0) {
+    container.append(domElement(documentRef, "h3", "config-subheading routine-exceptions-title", "Exceções"));
+    const exceptions = domElement(documentRef, "ul", "rule-list routine-exceptions");
+    for (const entry of futureExceptions) {
+      const text = typeof entry.text === "string" ? entry.text : "—";
+      exceptions.append(
+        domElement(
+          documentRef,
+          "li",
+          "routine-exception-line",
+          `${formatDateText(String(entry.date ?? ""))} · ${text}`,
+        ),
+      );
+    }
+    container.append(exceptions);
   }
-  container.append(exceptions);
 
   const form = domElement(documentRef, "div", "routine-exception-form");
   const dateInput = ui.input(documentRef, { type: "date", className: "input exception-date" });
@@ -1439,12 +1666,54 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   );
   container.append(form);
 
-  return { days, addException };
+  const save = () => {
+    const commands = saveEntries(entries);
+    markClean();
+    return commands;
+  };
+  return { days, addException, save };
+}
+
+/** S-261 — one plain label per BackupReason; an unknown reason falls back. */
+export const BACKUP_REASON_LABELS = Object.freeze({
+  manual: "Feito por você",
+  "pre-migration": "Antes de atualizar o banco",
+  "pre-repair": "Antes de um reparo",
+  "pre-restore": "Antes de restaurar",
+  "pre-profile-move": "Antes de mudar o perfil",
+  "pre-sync": "Antes de sincronizar",
+});
+
+export function backupReasonLabel(reason) {
+  return typeof reason === "string" && Object.hasOwn(BACKUP_REASON_LABELS, reason)
+    ? BACKUP_REASON_LABELS[reason]
+    : "Cópia de segurança";
+}
+
+const BACKUP_KIND_LABELS = {
+  learner: "Seu progresso",
+  evidence: "Seus materiais",
+};
+
+export function backupKindLabel(kind) {
+  return typeof kind === "string" && Object.hasOwn(BACKUP_KIND_LABELS, kind)
+    ? BACKUP_KIND_LABELS[kind]
+    : "Cópia de segurança";
+}
+
+function relativeDayHeading(iso, nowRef, timeZone) {
+  const raw = ui.formatRelativeDay(iso, nowRef, timeZone);
+  if (raw === "hoje") return "Hoje";
+  if (raw === "ontem") return "Ontem";
+  if (raw === "anteontem") return "Anteontem";
+  return raw;
 }
 
 /**
- * "Dados e backups": the data folder, the last backup, "Fazer backup agora"
- * and the records. A restore is sent only after the in-page confirmation.
+ * S-261 — backups grouped by relative day. Each backup is one `actionRow`
+ * with the time and plain reason as title, the kind and size in KB as meta,
+ * and the technical details hidden until "Mostrar arquivo". A restore is sent
+ * only after the in-page confirmation.
  */
 export function renderBackupsSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -1456,6 +1725,8 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
 
   const records = Array.isArray(view.records) ? view.records : [];
   const folder = typeof view.folder === "string" ? view.folder : "—";
+  const nowRef = dateValue(view.now) ?? dateValue(handlers.now) ?? new Date();
+  const timeZone = learnerTimeZoneOf(view, handlers);
   container.append(domElement(documentRef, "p", "area-note", `pasta de dados: ${folder}`));
 
   const toolbar = domElement(documentRef, "div", "backup-toolbar");
@@ -1486,20 +1757,24 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   container.append(toolbar, folderNote);
 
   const last = view.last;
-  container.append(
-    domElement(
-      documentRef,
-      "p",
-      "backup-last",
-      last === null || last === undefined
-        ? "último backup: nenhum"
-        : `último backup: ${last.backupId} · ${formatDateText(String(last.createdAt ?? ""))} · ${last.bytes} bytes`,
-    ),
-  );
+  let lastText = "último backup: nenhum";
+  if (last !== null && last !== undefined && typeof last === "object") {
+    const createdAt = String(last.createdAt ?? "");
+    const day = ui.formatRelativeDay(createdAt, nowRef, timeZone);
+    const time = ui.formatTime(createdAt, timeZone);
+    const reason = backupReasonLabel(last.reason);
+    const kind = backupKindLabel(last.kind);
+    const size = ui.formatBytes(last.bytes);
+    const when = time.length > 0 ? `${day || "data desconhecida"} às ${time}` : day || "data desconhecida";
+    lastText = `último backup: ${when} — ${reason} · ${kind} · ${size}`;
+  }
+  container.append(domElement(documentRef, "p", "backup-last", lastText));
 
-  const list = domElement(documentRef, "ul", "rule-list backup-list");
+  const groupsRoot = domElement(documentRef, "div", "backup-groups");
   const rows = new Map();
   const boxes = new Map();
+  const allRecords = [...records].filter((record) => record !== null && typeof record === "object");
+  allRecords.sort((left, right) => String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")));
 
   const confirm = (backupId) => {
     const command = `/backup restore ${backupId}`;
@@ -1511,24 +1786,26 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   };
 
   const restore = (backupId) => {
-    const record = records.find((entry) => entry.backupId === backupId);
+    const record = allRecords.find((entry) => entry.backupId === backupId);
     const row = rows.get(backupId);
     if (record === undefined || row === undefined) return null;
     const previous = boxes.get(backupId);
     if (previous !== undefined && typeof previous.remove === "function") previous.remove();
+    const createdAt = String(record.createdAt ?? "");
+    const day = ui.formatRelativeDay(createdAt, nowRef, timeZone) || "data desconhecida";
+    const time = ui.formatTime(createdAt, timeZone) || "—";
     const box = domElement(documentRef, "div", "backup-confirm");
     box.append(
       domElement(
         documentRef,
         "p",
         "area-note",
-        `Restaurar ${record.backupId}? O estado atual vai primeiro para um backup pré-restauração (pre-restore).`,
+        `Restaurar o backup de ${day} às ${time}? Antes, o estado atual vira um backup 'Antes de restaurar', para você poder voltar.`,
       ),
     );
     const yes = markCommand(
       ui.button(documentRef, {
-        label: "Confirmar restauração",
-        kind: "primary",
+        label: "Restaurar",
         className: "backup-confirm-yes",
         onClick: () => confirm(backupId),
       }),
@@ -1548,25 +1825,36 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
     return box;
   };
 
-  for (const record of records) {
-    const row = domElement(documentRef, "li", "backup-record");
-    row.append(
-      domElement(
-        documentRef,
-        "code",
-        "backup-line",
-        `${record.backupId} · ${record.kind} · ${record.bytes} bytes · ${formatDateText(String(record.createdAt ?? ""))} · ${record.reason}`,
-      ),
-    );
-    const verify = markCommand(
-      ui.button(documentRef, {
-        label: "Verificar",
-        className: "backup-verify",
-        onClick: () => onCommand(`/backup verify ${record.backupId}`),
-      }),
-      "backup verify",
-    );
-    const button = markCommand(
+  const groups = new Map();
+  for (const record of allRecords) {
+    const createdAt = String(record.createdAt ?? "");
+    const heading = relativeDayHeading(createdAt, nowRef, timeZone) || "Sem data";
+    const dateKey = ui.formatRelativeDay(createdAt, nowRef, timeZone) || heading;
+    let group = groups.get(dateKey);
+    if (group === undefined) {
+      const section = domElement(documentRef, "section", "backup-day");
+      section.append(domElement(documentRef, "h3", "backup-day__title", heading));
+      const list = domElement(documentRef, "div", "rule-list backup-list");
+      section.append(list);
+      group = { section, list };
+      groups.set(dateKey, group);
+      groupsRoot.append(section);
+    }
+
+    const time = ui.formatTime(createdAt, timeZone);
+    const title = time.length > 0 ? `${time} — ${backupReasonLabel(record.reason)}` : backupReasonLabel(record.reason);
+    const meta = `${backupKindLabel(record.kind)} · ${ui.formatBytes(record.bytes)}`;
+    const fileLine = domElement(documentRef, "code", "backup-file technical", "");
+    fileLine.hidden = true;
+    setAttributeSafe(fileLine, "hidden", "");
+    const revealFile = () => {
+      const file = typeof record.file === "string" && record.file.length > 0 ? record.file : record.backupId;
+      fileLine.textContent = `${record.backupId} · ${file} · ${record.bytes} bytes · ${record.reason}`;
+      fileLine.hidden = false;
+      removeAttributeSafe(fileLine, "hidden");
+      return fileLine;
+    };
+    const restoreButton = markCommand(
       ui.button(documentRef, {
         label: "Restaurar",
         className: "backup-restore",
@@ -1574,13 +1862,30 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
       }),
       "backup restore",
     );
-    row.append(verify, button);
+    const menu = ui.overflowMenu(documentRef, {
+      label: "Mais ações",
+      items: [
+        {
+          label: "Verificar",
+          onClick: () => onCommand(`/backup verify ${record.backupId}`),
+        },
+        { label: "Mostrar arquivo", onClick: revealFile },
+      ],
+    });
+    const menuItems = findNodesByClass(menu, "overflow-menu__item");
+    for (const item of menuItems) {
+      if (item.textContent.trim() === "Verificar") markCommand(item, "backup verify");
+    }
+    const row = ui.actionRow(documentRef, { title, meta, actions: [restoreButton, menu] });
+    row.className = "action-row backup-record";
+    const textBox = findNodeByClass(row, "action-row__text");
+    if (textBox !== null) textBox.append(fileLine);
     rows.set(record.backupId, row);
-    list.append(row);
+    group.list.append(row);
   }
-  container.append(list);
+  container.append(groupsRoot);
 
-  return { records, restore, confirm };
+  return { records, restore, confirm, revealFile: (backupId) => rows.get(backupId) ?? null };
 }
 
 /**
@@ -1850,12 +2155,10 @@ export function renderProfilesSection(view, container, documentRef, handlers = {
 }
 
 /**
- * "Orçamento": the saved limits, the current spend, the fields and
- * "Atualizar o orçamento". Only session and month have a harness limit
- * (`src/core/budget.ts`); the day amount is spend, never a limit, so no field
- * sends a `/budget set day` the command would refuse. S-201 keeps
- * `/budget reset` out of the web: it is an operator command (`terminalOnly` in
- * the map).
+ * S-261 — "Orçamento": each limit is an `actionRow` with its value in decimal
+ * comma and an "Alterar" action that opens the inline field. Only session and
+ * month have a harness limit (`src/core/budget.ts`); the day amount is spend,
+ * never a limit, so no field sends a `/budget set day` the command would refuse.
  */
 export function renderBudgetSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -1873,37 +2176,92 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       ? view.usage
       : { sessionUsd: 0, dayUsd: 0, monthUsd: 0 };
 
-  const grid = domElement(documentRef, "div", "budget-grid");
-  const sessionInput = ui.input(documentRef, {
-    type: "number",
-    className: "input budget-session",
-    step: 0.05,
-    min: 0,
-    value: String(limits.sessionUsd ?? defaults.sessionUsd),
-  });
-  const monthInput = ui.input(documentRef, {
-    type: "number",
-    className: "input budget-month",
-    step: 1,
-    min: 0,
-    value: String(limits.monthUsd ?? defaults.monthUsd),
-  });
-
-  grid.append(
-    ui.field(documentRef, {
-      label: "Limite por sessão (US$)",
-      hint: "o tutor para quando a sessão passa deste valor",
-      control: sessionInput,
-      className: "budget-field",
-    }),
-    ui.field(documentRef, {
-      label: "Limite por mês (US$)",
-      hint: "o tutor para quando o mês passa deste valor",
-      control: monthInput,
-      className: "budget-field",
-    }),
-  );
-  container.append(grid);
+  const definitions = [
+    {
+      key: "session",
+      label: "Limite por sessão",
+      value: limits.sessionUsd ?? defaults.sessionUsd,
+      inputClass: "input budget-session",
+      step: 0.05,
+    },
+    {
+      key: "month",
+      label: "Limite por mês",
+      value: limits.monthUsd ?? defaults.monthUsd,
+      inputClass: "input budget-month",
+      step: 1,
+    },
+  ];
+  const inputs = new Map();
+  const limitList = domElement(documentRef, "div", "budget-limits");
+  for (const definition of definitions) {
+    const number = Number(definition.value);
+    const input = ui.input(documentRef, {
+      type: "number",
+      className: definition.inputClass,
+      step: definition.step,
+      min: 0,
+      value: String(definition.value),
+    });
+    inputs.set(definition.key, input);
+    const editor = domElement(documentRef, "div", "budget-limit-editor");
+    editor.hidden = true;
+    setAttributeSafe(editor, "hidden", "");
+    const saveOne = () => {
+      const raw = String(input.value ?? "")
+        .trim()
+        .replace(",", ".");
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 0) return null;
+      const command = `/budget set ${definition.key} ${parsed}`;
+      onCommand(command);
+      input.value = String(parsed);
+      const valueNode = findNodeByClass(row, "action-row__value");
+      if (valueNode !== null) valueNode.textContent = `US$ ${usd(parsed)}`;
+      editor.hidden = true;
+      setAttributeSafe(editor, "hidden", "");
+      return command;
+    };
+    const saveButton = markCommand(
+      ui.button(documentRef, { label: "Salvar", className: "budget-limit-save", onClick: saveOne }),
+      "budget set",
+    );
+    const cancelButton = ui.button(documentRef, {
+      label: "Cancelar",
+      className: "budget-limit-cancel",
+      onClick: () => {
+        editor.hidden = true;
+        setAttributeSafe(editor, "hidden", "");
+      },
+    });
+    editor.append(
+      ui.field(documentRef, { label: `${definition.label} (US$)`, control: input }),
+      saveButton,
+      cancelButton,
+    );
+    const alterButton = markCommand(
+      ui.button(documentRef, {
+        label: "Alterar",
+        className: "budget-limit-alter",
+        onClick: () => {
+          editor.hidden = false;
+          removeAttributeSafe(editor, "hidden");
+          if (typeof input.focus === "function") input.focus();
+        },
+      }),
+      "budget",
+    );
+    const row = ui.actionRow(documentRef, {
+      title: definition.label,
+      value: `US$ ${usd(Number.isFinite(number) ? number : 0)}`,
+      actions: [alterButton],
+    });
+    row.className = "action-row budget-limit-row";
+    const wrapper = domElement(documentRef, "div", "budget-limit");
+    wrapper.append(row, editor);
+    limitList.append(wrapper);
+  }
+  container.append(limitList);
   container.append(
     domElement(
       documentRef,
@@ -1922,34 +2280,6 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
       detail: `US$ ${usd(monthSpent)} de US$ ${usd(monthLimit)} no mês`,
     }),
   );
-
-  const toolbar = domElement(documentRef, "div", "budget-toolbar");
-  const saveButton = markCommand(
-    ui.button(documentRef, { label: "Salvar limites", className: "budget-save" }),
-    "budget set",
-  );
-  const refreshButton = markCommand(
-    ui.button(documentRef, {
-      label: "Atualizar o orçamento",
-      className: "budget-refresh",
-      onClick: () => onCommand("/budget"),
-    }),
-    "budget",
-  );
-  container.append(toolbar);
-
-  const save = () => {
-    const commands = [];
-    const session = Number(sessionInput.value);
-    if (Number.isFinite(session) && session >= 0) commands.push(`/budget set session ${session}`);
-    const month = Number(monthInput.value);
-    if (Number.isFinite(month) && month >= 0) commands.push(`/budget set month ${month}`);
-    for (const command of commands) onCommand(command);
-    return commands;
-  };
-  saveButton.addEventListener("click", save);
-  toolbar.append(saveButton, refreshButton);
-
   container.append(
     domElement(
       documentRef,
@@ -1959,6 +2289,24 @@ export function renderBudgetSection(view, container, documentRef, handlers = {})
     ),
   );
 
+  const sessionInput = inputs.get("session");
+  const monthInput = inputs.get("month");
+  const save = () => {
+    const commands = [];
+    for (const definition of definitions) {
+      const input = inputs.get(definition.key);
+      const parsed = Number(
+        String(input?.value ?? "")
+          .trim()
+          .replace(",", "."),
+      );
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        commands.push(`/budget set ${definition.key} ${parsed}`);
+      }
+    }
+    for (const command of commands) onCommand(command);
+    return commands;
+  };
   return { sessionInput, monthInput, save };
 }
 
@@ -2026,15 +2374,21 @@ function currentTheme(documentRef) {
   }
 }
 
+/** S-261 — the reminder status never repeats the calendar-file line. */
+function statusWithoutCalendarLine(value) {
+  if (typeof value !== "string" || value.length === 0) return "";
+  return value
+    .split(/\r?\n/u)
+    .filter((line) => !line.includes("arquivo do calendário:"))
+    .join("\n")
+    .trim();
+}
+
 /**
- * S-167 — "Lembretes": the generated .ics file, the automatic rewrite and the
- * browser permission. The page writes nothing itself: `ics` and `auto` are
- * slash commands, and the browser permission is display only.
- *
- * S-201 — the section lives in Revisões: "Baixar calendário (.ics)" sends
- * `/remind ics` and downloads the file through the asset URL the view carries,
- * the switch answers `/remind auto on|off` and the status line shows the
- * `/remind status` text. The two phone sentences explain how to import it.
+ * S-167/S-201/S-261 — "Lembretes": one "Calendário" row with the download
+ * action, the automatic rewrite switch, the browser-reminder switch and a closed
+ * "Como pôr no celular" disclosure. The calendar file wording appears only
+ * inside that disclosure. `ics` and `auto` remain slash commands.
  */
 export function renderRemindersSection(view, container, documentRef, handlers = {}) {
   container.replaceChildren();
@@ -2042,30 +2396,21 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
   const data = view !== null && typeof view === "object" ? view : {};
   const viewRef = documentRef?.defaultView ?? globalThis;
   const path = typeof data.path === "string" && data.path.length > 0 ? data.path : "learning-os.ics";
+  const fileName =
+    path
+      .split(/[\\/]/u)
+      .filter((part) => part.length > 0)
+      .at(-1) ?? path;
   const settings = data.settings !== null && typeof data.settings === "object" ? data.settings : {};
-  const statusText =
+  const rawStatus =
     typeof data.status === "string" && data.status.length > 0
       ? data.status
       : typeof data.statusText === "string" && data.statusText.length > 0
         ? data.statusText
-        : `arquivo do calendário: ${path}`;
+        : "";
+  const statusText = statusWithoutCalendarLine(rawStatus);
   const assetUrl = typeof data.assetUrl === "string" ? data.assetUrl : "";
 
-  container.append(domElement(documentRef, "p", "area-note", `arquivo do calendário: ${path}`));
-
-  const autoRow = ui.switchControl(documentRef, {
-    label: "Atualizar sozinho a cada sessão",
-    className: "toggle reminder-auto",
-    inputClassName: "toggle-input reminder-auto-input",
-    checked: settings.icsAuto === true,
-    onChange: (checked) => {
-      onCommand(`/remind auto ${checked === true ? "on" : "off"}`);
-    },
-  });
-  const autoBox = markCommand(autoRow.control, "remind auto");
-  container.append(autoRow);
-
-  const toolbar = domElement(documentRef, "div", "reminder-toolbar");
   let downloading = false;
   const download = assetUrl.length === 0 ? null : domElement(documentRef, "a", "reminder-download", "");
   if (download !== null) {
@@ -2091,11 +2436,44 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     }),
     "remind status",
   );
-  const browserButton = ui.button(documentRef, { label: "", className: "reminder-browser" });
-  const status = domElement(documentRef, "p", "area-note reminder-status", statusText);
+  const calendarRow = domElement(documentRef, "div", "reminder-calendar-row");
+  const calendarActions = domElement(documentRef, "div", "reminder-calendar-actions");
+  calendarActions.append(generate, statusButton);
+  calendarRow.append(domElement(documentRef, "span", "reminder-calendar-title", "Calendário"), calendarActions);
+  container.append(calendarRow);
+
+  const autoRow = ui.switchControl(documentRef, {
+    label: "Atualizar sozinho a cada sessão",
+    className: "toggle reminder-auto",
+    inputClassName: "toggle-input reminder-auto-input",
+    checked: settings.icsAuto === true,
+    onChange: (checked) => {
+      onCommand(`/remind auto ${checked === true ? "on" : "off"}`);
+    },
+  });
+  const autoBox = markCommand(autoRow.control, "remind auto");
+  container.append(autoRow);
+
   const permission = domElement(documentRef, "p", "area-note reminder-permission", "");
-  toolbar.append(generate, statusButton, browserButton);
-  container.append(toolbar, status, permission);
+  const browserSwitch = ui.switchControl(documentRef, {
+    label: "Lembretes no navegador",
+    className: "toggle reminder-browser",
+    inputClassName: "toggle-input reminder-browser-input",
+    checked: browserRemindersEnabled(viewRef),
+    onChange: (checked) => {
+      if (checked === true) {
+        void enable().then((answer) => {
+          if (answer !== "granted") browserSwitch.control.checked = false;
+        });
+      } else {
+        disable();
+      }
+    },
+  });
+  container.append(browserSwitch, permission);
+
+  const status = domElement(documentRef, "p", "area-note reminder-status", statusText);
+  container.append(status);
   if (download !== null) container.append(download);
 
   /**
@@ -2124,8 +2502,11 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     return "/remind ics";
   };
 
-  const phone = domElement(documentRef, "div", "reminder-phone-help");
+  const phone = domElement(documentRef, "details", "reminder-phone-help");
+  phone.open = false;
   phone.append(
+    domElement(documentRef, "summary", "reminder-phone-help__summary", "Como pôr no celular"),
+    domElement(documentRef, "div", "area-note reminder-calendar-file", `arquivo do calendário: ${fileName}`),
     domElement(
       documentRef,
       "p",
@@ -2141,26 +2522,21 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
   );
   container.append(phone);
 
-  const setBrowserLabel = () => {
-    const on = browserRemindersEnabled(viewRef);
-    browserButton.textContent = on ? "Desativar lembretes no navegador" : "Ativar lembretes no navegador";
-    if (!on) permission.textContent = "";
-  };
-
   const enable = async () => {
     const answer =
       typeof handlers.permission === "function"
         ? await handlers.permission()
         : await requestReminderPermission(viewRef);
     if (answer !== "granted") {
+      browserSwitch.control.checked = false;
       permission.textContent = "permissão não concedida — o navegador não mostrará lembretes.";
       return answer;
     }
     setBrowserRemindersEnabled(viewRef, true);
     if (typeof handlers.start === "function") await handlers.start();
     else await startBrowserReminders(viewRef);
+    browserSwitch.control.checked = true;
     permission.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
-    setBrowserLabel();
     return answer;
   };
 
@@ -2168,17 +2544,11 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     setBrowserRemindersEnabled(viewRef, false);
     if (typeof handlers.stop === "function") handlers.stop();
     else stopBrowserReminders();
-    setBrowserLabel();
+    browserSwitch.control.checked = false;
     permission.textContent = "lembretes do navegador desligados.";
     return false;
   };
 
-  browserButton.addEventListener("click", () => {
-    if (browserRemindersEnabled(viewRef)) disable();
-    else void enable();
-  });
-
-  setBrowserLabel();
   if (browserRemindersEnabled(viewRef) && permissionState(viewRef) === "granted") {
     permission.textContent = "lembretes ligados enquanto esta aba estiver aberta.";
   }
@@ -2187,7 +2557,8 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     auto: autoBox,
     generate,
     download: downloadIcs,
-    browser: browserButton,
+    browser: browserSwitch.control,
+    browserSwitch,
     status,
     permission,
     enable,
@@ -2860,7 +3231,10 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   const backupBody = addSection("backup");
   const backupContainer = domElement(documentRef, "div", "config-backups");
   backupBody.append(backupContainer);
-  let backups = renderBackupsSection(data.backups ?? null, backupContainer, documentRef, { onCommand });
+  let backups = renderBackupsSection(data.backups ?? null, backupContainer, documentRef, {
+    onCommand,
+    timeZone: timeZoneOf(data),
+  });
 
   const syncBody = addSection("dois-computadores");
   const syncContainer = domElement(documentRef, "div", "config-sync");
@@ -2977,7 +3351,10 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       refresh(
         "config.backups",
         (payload) => {
-          backups = renderBackupsSection(payload, backupContainer, documentRef, { onCommand });
+          backups = renderBackupsSection(payload, backupContainer, documentRef, {
+            onCommand,
+            timeZone: timeZoneOf(data),
+          });
           result.backups = backups;
         },
         backupContainer,

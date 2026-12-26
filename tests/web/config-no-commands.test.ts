@@ -251,8 +251,10 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     config.renderBackupsSection(BACKUPS, body, dom.document, { onCommand: run.onCommand });
 
     const text = textOf(body);
-    assert.match(text, /11\/12\/2026, 12:00/u, "each backup shows its date in plain pt-BR");
-    assert.match(text, /8192 bytes/u, "each backup shows its size");
+    assert.match(text, /12:00 — Feito por você/u, "each backup shows its time and plain reason");
+    assert.match(text, /Seu progresso · 8 KB/u, "each backup shows its owner and size in KB");
+    assert.doesNotMatch(text, /8192 bytes/u, "the raw byte count stays hidden");
+    assert.doesNotMatch(text, new RegExp(BACKUP_RECENT.backupId, "u"), "the backup id stays hidden");
 
     click(buttonByText(body, "Listar backups"));
     assert.ok(run.sent.includes("/backup list"), "the list sends /backup list");
@@ -264,8 +266,14 @@ describe("S-201 — Revisões and Configurações without commands", () => {
 
     click(buttonByText(body, "Restaurar"));
     assert.equal(run.sent.filter((command) => command.startsWith("/backup restore")).length, 0);
-    assert.match(textOf(body), /pre-restore/u, "the confirm says the current state becomes a pre-restore backup");
-    click(buttonByText(body, "Confirmar restauração"));
+    assert.match(
+      textOf(body),
+      /Antes, o estado atual vira um backup 'Antes de restaurar'/u,
+      "the confirm says the current state becomes an Antes de restaurar backup",
+    );
+    const confirm = allNodes(body).find((node) => node.classList.contains("backup-confirm-yes"));
+    assert.ok(confirm !== undefined, "the confirmation has a Restaurar button");
+    click(confirm);
     assert.ok(run.sent.includes(`/backup restore ${BACKUP_RECENT.backupId}`));
 
     for (const sub of ["list", "verify", "restore"]) {
@@ -363,9 +371,14 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     assert.match(text, /hoje US\$ 1,10/u, "the current day use is shown");
     assert.match(text, /mês US\$ 4,30/u, "the current month use is shown");
 
+    const limits = byClass(body, "budget-limit");
+    assert.equal(limits.length, 2, "one row per budget limit");
     byClass(body, "budget-session")[0]!.value = "0.75";
+    click(buttonByText(limits[0]!, "Alterar"));
+    click(buttonByText(limits[0]!, "Salvar"));
     byClass(body, "budget-month")[0]!.value = "15";
-    click(buttonByText(body, "Salvar limites"));
+    click(buttonByText(limits[1]!, "Alterar"));
+    click(buttonByText(limits[1]!, "Salvar"));
     assert.deepEqual(run.sent, ["/budget set session 0.75", "/budget set month 15"]);
     assert.equal(
       run.sent.some((command) => command.startsWith("/budget set day")),
@@ -373,8 +386,7 @@ describe("S-201 — Revisões and Configurações without commands", () => {
       "no field sends the day period, which /budget does not accept",
     );
 
-    click(buttonByText(body, "Atualizar o orçamento"));
-    assert.equal(run.sent.at(-1), "/budget");
+    assert.equal(buttonByTextOrNull(body, "Atualizar o orçamento"), null, "the refresh command button is gone");
     assert.equal(buttonByTextOrNull(body, "Restaurar padrão"), null, "reset stays out of the web");
 
     assert.equal(mapEntry("budget", "").status, "web");
