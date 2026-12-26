@@ -50,6 +50,12 @@
   white-space: normal;
 }
 
+.library-menu-separator {
+  background: var(--rule);
+  height: 1px;
+  margin: var(--space-1) 0;
+}
+
 .library-cover {
   display: block;
   min-width: 0;

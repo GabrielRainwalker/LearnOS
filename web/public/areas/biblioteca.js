@@ -16,7 +16,7 @@ const SESSION_SUFFIX =
     ? ""
     : (new URL(window.location.href).searchParams.get("t") ?? "");
 const FILTER_SUFFIX = SESSION_SUFFIX.length > 0 ? `?t=${encodeURIComponent(SESSION_SUFFIX)}` : "";
-const { selectedDiscipline, disciplineHash, disciplineFilter } = await import(
+const { selectedDiscipline, disciplineHash, disciplineFilter, disciplineDisplayLabel } = await import(
   `../discipline-filter.js${FILTER_SUFFIX}`
 );
 const ui = await import(`../ui.js${FILTER_SUFFIX}`);
@@ -562,21 +562,12 @@ function reviewPanel(source, onCommand) {
 }
 
 /**
- * S-198 — the "⋯" menu of one source. Every entry sends an existing command:
- * reextract, figures, classify and review. Removal has no command yet, so no
- * button is invented; `web/command-map.ts` has no entry for it.
+ * S-198 / S-270 — the entries of the one "⋯" menu of one source. Every entry
+ * sends an existing command: reextract, figures, classify, review and, when
+ * asked, the cover choices under a separator. Removal has no command yet, so
+ * no button is invented; `web/command-map.ts` has no entry for it.
  */
-function markMenuCommands(menu, entries) {
-  const buttons = menu?.menu?.children;
-  if (buttons === undefined || buttons === null) return menu;
-  entries.forEach((entry, index) => {
-    const button = buttons[index];
-    if (button !== undefined && typeof entry.command === "string") markCommand(button, entry.command);
-  });
-  return menu;
-}
-
-function sourceMenu(source, onCommand, onShowFigures, onShowReview) {
+function sourceMenuEntries(source, onCommand, onShowFigures, onShowReview) {
   const confirmFn =
     typeof window !== "undefined" && typeof window.confirm === "function" ? window.confirm.bind(window) : () => true;
 
@@ -626,12 +617,75 @@ function sourceMenu(source, onCommand, onShowFigures, onShowReview) {
       onClick: () => onCommand(`/library chapters ${source.sourceId} --prune`),
     });
   }
+  return entries;
+}
 
+function coverMenuEntries(source, choice, onCommand) {
+  const askOtherPage = () => {
+    const pages = Number(source?.pages);
+    if (!Number.isSafeInteger(pages) || pages < 1) return;
+    const ask = typeof window !== "undefined" && typeof window.prompt === "function" ? window.prompt : null;
+    if (ask === null) return;
+    const raw = ask.call(window, `Página da capa (1-${pages})`, String(choice.page));
+    if (raw === null || raw === undefined) return;
+    const page = Number(String(raw).trim());
+    if (!Number.isSafeInteger(page) || page < 1 || page > pages) return;
+    onCommand(`/library cover ${source.sourceId} page ${page}`);
+  };
+  return [
+    {
+      label: "Capa: página 1 do PDF",
+      selected: choice.kind === "page" && choice.page === 1,
+      onClick: () => onCommand(`/library cover ${source.sourceId} page 1`),
+    },
+    {
+      label: "Escolher outra capa…",
+      selected: choice.kind === "page" && choice.page !== 1,
+      onClick: askOtherPage,
+    },
+    {
+      label: "Capa simples",
+      selected: choice.kind === "simple",
+      onClick: () => onCommand(`/library cover ${source.sourceId} simple`),
+    },
+  ];
+}
+
+function sourceMenu(source, onCommand, onShowFigures, onShowReview, coverChoice = null) {
+  const sourceEntries = sourceMenuEntries(source, onCommand, onShowFigures, onShowReview);
+  const coverEntries = coverChoice === null ? [] : coverMenuEntries(source, coverChoice, onCommand);
+  const entries = [
+    ...sourceEntries.map((entry) => ({ ...entry, kind: "source" })),
+    ...coverEntries.map((entry) => ({ ...entry, kind: "cover" })),
+  ];
   const menu = ui.overflowMenu(document, {
     label: "Menu da fonte",
     items: entries.map((entry) => ({ label: entry.label, onClick: entry.onClick })),
   });
-  return markMenuCommands(menu, entries);
+  const buttons = menu?.menu?.children;
+  if (buttons !== undefined && buttons !== null) {
+    entries.forEach((entry, index) => {
+      const button = buttons[index];
+      if (button === undefined) return;
+      if (entry.kind === "cover") {
+        markCommand(button, "library cover");
+        button.setAttribute("aria-pressed", entry.selected ? "true" : "false");
+        if (entry.selected) button.setAttribute("aria-checked", "true");
+      } else if (typeof entry.command === "string") {
+        markCommand(button, entry.command);
+      }
+    });
+    const firstCover = entries.findIndex((entry) => entry.kind === "cover");
+    const firstCoverButton = firstCover === -1 ? undefined : buttons[firstCover];
+    const menuNode = menu?.menu;
+    if (firstCover > 0 && firstCoverButton !== undefined && menuNode !== undefined) {
+      const separator = element("div", "library-menu-separator");
+      separator.setAttribute("role", "separator");
+      if (typeof menuNode.insertBefore === "function") menuNode.insertBefore(separator, firstCoverButton);
+      else if (typeof menuNode.append === "function") menuNode.append(separator);
+    }
+  }
+  return menu;
 }
 
 /** S-198 / S-263 — the Biblioteca drop zone: title, sentence, picker and the data note. */
@@ -842,10 +896,9 @@ function sourceCard(source, onCommand, figureUrl, statusText, onCancel, options 
     () => {
       review.hidden = false;
     },
+    coverChoiceOf(source),
   );
   titleRow.append(menu);
-  // S-242 — the legacy library list keeps the cover choice control too.
-  titleRow.append(coverMenu(source, coverChoiceOf(source), onCommand));
 
   if (chapters.length > 0) {
     const list = element("ol", "library-chapters");
@@ -1090,52 +1143,6 @@ function simpleCover(source) {
   return cover;
 }
 
-function coverMenu(source, choice, onCommand) {
-  const askOtherPage = () => {
-    const pages = Number(source?.pages);
-    if (!Number.isSafeInteger(pages) || pages < 1) return;
-    const ask = typeof window !== "undefined" && typeof window.prompt === "function" ? window.prompt : null;
-    if (ask === null) return;
-    const raw = ask.call(window, `Página da capa (1-${pages})`, String(choice.page));
-    if (raw === null || raw === undefined) return;
-    const page = Number(String(raw).trim());
-    if (!Number.isSafeInteger(page) || page < 1 || page > pages) return;
-    onCommand(`/library cover ${source.sourceId} page ${page}`);
-  };
-  const entries = [
-    {
-      label: "Página 1 do PDF",
-      selected: choice.kind === "page" && choice.page === 1,
-      onClick: () => onCommand(`/library cover ${source.sourceId} page 1`),
-    },
-    {
-      label: "Capa simples",
-      selected: choice.kind === "simple",
-      onClick: () => onCommand(`/library cover ${source.sourceId} simple`),
-    },
-    {
-      label: "Usar outra página…",
-      selected: choice.kind === "page" && choice.page !== 1,
-      onClick: askOtherPage,
-    },
-  ];
-  const menu = ui.overflowMenu(document, {
-    label: "Opções da capa",
-    items: entries.map((entry) => ({ label: entry.label, onClick: entry.onClick })),
-  });
-  const buttons = menu?.menu?.children;
-  if (buttons !== undefined && buttons !== null) {
-    entries.forEach((entry, index) => {
-      const button = buttons[index];
-      if (button === undefined) return;
-      markCommand(button, "library cover");
-      button.setAttribute("aria-pressed", entry.selected ? "true" : "false");
-      if (entry.selected) button.setAttribute("aria-checked", "true");
-    });
-  }
-  return menu;
-}
-
 function materialCover(source) {
   const choice = coverChoiceOf(source);
   const wrapper = element("div", "library-cover");
@@ -1208,8 +1215,8 @@ function materialCard(source, onCommand, options = {}) {
       onCommand,
       () => {},
       () => {},
+      coverChoiceOf(source),
     ),
-    coverMenu(source, coverChoiceOf(source), onCommand),
   );
   head.append(title, menus);
 
@@ -1318,24 +1325,37 @@ function renderShelf(view, body, onCommand, options) {
   body.append(uploadArea(onCommand, options));
 
   const disciplines = Array.isArray(view.disciplines) ? view.disciplines : [];
+  const filterOptions = { sources: Array.isArray(view.sources) ? view.sources : [] };
   const wanted = selectedDiscipline(currentHash());
-  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+  const wantedLabel = wanted === null ? null : disciplineDisplayLabel(wanted, filterOptions);
+  let selected =
+    wanted !== null && disciplines.some((name) => disciplineDisplayLabel(name, filterOptions) === wantedLabel)
+      ? wanted
+      : null;
 
   const grid = element("section", "library-shelf");
   const renderCards = () => {
     grid.replaceChildren();
+    const selectedLabel = selected === null ? null : disciplineDisplayLabel(selected, filterOptions);
     for (const source of sortMaterials(view.sources)) {
-      if (selected !== null && source.discipline !== selected) continue;
+      if (selectedLabel !== null && disciplineDisplayLabel(source.discipline, filterOptions) !== selectedLabel)
+        continue;
       grid.append(materialCard(source, onCommand, options));
     }
     if (grid.children.length === 0) grid.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };
 
-  const picker = disciplineFilter(document, disciplines, selected, (choice) => {
-    selected = choice;
-    setHash(disciplineHash(currentHash(), selected));
-    renderCards();
-  });
+  const picker = disciplineFilter(
+    document,
+    disciplines,
+    selected,
+    (choice) => {
+      selected = choice;
+      setHash(disciplineHash(currentHash(), selected));
+      renderCards();
+    },
+    filterOptions,
+  );
   body.append(picker, grid);
   renderCards();
   appendLibraryExtras(body, view, onCommand);
@@ -1905,26 +1925,40 @@ function renderLegacyLibrary(view, body, onCommand, options = {}) {
   body.append(uploadArea(onCommand, options));
 
   const disciplines = Array.isArray(view.disciplines) ? view.disciplines : [];
+  const filterOptions = { sources: Array.isArray(view.sources) ? view.sources : [] };
   const wanted = selectedDiscipline(currentHash());
-  let selected = wanted !== null && disciplines.includes(wanted) ? wanted : null;
+  const wantedLabel = wanted === null ? null : disciplineDisplayLabel(wanted, filterOptions);
+  let selected =
+    wanted !== null && disciplines.some((name) => disciplineDisplayLabel(name, filterOptions) === wantedLabel)
+      ? wanted
+      : null;
 
   const list = element("section", "library-sources");
   const renderSources = () => {
     list.replaceChildren();
+    const selectedLabel = selected === null ? null : disciplineDisplayLabel(selected, filterOptions);
     for (const source of view.sources ?? []) {
-      if (selected !== null && source.discipline !== selected) continue;
+      if (selectedLabel !== null && disciplineDisplayLabel(source.discipline, filterOptions) !== selectedLabel)
+        continue;
       list.append(sourceCard(source, onCommand, figureUrl, statusText, onCancel, options));
     }
     if (list.children.length === 0) list.append(element("p", "area-note", "nenhuma fonte nesta disciplina."));
   };
 
-  // S-257 / S-263 — the shared discipline filter (chips up to seven; listbox
-  // above). The choice lives in the URL hash, so a reload keeps the same list.
-  const picker = disciplineFilter(document, disciplines, selected, (choice) => {
-    selected = choice;
-    setHash(disciplineHash(currentHash(), selected));
-    renderSources();
-  });
+  // S-257 / S-263 / S-270 — the shared discipline filter (chips up to seven;
+  // listbox above). The choice lives in the URL hash, so a reload keeps the
+  // same list.
+  const picker = disciplineFilter(
+    document,
+    disciplines,
+    selected,
+    (choice) => {
+      selected = choice;
+      setHash(disciplineHash(currentHash(), selected));
+      renderSources();
+    },
+    filterOptions,
+  );
   body.append(picker);
   body.append(list);
   renderSources();

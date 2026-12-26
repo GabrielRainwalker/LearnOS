@@ -539,9 +539,14 @@ function renderMaterialDetail(view, sourceId, container) {
 
 function concursoTotals(concurso) {
   const objects = Array.isArray(concurso?.objects) ? concurso.objects : [];
+  const complete = objects.filter((object) => {
+    const total = Number(object?.total ?? 0);
+    const met = Number(object?.met ?? 0);
+    return total > 0 && met === total;
+  }).length;
   return {
-    met: objects.reduce((total, object) => total + Number(object?.met ?? 0), 0),
-    total: objects.reduce((total, object) => total + Number(object?.total ?? 0), 0),
+    met: complete,
+    total: objects.length,
   };
 }
 
@@ -608,7 +613,13 @@ function renderVisaoGeral(view, container, onCommand) {
     ),
   );
   if (typeof onCommand === "function") {
-    section.append(commandButton("Ver o progresso", "/progress", onCommand));
+    const progressButton = commandButton("Ver o progresso", "/progress", onCommand);
+    if (progressButton.style !== undefined) {
+      progressButton.style.alignSelf = "flex-start";
+      progressButton.style.width = "auto";
+    }
+    if (progressButton.classList !== undefined) progressButton.classList.add("progress-overview-action");
+    section.append(progressButton);
   }
 
   const recent = sortBooks(books, "recentes").slice(0, 5);

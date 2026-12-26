@@ -629,10 +629,36 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   if (initialEntry !== null) selectedId = initialEntry.modelId;
   let committedKey = initialEntry?.value ?? "";
 
-  const fieldLabel = () => {
+  const legacyFieldLabel = () => {
     const group = groups.find((entry) => entry.id === selectedId) ?? null;
     const provider = group === null ? "" : selectedProvider || providerForGroup(group);
     return modelFieldLabel(group, providers, provider.length > 0 ? provider : undefined);
+  };
+  const currentLabel = () => {
+    const group = groups.find((entry) => entry.id === selectedId) ?? null;
+    if (group === null) return "nenhum modelo";
+    return typeof group.label === "string" && group.label.length > 0 ? group.label : group.id;
+  };
+  const currentDetail = () => {
+    const group = groups.find((entry) => entry.id === selectedId) ?? null;
+    if (group === null) return "";
+    const provider = selectedProvider || providerForGroup(group);
+    const parts = [];
+    if (provider.length > 0) parts.push(providerDisplayLabel(provider, providers));
+    const entry =
+      items.find((candidate) => candidate.modelId === selectedId && candidate.provider === provider) ??
+      items.find((candidate) => candidate.modelId === selectedId);
+    if (entry !== undefined && typeof entry.detail === "string" && entry.detail.length > 0) {
+      parts.push(entry.detail);
+    } else {
+      const model =
+        models.find((candidate) => candidate?.provider === provider && candidate?.id === selectedId) ??
+        models.find((candidate) => candidate?.id === selectedId);
+      if (model !== undefined && model !== null) {
+        parts.push(modelEntryDetail(model, providerConfigured(provider, providers)));
+      }
+    }
+    return parts.join(" · ");
   };
 
   container.replaceChildren();
@@ -651,6 +677,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       if (entry.disabled) {
         if (typeof rawSetValue === "function") rawSetValue(committedKey);
         updateTrigger();
+        updateDetail();
         updateLegacyCurrent();
         return;
       }
@@ -663,14 +690,16 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
       opened = false;
       legacyPanel.hidden = true;
       updateTrigger();
+      updateDetail();
       updateLegacyCurrent();
+      void apply({ successText: `Modelo alterado para ${entry.label}` });
     },
   });
   const rawSetValue = controller.setValue;
   const trigger = findNodeByClass(controller.element, "listbox__button");
   const panel = findNodeByClass(controller.element, "listbox__panel");
   if (trigger !== null && trigger !== undefined) {
-    trigger.className = `${trigger.className} model-current`.trim();
+    trigger.className = `${trigger.className} model-trigger`.trim();
   }
   const optionNodes = findNodesByClass(panel, "listbox__option");
   items.forEach((item, index) => {
@@ -686,9 +715,10 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   const legacy = domElement(documentRef, "div", "technical model-legacy");
   legacy.hidden = true;
   setAttributeSafe(legacy, "data-technical", "");
-  const legacyCurrent = domElement(documentRef, "span", "combobox__current", fieldLabel());
+  const legacyCurrent = domElement(documentRef, "span", "combobox__current", legacyFieldLabel());
   const legacyPanel = domElement(documentRef, "div", "combobox__panel");
   legacyPanel.hidden = true;
+  const detail = domElement(documentRef, "p", "area-note model-detail model-current", "");
 
   const providerShims = new Map();
   for (const group of groups) {
@@ -711,10 +741,13 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   }
 
   const updateTrigger = () => {
-    if (trigger !== null && trigger !== undefined) trigger.textContent = fieldLabel();
+    if (trigger !== null && trigger !== undefined) trigger.textContent = currentLabel();
+  };
+  const updateDetail = () => {
+    detail.textContent = currentDetail();
   };
   const updateLegacyCurrent = () => {
-    legacyCurrent.textContent = fieldLabel();
+    legacyCurrent.textContent = legacyFieldLabel();
   };
 
   const configuredIds = providers
@@ -776,10 +809,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
 
   const note = domElement(documentRef, "p", "area-note model-note", "");
   if (pricedTwin !== null) note.textContent = PRICED_TWIN_NOTE;
-  const applyButton = ui.button(documentRef, { label: "Aplicar", kind: "secondary", className: "model-apply" });
-  const footer = domElement(documentRef, "div", "model-footer");
-  footer.append(applyButton);
-  container.append(controller.element, footer, note, legacy);
+  container.append(controller.element, detail, note, legacy);
 
   let opened = false;
   if (trigger !== null && trigger !== undefined) {
@@ -800,6 +830,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
   };
   const toggle = () => (opened ? close() : open());
   updateTrigger();
+  updateDetail();
   updateLegacyCurrent();
 
   const legacyKeyEditor = (group, provider) => {
@@ -855,6 +886,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     selectedProviders.set(group.id, selectedProvider);
     syncSelection(selectedProvider, selectedId);
     updateTrigger();
+    updateDetail();
     updateLegacyCurrent();
     return true;
   };
@@ -867,9 +899,11 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     selectedProviders.set(id, provider);
     syncSelection(provider, id);
     updateTrigger();
+    updateDetail();
     updateLegacyCurrent();
     if (providerConfigured(provider, providers)) {
       close();
+      void apply({ successText: `Modelo alterado para ${group.label}` });
       return null;
     }
     open();
@@ -886,7 +920,11 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
           ? (message) => globalThis.window.confirm(message) === true
           : () => true;
 
-  const apply = async () => {
+  const apply = async (options = {}) => {
+    const successText =
+      typeof options?.successText === "string" && options.successText.length > 0
+        ? options.successText
+        : "Modelo aplicado e salvo.";
     const group = groups.find((entry) => entry.id === selectedId) ?? groups[0];
     if (group === undefined) {
       note.textContent = "escolha um modelo.";
@@ -911,17 +949,13 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     note.textContent = "aplicando…";
     try {
       const result = typeof handlers.apply === "function" ? await handlers.apply(choice) : undefined;
-      note.textContent = "Modelo aplicado e salvo.";
+      note.textContent = successText;
       return result ?? choice;
     } catch (error) {
       note.textContent = noticeFormat.clientErrorNotice("Não consegui aplicar o modelo. Tente de novo.", error);
       return null;
     }
   };
-
-  applyButton.addEventListener("click", () => {
-    void apply();
-  });
 
   return {
     groups,
@@ -934,6 +968,7 @@ export function renderModelPicker(container, catalog, documentRef, handlers = {}
     panel,
     search: trigger,
     current: trigger,
+    detail,
     listbox: controller,
     isOpen: () => opened,
   };
@@ -1406,7 +1441,7 @@ export function renderRoutineSection(view, container, documentRef, handlers = {}
   const updateWeekly = (override) => {
     const total =
       override !== undefined ? override : entries.reduce((sum, entry) => sum + minutesOfState(entry.state), 0);
-    weeklyNode.textContent = `${formatDuration(total)} por semana`;
+    weeklyNode.textContent = total > 0 ? `${formatDuration(total)} por semana` : "Nenhum horário definido";
     return total;
   };
   const slotErrors = (state) => {
@@ -1839,24 +1874,24 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
   const folder = typeof view.folder === "string" ? view.folder : "—";
   const nowRef = dateValue(view.now) ?? dateValue(handlers.now) ?? new Date();
   const timeZone = learnerTimeZoneOf(view, handlers);
-  container.append(domElement(documentRef, "p", "area-note", `pasta de dados: ${folder}`));
+  container.append(
+    domElement(
+      documentRef,
+      "p",
+      "area-note backup-folder-note",
+      "Os backups ficam na pasta de dados deste computador.",
+    ),
+  );
 
   const toolbar = domElement(documentRef, "div", "backup-toolbar");
   const backupButton = markCommand(
     ui.button(documentRef, {
       label: "Fazer backup agora",
+      kind: "primary",
       className: "backup-now",
       onClick: () => onCommand("/backup"),
     }),
     "backup",
-  );
-  const listButton = markCommand(
-    ui.button(documentRef, {
-      label: "Listar backups",
-      className: "backup-refresh",
-      onClick: () => onCommand("/backup list"),
-    }),
-    "backup list",
   );
   const folderButton = ui.button(documentRef, { label: "Trocar pasta", className: "backup-folder" });
   const folderNote = domElement(documentRef, "p", "area-note", "");
@@ -1865,8 +1900,20 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
       "Para trocar a pasta, feche o Learning_OS e abra de novo com LEARNING_OS_DATA_DIR apontando " +
       "para a nova pasta; esta página não move os dados.";
   });
-  toolbar.append(backupButton, listButton, folderButton);
-  container.append(toolbar, folderNote);
+  toolbar.append(backupButton, folderButton);
+  const backupsTechnical = domElement(documentRef, "details", "config-technical backup-technical");
+  backupsTechnical.open = false;
+  backupsTechnical.append(
+    domElement(documentRef, "summary", "config-technical__summary", "Detalhes técnicos"),
+    domElement(documentRef, "p", "area-note backup-folder-path", `pasta de dados: ${folder}`),
+  );
+  // The list is on the page; the command map still reaches the same player
+  // through a hidden compatibility control, never a visible command button.
+  const legacyList = markCommand(domElement(documentRef, "span", "backup-compat-command", ""), "backup list");
+  legacyList.hidden = true;
+  setAttributeSafe(legacyList, "hidden", "");
+  legacyList.addEventListener("click", () => onCommand("/backup list"));
+  container.append(toolbar, folderNote, backupsTechnical, legacyList);
 
   const last = view.last;
   let lastText = "último backup: nenhum";
@@ -3085,12 +3132,16 @@ function menuValueOf(data, id, now = new Date()) {
   }
   if (id === "perfis") {
     const active = data?.profiles?.active;
-    if (typeof active === "string" && active.length > 0) return active;
-    const profiles = Array.isArray(data?.profiles?.profiles) ? data.profiles.profiles : [];
-    const match = profiles.find(
-      (profile) => profile !== null && typeof profile === "object" && profile.active === true,
-    );
-    return typeof match?.name === "string" && match.name.length > 0 ? match.name : "—";
+    let name = typeof active === "string" ? active.trim() : "";
+    if (name.length === 0) {
+      const profiles = Array.isArray(data?.profiles?.profiles) ? data.profiles.profiles : [];
+      const match = profiles.find(
+        (profile) => profile !== null && typeof profile === "object" && profile.active === true,
+      );
+      name = typeof match?.name === "string" ? match.name.trim() : "";
+    }
+    if (name.length === 0) return "";
+    return name === "default" ? "Perfil padrão" : name;
   }
   if (id === "recursos") {
     const theme = data?.theme;
@@ -3100,9 +3151,9 @@ function menuValueOf(data, id, now = new Date()) {
   }
   if (id === "sobre") {
     const version = data?.sobre?.version;
-    return typeof version === "string" && version.length > 0 ? version : "—";
+    return typeof version === "string" && version.trim().length > 0 ? version.trim() : "";
   }
-  return "—";
+  return "";
 }
 
 /**
@@ -3162,7 +3213,11 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
     const item = domElement(documentRef, "div", "config-nav__item");
     const link = domElement(documentRef, "a", "config-nav__link", meta.label);
     link.href = `#/config/${meta.id}`;
-    const value = domElement(documentRef, "span", "config-nav__value", menuValueOf(data, meta.id, now));
+    const valueText = menuValueOf(data, meta.id, now);
+    const value =
+      typeof valueText === "string" && valueText.length > 0
+        ? domElement(documentRef, "span", "config-nav__value", valueText)
+        : null;
     const go = (event) => {
       if (event !== null && event !== undefined && typeof event.preventDefault === "function") event.preventDefault();
       const view = documentRef?.defaultView;
@@ -3178,8 +3233,9 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
       }
     };
     link.addEventListener("click", go);
-    value.addEventListener("click", go);
-    item.append(link, value);
+    if (value !== null) value.addEventListener("click", go);
+    if (value === null) item.append(link);
+    else item.append(link, value);
     navLinks.set(meta.id, { link, value, item });
     nav.append(item);
   }
@@ -3223,16 +3279,46 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   const keysGroup = domElement(documentRef, "div", "config-keys");
   keysGroup.append(domElement(documentRef, "h3", "config-subheading", "Chaves de API"));
   const keys = new Map();
+  const rowsHost = domElement(documentRef, "div", "config-keys-rows");
+  keysGroup.append(rowsHost);
   if (providerList.length === 0) {
     keysGroup.append(domElement(documentRef, "p", "area-note", "nenhum provedor conhecido."));
   }
+  const rowElements = new Map();
   for (const provider of providerList) {
     const row = renderKeyRow(provider, handlers.key ?? {}, documentRef);
     keys.set(String(provider.id), row);
-    keysGroup.append(row.element);
+    rowElements.set(String(provider.id), row.element);
   }
 
-  const missing = providerList.filter((provider) => provider.keyConfigured !== true);
+  const chosenProvider = chosenModel(data)?.provider;
+  const isSelectedProvider = (provider) =>
+    typeof chosenProvider === "string" &&
+    chosenProvider.length > 0 &&
+    authProviderId(String(provider.id ?? "")) === authProviderId(chosenProvider);
+  const listedProviders = providerList.filter(
+    (provider) => provider.keyConfigured === true || isSelectedProvider(provider),
+  );
+  const listedIds = new Set(listedProviders.map((provider) => String(provider.id)));
+  const appendedRows = new Set();
+  const appendKeyRow = (provider) => {
+    const id = String(provider.id);
+    const element = rowElements.get(id);
+    if (element === undefined || appendedRows.has(id)) return;
+    appendedRows.add(id);
+    rowsHost.append(element);
+  };
+  for (const provider of listedProviders) appendKeyRow(provider);
+
+  const otherProviders = providerList
+    .filter((provider) => !listedIds.has(String(provider.id)))
+    .slice()
+    .sort((left, right) => {
+      const leftLabel = providerDisplayLabel(String(left.id), providerList);
+      const rightLabel = providerDisplayLabel(String(right.id), providerList);
+      return leftLabel.localeCompare(rightLabel) || String(left.id).localeCompare(String(right.id));
+    });
+
   const addKey = ui.button(documentRef, {
     label: "Adicionar chave de outro provedor",
     kind: "secondary",
@@ -3240,14 +3326,99 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   });
   const addPicker = domElement(documentRef, "div", "key-add-picker");
   addPicker.hidden = true;
+  if (otherProviders.length === 0) addKey.hidden = true;
+
   const revealKeyRow = (providerId) => {
-    const row = keys.get(String(providerId)) ?? keys.get(authProviderId(String(providerId)));
+    const wanted = String(providerId);
+    const provider =
+      providerList.find((candidate) => String(candidate.id) === wanted) ??
+      providerList.find((candidate) => authProviderId(String(candidate.id)) === authProviderId(wanted));
+    if (provider === undefined) return null;
+    appendKeyRow(provider);
+    const row = keys.get(String(provider.id)) ?? keys.get(authProviderId(wanted));
     if (row === undefined) return null;
     addPicker.hidden = true;
     if (typeof row.openEditor === "function") row.openEditor();
     else if (row.input !== undefined && row.input !== null && typeof row.input.focus === "function") row.input.focus();
     return row;
   };
+
+  let pickerOpen = false;
+  let pickerQuery = "";
+  let listController = null;
+  const handledKeyEvents = typeof WeakSet === "function" ? new WeakSet() : null;
+  const normalizeKeyText = (value) =>
+    String(value ?? "")
+      .toLocaleLowerCase("pt-BR")
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "");
+  const closeOtherProviders = () => {
+    pickerOpen = false;
+    pickerQuery = "";
+    addPicker.hidden = true;
+    if (listController !== null && typeof listController.close === "function") listController.close();
+    listController = null;
+  };
+  const onPickerKeyDown = (event) => {
+    if (handledKeyEvents !== null) {
+      if (handledKeyEvents.has(event)) return;
+      handledKeyEvents.add(event);
+    }
+    if (event === null || event === undefined || event.ctrlKey || event.metaKey || event.altKey) return;
+    const key = typeof event.key === "string" ? event.key : "";
+    if (key.length === 1 && key !== " ") {
+      pickerQuery += key;
+      if (typeof event.preventDefault === "function") event.preventDefault();
+      renderOtherProviderList();
+      return;
+    }
+    if (key === "Backspace" && pickerQuery.length > 0) {
+      pickerQuery = pickerQuery.slice(0, -1);
+      if (typeof event.preventDefault === "function") event.preventDefault();
+      renderOtherProviderList();
+    }
+  };
+  addPicker.addEventListener("keydown", onPickerKeyDown);
+  const renderOtherProviderList = () => {
+    if (!pickerOpen) return;
+    const needle = normalizeKeyText(pickerQuery);
+    const matches = otherProviders.filter((provider) =>
+      normalizeKeyText(providerDisplayLabel(String(provider.id), providerList)).includes(needle),
+    );
+    const controller = ui.listbox(documentRef, {
+      items: matches.map((provider) => ({
+        value: String(provider.id),
+        label: providerDisplayLabel(String(provider.id), providerList),
+      })),
+      className: "key-add-listbox",
+      onChange: (value) => {
+        closeOtherProviders();
+        revealKeyRow(String(value));
+      },
+    });
+    addPicker.replaceChildren(controller.element);
+    const triggerNode = findNodeByClass(controller.element, "listbox__button");
+    const panelNode = findNodeByClass(controller.element, "listbox__panel");
+    const nodes = [
+      controller.element,
+      triggerNode,
+      panelNode,
+      ...findNodesByClass(controller.element, "listbox__option"),
+    ].filter((node) => node !== null && node !== undefined);
+    for (const node of nodes) node.addEventListener("keydown", onPickerKeyDown);
+    listController = controller;
+    addPicker.hidden = false;
+    controller.open();
+  };
+  addKey.addEventListener("click", () => {
+    if (pickerOpen) {
+      closeOtherProviders();
+      return;
+    }
+    pickerOpen = true;
+    pickerQuery = "";
+    renderOtherProviderList();
+  });
 
   const missingKeyIds = missingKeyProviders(data);
   const technical = domElement(documentRef, "details", "config-technical");
@@ -3286,40 +3457,7 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   }
   if (modelsJsonCard !== null) technical.append(modelsJsonCard);
 
-  const picker = ui.combobox(documentRef, {
-    placeholder: "buscar provedor",
-    groups: [
-      {
-        id: "with-key",
-        label: "com chave",
-        items: providerList
-          .filter((provider) => provider.keyConfigured === true)
-          .map((provider) => ({
-            id: String(provider.id),
-            label: providerDisplayLabel(String(provider.id), providerList),
-          })),
-      },
-      {
-        id: "others",
-        label: "outros provedores",
-        collapsed: true,
-        items: missing.map((provider) => ({
-          id: String(provider.id),
-          label: providerDisplayLabel(String(provider.id), providerList),
-        })),
-      },
-    ],
-    onSelect: (item) => {
-      addPicker.hidden = true;
-      revealKeyRow(item.id);
-    },
-  });
-  addPicker.append(picker);
-  addKey.addEventListener("click", () => {
-    addPicker.hidden = !addPicker.hidden;
-  });
   keysGroup.append(addKey, addPicker);
-  if (missing.length === 0) addKey.hidden = true;
   keysGroup.append(
     domElement(
       documentRef,

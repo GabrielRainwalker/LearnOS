@@ -322,13 +322,6 @@ body[data-context="hidden"] {
   padding: 0;
 }
 
-@media (min-width: 1100px) {
-  header,
-  .page-header {
-    max-height: 88px;
-  }
-}
-
 /* — Main column — */
 #main-column {
   display: flex;
@@ -337,15 +330,18 @@ body[data-context="hidden"] {
   min-width: 0;
 }
 
-/* S-222/S-256 — no global header bar: each area opens with a page header:
-   the title on the first line, the whole description on its own line under
-   it, and the search/toggle controls beside them. */
+/* S-222/S-256/S-268 — no global header bar: each area opens with a page
+   header: the title on the first line, the whole description on its own line
+   under it, and the search/toggle controls on the title's line. The header is
+   a flex child of the main column, so it never shrinks and its height is its
+   content. S-268 removed the old 88px cap (max-height: 88px). */
 header,
 .page-header {
-  align-items: center;
+  align-items: start;
   border-bottom: 1px solid var(--border);
   column-gap: var(--space-3);
   display: grid;
+  flex: 0 0 auto;
   grid-template-columns: minmax(0, 1fr) auto auto;
   row-gap: 2px;
   min-height: 0;
@@ -381,8 +377,9 @@ header h1 {
 }
 
 .page-search {
+  align-self: start;
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   justify-self: end;
   min-height: 40px;
   white-space: nowrap;
@@ -398,9 +395,10 @@ header h1 {
 }
 
 .context-toggle {
+  align-self: start;
   font-size: var(--text-sm);
   grid-column: 3;
-  grid-row: 1 / span 2;
+  grid-row: 1;
   justify-self: end;
   min-height: 36px;
   padding: 0 var(--space-2);
