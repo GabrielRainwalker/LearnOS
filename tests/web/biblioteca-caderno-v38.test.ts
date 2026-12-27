@@ -164,7 +164,7 @@ function cssBlock(css: string, selector: string): string {
 }
 
 describe("S-263 — Biblioteca and Caderno V3.8", () => {
-  it("the card menu button is outside the cover element", async () => {
+  it("the card has one menu on the title line, outside the cover, with the cover choices in it", async () => {
     const dom = setup();
     library = (await import(LIBRARY_URL)) as LibraryModule;
     const body = dom.document.createElement("div");
@@ -175,20 +175,26 @@ describe("S-263 — Biblioteca and Caderno V3.8", () => {
     const cover = byClass(card, "library-cover")[0];
     assert.ok(cover !== undefined, "the card has its cover box");
 
-    const sourceMenu = allNodes(card).find((node) => node.getAttribute("aria-label") === "Menu da fonte");
-    const coverMenu = allNodes(card).find((node) => node.getAttribute("aria-label") === "Opções da capa");
-    assert.ok(sourceMenu !== undefined, "the card has its source menu");
-    assert.ok(coverMenu !== undefined, "the card has its cover menu");
-    assert.equal(cover.contains(sourceMenu), false, "the source menu is not inside the cover");
-    assert.equal(cover.contains(coverMenu), false, "the cover menu is not inside the cover");
+    const menus = allNodes(card).filter((node) => node.classList.contains("overflow-menu"));
+    assert.equal(menus.length, 1, "the card has exactly one overflow menu");
+    const menu = menus[0];
+    assert.ok(menu !== undefined);
+    assert.equal(cover.contains(menu), false, "the menu is not inside the cover");
     assert.equal(
       allNodes(cover).some((node) => node.tag.toLowerCase() === "button"),
       false,
       "the cover stands alone with no button over the image",
     );
-    assert.ok(sourceMenu.closest(".library-card-head") !== null, "the source menu sits on the title line");
-    assert.ok(coverMenu.closest(".library-card-head") !== null, "the cover menu sits on the title line");
-    assert.ok(byClass(card, "overflow-menu").length >= 2, "the card uses the S-257 overflow menu");
+    assert.ok(menu.closest(".library-card-head") !== null, "the menu sits on the title line");
+    assert.equal(byClass(card, "overflow-menu__trigger").length, 1, "one ellipsis trigger per card");
+
+    const trigger = byClass(card, "overflow-menu__trigger")[0];
+    assert.ok(trigger !== undefined);
+    trigger.dispatchEvent({ type: "click" });
+    const labels = byClass(menu, "overflow-menu__item").map((node) => node.textContent);
+    assert.ok(labels.includes("Capa: página 1 do PDF"), "the cover choices live in the same menu");
+    assert.ok(labels.includes("Escolher outra capa…"));
+    assert.ok(byClass(menu, "library-menu-separator").length === 1, "the cover choices sit under a separator");
   });
 
   it("the card title is not truncated with an ellipsis and carries the full title", async () => {

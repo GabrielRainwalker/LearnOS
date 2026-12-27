@@ -389,14 +389,14 @@ describe("S-242 — bookshelf covers", () => {
     const body = dom.document.createElement("div");
     library.renderLibrary(materialsView(), body, (command) => commands.push(command));
 
-    const toggle = allNodes(body).find((node) => node.getAttribute("aria-label") === "Opções da capa");
-    assert.ok(toggle, "the cover has its ⋯ button");
+    const toggle = allNodes(body).find((node) => node.getAttribute("aria-label") === "Menu da fonte");
+    assert.ok(toggle, "the card has its one ⋯ button");
     toggle.dispatchEvent({ type: "click" });
     assert.match(body.textContent, /Capa/);
 
-    const pageOne = buttonByText(body, "Página 1 do PDF");
+    const pageOne = buttonByText(body, "Capa: página 1 do PDF");
     const simpleButton = buttonByText(body, "Capa simples");
-    const otherButton = buttonByText(body, "Usar outra página…");
+    const otherButton = buttonByText(body, "Escolher outra capa…");
     assert.ok(pageOne && simpleButton && otherButton, "the three entries are offered");
     assert.equal(pageOne.getAttribute("aria-pressed"), "true", "page 1 is marked as selected");
     assert.equal(simpleButton.getAttribute("aria-pressed"), "false");
@@ -422,11 +422,11 @@ describe("S-242 — bookshelf covers", () => {
       simpleBody,
       () => {},
     );
-    const simpleToggle = allNodes(simpleBody).find((node) => node.getAttribute("aria-label") === "Opções da capa");
+    const simpleToggle = allNodes(simpleBody).find((node) => node.getAttribute("aria-label") === "Menu da fonte");
     assert.ok(simpleToggle);
     simpleToggle.dispatchEvent({ type: "click" });
     assert.equal(buttonByText(simpleBody, "Capa simples")?.getAttribute("aria-pressed"), "true");
-    assert.equal(buttonByText(simpleBody, "Página 1 do PDF")?.getAttribute("aria-pressed"), "false");
+    assert.equal(buttonByText(simpleBody, "Capa: página 1 do PDF")?.getAttribute("aria-pressed"), "false");
   });
 
   it("an all-caps title keeps only known short acronyms in caps", () => {

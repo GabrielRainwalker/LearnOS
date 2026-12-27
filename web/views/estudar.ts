@@ -14,6 +14,7 @@
  */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 
+import { isFrontOrBackMatter } from "../../src/core/chapters.ts";
 import {
   INVESTIGATION_OUTCOMES,
   type InvestigationOutcome,
@@ -155,6 +156,8 @@ export interface EstudarSourceLine {
   sourceId: string;
   title: string;
   chapters: EstudarChapterLine[];
+  /** S-270 — main chapters only; front and back matter does not count. */
+  mainChapterCount: number;
   /**
    * S-211 — the newest stored session of this material when the exercise it
    * holds is unfinished. Opening the material resumes that session; `null`
@@ -315,6 +318,7 @@ export function estudarCapitulos(
           sourceId,
         ),
         chapters: [],
+        mainChapterCount: 0,
         resumeSessionId: resumeSessionIdFor(sourceId, sessionsBySource),
       };
       bySource.set(sourceId, source);
@@ -323,14 +327,16 @@ export function estudarCapitulos(
 
     const ord = Number(row["ord"]);
     const count = counts.get(chapterKey(sourceId, ord)) ?? { targets: 0, met: 0 };
+    const chapterTitle = String(row["chapter_title"]);
     source.chapters.push({
       ord,
-      title: String(row["chapter_title"]),
+      title: chapterTitle,
       startPage: Number(row["start_page"]),
       endPage: Number(row["end_page"]),
       targets: count.targets,
       met: count.met,
     });
+    if (!isFrontOrBackMatter(chapterTitle)) source.mainChapterCount += 1;
   }
 
   for (const row of chapterlessRows) {
@@ -343,6 +349,7 @@ export function estudarCapitulos(
         sourceId,
       ),
       chapters: [],
+      mainChapterCount: 0,
       resumeSessionId: resumeSessionIdFor(sourceId, sessionsBySource),
     });
   }

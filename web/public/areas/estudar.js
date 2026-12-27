@@ -826,7 +826,12 @@ function sourceKindLabel(source) {
 }
 
 function sourceMeta(source) {
-  const chapters = Array.isArray(source?.chapters) ? source.chapters.length : 0;
+  const chapters =
+    typeof source?.mainChapterCount === "number"
+      ? source.mainChapterCount
+      : Array.isArray(source?.chapters)
+        ? source.chapters.length
+        : 0;
   return `${sourceKindLabel(source)} · ${ui.plural(chapters, "capítulo", "capítulos")}`;
 }
 

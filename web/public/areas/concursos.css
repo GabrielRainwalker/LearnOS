@@ -70,30 +70,21 @@
 }
 
 .concurso-index {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
   max-width: 60rem;
 }
 
 .concurso-continue {
-  align-items: center;
   border-top: 1px solid var(--rule);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  justify-content: space-between;
-  margin-bottom: var(--space-4);
-  max-width: 46rem;
   padding-top: var(--space-3);
-}
-
-.concurso-continue-line {
-  color: var(--text);
-  margin: 0;
 }
 
 .concurso-index-grid {
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
 
 .concurso-card {
@@ -101,18 +92,23 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  height: 100%;
   min-width: 0;
   padding-top: var(--space-3);
 }
 
 .concurso-card-title {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   color: var(--text);
+  display: -webkit-box;
   font-family: var(--font-serif);
-  font-size: var(--text-title);
+  font-size: var(--text-xl);
   font-weight: 500;
   letter-spacing: -0.015em;
-  line-height: 1.15;
+  line-height: 1.2;
   margin: 0;
+  overflow: hidden;
 }
 
 .concurso-card-kind,
@@ -129,8 +125,26 @@
   align-self: flex-start;
 }
 
+.concurso-card-open {
+  margin-top: auto;
+}
+
 .concurso-new-card {
-  justify-content: flex-end;
+  align-items: center;
+  border: 1px dashed var(--rule);
+  justify-content: center;
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.concurso-new-line {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  margin: 0;
+}
+
+.concurso-new-open {
+  align-self: center;
 }
 
 .concurso-index-empty {
