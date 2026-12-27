@@ -525,6 +525,11 @@ export function createRouter(runtime) {
   runtime.areaBody = areaBody;
   runtime.areaActions = areaActions;
 
+  /** S-268 — re-apply the side column rule once the area body is painted. */
+  const applyContextVisibility = (area = runtime.currentArea) => {
+    if (typeof runtime.contextColumn?.apply === "function") runtime.contextColumn.apply(area);
+  };
+
   // S-220 — the area's optional stylesheet is a tokenised `<link>`; the link is
   // removed when another area opens. Probing the URL keeps a missing file from
   // leaving a broken stylesheet in the head.
@@ -607,6 +612,7 @@ export function createRouter(runtime) {
     }
     renderDueLine();
     void refreshDueReviews();
+    applyContextVisibility("estudar");
     runtime.setConnection("conectado");
   };
   runtime.showConversation = showConversation;
@@ -634,6 +640,7 @@ export function createRouter(runtime) {
     runtime.renderWidget();
     runtime.renderContext();
     runtime.setConnection("conectado");
+    applyContextVisibility(location.area);
     if (window.location.hash !== location.hash && !runtime.sessionDetached) window.location.hash = location.hash;
   };
   runtime.showSessionChrome = showSessionChrome;
@@ -886,6 +893,8 @@ export function createRouter(runtime) {
       runtime.areaBody.replaceChildren(
         areaError(`falha ao carregar a área: ${String(error)}`, () => void showProvasArea(viewId, id)),
       );
+    } finally {
+      applyContextVisibility("concursos");
     }
   };
 
@@ -1125,6 +1134,7 @@ export function createRouter(runtime) {
     runtime.renderContext();
     if (area === "config") {
       await showConfigArea();
+      applyContextVisibility("config");
       return;
     }
     if (area === "concursos") {
@@ -1135,11 +1145,13 @@ export function createRouter(runtime) {
       // S-203 — the page's scan button uses the same card and transcript flow as
       // the Estudar composer, so the area cannot end in a command hint.
       caderno.render(runtime.areaBody, document, { onScan: () => void scan() });
+      applyContextVisibility("caderno");
       return;
     }
     const placeholder = PLACEHOLDERS[area];
     if (placeholder !== undefined) {
       placeholder.render(runtime.areaBody, document);
+      applyContextVisibility(area);
       return;
     }
     const viewArea = AREA_VIEWS[area] ?? area;
@@ -1158,6 +1170,8 @@ export function createRouter(runtime) {
       });
     } catch (error) {
       runtime.areaBody.replaceChildren(areaError(String(error), () => void showArea(area)));
+    } finally {
+      applyContextVisibility(area);
     }
   };
   runtime.showArea = showArea;
@@ -1214,6 +1228,7 @@ export function createRouter(runtime) {
     renderDueLine();
     runtime.renderWidget();
     runtime.renderContext();
+    applyContextVisibility("nao_encontrada");
   };
 
   /** `#/provas/...` is the old hash; it now lives under Concursos. */
