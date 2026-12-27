@@ -244,6 +244,15 @@ $watch.add_Tick({
       return
     }
   }
+  # S-271 — the server exited on its own (last page closed): the tray follows.
+  if ($null -ne $server -and $server.HasExited) {
+    $exitCode = $server.ExitCode
+    if ($exitCode -eq 0) {
+      $tray.Visible = $false
+      $tray.Dispose()
+      exit 0
+    }
+  }
   $tail = ""
   if (Test-Path -LiteralPath $logFile) {
     $tail = (Get-Content -LiteralPath $logFile -Tail 20 -ErrorAction SilentlyContinue) -join "`r`n"

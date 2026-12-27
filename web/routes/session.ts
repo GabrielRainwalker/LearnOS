@@ -86,6 +86,10 @@ export interface ServerContext {
   exitProcess: (code: number) => void;
   readState(): Promise<WebState | null>;
   announce(visibility: SourceVisibility): void;
+  /** S-271 — one page opened its `/api/events` stream. */
+  pageConnected(): void;
+  /** S-271 — one page's `/api/events` stream closed. */
+  pageDisconnected(): void;
   isClosing(): boolean;
   close(): Promise<void>;
 }
@@ -298,12 +302,13 @@ async function handleEvents(ctx: RouteContext): Promise<void> {
     return;
   }
   ctx.sseClients.add(res);
+  ctx.pageConnected();
   const visibility = visibilityOf(await ctx.readState());
   writeSse(res, "visibility", { sourceVisibility: visibility });
   if (ctx.config.modelNotice !== null) writeSse(res, "model_notice", { message: ctx.config.modelNotice });
   ctx.announce(visibility);
   const remove = (): void => {
-    ctx.sseClients.delete(res);
+    if (ctx.sseClients.delete(res)) ctx.pageDisconnected();
   };
   req.on("close", remove);
   res.on("close", remove);
