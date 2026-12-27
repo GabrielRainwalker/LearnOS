@@ -256,8 +256,13 @@ describe("S-201 — Revisões and Configurações without commands", () => {
     assert.doesNotMatch(text, /8192 bytes/u, "the raw byte count stays hidden");
     assert.doesNotMatch(text, new RegExp(BACKUP_RECENT.backupId, "u"), "the backup id stays hidden");
 
-    click(buttonByText(body, "Listar backups"));
-    assert.ok(run.sent.includes("/backup list"), "the list sends /backup list");
+    assert.equal(
+      allNodes(body).some(
+        (node) => node.tag.toLowerCase() === "button" && node.textContent.trim() === "Listar backups",
+      ),
+      false,
+      "Listar backups is no longer a command button",
+    );
     click(buttonByText(body, "Fazer backup agora"));
     assert.ok(run.sent.includes("/backup"));
 

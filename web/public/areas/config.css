@@ -143,6 +143,18 @@
   gap: var(--space-1);
 }
 
+.config-keys-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.config-keys-rows > .key-row-wrap > .config-key-row {
+  border-top: 0;
+  padding: 0;
+}
+
 .config-key-row {
   flex-wrap: wrap;
 }
@@ -203,6 +215,12 @@
 .listbox__option--disabled {
   color: var(--text-muted);
   cursor: not-allowed;
+}
+
+.model-detail {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  margin: 0;
 }
 
 .model-legacy {
