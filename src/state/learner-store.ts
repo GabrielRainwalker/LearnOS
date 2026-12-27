@@ -267,6 +267,11 @@ const FEATURE_TOGGLES: readonly FeatureToggleDefinition[] = [
   { key: "feature.calendarSync", label: "Lembrete de sincronização do calendário", defaultEnabled: false },
   { key: "feature.routing", label: "Roteamento por fase", defaultEnabled: false },
   { key: "feature.budgetMonthlyWarning", label: "Aviso do limite mensal de orçamento", defaultEnabled: false },
+  {
+    key: "feature.keepRunningOnClose",
+    label: "Continuar rodando quando eu fechar o navegador",
+    defaultEnabled: false,
+  },
 ];
 
 export class SqliteLearnerStore implements LearnerStore, ContestStore, RubricFeedbackStore {

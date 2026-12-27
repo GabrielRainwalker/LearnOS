@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { resolveDataDir } from "../src/state/data-dir.ts";
+import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { activeProfile, profilePaths } from "../src/state/profiles.ts";
 import { readCodeVersion } from "./code-version.ts";
 import type { ModelRef } from "./config.ts";
@@ -21,6 +22,7 @@ import { PageRenderCache } from "./render.ts";
 import { routes as assetRoutes } from "./routes/assets.ts";
 import { checkModelsFileOnStart, checkStartupModel, routes as configRoutes } from "./routes/config.ts";
 import {
+  exportOnExit,
   launchedByLauncher,
   routes as lifecycleRoutes,
   mirrorOutputToLog,
@@ -96,6 +98,26 @@ export {
 const LOOPBACK = "127.0.0.1";
 const DEFAULT_WORKSPACE = "examples/learner-workspace";
 const MODEL_READY_TIMEOUT_MS = 15_000;
+
+/** S-271 — the opt-out switch "Continuar rodando quando eu fechar o navegador". */
+export const KEEP_RUNNING_FEATURE = "feature.keepRunningOnClose";
+const DEFAULT_IDLE_EXIT_MS = 20_000;
+
+function idleExitMsFromEnv(env: NodeJS.ProcessEnv): number {
+  const raw = env.LEARNING_OS_IDLE_EXIT_MS?.trim();
+  if (raw === undefined || raw.length === 0) return DEFAULT_IDLE_EXIT_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : DEFAULT_IDLE_EXIT_MS;
+}
+
+function keepRunningOnClose(learnerDbPath: string): boolean {
+  const store = new SqliteLearnerStore(learnerDbPath);
+  try {
+    return store.listFeatureToggles().some((feature) => feature.key === KEEP_RUNNING_FEATURE && feature.enabled);
+  } finally {
+    store.close();
+  }
+}
 
 /**
  * S-157 — the only origins an iframe may load. It is the embed origin the
@@ -255,6 +277,44 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   let closing = false;
   let closePromise: Promise<void> | null = null;
   let lastVisibility: "visible" | "hidden" = "hidden";
+  const idleExitMs = idleExitMsFromEnv(env);
+  let pageCount = 0;
+  let sawPage = false;
+  let idleTimer: NodeJS.Timeout | null = null;
+  let idleExitStarted = false;
+
+  const clearIdleTimer = (): void => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
+
+  /** S-271 — a page of any kind counts: the SSE connection is closed only when the page goes. */
+  const pageConnected = (): void => {
+    pageCount += 1;
+    sawPage = true;
+    clearIdleTimer();
+  };
+
+  const pageDisconnected = (): void => {
+    if (pageCount > 0) pageCount -= 1;
+    if (pageCount > 0) return;
+    if (!sawPage || closing || idleExitStarted || idleTimer !== null) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (closing || pageCount > 0) return;
+      if (keepRunningOnClose(learnerDbPath)) return;
+      idleExitStarted = true;
+      process.stderr.write("Learning_OS: servidor parado porque nenhuma página estava aberta\n");
+      try {
+        exportOnExit(runtime);
+      } catch {
+        // A failed export must never keep the server alive.
+      }
+      void close().finally(() => exitProcess(0));
+    }, idleExitMs);
+  };
 
   const readState = async (): Promise<WebState | null> => {
     try {
@@ -309,11 +369,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   });
   const removeExit = pi.onExit(() => {
     commands.cache = null;
-    for (const client of sseClients) {
+    const clients = [...sseClients];
+    sseClients.clear();
+    for (const client of clients) {
       writeSse(client, "pi_exit", {});
       client.end();
+      pageDisconnected();
     }
-    sseClients.clear();
   });
 
   const close = (): Promise<void> => {
@@ -346,6 +408,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     exitProcess,
     readState,
     announce,
+    pageConnected,
+    pageDisconnected,
     isClosing: () => closing,
     close,
   };
@@ -382,6 +446,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   async function doClose(): Promise<void> {
     if (closing) return;
     closing = true;
+    clearIdleTimer();
     clearInterval(poll);
     removeEvent();
     removeExit();
@@ -392,9 +457,15 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       server.close(() => resolveClose());
     });
     server.closeAllConnections();
-    await closed;
-    await pi.dispose();
-    removeWebInstance(dataDir, token);
+    try {
+      await closed;
+    } finally {
+      try {
+        await pi.dispose();
+      } finally {
+        removeWebInstance(dataDir, token);
+      }
+    }
   }
 
   try {
@@ -497,10 +568,21 @@ async function main(): Promise<void> {
   if (options.open === true) openBrowser(running.url);
 
   const shutdown = (): void => {
-    void running.close().finally(() => process.exit(0));
+    void running
+      .close()
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
+  process.once("uncaughtException", (error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`Learning_OS: erro inesperado: ${message}\n`);
+    void running
+      .close()
+      .catch(() => undefined)
+      .finally(() => process.exit(1));
+  });
 }
 
 const entry = process.argv[1];

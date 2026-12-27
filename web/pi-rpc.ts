@@ -21,7 +21,7 @@
  * is never logged. Records are split only on LF, as RPC framing requires:
  * Node's `readline` is not used because it also splits on U+2028 and U+2029.
  */
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptions, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -123,6 +123,16 @@ function uiDialogFromRecord(record: PiRecord): PendingUiDialog | null {
   return dialog;
 }
 
+/**
+ * S-271 — the spawner and kill call are injectable so the process-tree paths
+ * can be tested on any platform without starting real children.
+ */
+export type PiChildSpawner = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+
+function defaultSpawner(command: string, args: readonly string[], options: SpawnOptions): ChildProcess {
+  return spawn(command, [...args], options);
+}
+
 export interface PiRpcOptions {
   /** Working folder Pi uses. The extension loads exactly as it does in the TUI. */
   workspace: string;
@@ -130,6 +140,14 @@ export interface PiRpcOptions {
   bin?: string | undefined;
   /** Environment for the child. Defaults to `process.env`, keys included. */
   env?: NodeJS.ProcessEnv | undefined;
+  /** Platform override for tests; defaults to `process.platform`. */
+  platform?: NodeJS.Platform | undefined;
+  /** Spawner override for tests; defaults to `node:child_process.spawn`. */
+  spawnChild?: PiChildSpawner | undefined;
+  /** Kill signal override for tests; defaults to `process.kill`. */
+  killProcess?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
+  /** Grace period before the tree is force-killed; defaults to 2 s. */
+  stopGraceMs?: number | undefined;
 }
 
 interface PendingCommand {
@@ -149,6 +167,10 @@ export class PiRpc {
   readonly #spawnCommand: { file: string; args: string[] };
   readonly #workspace: string;
   readonly #env: NodeJS.ProcessEnv;
+  readonly #platform: NodeJS.Platform;
+  readonly #spawner: PiChildSpawner;
+  readonly #killProcess: (pid: number, signal: NodeJS.Signals) => void;
+  readonly #stopGraceMs: number;
   readonly #eventListeners = new Set<(record: PiRecord) => void>();
   readonly #exitListeners = new Set<() => void>();
   readonly #pending = new Map<string, PendingCommand>();
@@ -166,17 +188,22 @@ export class PiRpc {
   #restarting: Promise<void> | null = null;
 
   constructor(options: PiRpcOptions) {
+    const platform = options.platform ?? process.platform;
     const env = launchEnv(
       options.env ?? process.env,
       readLocalConfig(REPO_ROOT, readNullableFile),
-      process.platform,
+      platform,
       homedir(),
     );
     const args = [...RPC_ARGS, ...extensionArgs(REPO_ROOT, readPiSettings(options.workspace))];
     const resolutionEnv = options.bin === undefined ? env : { ...env, LEARNING_OS_PI_BIN: options.bin };
-    this.#spawnCommand = resolvePiCommand(args, resolutionEnv, process.platform, existsSync, readJsonFile);
+    this.#spawnCommand = resolvePiCommand(args, resolutionEnv, platform, existsSync, readJsonFile);
     this.#workspace = options.workspace;
     this.#env = env;
+    this.#platform = platform;
+    this.#spawner = options.spawnChild ?? defaultSpawner;
+    this.#killProcess = options.killProcess ?? ((pid, signal) => process.kill(pid, signal));
+    this.#stopGraceMs = Math.max(0, options.stopGraceMs ?? 2000);
     this.#child = this.#spawnChild();
   }
 
@@ -228,12 +255,15 @@ export class PiRpc {
   }
 
   #spawnChild(): ChildProcessWithoutNullStreams {
-    const child = spawn(this.#spawnCommand.file, this.#spawnCommand.args, {
+    // S-271 — elsewhere Pi leads its own process group so stopping it kills the
+    // whole tree; Windows uses taskkill /T /F instead.
+    const child = this.#spawner(this.#spawnCommand.file, this.#spawnCommand.args, {
       cwd: this.#workspace,
       env: this.#env,
       stdio: ["pipe", "pipe", "pipe"],
       shell: false,
-    });
+      ...(this.#platform === "win32" ? {} : { detached: true }),
+    }) as ChildProcessWithoutNullStreams;
     this.#exited = false;
     this.#buffer = Buffer.alloc(0);
 
@@ -252,23 +282,67 @@ export class PiRpc {
     return child;
   }
 
-  /** Closes stdin, then kills the child if it does not exit in time. */
+  /** Closes stdin, then kills the child's whole process tree if it does not exit in time. */
   async #stop(child: ChildProcessWithoutNullStreams): Promise<void> {
     if (child.exitCode !== null) return;
     await new Promise<void>((resolveStop) => {
       let timer: NodeJS.Timeout | undefined;
+      let settled = false;
       const finish = (): void => {
+        if (settled) return;
+        settled = true;
         if (timer !== undefined) clearTimeout(timer);
         child.off("exit", finish);
         resolveStop();
       };
       child.once("exit", finish);
       timer = setTimeout(() => {
-        child.kill("SIGKILL");
-      }, 2000);
-      timer.unref();
+        this.#killTree(child);
+        finish();
+      }, this.#stopGraceMs);
       if (child.stdin.writable) child.stdin.end();
     });
+  }
+
+  /**
+   * S-271 — on Windows a `.cmd` shim or `cmd /c` leaves the real `node`
+   * grandchild alive after `child.kill`; `taskkill /T /F` ends the tree.
+   * Elsewhere the child leads its own group, so the negative pid kills it all.
+   */
+  #killTree(child: ChildProcessWithoutNullStreams): void {
+    const pid = child.pid;
+    if (this.#platform === "win32") {
+      if (typeof pid !== "number" || pid <= 0) return;
+      try {
+        const killer = this.#spawner("taskkill", ["/PID", String(pid), "/T", "/F"], {
+          stdio: "ignore",
+          shell: false,
+          windowsHide: true,
+        });
+        killer.on("error", () => undefined);
+        killer.unref();
+      } catch {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // The child may already be gone.
+        }
+      }
+      return;
+    }
+    if (typeof pid === "number" && pid > 0) {
+      try {
+        this.#killProcess(-pid, "SIGKILL");
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+      }
+    }
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // The child may already be gone.
+    }
   }
 
   get exited(): boolean {

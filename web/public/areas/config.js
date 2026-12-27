@@ -117,6 +117,11 @@ const IMAGE_INPUT = "image";
 export const VIDEO_ON_DEMAND_KEY = "feature.videoOnDemand";
 export const VIDEO_ON_DEMAND_LABEL = "Vídeo sob demanda";
 
+/** S-271 — the opt-out switch in Configurações › Recursos, off by default. */
+export const KEEP_RUNNING_KEY = "feature.keepRunningOnClose";
+export const KEEP_RUNNING_LABEL = "Continuar rodando quando eu fechar o navegador";
+export const KEEP_RUNNING_NOTE = "Feche pelo ícone da bandeja (Encerrar) quando quiser parar.";
+
 /** S-228 — the nine Configurações sections, in the order of the V3.7 canvas. */
 export const CONFIG_SECTIONS = [
   { id: "modelo", label: "Modelo e chaves" },
@@ -1056,7 +1061,7 @@ export function providerStatusChip(provider) {
 function keyEndingText(provider) {
   const hint = typeof provider?.keyHint === "string" ? provider.keyHint.trim() : "";
   if (hint.length === 0) return "";
-  const ending = hint.replace(/^[…\.\s]+/u, "");
+  const ending = hint.replace(/^[….\s]+/u, "");
   return ending.length > 0 ? `termina em ${ending}` : "";
 }
 
@@ -2810,6 +2815,9 @@ export function renderFeatureToggles(features, container, documentRef, handlers 
     const checkbox = row.control;
     toggles.set(String(feature.key), checkbox);
     container.append(row);
+    if (feature.key === KEEP_RUNNING_KEY) {
+      container.append(domElement(documentRef, "p", "area-note keep-running-note", KEEP_RUNNING_NOTE));
+    }
   }
   return toggles;
 }

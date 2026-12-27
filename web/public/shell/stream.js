@@ -27,6 +27,9 @@ export const renderMessageBody = estudar.renderMessageBody;
 /** S-184 — the only text that replaces an entry carrying source blocks. */
 export const SOURCE_MASK = "trecho da fonte (fechado)";
 
+/** S-271 — shown when the server already stopped before a late reconnect. */
+export const SERVER_CLOSED_MESSAGE = "O Learning_OS foi fechado. Abra pelo atalho para continuar.";
+
 /** S-184 — the internals stay behind this label, off by default. */
 export const TECHNICAL_LABEL = "detalhes técnicos";
 
@@ -1435,8 +1438,24 @@ export function attachStream(runtime) {
     runtime.setConnection("Pi encerrou");
     runtime.render();
   });
+  /**
+   * S-271 — after a late reconnect (a sleeping laptop, for instance) the
+   * server may already have exited because no page was open. A failed version
+   * probe replaces the raw network failure with the closed-server message.
+   */
+  const probeServer = async () => {
+    try {
+      const view = runtime.window ?? globalThis;
+      const fetchFn = typeof view?.fetch === "function" ? view.fetch.bind(view) : globalThis.fetch;
+      if (typeof fetchFn !== "function") return;
+      await fetchFn("/api/version", { headers: { "X-Learning-OS-Token": token } });
+    } catch {
+      runtime.setConnection(SERVER_CLOSED_MESSAGE);
+    }
+  };
   stream.addEventListener("error", () => {
     runtime.setConnection("reconectando…");
+    void probeServer();
   });
 
   const loadWidget = async () => {
@@ -1458,9 +1477,10 @@ export function attachStream(runtime) {
       });
       runtime.renderWidget();
       runtime.render();
-    } catch (error) {
-      // SSE is the primary source; a failed snapshot is only a missed refresh.
-      runtime.setConnection(`widget indisponível (${String(error)})`);
+    } catch {
+      // S-271 — SSE is the primary source; a failed snapshot after the server
+      // stopped shows the closed state, never a raw network error.
+      runtime.setConnection(SERVER_CLOSED_MESSAGE);
     }
   };
   runtime.loadWidget = loadWidget;
