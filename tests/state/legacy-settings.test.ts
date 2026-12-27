@@ -69,7 +69,7 @@ describe("S-174 — legacy settings", () => {
       // longer fails later with `no such table: main.settings`.
       const store = new SqliteLearnerStore(path);
       try {
-        assert.equal(store.listFeatureToggles().length, 4);
+        assert.equal(store.listFeatureToggles().length, 5);
       } finally {
         store.close();
       }

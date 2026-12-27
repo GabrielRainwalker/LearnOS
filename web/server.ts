@@ -10,11 +10,10 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { resolveDataDir } from "../src/state/data-dir.ts";
-import { type FeatureToggle, SqliteLearnerStore } from "../src/state/learner-store.ts";
+import { SqliteLearnerStore } from "../src/state/learner-store.ts";
 import { activeProfile, profilePaths } from "../src/state/profiles.ts";
 import { readCodeVersion } from "./code-version.ts";
 import type { ModelRef } from "./config.ts";
@@ -32,11 +31,9 @@ import {
   writeWebInstance,
 } from "./routes/lifecycle.ts";
 import {
-  isRecord,
   parseWebState,
   type RouteContext,
   type RouteEntry,
-  readJsonBody,
   refuse,
   type ServerContext,
   sendJson,
@@ -104,7 +101,6 @@ const MODEL_READY_TIMEOUT_MS = 15_000;
 
 /** S-271 — the opt-out switch "Continuar rodando quando eu fechar o navegador". */
 export const KEEP_RUNNING_FEATURE = "feature.keepRunningOnClose";
-const KEEP_RUNNING_LABEL = "Continuar rodando quando eu fechar o navegador";
 const DEFAULT_IDLE_EXIT_MS = 20_000;
 
 function idleExitMsFromEnv(env: NodeJS.ProcessEnv): number {
@@ -114,111 +110,14 @@ function idleExitMsFromEnv(env: NodeJS.ProcessEnv): number {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : DEFAULT_IDLE_EXIT_MS;
 }
 
-function ensureLearnerDatabase(learnerDbPath: string): void {
-  const store = new SqliteLearnerStore(learnerDbPath);
-  store.close();
-}
-
-function readStoredFeatureValue(learnerDbPath: string, key: string, ensure: boolean): string | null {
-  if (ensure) ensureLearnerDatabase(learnerDbPath);
-  let db: DatabaseSync | null = null;
-  try {
-    db = new DatabaseSync(learnerDbPath, { readOnly: true });
-    const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value?: unknown } | undefined;
-    if (row?.value === undefined || row.value === null) return null;
-    return String(row.value);
-  } catch {
-    return null;
-  } finally {
-    db?.close();
-  }
-}
-
-function writeStoredFeatureValue(learnerDbPath: string, key: string, enabled: boolean): void {
-  ensureLearnerDatabase(learnerDbPath);
-  const db = new DatabaseSync(learnerDbPath);
-  try {
-    const sql = "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
-    db.prepare(sql).run(key, enabled ? "true" : "false");
-  } finally {
-    db.close();
-  }
-}
-
 function keepRunningOnClose(learnerDbPath: string): boolean {
-  const stored = readStoredFeatureValue(learnerDbPath, KEEP_RUNNING_FEATURE, false);
-  return stored === "true" || stored === "1";
-}
-
-function listWebFeatures(learnerDbPath: string): FeatureToggle[] {
-  const store = new SqliteLearnerStore(learnerDbPath);
-  let features: FeatureToggle[];
-  try {
-    features = store.listFeatureToggles();
-  } finally {
-    store.close();
-  }
-  const stored = readStoredFeatureValue(learnerDbPath, KEEP_RUNNING_FEATURE, false);
-  if (stored === null) return features;
-  const enabled = stored === "true" || stored === "1";
-  return [...features, { key: KEEP_RUNNING_FEATURE, label: KEEP_RUNNING_LABEL, enabled }];
-}
-
-/**
- * S-271 — the opt-out switch reuses the existing features table without adding
- * a key to the learner store allow-list; other keys keep their own path.
- */
-async function handleFeatureToggleRoute(ctx: RouteContext): Promise<void> {
-  const { req, res, learnerDbPath } = ctx;
-  if (req.method === "GET") {
-    sendJson(res, 200, { features: listWebFeatures(learnerDbPath) });
-    return;
-  }
-  let body: unknown;
-  try {
-    body = await readJsonBody(req);
-  } catch {
-    sendJson(res, 400, { error: "expected a JSON object" });
-    return;
-  }
-  if (!isRecord(body)) {
-    sendJson(res, 400, { error: "expected a JSON object" });
-    return;
-  }
-  const feature = body.key;
-  const enabled = body.enabled;
-  if (typeof feature !== "string" || feature.trim().length === 0 || typeof enabled !== "boolean") {
-    sendJson(res, 400, { error: "key and enabled are required" });
-    return;
-  }
-  if (feature === KEEP_RUNNING_FEATURE) {
-    try {
-      writeStoredFeatureValue(learnerDbPath, feature, enabled);
-    } catch {
-      sendJson(res, 500, { error: "could not save feature" });
-      return;
-    }
-    sendJson(res, 200, { ok: true });
-    return;
-  }
   const store = new SqliteLearnerStore(learnerDbPath);
   try {
-    if (!store.setFeatureToggle(feature, enabled)) {
-      sendJson(res, 400, { error: `unknown feature '${feature}'` });
-      return;
-    }
-    sendJson(res, 200, { ok: true });
+    return store.listFeatureToggles().some((feature) => feature.key === KEEP_RUNNING_FEATURE && feature.enabled);
   } finally {
     store.close();
   }
 }
-
-const FEATURE_ROUTE_TABLE: readonly RouteEntry[] = (["GET", "POST"] as const).map((method) => ({
-  method,
-  match: "/api/config/features",
-  handler: handleFeatureToggleRoute,
-  classification: { access: "config", closure: "none" },
-}));
 
 /**
  * S-157 — the only origins an iframe may load. It is the embed origin the
@@ -291,7 +190,7 @@ export function activeProfileDir(env: NodeJS.ProcessEnv = process.env): string {
 const ROUTE_TABLES: readonly (readonly RouteEntry[])[] = [
   sessionRoutes,
   lifecycleRoutes,
-  [...configRoutes.filter((entry) => entry.match !== "/api/config/features"), ...FEATURE_ROUTE_TABLE],
+  configRoutes,
   uploadRoutes,
   viewsRoutes,
   assetRoutes,
@@ -402,7 +301,6 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
     if (pageCount > 0) pageCount -= 1;
     if (pageCount > 0) return;
     if (!sawPage || closing || idleExitStarted || idleTimer !== null) return;
-    if (keepRunningOnClose(learnerDbPath)) return;
     idleTimer = setTimeout(() => {
       idleTimer = null;
       if (closing || pageCount > 0) return;

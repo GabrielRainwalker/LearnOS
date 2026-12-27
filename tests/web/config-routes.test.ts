@@ -382,7 +382,7 @@ describe("S-131 — config routes", () => {
       const before = await jsonRequest(origin, "/api/config/features", { token: running.token });
       assert.equal(before.status, 200);
       const features = before.body["features"] as { key: string; label: string; enabled: boolean }[];
-      assert.equal(features.length, 4);
+      assert.equal(features.length, 5);
       assert.ok(features.every((feature) => typeof feature.key === "string" && feature.label.length > 0));
 
       const refused = await jsonRequest(origin, "/api/config/features", {

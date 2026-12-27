@@ -1271,15 +1271,6 @@ export function withVideoOnDemand(features) {
   return [...list, { key: VIDEO_ON_DEMAND_KEY, label: VIDEO_ON_DEMAND_LABEL, enabled: false }];
 }
 
-/** S-271 — listed off by default until the learner turns it on. */
-export function withKeepRunning(features) {
-  const list = Array.isArray(features) ? features : [];
-  if (list.some((feature) => feature !== null && typeof feature === "object" && feature.key === KEEP_RUNNING_KEY)) {
-    return list;
-  }
-  return [...list, { key: KEEP_RUNNING_KEY, label: KEEP_RUNNING_LABEL, enabled: false }];
-}
-
 function addMinutes(start, minutes) {
   const parsed = clockOf(start);
   if (parsed === null) return null;
@@ -2802,7 +2793,7 @@ function downloadClick(link) {
 export function renderFeatureToggles(features, container, documentRef, handlers = {}) {
   container.replaceChildren();
   const toggles = new Map();
-  const list = withKeepRunning(withVideoOnDemand(features));
+  const list = withVideoOnDemand(features);
   if (list.length === 0) {
     container.append(domElement(documentRef, "p", "area-note", "nenhum opcional disponível."));
   }
