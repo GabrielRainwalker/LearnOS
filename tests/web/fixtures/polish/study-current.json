@@ -1,0 +1,150 @@
+{
+  "bound": {
+    "area": "study.current",
+    "target": {
+      "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+      "statement": "Reconhecer os vetores",
+      "category": "reconhecer"
+    },
+    "source": {
+      "sourceId": "an-introduction-to-mechanics",
+      "title": "An Introduction to Mechanics"
+    },
+    "chapter": {
+      "ord": 2,
+      "title": "Vetores e cinemática",
+      "startPage": 1,
+      "endPage": 32
+    },
+    "phase": "Input",
+    "sourceVisible": true,
+    "item": null,
+    "slots": [],
+    "fim": null,
+    "block": {
+      "index": 0,
+      "count": 4,
+      "startPage": 1,
+      "endPage": 8,
+      "title": null,
+      "readOnly": false,
+      "closing": false
+    },
+    "blocks": [
+      {
+        "index": 0,
+        "startPage": 1,
+        "endPage": 8,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "current"
+      },
+      {
+        "index": 1,
+        "startPage": 9,
+        "endPage": 16,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "next"
+      },
+      {
+        "index": 2,
+        "startPage": 17,
+        "endPage": 24,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "next"
+      },
+      {
+        "index": 3,
+        "startPage": 25,
+        "endPage": 32,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "next"
+      }
+    ],
+    "plan": {
+      "origin": "auto",
+      "reason": null
+    }
+  },
+  "noBlock": {
+    "area": "study.current",
+    "target": {
+      "targetId": "an-introduction-to-mechanics-cap2-reconhecer",
+      "statement": "Reconhecer os vetores",
+      "category": "reconhecer"
+    },
+    "source": {
+      "sourceId": "an-introduction-to-mechanics",
+      "title": "An Introduction to Mechanics"
+    },
+    "chapter": {
+      "ord": 2,
+      "title": "Vetores e cinemática",
+      "startPage": 1,
+      "endPage": 32
+    },
+    "phase": "Input",
+    "sourceVisible": true,
+    "item": null,
+    "slots": [],
+    "fim": null,
+    "block": null,
+    "blocks": [
+      {
+        "index": 0,
+        "startPage": 1,
+        "endPage": 8,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "current"
+      },
+      {
+        "index": 1,
+        "startPage": 9,
+        "endPage": 16,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "next"
+      },
+      {
+        "index": 2,
+        "startPage": 17,
+        "endPage": 24,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "next"
+      },
+      {
+        "index": 3,
+        "startPage": 25,
+        "endPage": 32,
+        "title": null,
+        "questions": 2,
+        "answered": 0,
+        "correct": 0,
+        "state": "next"
+      }
+    ],
+    "plan": {
+      "origin": "auto",
+      "reason": null
+    }
+  }
+}

@@ -12,6 +12,12 @@ export const VIEWS = JSON.parse(readFileSync(new URL("./views.json", import.meta
   string,
   Record<string, unknown>
 >;
+const STUDY_CURRENT = JSON.parse(readFileSync(new URL("./study-current.json", import.meta.url), "utf8")) as {
+  bound: Record<string, unknown>;
+  noBlock: Record<string, unknown>;
+};
+export const STUDY_CURRENT_BOUND = STUDY_CURRENT.bound;
+export const STUDY_CURRENT_NO_BLOCK = STUDY_CURRENT.noBlock;
 
 export const SOURCE_ID = "an-introduction-to-mechanics";
 export const PROFILE_ID = "enade-ecomp-2026";
@@ -86,4 +92,5 @@ export const POLISH_ROUTES: Record<string, unknown> = {
   "/api/view/reviews": view("reviews"),
   "/api/view/progress": view("progress"),
   "/api/view/caderno": view("caderno"),
+  "/api/view/study.current": STUDY_CURRENT_BOUND,
 };

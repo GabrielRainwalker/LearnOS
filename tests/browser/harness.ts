@@ -10,7 +10,13 @@ import { type Browser, chromium, type Page } from "playwright";
 
 import { ensureProfile, profilePaths } from "../../src/state/profiles.ts";
 import { type RunningWebServer, startWebServer } from "../../web/server.ts";
-import { POLISH_ROUTES, SCREEN_MARKERS } from "../web/fixtures/polish/routes.ts";
+import {
+  POLISH_ROUTES,
+  SCREEN_MARKERS,
+  SOURCE_ID,
+  STUDY_CURRENT_BOUND,
+  STUDY_CURRENT_NO_BLOCK,
+} from "../web/fixtures/polish/routes.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const BROWSER_SHOTS_DIR = join(REPO_ROOT, "browser-shots");
@@ -37,6 +43,41 @@ export interface ScreenViewport {
 export interface OpenedScreen {
   page: Page;
   errors: string[];
+}
+
+export interface OpenScreenOptions {
+  /** Overrides `/api/view/study.current` for this page. */
+  studyCurrent?: unknown;
+  /** Extra marker text to wait for on routes without a `SCREEN_MARKERS` entry. */
+  markers?: string[];
+  /** Waits until the reader shows at least one loaded page image. */
+  waitForReader?: boolean;
+}
+
+export type StudyCurrentVariant = "bound" | "no-block";
+
+const VISIBILITY_INIT_SCRIPT = `(() => {
+  const NativeEventSource = window.EventSource;
+  if (typeof NativeEventSource !== "function") return;
+  class HarnessEventSource extends NativeEventSource {
+    constructor(url, options) {
+      super(url, options);
+      setTimeout(() => {
+        try {
+          this.dispatchEvent(new MessageEvent("visibility", {
+            data: JSON.stringify({ sourceVisibility: "visible" }),
+          }));
+        } catch {
+          // The page is closing.
+        }
+      }, 0);
+    }
+  }
+  window.EventSource = HarnessEventSource;
+})();`;
+
+function pageImage(page: number): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320" viewBox="0 0 240 320"><rect width="240" height="320" fill="#fffdf8"/><rect x="1" y="1" width="238" height="318" fill="none" stroke="#dcd3c2"/><text x="120" y="164" font-family="sans-serif" font-size="20" text-anchor="middle" fill="#1d2024">página ${page}</text></svg>`;
 }
 
 interface HarnessState {
@@ -143,8 +184,15 @@ function screenName(hash: string): string {
 }
 
 /** Opens a screen in a fresh browser context and waits for its marker text. */
-export async function openScreen(hash: string, viewport: ScreenViewport): Promise<OpenedScreen> {
-  const markers = SCREEN_MARKERS[hash];
+export async function openScreen(
+  hash: string,
+  viewport: ScreenViewport,
+  options: OpenScreenOptions = {},
+): Promise<OpenedScreen> {
+  const markers =
+    options.markers ??
+    SCREEN_MARKERS[hash] ??
+    (hash.startsWith("#/estudar/") ? ["An Introduction to Mechanics"] : undefined);
   if (markers === undefined) throw new Error(`no SCREEN_MARKERS entry for ${hash}`);
   const state = await ensureState();
   const context = await state.browser.newContext({
@@ -161,6 +209,7 @@ export async function openScreen(hash: string, viewport: ScreenViewport): Promis
   page.on("close", () => {
     void context.close().catch(() => undefined);
   });
+  await page.addInitScript(VISIBILITY_INIT_SCRIPT);
 
   await page.route("**/favicon.ico", async (route) => {
     await route.fulfill({ status: 204, body: "" });
@@ -168,17 +217,41 @@ export async function openScreen(hash: string, viewport: ScreenViewport): Promis
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (request.method() !== "GET" || url.pathname === "/api/events") {
+    if (url.pathname === "/api/events") {
       await route.continue();
+      return;
+    }
+    if (request.method() === "POST" && url.pathname === "/api/session/new") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({ ok: true, cancelled: false, newSession: false }),
+      });
+      return;
+    }
+    if (request.method() === "POST" && url.pathname === "/api/input") {
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify({ ok: true, disposition: null }),
+      });
+      return;
+    }
+    if (request.method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    if (url.pathname === "/api/view/study.current" && options.studyCurrent !== undefined) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        body: JSON.stringify(options.studyCurrent),
+      });
       return;
     }
     // Reads the fixtures do not cover answer explicitly, so the browser never
     // logs a failed resource as a console error.
-    if (
-      url.pathname === "/api/scan" ||
-      url.pathname === "/api/view/study.current" ||
-      url.pathname === "/api/view/exam.current"
-    ) {
+    if (url.pathname === "/api/scan" || url.pathname === "/api/view/exam.current") {
       await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", body: "{}" });
       return;
     }
@@ -188,6 +261,15 @@ export async function openScreen(hash: string, viewport: ScreenViewport): Promis
         status: 200,
         contentType: "application/json; charset=utf-8",
         body: JSON.stringify(fixture),
+      });
+      return;
+    }
+    const pageMatch = /^\/api\/source\/[^/]+\/page\/(\d+)\.png$/u.exec(url.pathname);
+    if (pageMatch !== null && pageMatch[1] !== undefined) {
+      await route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        body: pageImage(Number(pageMatch[1])),
       });
       return;
     }
@@ -213,7 +295,43 @@ export async function openScreen(hash: string, viewport: ScreenViewport): Promis
     undefined,
     { timeout: 15_000 },
   );
+  await page.waitForFunction(
+    `(() => {
+      const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'));
+      const areaLink = document.querySelector('link[data-area]');
+      return links.length > 0 && links.every((link) => link.sheet !== null) && areaLink !== null && areaLink.sheet !== null;
+    })()`,
+    undefined,
+    { timeout: 15_000 },
+  );
+  if (options.waitForReader === true) {
+    await page.waitForFunction(
+      `(() => {
+        const host = document.getElementById("study-pages");
+        if (!host || host.hidden || getComputedStyle(host).display === "none") return false;
+        const images = Array.from(host.querySelectorAll(".study-source-pages img"));
+        return images.length > 0 && images.every((image) => image.complete && image.naturalWidth > 0);
+      })()`,
+      undefined,
+      { timeout: 15_000 },
+    );
+  }
   return { page, errors };
+}
+
+/**
+ * Opens Estudar on one material with the S-275 study fixture. `no-block` is
+ * the variant Gabriel hit on 2026-12-29, where `study.current.block` is null.
+ */
+export async function openEstudarMaterial(
+  viewport: ScreenViewport,
+  variant: StudyCurrentVariant = "bound",
+): Promise<OpenedScreen> {
+  return openScreen(`#/estudar/${SOURCE_ID}`, viewport, {
+    markers: ["An Introduction to Mechanics"],
+    studyCurrent: variant === "no-block" ? STUDY_CURRENT_NO_BLOCK : STUDY_CURRENT_BOUND,
+    waitForReader: true,
+  });
 }
 
 /** Writes `browser-shots/<width>-<name>.png` and returns its path. */
