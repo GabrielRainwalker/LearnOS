@@ -36,6 +36,9 @@ learnos.local.json
 # Deterministic UAT evidence — never merged into Git
 uat-results/
 
+# Browser smoke-test screenshots — for a human to look at, never in Git
+browser-shots/
+
 # OS
 Thumbs.db
 .DS_Store

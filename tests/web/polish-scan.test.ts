@@ -12,6 +12,16 @@ import { before, describe, it } from "node:test";
 import { parseHTML } from "linkedom";
 
 import type { ShimFetch, ShimResponse } from "./dom-shim.ts";
+import {
+  CATALOG,
+  CONFIG_SECTIONS,
+  POLISH_ROUTES,
+  PROFILE_ID,
+  SCREEN_MARKERS,
+  SOURCE_ID,
+  TUTOR_MESSAGE,
+  VIEWS,
+} from "./fixtures/polish/routes.ts";
 
 interface MenuEntry {
   id: string;
@@ -162,53 +172,6 @@ const PAGE_HREF = "http://127.0.0.1:9/";
 const SENTINEL_PAGE_QUERY = "s266-polish-scan";
 const APP_URL = new URL("../../web/public/app.js", import.meta.url).href;
 const INDEX_FILE = new URL("../../web/public/index.html", import.meta.url);
-const CATALOG = JSON.parse(readFileSync(new URL("./fixtures/polish/catalog.json", import.meta.url), "utf8")) as Record<
-  string,
-  unknown
->;
-const VIEWS = JSON.parse(readFileSync(new URL("./fixtures/polish/views.json", import.meta.url), "utf8")) as Record<
-  string,
-  Record<string, unknown>
->;
-
-const SOURCE_ID = "an-introduction-to-mechanics";
-const PROFILE_ID = "enade-ecomp-2026";
-const CONFIG_SECTIONS = [
-  "modelo",
-  "rotina",
-  "lembretes",
-  "backup",
-  "dois-computadores",
-  "orcamento",
-  "perfis",
-  "recursos",
-  "sobre",
-];
-const TUTOR_MESSAGE = String(VIEWS.tutor?.message ?? "");
-const SCREEN_MARKERS: Record<string, string[]> = {
-  "#/inicio": ["Início", "An Introduction to Mechanics"],
-  "#/estudar": ["An Introduction to Mechanics"],
-  "#/biblioteca": ["Biblioteca", "An Introduction to Mechanics"],
-  "#/aprofundar": ["Aprofundar", "Reconhecer os vetores"],
-  "#/concursos": ["Concursos", "ENADE 2026 — Engenharia de Computação"],
-  "#/idiomas": ["Idiomas", "Tidal power"],
-  "#/percursos": ["Percursos", "Cristalografia"],
-  "#/revisoes": ["Revisões", "Difusão nos sólidos"],
-  "#/progresso": ["Progresso", "An Introduction to Mechanics"],
-  "#/caderno": ["Caderno", "Lei de Bragg"],
-  "#/config": ["Configurações", "Modelo e chaves"],
-  [`#/progresso/estudo/${SOURCE_ID}`]: ["An Introduction to Mechanics", "Vetores e cinemática"],
-  [`#/concursos/${PROFILE_ID}`]: ["ENADE 2026 — Engenharia de Computação", "Concursos"],
-  "#/config/modelo": ["Modelo e chaves"],
-  "#/config/rotina": ["Rotina", "19:00", "20:00", "20:30", "21:30"],
-  "#/config/lembretes": ["Lembretes"],
-  "#/config/backup": ["Backup", "Antes de atualizar o banco"],
-  "#/config/dois-computadores": ["Dois computadores"],
-  "#/config/orcamento": ["Orçamento"],
-  "#/config/perfis": ["Perfis"],
-  "#/config/recursos": ["Recursos"],
-  "#/config/sobre": ["Sobre"],
-};
 
 const SOURCE_IDS = new Set(
   ((VIEWS.materials?.sources as { sourceId?: string }[] | undefined) ?? [])
@@ -245,10 +208,6 @@ const fetchStub: ShimFetch = async (input) => {
   const url = new URL(raw, location.href);
   const path = url.pathname;
 
-  if (path === "/api/config/models") return reply(200, CATALOG);
-  if (path === "/api/config/features") return reply(200, { features: CATALOG.features ?? [] });
-  if (path === "/api/widget") return reply(200, { widget: [], status: null });
-  if (path === "/api/version") return reply(200, { stale: false });
   if (path === "/api/input") {
     queueMicrotask(() => {
       const events = FakeEventSource.instances.find((instance) => instance.url.includes("/api/events"));
@@ -259,31 +218,12 @@ const fetchStub: ShimFetch = async (input) => {
     });
     return reply(200, {});
   }
-  if (path === "/api/commands") return reply(200, { commands: [] });
-  if (path === "/api/ui-pending") return reply(200, { dialogs: [] });
   if (path === "/api/scan") return reply(404, {});
-  if (path === "/api/session/new") return reply(200, {});
   if (path === "/api/view/exam.current") return reply(404, {});
   if (path === "/api/view/study.current") return reply(404, {});
   if (path.startsWith("/areas/")) return reply(404, {});
-  if (path === "/api/view/concursos.visao") return reply(200, VIEWS.concursosVisao);
-  if (path === "/api/view/provas.perfis") return reply(200, VIEWS.provasPerfis);
-  if (path === "/api/view/concursos.index") return reply(200, VIEWS.concursosIndex);
-  if (path === "/api/view/config.rotina") return reply(200, VIEWS.configRotina);
-  if (path === "/api/view/config.backups") return reply(200, VIEWS.configBackups);
-  if (path === "/api/view/config.sync") return reply(200, VIEWS.configSync);
-  if (path === "/api/view/config.orcamento") return reply(200, VIEWS.configOrcamento);
-  if (path === "/api/view/config.perfis") return reply(200, VIEWS.configPerfis);
-  if (path === "/api/view/estudar.capitulos") return reply(200, VIEWS.estudarCapitulos);
-  if (path === "/api/view/material.history") return reply(200, VIEWS.materialHistory);
-  if (path === "/api/view/inicio") return reply(200, VIEWS.inicio);
-  if (path === "/api/view/materials") return reply(200, VIEWS.materials);
-  if (path === "/api/view/aprofundar") return reply(200, VIEWS.aprofundar);
-  if (path === "/api/view/idiomas") return reply(200, VIEWS.idiomas);
-  if (path === "/api/view/disciplines") return reply(200, VIEWS.disciplines);
-  if (path === "/api/view/reviews") return reply(200, VIEWS.reviews);
-  if (path === "/api/view/progress") return reply(200, VIEWS.progress);
-  if (path === "/api/view/caderno") return reply(200, VIEWS.caderno);
+  const fixture = POLISH_ROUTES[path];
+  if (fixture !== undefined) return reply(200, fixture);
   return reply(404, {});
 };
 
