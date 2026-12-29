@@ -168,7 +168,7 @@ type AttemptIndex = ReadonlyMap<string, readonly { ok: boolean }[]>;
  * its first unfinished block or closing step, bind the first unmastered
  * category target with items in it, and open reading without a tutor turn.
  */
-function startChapter(
+export function startChapter(
   rt: LearningOsRuntime,
   ctx: ExtensionContext,
   sourceId: string,

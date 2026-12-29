@@ -286,7 +286,7 @@ export function plainContextForArea(area, state = {}) {
   }
   if (area === "estudar") {
     const study = studyViewOf(state);
-    if (study !== null && study.block !== null && typeof study.block === "object" && Array.isArray(study.blocks)) {
+    if (study !== null && Array.isArray(study.blocks) && study.blocks.length > 0) {
       const plan = study.plan !== null && typeof study.plan === "object" ? study.plan : null;
       const lines = [
         "Blocos deste capítulo",
@@ -331,29 +331,18 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
   }
   container.replaceChildren();
   const documentRef = doc ?? globalThis.document;
-  // S-245 — the reading loop's side column lists the chapter's blocks.
+  // S-245/S-272 — the reading loop's side column lists the chapter's blocks
+  // whenever they exist, even when no block is bound yet.
   if (area === "estudar" && state?.sessionActive !== true) {
     const study = studyViewOf(state);
-    if (
-      study !== null &&
-      study.block !== null &&
-      typeof study.block === "object" &&
-      Array.isArray(study.blocks) &&
-      study.blocks.length > 0
-    ) {
+    if (study !== null && Array.isArray(study.blocks) && study.blocks.length > 0) {
       const section = renderChapterBlocks(study, container, documentRef);
       if (section !== null) return container;
     }
   }
   if (state?.sessionActive === true) {
     const study = area === "estudar" ? studyViewOf(state) : null;
-    if (
-      study !== null &&
-      study.block !== null &&
-      typeof study.block === "object" &&
-      Array.isArray(study.blocks) &&
-      study.blocks.length > 0
-    ) {
+    if (study !== null && Array.isArray(study.blocks) && study.blocks.length > 0) {
       const section = renderChapterBlocks(study, container, documentRef);
       if (section !== null) return container;
     }
@@ -564,13 +553,7 @@ export function createContextColumnController(runtime) {
       const view = await response.json();
       if (requestId !== blocksRequest) return;
       const study = studyViewOf(view);
-      if (
-        study !== null &&
-        study.block !== null &&
-        typeof study.block === "object" &&
-        Array.isArray(study.blocks) &&
-        study.blocks.length > 0
-      ) {
+      if (study !== null && Array.isArray(study.blocks) && study.blocks.length > 0) {
         const section = renderChapterBlocks(study, blocksHost, runtime?.document ?? globalThis.document);
         blocksHost.hidden = section === null;
         if (section !== null && blocksColumn !== null) {

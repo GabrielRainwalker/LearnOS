@@ -15,6 +15,34 @@ const stream = await import(`./stream.js${MODULE_SUFFIX}`);
 const { applyPiRecord, learnerTranscript } = stream;
 const initialState = estudar.initialState;
 
+/** S-272 — the last tutor outcome says whether the tutor failed and has not answered since. */
+function tutorUnavailableIn(state) {
+  if (state === null || typeof state !== "object" || !Array.isArray(state.messages)) return false;
+  const messages = state.messages;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message === null || typeof message !== "object") continue;
+    if (message.role === "tutor") {
+      if (message.error !== null && message.error !== undefined) return true;
+      if (message.streaming === true) return false;
+      if (typeof message.text === "string" && message.text.trim().length > 0) return false;
+    }
+    if (message.role === "toolResult") {
+      const rendered =
+        message.details !== null && typeof message.details === "object" ? message.details.rendered : null;
+      if (typeof rendered === "string" && rendered.trim().length > 0) return false;
+    }
+    if (
+      message.role === "system" &&
+      typeof message.text === "string" &&
+      /ainda não está disponível|indisponível agora|sem saldo|chave recusada/iu.test(message.text)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * S-211 — `#/estudar/<sourceId>` names one material; `#/estudar` is the picker.
  * The id is a route segment, never a query, so going from one material to
@@ -267,6 +295,19 @@ export function createMaterialController(runtime) {
       typeof chapter === "object" &&
       (typeof source.sourceId !== "string" || sourceId === null || source.sourceId === sourceId);
 
+    const block =
+      view !== null && typeof view === "object" && view.block !== null && typeof view.block === "object"
+        ? view.block
+        : null;
+    const currentLine =
+      view !== null && typeof view === "object" && block === null && Array.isArray(view.blocks)
+        ? (view.blocks.find((line) => line !== null && typeof line === "object" && line.state === "current") ?? null)
+        : null;
+    const streamState =
+      sourceId !== null && typeof sourceId === "string"
+        ? (materialStream(runtime.materialStreams, sourceId) ?? runtime.state)
+        : runtime.state;
+    const tutorUnavailable = tutorUnavailableIn(streamState);
     const key = usable
       ? JSON.stringify([
           source.sourceId,
@@ -275,6 +316,13 @@ export function createMaterialController(runtime) {
           chapter.startPage,
           chapter.endPage,
           view.sourceVisible === true,
+          block?.index ?? null,
+          block?.startPage ?? null,
+          block?.endPage ?? null,
+          currentLine?.index ?? null,
+          currentLine?.startPage ?? null,
+          currentLine?.endPage ?? null,
+          tutorUnavailable,
         ])
       : "hidden";
     if (key === studyPagesKey) return;
@@ -295,6 +343,7 @@ export function createMaterialController(runtime) {
     estudar.renderSourceColumn(view, studyPagesHost, document, {
       pageUrl,
       closedNote: "Livro fechado",
+      tutorUnavailable,
     });
   };
   runtime.renderStudyPages = renderStudyPages;
