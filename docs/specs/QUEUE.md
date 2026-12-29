@@ -266,6 +266,9 @@
 | S-271 | Closing the browser closes Learning_OS (SSE idle exit), tray follows, Pi process tree killed on Windows | done | S-269 | false |
 | S-272 | A resumed reading session is always bound to a block; the reader never shows the whole chapter (works without the tutor) | pending |  | false |
 | S-273 | Estudar with a material open fits the window; [hidden] really hides; side column says each thing once | pending | S-272 | false |
+| S-274 | A real browser in the pipeline: Playwright + Chromium in the sandbox image and CI, smoke test of every screen | pending |  | false |
+| S-275 | Layout checks in a real browser: nothing overlaps, overflows or shows when hidden | pending | S-273, S-274 | false |
+| S-276 | Leftovers seen in Chromium: Caderno repeats notes, glued buttons, wrong settings menu values | pending | S-273 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
