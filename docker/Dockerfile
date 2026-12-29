@@ -16,6 +16,12 @@ RUN apt-get update \
 # Pi (to smoke-test the extension inside the sandbox; S-01/S-09).
 RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION}
 
+# Playwright Chromium for the browser smoke test (S-274); readable by the agent user.
+ARG PLAYWRIGHT_VERSION=1.66.1
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
+ && chmod -R a+rX /ms-playwright
+
 # Non-root user; home dirs are volume-mounted by compose and the scheduler so auth/config/cache persist.
 # Every mount point MUST exist here, owned by agent: Docker initialises a NEW named volume from the
 # image's directory (content and owner). A mount point missing from the image yields a root-owned
