@@ -1888,7 +1888,7 @@ export function renderBackupsSection(view, container, documentRef, handlers = {}
     ),
   );
 
-  const toolbar = domElement(documentRef, "div", "backup-toolbar");
+  const toolbar = domElement(documentRef, "div", "backup-toolbar button-group");
   const backupButton = markCommand(
     ui.button(documentRef, {
       label: "Fazer backup agora",
@@ -2601,7 +2601,7 @@ export function renderRemindersSection(view, container, documentRef, handlers = 
     "remind status",
   );
   const calendarRow = domElement(documentRef, "div", "reminder-calendar-row");
-  const calendarActions = domElement(documentRef, "div", "reminder-calendar-actions");
+  const calendarActions = domElement(documentRef, "div", "reminder-calendar-actions button-group");
   calendarActions.append(generate, statusButton);
   calendarRow.append(domElement(documentRef, "span", "reminder-calendar-title", "Calendário"), calendarActions);
   container.append(calendarRow);
@@ -3086,6 +3086,29 @@ function timeZoneOf(data) {
   return "UTC";
 }
 
+function routineWeeklyMinutesOf(routine) {
+  if (routine === null || typeof routine !== "object") return 0;
+  if (typeof routine.weeklyMinutes === "number" && Number.isFinite(routine.weeklyMinutes)) {
+    return Math.max(0, routine.weeklyMinutes);
+  }
+  const days = Array.isArray(routine.days) ? routine.days : [];
+  return days.reduce((sum, day) => {
+    if (day === null || typeof day !== "object") return sum;
+    const slots = Array.isArray(day.slots) ? day.slots.filter((slot) => slot !== null && typeof slot === "object") : [];
+    if (slots.length > 0) {
+      return (
+        sum +
+        slots.reduce((slotSum, slot) => {
+          const start = clockOf(slot.start);
+          const end = clockOf(slot.end);
+          return slotSum + (start !== null && end !== null && end > start ? end - start : 0);
+        }, 0)
+      );
+    }
+    return sum + (typeof day.minutes === "number" && Number.isFinite(day.minutes) ? Math.max(0, day.minutes) : 0);
+  }, 0);
+}
+
 function menuValueOf(data, id, now = new Date()) {
   const providers = Array.isArray(data?.providers) ? data.providers : [];
   const models = Array.isArray(data?.models) ? data.models : [];
@@ -3105,24 +3128,24 @@ function menuValueOf(data, id, now = new Date()) {
   }
   if (id === "rotina") {
     const routine = data?.routine;
-    let weekly = typeof routine?.weeklyMinutes === "number" ? routine.weeklyMinutes : 0;
-    if (weekly <= 0 && Array.isArray(routine?.days)) {
-      weekly = routine.days.reduce(
-        (sum, day) => sum + (typeof day?.minutes === "number" && Number.isFinite(day.minutes) ? day.minutes : 0),
-        0,
-      );
-    }
-    return weekly > 0 ? `${Math.round(weekly)} min por semana` : "não definida";
+    if (routine === null || typeof routine !== "object") return "";
+    const weekly = routineWeeklyMinutesOf(routine);
+    return weekly > 0 ? `${formatDuration(weekly)} por semana` : "não definida";
   }
   if (id === "lembretes") {
-    const auto = data?.reminders?.settings?.icsAuto === true;
-    return auto ? "automáticos" : "desligados";
+    const reminders = data?.reminders;
+    if (reminders === null || typeof reminders !== "object") return "";
+    const settings = reminders.settings !== null && typeof reminders.settings === "object" ? reminders.settings : {};
+    return settings.icsAuto === true ? "automáticos" : "desligados";
   }
   if (id === "backup") {
-    const last = data?.backups?.last;
+    const backups = data?.backups;
+    if (backups === null || typeof backups !== "object") return "";
+    const last = backups.last;
     if (last !== null && typeof last === "object" && typeof last.createdAt === "string" && last.createdAt.length > 0) {
-      const zone = timeZoneOf(data);
-      const day = ui.formatRelativeDay(last.createdAt, now, zone);
+      const reference = dateValue(backups.now) ?? now;
+      const zone = learnerTimeZoneOf(backups, { timeZone: timeZoneOf(data) });
+      const day = ui.formatRelativeDay(last.createdAt, reference, zone);
       const time = ui.formatTime(last.createdAt, zone);
       if (typeof day === "string" && day.length > 0) {
         return typeof time === "string" && time.length > 0 ? `último: ${day}, ${time}` : `último: ${day}`;
@@ -3131,11 +3154,15 @@ function menuValueOf(data, id, now = new Date()) {
     return "sem backup";
   }
   if (id === "dois-computadores") {
-    const folder = data?.sync?.folder;
+    const sync = data?.sync;
+    if (sync === null || typeof sync !== "object") return "";
+    const folder = sync.folder;
     return typeof folder === "string" && folder.length > 0 ? "pasta configurada" : "não configurado";
   }
   if (id === "orcamento") {
-    const month = data?.budget?.limits?.monthUsd ?? data?.budget?.defaults?.monthUsd;
+    const budget = data?.budget;
+    if (budget === null || typeof budget !== "object") return "";
+    const month = budget.limits?.monthUsd ?? budget.defaults?.monthUsd;
     return typeof month === "number" && Number.isFinite(month) ? `US$ ${usd(month)} por mês` : "sem limite";
   }
   if (id === "perfis") {
@@ -3217,35 +3244,62 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
   };
   const selectedClass = (selected) => (selected ? "config-section config-section--active" : "config-section");
   const now = new Date();
+  const menuData = { ...data };
+  const goTo = (id, event) => {
+    if (event !== null && event !== undefined && typeof event.preventDefault === "function") event.preventDefault();
+    const view = documentRef?.defaultView;
+    if (view !== undefined && view !== null && view.location !== undefined) {
+      view.location.hash = `#/config/${id}`;
+    } else if (typeof globalThis.window !== "undefined" && globalThis.window?.location !== undefined) {
+      globalThis.window.location.hash = `#/config/${id}`;
+    }
+    activate(id);
+    const target = sections.get(id);
+    if (target !== undefined && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start" });
+    }
+  };
+  const setNavValue = (id, valueText) => {
+    const entry = navLinks.get(id);
+    if (entry === undefined) return;
+    const text = typeof valueText === "string" ? valueText.trim() : "";
+    if (text.length === 0) {
+      if (entry.value !== null && entry.value !== undefined) {
+        if (typeof entry.value.remove === "function") entry.value.remove();
+        else if (
+          entry.value.parentNode !== null &&
+          entry.value.parentNode !== undefined &&
+          typeof entry.value.parentNode.removeChild === "function"
+        ) {
+          entry.value.parentNode.removeChild(entry.value);
+        } else {
+          entry.value.textContent = "";
+        }
+      }
+      entry.value = null;
+      return;
+    }
+    if (entry.value === null || entry.value === undefined) {
+      entry.value = domElement(documentRef, "span", "config-nav__value", text);
+      entry.value.addEventListener("click", entry.go);
+      entry.item.append(entry.value);
+      return;
+    }
+    entry.value.textContent = text;
+  };
+  const refreshNav = (...ids) => {
+    for (const id of ids) setNavValue(id, menuValueOf(menuData, id, now));
+  };
   for (const meta of CONFIG_SECTIONS) {
     const item = domElement(documentRef, "div", "config-nav__item");
     const link = domElement(documentRef, "a", "config-nav__link", meta.label);
     link.href = `#/config/${meta.id}`;
-    const valueText = menuValueOf(data, meta.id, now);
-    const value =
-      typeof valueText === "string" && valueText.length > 0
-        ? domElement(documentRef, "span", "config-nav__value", valueText)
-        : null;
-    const go = (event) => {
-      if (event !== null && event !== undefined && typeof event.preventDefault === "function") event.preventDefault();
-      const view = documentRef?.defaultView;
-      if (view !== undefined && view !== null && view.location !== undefined) {
-        view.location.hash = `#/config/${meta.id}`;
-      } else if (typeof globalThis.window !== "undefined" && globalThis.window?.location !== undefined) {
-        globalThis.window.location.hash = `#/config/${meta.id}`;
-      }
-      activate(meta.id);
-      const target = sections.get(meta.id);
-      if (target !== undefined && typeof target.scrollIntoView === "function") {
-        target.scrollIntoView({ block: "start" });
-      }
-    };
+    const go = (event) => goTo(meta.id, event);
     link.addEventListener("click", go);
-    if (value !== null) value.addEventListener("click", go);
-    if (value === null) item.append(link);
-    else item.append(link, value);
-    navLinks.set(meta.id, { link, value, item });
+    item.append(link);
+    navLinks.set(meta.id, { link, value: null, item, go });
     nav.append(item);
+    setNavValue(meta.id, menuValueOf(menuData, meta.id, now));
   }
   const addSection = (id) => {
     const meta = CONFIG_SECTIONS.find((section) => section.id === id) ?? { id, label: id };
@@ -3589,18 +3643,25 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
         "config.rotina",
         (payload) => {
           result.routine = renderRoutineSection(payload, routineContainer, documentRef, { onCommand });
+          menuData.routine = payload;
+          refreshNav("rotina");
           if (payload !== null && typeof payload === "object") {
             if (payload.reminders !== undefined && payload.reminders !== null) {
               reminders = renderRemindersSection(payload.reminders, reminderContainer, documentRef, { onCommand });
               result.reminders = reminders;
+              menuData.reminders = payload.reminders;
+              refreshNav("lembretes");
             }
             if (payload.sobre !== undefined && payload.sobre !== null) {
               sobre = renderSobreSection(payload.sobre, sobreContainer, documentRef, {
                 copyPath: handlers.copyPath,
               });
               result.sobre = sobre;
+              menuData.sobre = payload.sobre;
+              refreshNav("sobre");
             }
           }
+          if (menuData.backups !== undefined && menuData.backups !== null) refreshNav("backup");
         },
         routineContainer,
       );
@@ -3611,9 +3672,11 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
         (payload) => {
           backups = renderBackupsSection(payload, backupContainer, documentRef, {
             onCommand,
-            timeZone: timeZoneOf(data),
+            timeZone: timeZoneOf(menuData),
           });
           result.backups = backups;
+          menuData.backups = payload;
+          refreshNav("backup");
         },
         backupContainer,
       );
@@ -3624,6 +3687,8 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
         (payload) => {
           sync = renderSyncSection(payload, syncContainer, documentRef, { onCommand, save: handlers.sync?.save });
           result.sync = sync;
+          menuData.sync = payload;
+          refreshNav("dois-computadores");
         },
         syncContainer,
       );
@@ -3634,6 +3699,8 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
         (payload) => {
           budget = renderBudgetSection(payload, budgetContainer, documentRef, { onCommand });
           result.budget = budget;
+          menuData.budget = payload;
+          refreshNav("orcamento");
         },
         budgetContainer,
       );
@@ -3644,6 +3711,8 @@ export function renderConfigArea(config, body, documentRef, handlers = {}) {
         (payload) => {
           profiles = renderProfilesSection(payload, profileContainer, documentRef, { onCommand });
           result.profiles = profiles;
+          menuData.profiles = payload;
+          refreshNav("perfis");
         },
         profileContainer,
       );

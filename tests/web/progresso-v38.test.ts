@@ -551,7 +551,7 @@ describe("S-258 — Progresso V3.8", () => {
       const finished = byClass(body, "progress-finished")[0];
       assert.ok(finished !== undefined);
       assert.equal(finished.open, false, "finished materials start collapsed");
-      assert.match(visibleText(finished), /1 materiais concluídos/);
+      assert.match(visibleText(finished), /1 material concluído/);
 
       click(chipByLabel(body, "Menos avanço"));
       assert.deepEqual(visibleRowTitles(body), [TITLE_C, TITLE_A]);

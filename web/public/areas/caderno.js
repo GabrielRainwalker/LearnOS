@@ -83,6 +83,11 @@ function noteTitle(note) {
   return firstLine.length > 90 ? `${firstLine.slice(0, 87)}…` : firstLine;
 }
 
+function noteBody(note) {
+  const text = textOf(note.text).trim();
+  return text.length > 0 ? text : "nota sem texto";
+}
+
 function whenLabel(at) {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(textOf(at));
   return match === null ? textOf(at) : `${match[3]}/${match[2]} ${match[4]}:${match[5]}`;
@@ -318,10 +323,6 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
     body.replaceChildren();
 
     const header = element(doc, "header", "caderno-header");
-    header.append(
-      element(doc, "h3", undefined, "Caderno"),
-      element(doc, "p", "area-note", "suas anotações, ligadas ao que você estuda"),
-    );
     const search = ui.input(doc, {
       type: "search",
       className: "input caderno-search",
@@ -333,7 +334,7 @@ export function renderCaderno(view, body, onCommand, documentRef = globalThis.do
         paint();
       },
     });
-    header.append(ui.field(doc, { label: "Buscar no caderno", control: search }));
+    header.append(ui.field(doc, { label: "Buscar no caderno", control: search, className: "caderno-search-field" }));
     header.append(
       targetFilterSelect(doc, view, targetFilter, (value) => {
         targetFilter = value;
@@ -473,7 +474,10 @@ function notesSection(doc, notes, selectedKey, onSelect, onFirstNote) {
       className: noteKey(note) === selectedKey ? "caderno-note selected" : "caderno-note",
       onClick: () => onSelect(note),
     });
-    item.append(element(doc, "strong", "caderno-note-title", noteTitle(note)));
+    const text = element(doc, "strong", "caderno-note-title");
+    if (typeof renderMath === "function") text.append(renderMath(noteBody(note), doc));
+    else text.textContent = noteBody(note);
+    item.append(text);
     item.append(element(doc, "span", "caderno-note-meta", noteMeta(note)));
     list.append(item);
   }
@@ -486,9 +490,6 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   const selected = notes.find((note) => noteKey(note) === selectedKey) ?? notes[0] ?? null;
 
   if (selected !== null) {
-    section.append(element(doc, "strong", "caderno-note-heading", noteTitle(selected)));
-    section.append(element(doc, "span", "caderno-note-meta", noteMeta(selected)));
-
     const canEdit = noteId(selected).length > 0;
     if (canEdit && edit.editingKey === noteKey(selected)) {
       const textarea = ui.textarea(doc, {
@@ -514,36 +515,29 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
         }),
       );
       section.append(actions);
-    } else {
-      const text = element(doc, "div", "caderno-note-text");
-      if (typeof renderMath === "function") text.append(renderMath(textOf(selected.text), doc));
-      else text.textContent = textOf(selected.text);
-      section.append(text);
-
-      if (canEdit) {
-        const actions = element(doc, "div", "caderno-note-actions");
-        actions.append(
-          button(
-            doc,
-            "Editar",
-            () => {
-              if (typeof edit.onEdit === "function") edit.onEdit(selected);
-            },
-            "area-action",
-            "note edit",
-          ),
-          button(
-            doc,
-            "Apagar",
-            () => {
-              if (typeof edit.onDelete === "function") edit.onDelete(selected);
-            },
-            "area-action",
-            "note delete",
-          ),
-        );
-        section.append(actions);
-      }
+    } else if (canEdit) {
+      const actions = element(doc, "div", "caderno-note-actions");
+      actions.append(
+        button(
+          doc,
+          "Editar",
+          () => {
+            if (typeof edit.onEdit === "function") edit.onEdit(selected);
+          },
+          "area-action",
+          "note edit",
+        ),
+        button(
+          doc,
+          "Apagar",
+          () => {
+            if (typeof edit.onDelete === "function") edit.onDelete(selected);
+          },
+          "area-action",
+          "note delete",
+        ),
+      );
+      section.append(actions);
     }
   }
 
@@ -569,7 +563,8 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   if (typeof edit.onComposer === "function") edit.onComposer(textarea);
   composer.append(ui.field(doc, { label: "Texto da nova nota", control: textarea }));
 
-  composer.append(
+  const composerActions = element(doc, "div", "button-group caderno-actions");
+  composerActions.append(
     button(
       doc,
       "Nova nota",
@@ -584,7 +579,7 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
     ),
   );
 
-  composer.append(
+  composerActions.append(
     button(
       doc,
       "Anexar foto ou scan",
@@ -599,8 +594,16 @@ function noteSection(doc, notes, selectedKey, view, onCommand, options, targetFi
   const exportLink = element(doc, "a", "btn btn--secondary area-action caderno-export", "Exportar (Markdown)");
   exportLink.href = withToken(textOf(view?.exportPath) || "/api/notebook/export", options?.token);
   exportLink.setAttribute("download", "caderno.zip");
-  composer.append(exportLink);
-  composer.append(element(doc, "p", "caderno-folder", `pasta: ${textOf(view?.folder)}`));
+  composerActions.append(exportLink);
+  composer.append(composerActions);
+
+  const technical = element(doc, "details", "caderno-folder technical");
+  technical.open = false;
+  technical.append(
+    element(doc, "summary", "caderno-folder-summary", "Detalhes técnicos"),
+    element(doc, "p", "area-note caderno-folder-path", `pasta: ${textOf(view?.folder)}`),
+  );
+  composer.append(technical);
 
   section.append(composer);
   return section;

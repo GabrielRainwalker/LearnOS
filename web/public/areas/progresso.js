@@ -395,7 +395,13 @@ function materialRow(book) {
 function finishedDetails(books, open) {
   const details = element("details", "progress-finished");
   details.open = open === true;
-  details.append(element("summary", "progress-finished-summary", `${books.length} materiais concluídos`));
+  details.append(
+    element(
+      "summary",
+      "progress-finished-summary",
+      ui.plural(books.length, "material concluído", "materiais concluídos"),
+    ),
+  );
   for (const book of books) details.append(materialRow(book));
   return details;
 }
