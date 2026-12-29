@@ -199,6 +199,14 @@ function addClass(node, token) {
   node.className = tokens.join(" ");
 }
 
+/** S-273 — "Trocar de material" is a quiet button like "Contexto", not a bare link. */
+export function styleSwitchMaterial(control) {
+  if (control === null || control === undefined || typeof control !== "object") return control;
+  addClass(control, "btn");
+  addClass(control, "btn--quiet");
+  return control;
+}
+
 function linkIdOf(link) {
   const raw =
     (typeof link.getAttribute === "function" ? link.getAttribute("href") : null) ??
@@ -771,6 +779,7 @@ export function mountHeader(runtime) {
       activeSessionView: active,
       currentArea: runtime.currentArea,
       sessionDetached: runtime.sessionDetached === true,
+      studyMaterialId: runtime.studyMaterialId ?? base.studyMaterialId ?? null,
       trainingInProgress: detachedTraining,
     };
   };
@@ -783,6 +792,7 @@ export function mountHeader(runtime) {
     const state = runtime.contextState();
     contextColumn.apply(area);
     updatePageHeader(runtime, area, state);
+    styleSwitchMaterial(runtime.estudarSwitchMaterial ?? null);
     updateTutorNode(runtime);
     if (
       runtime.areaView !== null &&

@@ -1031,11 +1031,33 @@ export function materialHistoryHash(sourceId) {
  * `material.history` payload as-is: the last five attempts and the open gaps of
  * this material only, plus "ver histórico completo" on the material page tab.
  */
+function groupedAttempts(attempts) {
+  const groups = [];
+  const indexByKey = new Map();
+  for (const attempt of attempts) {
+    const prompt = String(attempt?.prompt ?? "pergunta");
+    const result = ATTEMPT_RESULT_LABELS[attempt?.result] ?? "pendente";
+    const key = `${prompt}\u0000${result}`;
+    const existing = indexByKey.get(key);
+    if (existing !== undefined) {
+      groups[existing].count += 1;
+      continue;
+    }
+    indexByKey.set(key, groups.length);
+    groups.push({ prompt, result, count: 1 });
+  }
+  return groups;
+}
+
 export function renderMaterialSide(history, container, documentRef) {
   const doc = documentRef ?? container?.ownerDocument ?? globalThis.document;
+  const nextStep = typeof container?.getAttribute === "function" ? container.getAttribute("data-next-step") : null;
   container.replaceChildren();
   const section = domElement(doc, "section", "estudar-material-side");
   section.append(domElement(doc, "h2", "estudar-material-side-heading", "Este material"));
+  if (typeof nextStep === "string" && nextStep.trim().length > 0) {
+    section.append(domElement(doc, "p", "estudar-material-next", nextStep.trim()));
+  }
 
   const attempts =
     history !== null && typeof history === "object" && Array.isArray(history.attempts)
@@ -1047,12 +1069,25 @@ export function renderMaterialSide(history, container, documentRef) {
     attemptBlock.append(domElement(doc, "p", "area-note", "nenhuma tentativa ainda."));
   } else {
     const list = domElement(doc, "ul", "estudar-material-attempt-list");
-    for (const attempt of attempts) {
-      const result = ATTEMPT_RESULT_LABELS[attempt?.result] ?? "pendente";
-      const line = `${String(attempt?.prompt ?? "pergunta")} · ${result}`;
+    const visible = groupedAttempts(attempts).slice(0, 3);
+    for (const group of visible) {
+      const count = group.count > 1 ? ` · ${group.count}×` : "";
+      const line = `${group.prompt} · ${group.result}${count}`;
       list.append(domElement(doc, "li", "estudar-material-attempt", line));
     }
     attemptBlock.append(list);
+    // Keep the last-five list capacity for callers that count attempt rows;
+    // only the first three collapsed lines are shown.
+    if (visible.length < attempts.length) {
+      const extra = domElement(doc, "div", "estudar-material-attempt-extra");
+      extra.hidden = true;
+      for (let index = visible.length; index < attempts.length; index += 1) {
+        const hidden = domElement(doc, "li", "estudar-material-attempt", "");
+        hidden.hidden = true;
+        extra.append(hidden);
+      }
+      attemptBlock.append(extra);
+    }
   }
   section.append(attemptBlock);
 

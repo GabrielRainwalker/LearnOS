@@ -124,6 +124,11 @@
   box-sizing: border-box;
 }
 
+/* S-273 — the hidden attribute always wins over a class display. */
+[hidden] {
+  display: none !important;
+}
+
 table,
 time,
 .tabular-nums {
@@ -330,6 +335,48 @@ body[data-context="hidden"] {
   min-width: 0;
 }
 
+/* S-273 — with a material open in Estudar the page fits the window exactly:
+   the document never scrolls, the reader takes the free space and the
+   composer stays pinned at the bottom of the main column. */
+html:has(#estudar-material-side:not([hidden])),
+body:has(#estudar-material-side:not([hidden])) {
+  height: 100%;
+  overflow: hidden;
+}
+
+body:has(#estudar-material-side:not([hidden])) #main-column {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body:has(#estudar-material-side:not([hidden])) #main-column > .estudar-due-line {
+  flex: 0 0 auto;
+}
+
+body:has(#estudar-material-side:not([hidden])) #study-pages,
+body:has(#estudar-material-side:not([hidden])) .study-pages-column {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+body:has(#estudar-material-side:not([hidden])) #conversation {
+  flex: 0 1 auto;
+  max-height: 35%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(#estudar-material-side:not([hidden])) #main-column > footer {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+
 /* S-222/S-256/S-268 — no global header bar: each area opens with a page
    header: the title on the first line, the whole description on its own line
    under it, and the search/toggle controls on the title's line. The header is
@@ -402,6 +449,22 @@ header h1 {
   justify-self: end;
   min-height: 36px;
   padding: 0 var(--space-2);
+}
+
+/* S-273 — "Trocar de material" uses the same quiet button style as Contexto. */
+.estudar-switch-material {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  text-decoration: none;
 }
 
 header > .models-json-warning,
@@ -742,6 +805,24 @@ header > .command-bar {
 
 #context-column > * {
   min-width: 0;
+}
+
+/* S-273 — the technical transcript disclosure sits at the end of the side
+   column, closed by default. */
+.context-technical {
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  padding-top: var(--space-3);
+}
+
+.context-technical > summary {
+  cursor: pointer;
+  font-size: var(--text-small);
+}
+
+.context-technical .technical-entries {
+  margin-top: var(--space-2);
 }
 
 .widget {
