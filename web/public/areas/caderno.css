@@ -4,6 +4,35 @@
  * shared listbox. Colours and type come from the S-253 tokens in app.css.
  */
 
+.caderno-header {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.caderno-header .caderno-search-field,
+.caderno-header .caderno-filter-target {
+  flex: 1 1 14rem;
+  min-width: 0;
+  width: auto;
+}
+
+.button-group {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.caderno-folder {
+  margin-top: var(--space-3);
+}
+
+.caderno-folder-summary {
+  cursor: pointer;
+}
+
 .caderno-closed {
   align-items: flex-start;
 }

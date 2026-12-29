@@ -567,7 +567,7 @@ function paintPlan(view, doc, onCommand) {
       const open = markCommand(
         ui.button(doc, {
           label: "Abrir",
-          className: "area-action",
+          className: "area-action inicio-block-open",
           onClick: () => navigate(doc, href),
         }),
         block.command,
