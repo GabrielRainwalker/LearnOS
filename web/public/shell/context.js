@@ -320,6 +320,51 @@ export function plainContextForArea(area, state = {}) {
   };
 }
 
+function materialSideOpen(container, state) {
+  if (state !== null && typeof state === "object") {
+    if (state.materialOpen === true || state.hasMaterial === true || state.materialSide === true) return true;
+    if (typeof state.studyMaterialId === "string" && state.studyMaterialId.trim().length > 0) return true;
+  }
+  const doc = container?.ownerDocument ?? globalThis.document;
+  const side = typeof doc?.getElementById === "function" ? doc.getElementById("estudar-material-side") : null;
+  return side !== null && side !== undefined && side.hidden !== true;
+}
+
+/**
+ * S-273 — "Próximo passo" moves under the material title when it still says
+ * something the reading card does not. The reading card already says "ler o
+ * material", so that line is dropped.
+ */
+function materialNextStepLine(state) {
+  const plain = plainContextForArea("estudar", state);
+  const lines = Array.isArray(plain?.lines) ? plain.lines : [];
+  const line = lines.find((entry) => typeof entry === "string" && entry.startsWith("Próximo passo:"));
+  if (typeof line !== "string") return null;
+  const step = line.replace(/^Próximo passo:\s*/u, "").trim();
+  if (step.length === 0 || step === "ler o material") return null;
+  return line;
+}
+
+function updateMaterialNextStep(container, state) {
+  const doc = container?.ownerDocument ?? globalThis.document;
+  const host = typeof doc?.getElementById === "function" ? doc.getElementById("estudar-material-side") : null;
+  if (host === null || host === undefined) return;
+  const line = materialNextStepLine(state);
+  if (line === null) {
+    if (typeof host.removeAttribute === "function") host.removeAttribute("data-next-step");
+  } else if (typeof host.setAttribute === "function") {
+    host.setAttribute("data-next-step", line);
+  }
+  const existing = typeof host.querySelector === "function" ? host.querySelector(".estudar-material-next") : null;
+  if (existing !== null && existing !== undefined) {
+    if (line === null) {
+      if (typeof existing.remove === "function") existing.remove();
+    } else {
+      existing.textContent = line;
+    }
+  }
+}
+
 /**
  * Paints the context column for `area`, following the live state. While a
  * session runs the widget card above is the single session card, so this host
@@ -331,6 +376,8 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
   }
   container.replaceChildren();
   const documentRef = doc ?? globalThis.document;
+  const materialOpen = area === "estudar" && materialSideOpen(container, state);
+  if (materialOpen) updateMaterialNextStep(container, state);
   // S-245/S-272 — the reading loop's side column lists the chapter's blocks
   // whenever they exist, even when no block is bound yet.
   if (area === "estudar" && state?.sessionActive !== true) {
@@ -348,6 +395,9 @@ export function renderContextColumn(container, area, state = {}, doc = globalThi
     }
     return container;
   }
+  // S-273 — with a material open the material side panel says each thing
+  // once; the generic Estudar card is not repeated below it.
+  if (materialOpen) return container;
 
   const context = plainContextForArea(area, state);
   const card = ui.card(documentRef, { title: context.title, className: "context-area" });
@@ -401,6 +451,8 @@ export function contextColumnUseful(area, state = {}) {
   if (state === null || typeof state !== "object") return false;
   if (state.sessionActive === true || state.sessionIdle === true) return true;
   if (trainingInProgress(state)) return true;
+  if (state.materialOpen === true || state.hasMaterial === true || state.materialSide === true) return true;
+  if (typeof state.studyMaterialId === "string" && state.studyMaterialId.trim().length > 0) return true;
   if (state.contextUseful === true || state.hasContext === true) return true;
   if (Array.isArray(state.contextLines) && state.contextLines.length > 0) return true;
   const plain = plainContextForArea(area, state);
@@ -472,6 +524,73 @@ export function applyContextColumnVisibility(runtime, area, state = {}, document
 }
 
 /**
+ * S-273 — moves "Detalhes técnicos" out of the conversation and into a closed
+ * disclosure at the end of the side column. Opening it toggles the same
+ * technical transcript, which is moved behind the disclosure when shown.
+ */
+function installTechnicalDisclosure(runtime, doc, column) {
+  if (column === null || column === undefined || typeof doc?.createElement !== "function") return null;
+  if (typeof doc.getElementById === "function" && doc.getElementById("context-technical") !== null) return null;
+  const legacyToggle = typeof doc.getElementById === "function" ? doc.getElementById("details-toggle") : null;
+  if (legacyToggle !== null && typeof legacyToggle.remove === "function") {
+    legacyToggle.remove();
+  } else if (
+    legacyToggle !== null &&
+    legacyToggle.parentNode !== null &&
+    legacyToggle.parentNode !== undefined &&
+    typeof legacyToggle.parentNode.removeChild === "function"
+  ) {
+    legacyToggle.parentNode.removeChild(legacyToggle);
+  }
+  const details = doc.createElement("details");
+  details.id = "context-technical";
+  details.className = "context-technical";
+  details.open = false;
+  const summary = doc.createElement("summary");
+  summary.className = "context-technical__summary";
+  summary.textContent = "Detalhes técnicos";
+  const slot = doc.createElement("div");
+  slot.className = "study-technical-slot";
+  details.append(summary, slot);
+  column.append(details);
+  details.addEventListener("toggle", () => {
+    const open = details.open === true;
+    if (runtime.showTechnical === open) return;
+    runtime.showTechnical = open;
+    if (typeof runtime.renderConversation === "function") runtime.renderConversation();
+    if (typeof runtime.renderWidget === "function") runtime.renderWidget();
+  });
+  const baseRenderConversation = runtime.renderConversation;
+  if (typeof baseRenderConversation === "function") {
+    runtime.renderConversation = () => {
+      if (typeof slot.replaceChildren === "function") slot.replaceChildren();
+      baseRenderConversation();
+      const host =
+        runtime.messagesHost ??
+        (typeof doc.getElementById === "function" ? doc.getElementById("conversation-messages") : null);
+      const entries =
+        host !== null && host !== undefined && typeof host.querySelector === "function"
+          ? host.querySelector(".technical-entries")
+          : null;
+      if (entries !== null && entries !== undefined) {
+        if (typeof entries.remove === "function") {
+          entries.remove();
+        } else if (
+          entries.parentNode !== null &&
+          entries.parentNode !== undefined &&
+          typeof entries.parentNode.removeChild === "function"
+        ) {
+          entries.parentNode.removeChild(entries);
+        }
+        slot.append(entries);
+      }
+      details.open = runtime.showTechnical === true;
+    };
+  }
+  return details;
+}
+
+/**
  * S-222 — binds the header toggle and remembers each area's choice.
  */
 export function createContextColumnController(runtime) {
@@ -504,6 +623,7 @@ export function createContextColumnController(runtime) {
     const column = typeof doc?.getElementById === "function" ? doc.getElementById("context-column") : null;
     blocksColumn = column ?? null;
     if (column !== null && column !== undefined && typeof doc?.createElement === "function") {
+      installTechnicalDisclosure(runtime, doc, column);
       blocksHost = typeof doc.getElementById === "function" ? doc.getElementById("study-blocks-host") : null;
       if (blocksHost === null) {
         blocksHost = doc.createElement("section");
