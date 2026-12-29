@@ -55,11 +55,41 @@ body:has(#estudar-material-side:not([hidden])) .study-pages-column .study-source
  * the side column list of the chapter's blocks.
  */
 .study-reading-card {
+  align-items: center;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  flex-wrap: nowrap;
+  gap: var(--space-3);
+  justify-content: space-between;
   margin-bottom: var(--space-3);
   padding: 0 var(--space-6);
+}
+
+.study-reading-copy {
+  min-width: 0;
+}
+
+.study-reading-copy .study-reading-label,
+.study-reading-copy .study-reading-heading {
+  display: inline;
+}
+
+.study-reading-separator {
+  color: var(--muted);
+}
+
+/* S-277 — the reading card is one fixed row; the button stays on the right. */
+.study-reading-card .study-reading-note,
+.study-reading-card .study-reading-instruction {
+  display: none;
+}
+
+.study-reading-card .study-reading-actions {
+  border-top: 0;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  margin-left: auto;
+  margin-top: 0;
+  padding-top: 0;
 }
 
 .study-pages-controls,
@@ -78,9 +108,9 @@ body:has(#estudar-material-side:not([hidden])) .study-pages-column .study-source
 
 .study-reading-heading {
   font-family: var(--font-serif);
-  font-size: 1.55rem;
+  font-size: 1.15rem;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
   margin: 0;
 }
 
@@ -351,4 +381,40 @@ body:has(#estudar-material-side:not([hidden])) .study-pages-column .study-source
 
 #main-column:has(.estudar-home:not([hidden])) > .estudar-due-line {
   display: none;
+}
+
+/* S-277 — while reading, the reader is a fixed card above the only scrolling
+   region: the pages. The controls and note stay below without taking the page
+   scroll with them. */
+body.estudar-reading #study-pages.study-pages-column {
+  border-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-2);
+  margin-top: var(--space-1);
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+body.estudar-reading #study-pages.study-pages-column > .study-reading-card {
+  flex: 0 0 auto;
+  margin-bottom: var(--space-1);
+}
+
+body.estudar-reading #study-pages.study-pages-column > .study-pages-controls {
+  margin-top: var(--space-1);
+}
+
+body.estudar-reading #study-pages.study-pages-column .study-source-pages {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body.estudar-reading #study-pages.study-pages-column > .study-pages-controls,
+body.estudar-reading #study-pages.study-pages-column > .study-source-note {
+  flex: 0 0 auto;
 }

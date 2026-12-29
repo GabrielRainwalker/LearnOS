@@ -1855,3 +1855,69 @@ body.focus-mode #context-column {
     max-width: 100%;
   }
 }
+
+/* S-277 — the reading room: with a material open and the source visible the
+   header, review line, conversation and composer give their lines back to the
+   reader. The state is the body.estudar-reading class set by material.js. */
+body.estudar-reading #page-context {
+  display: none;
+}
+
+body.estudar-reading .session-crumb {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+body.estudar-reading .session-crumb .estudar-due-line {
+  align-items: baseline;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  display: flex;
+  font-size: var(--text-small);
+  gap: var(--space-1);
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+
+body.estudar-reading .session-crumb .estudar-due-line .estudar-due-link {
+  color: var(--muted);
+}
+
+body.estudar-reading #conversation:not(:has(.message)) {
+  display: none;
+}
+
+body.estudar-reading #main-column > footer {
+  padding: var(--space-1) var(--space-6);
+}
+
+body.estudar-reading #input-form {
+  align-items: stretch;
+}
+
+body.estudar-reading #input-form:not(.composer--focused):not(.composer--filled) #text {
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding-bottom: 0;
+  padding-top: 0;
+  resize: none;
+}
+
+body.estudar-reading #input-form > .btn {
+  align-self: stretch;
+  height: auto;
+  min-height: var(--control-height);
+}
+
+body.estudar-reading #input-form:not(.composer--focused):not(.composer--filled) > .btn {
+  height: var(--control-height);
+  min-height: var(--control-height);
+}
+
+body.estudar-reading #input-form:not(.composer--focused) ~ .hint {
+  display: none;
+}

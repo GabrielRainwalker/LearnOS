@@ -442,13 +442,75 @@ function pageHeaderModel(area, state) {
   return { title: label, line };
 }
 
+/** S-277 — the material controller puts the page in reading mode on the body. */
+function isReadingMode(documentRef) {
+  const body = documentRef?.body;
+  if (body === null || body === undefined) return false;
+  if (typeof body.classList?.contains === "function") return body.classList.contains("estudar-reading");
+  const value = typeof body.className === "string" ? body.className : "";
+  return value.split(/\s+/u).includes("estudar-reading");
+}
+
+function findByClass(root, token) {
+  if (root === null || root === undefined || typeof root !== "object") return null;
+  const classes =
+    typeof root.className === "string"
+      ? root.className
+      : typeof root.classList?.toString === "function"
+        ? root.classList.toString()
+        : "";
+  if (classes.split(/\s+/u).includes(token)) return root;
+  for (const child of root.children ?? []) {
+    const found = findByClass(child, token);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * S-277 — the review line moves into the trail line while reading and returns
+ * to its own line after the source closes.
+ */
+function syncReadingDueLine(documentRef, runtime, reading) {
+  const main = typeof documentRef?.getElementById === "function" ? documentRef.getElementById("main-column") : null;
+  if (main === null) return;
+  const dueLine = findByClass(main, "estudar-due-line");
+  if (dueLine === null) return;
+  if (reading) {
+    const crumb =
+      runtime.sessionCrumb ??
+      (typeof documentRef?.getElementById === "function" ? documentRef.getElementById("session-crumb") : null);
+    if (crumb !== null && crumb !== undefined && dueLine.parentNode !== crumb && typeof crumb.append === "function") {
+      crumb.append(dueLine);
+    }
+    return;
+  }
+  if (dueLine.parentNode === main) return;
+  const pages = typeof documentRef?.getElementById === "function" ? documentRef.getElementById("study-pages") : null;
+  const conversation =
+    typeof documentRef?.getElementById === "function" ? documentRef.getElementById("conversation") : null;
+  const anchor = pages ?? conversation;
+  if (
+    anchor !== null &&
+    anchor !== undefined &&
+    anchor.parentNode === main &&
+    typeof main.insertBefore === "function"
+  ) {
+    main.insertBefore(dueLine, anchor);
+  } else if (typeof main.append === "function") {
+    main.append(dueLine);
+  }
+}
+
 function updatePageHeader(runtime, area, state) {
   const parts = runtime.pageHeader;
   if (parts === undefined || parts === null) return;
   const model = pageHeaderModel(area, state);
+  const reading = isReadingMode(runtime.document);
+  const line = reading ? "" : model.line;
   parts.title.textContent = model.title;
-  parts.context.textContent = model.line;
-  parts.context.hidden = model.line.length === 0;
+  parts.context.textContent = line;
+  parts.context.hidden = line.length === 0;
 }
 
 function createPageHeader(headerElement, runtime) {
@@ -792,6 +854,7 @@ export function mountHeader(runtime) {
     const state = runtime.contextState();
     contextColumn.apply(area);
     updatePageHeader(runtime, area, state);
+    syncReadingDueLine(document, runtime, isReadingMode(document));
     styleSwitchMaterial(runtime.estudarSwitchMaterial ?? null);
     updateTutorNode(runtime);
     if (
