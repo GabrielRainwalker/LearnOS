@@ -489,10 +489,30 @@ function chapterRangeOf(view) {
   return validPageRange(chapter.startPage, chapter.endPage);
 }
 
+function currentBlockLine(view) {
+  const lines = Array.isArray(view?.blocks) ? view.blocks : [];
+  return (
+    lines.find(
+      (line) =>
+        line !== null &&
+        typeof line === "object" &&
+        line.state === "current" &&
+        validPageRange(line.startPage, line.endPage) !== null,
+    ) ?? null
+  );
+}
+
 function pageRangeFor(view) {
   const blockRange = blockRangeOf(view?.block);
   if (blockRange !== null) return blockRange;
-  return chapterRangeOf(view);
+  const current = currentBlockLine(view);
+  if (current !== null) return validPageRange(current.startPage, current.endPage);
+  const lines = Array.isArray(view?.blocks) ? view.blocks : [];
+  const plan = view !== null && typeof view === "object" ? view.plan : null;
+  const hasPlan = plan !== null && typeof plan === "object";
+  // S-272 — the whole chapter is drawn only when there is no plan and no blocks.
+  if (lines.length === 0 && !hasPlan) return chapterRangeOf(view);
+  return null;
 }
 
 /** The chapter's full range even while S-244 narrows `view.chapter` to a block. */
@@ -534,7 +554,8 @@ let readingViewState = { key: null, wide: false, offset: 0 };
 
 function readingKey(view) {
   const sourceId = view?.source?.sourceId ?? "";
-  const block = view?.block ?? {};
+  const current = boundBlockOf(view) === null ? currentBlockLine(view) : null;
+  const block = view?.block ?? current ?? {};
   const chapter = fullChapterRange(view);
   return JSON.stringify([
     sourceId,
@@ -629,6 +650,37 @@ function readingInstruction(view, options) {
   return null;
 }
 
+export const TUTOR_UNAVAILABLE_LINE = "O tutor está indisponível agora; a pergunta deste bloco fica esperando.";
+
+function renderUnboundReadingCard(view, line, documentRef, options) {
+  const doc = documentRef;
+  const sourceId = typeof view?.source?.sourceId === "string" ? view.source.sourceId : "";
+  const blocks = Array.isArray(view?.blocks) ? view.blocks : [];
+  const total = Math.max(1, blocks.length);
+  const index = Number.isInteger(Number(line?.index)) ? Number(line.index) : 0;
+  const label = `Bloco ${index + 1} de ${total} · ${readingHeading(line)}`;
+  const chapterOrd = Number(view?.chapter?.ord);
+  const command = `/study ${sourceId} --chapter ${Number.isInteger(chapterOrd) && chapterOrd > 0 ? chapterOrd : 1}`;
+  const card = domElement(doc, "section", "study-reading-card study-reading-card--unbound");
+  card.append(domElement(doc, "p", "study-reading-label", label));
+  if (options?.tutorUnavailable === true || view?.tutorUnavailable === true) {
+    card.append(domElement(doc, "p", "study-reading-unavailable", TUTOR_UNAVAILABLE_LINE));
+  }
+  const actions = domElement(doc, "div", "study-reading-actions");
+  const button = markCommand(
+    ui.button(doc, {
+      label: "Começar este bloco",
+      kind: "primary",
+      className: "area-action primary study-reading-start",
+      onClick: () => sendAreaCommand(options, options?.onCommand, command),
+    }),
+    "study",
+  );
+  actions.append(button);
+  card.append(actions);
+  return card;
+}
+
 function renderReadingCard(view, documentRef, options) {
   const doc = documentRef;
   const block = view.block;
@@ -675,6 +727,11 @@ function renderReadingCard(view, documentRef, options) {
     actions.append(button, domElement(doc, "span", "study-reading-note", note));
   }
   card.append(actions);
+  // S-272 — a failed tutor kickoff keeps the reading card usable; the question
+  // waits here until a tutor turn arrives.
+  if (options?.tutorUnavailable === true || view?.tutorUnavailable === true) {
+    card.append(domElement(doc, "p", "study-reading-unavailable", TUTOR_UNAVAILABLE_LINE));
+  }
   return card;
 }
 
@@ -1482,6 +1539,9 @@ export function renderPinnedItem(view, container, documentRef, onCommand) {
   const panel = domElement(doc, "section", "study-pinned");
   panel.append(domElement(doc, "h3", "study-pinned-title", boundBlockHeader(view)));
   panel.append(domElement(doc, "p", "study-pinned-prompt", item.prompt));
+  if (view.tutorUnavailable === true) {
+    panel.append(domElement(doc, "p", "study-pinned-unavailable", TUTOR_UNAVAILABLE_LINE));
+  }
 
   const options = Array.isArray(item.options) ? item.options : [];
   if (options.length > 0) {
@@ -2019,7 +2079,7 @@ export function renderSourceColumn(view, container, documentRef, options) {
       : "Livro fechado · fonte fechada";
   container.replaceChildren();
 
-  const block = boundBlockOf(view);
+  const bound = boundBlockOf(view);
   if (view === null || typeof view !== "object" || view.sourceVisible !== true) {
     resetReadingView();
     const host = domElement(doc, "div", "study-source-pages");
@@ -2028,7 +2088,7 @@ export function renderSourceColumn(view, container, documentRef, options) {
     // S-245 — after a block's questions end, the main column offers the way
     // back to reading even while the source itself is closed. During a closed
     // attempt the pinned card below is the single card.
-    if (block !== null && boundBlockDone(view) && view.phase !== "ClosedAttempt" && view.phase !== "Vary") {
+    if (bound !== null && boundBlockDone(view) && view.phase !== "ClosedAttempt" && view.phase !== "Vary") {
       renderBlockDone(view, container, doc, opts.onCommand, opts);
       return;
     }
@@ -2046,7 +2106,8 @@ export function renderSourceColumn(view, container, documentRef, options) {
   }
 
   const chapterRange = fullChapterRange(view);
-  if (block === null) {
+  const current = bound === null ? currentBlockLine(view) : null;
+  if (bound === null && current === null) {
     resetReadingView();
     const host = domElement(doc, "div", "study-source-pages");
     host.hidden = false;
@@ -2058,6 +2119,22 @@ export function renderSourceColumn(view, container, documentRef, options) {
     return;
   }
 
+  if (bound === null && current !== null) {
+    resetReadingView();
+    const range = blockRangeOf(current) ?? chapterRange;
+    const blockPages = range === null ? pages : pagesInRange(range);
+    const host = domElement(doc, "div", "study-source-pages");
+    host.hidden = false;
+    const sourceId = view.source.sourceId;
+    const title = view.source.title ?? sourceId;
+    const baseNote = range === null ? title : `${title} · pp. ${range.start}–${range.end}`;
+    container.append(renderUnboundReadingCard(view, current, doc, opts));
+    const note = renderReadingPages(host, view, doc, blockPages, baseNote, pageUrl);
+    container.append(host, note);
+    return;
+  }
+
+  const block = bound;
   const key = readingKey(view);
   if (readingViewState.key !== key) readingViewState = { key, wide: false, offset: 0 };
   const wide = readingViewState.wide === true;

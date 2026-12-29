@@ -372,10 +372,10 @@ describe("S-144 — Estudar area", () => {
       estudar.renderSourceColumn(open, body, fakeDocument());
 
       let images = allNodes(body).filter((node) => node.tag === "img");
-      assert.equal(images.length, 10, "the whole chapter range is drawn");
+      assert.equal(images.length, 8, "only the pages of the block marked current are drawn");
       assert.match(images[0]?.src ?? "", /\/api\/source\/livro\/page\/11\.png$/);
-      assert.match(images[9]?.src ?? "", /\/api\/source\/livro\/page\/20\.png$/);
-      assert.deepEqual(estudar.sourcePages(open), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+      assert.match(images[7]?.src ?? "", /\/api\/source\/livro\/page\/18\.png$/);
+      assert.deepEqual(estudar.sourcePages(open), [11, 12, 13, 14, 15, 16, 17, 18]);
 
       writeHarnessState(fixture.paths, "ClosedAttempt", "hidden", "s-read", fixture.targets[1]?.targetId ?? null);
       const closed = studyCurrent(fixture);
