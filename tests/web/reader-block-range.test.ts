@@ -7,8 +7,16 @@
  * whole page range. The side column lists blocks whenever they exist.
  */
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { before, describe, it } from "node:test";
 
+import type { ExerciseState, Target } from "../../src/core/types.ts";
+import { SqliteEvidenceStore } from "../../src/state/evidence-store.ts";
+import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
+import { ensureProfile, profilePaths } from "../../src/state/profiles.ts";
+import { loadView } from "../../web/views.ts";
 import {
   createDom,
   type DomShim,
@@ -168,6 +176,113 @@ function studyView(overrides: Partial<StudyView> = {}): StudyView {
   };
 }
 
+function legacyRealView(): { view: StudyView; cleanup(): void } {
+  const dataDir = mkdtempSync(join(tmpdir(), "learning-os-reader-block-range-"));
+  const paths = profilePaths(dataDir, "default");
+  ensureProfile(paths);
+  writeFileSync(join(dataDir, "active-profile"), "default\n", "utf8");
+  const target: Target = {
+    targetId: `${SOURCE_ID}-cap1-reconhecer`,
+    statement: "Reconhecer os conceitos do capítulo 1",
+    domainId: "reading.generic",
+    domainVersion: "1.0.0",
+    retention: "fluente",
+    requiredSlots: ["closed_production", "new_item_execution", "later_retrieval"],
+    hiddenCues: [],
+    publicParameters: {
+      sourceId: SOURCE_ID,
+      chapterOrd: 1,
+      category: "reconhecer",
+      itemId: `${SOURCE_ID}-cap1-reconhecer-1`,
+    },
+    discipline: SOURCE_TITLE,
+    sourceIds: [SOURCE_ID],
+  };
+  const starts = [1, 9, 17, 25];
+  const evidence = new SqliteEvidenceStore(paths.evidenceDb);
+  try {
+    evidence.addSource({
+      sourceId: SOURCE_ID,
+      hash: "sha256:callister-4-5",
+      role: "primary",
+      authority: 1,
+      lineage: "independent",
+      title: SOURCE_TITLE,
+      pages: 32,
+    });
+    evidence.addBlocks(
+      SOURCE_ID,
+      starts.map((page) => ({
+        blockId: `p${page}-1`,
+        locator: `p. ${page}, §1`,
+        verbatim: "Trecho do bloco.",
+        extractionConfidence: "high",
+      })),
+    );
+    evidence.setChapters(SOURCE_ID, [{ ord: 1, title: "Capítulo 1", startPage: 1, endPage: 32, origin: "manual" }]);
+    evidence.addReadingItems(
+      starts.map((page, index) => ({
+        itemId: `${SOURCE_ID}-cap1-reconhecer-${index + 1}`,
+        sourceId: SOURCE_ID,
+        chapterOrd: 1,
+        kind: "short" as const,
+        category: "reconhecer" as const,
+        prompt: `Pergunta ${index + 1}`,
+        key: { kind: "short" as const, answer: `resposta-${index + 1}` },
+        citations: [{ blockId: `p${page}-1`, quote: "Trecho do bloco." }],
+        origin: "ai" as const,
+      })),
+    );
+  } finally {
+    evidence.close();
+  }
+  const learner = new SqliteLearnerStore(paths.learnerDb);
+  try {
+    const state: ExerciseState = {
+      sessionId: "s-legacy",
+      target,
+      phase: "Input",
+      sourceVisibility: "visible",
+      hintLevel: "none",
+      currentItem: { itemId: target.targetId, publicParameters: target.publicParameters, kind: "original" },
+      attempts: [],
+      slots: [],
+      violations: [],
+      lastDiagnosis: null,
+      schedule: null,
+      itemTainted: false,
+      retrievalSessionId: null,
+      rejectionStreak: 0,
+      mode: "study",
+      deadlineAt: null,
+      submittedAt: null,
+    };
+    learner.save(state);
+  } finally {
+    learner.close();
+  }
+  writeFileSync(
+    join(paths.dir, ".web-state.json"),
+    JSON.stringify({
+      phase: "Input",
+      sourceVisibility: "visible",
+      sessionId: "s-legacy",
+      targetId: target.targetId,
+      updatedAt: "2026-12-29T12:00:00.000Z",
+    }),
+    "utf8",
+  );
+  const view = loadView(paths, "study.current", {
+    now: new Date("2026-12-29T12:00:00.000Z"),
+  }) as unknown as StudyView;
+  return {
+    view,
+    cleanup(): void {
+      rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
 function allNodes(node: ShimElement): ShimElement[] {
   return [node, ...node.children.flatMap(allNodes)];
 }
@@ -300,6 +415,34 @@ describe("S-272 — reader block range", () => {
     start.dispatchEvent({ type: "click" });
     assert.deepEqual(commands, [`/study ${SOURCE_ID} --chapter 1`]);
     assert.equal(buttonByText(container, "Terminei de ler, pode perguntar"), undefined);
+  });
+
+  it("a legacy session with no stored plan and no block still shows only the current block", () => {
+    const fixture = legacyRealView();
+    try {
+      const view = fixture.view;
+      assert.equal(view.block, null);
+      assert.equal(view.plan?.origin, "auto");
+      assert.deepEqual(
+        view.blocks.map((line) => ({ start: line.startPage, end: line.endPage, state: line.state })),
+        [
+          { start: 1, end: 8, state: "current" },
+          { start: 9, end: 16, state: "next" },
+          { start: 17, end: 24, state: "next" },
+          { start: 25, end: 32, state: "next" },
+        ],
+      );
+      assert.deepEqual(estudar.sourcePages(view), [1, 2, 3, 4, 5, 6, 7, 8]);
+
+      const container = documentRef.createElement("div");
+      estudar.renderSourceColumn(view, container, documentRef);
+      const pages = pageNumbers(container);
+      assert.deepEqual(pages, [1, 2, 3, 4, 5, 6, 7, 8]);
+      assert.equal(pages.includes(9), false);
+      assert.match(container.textContent, /Bloco 1 de 4 · Leia as páginas 1 a 8/);
+    } finally {
+      fixture.cleanup();
+    }
   });
 
   it("the reader shows the full chapter only when there are no blocks", () => {

@@ -1425,72 +1425,64 @@ function studyCurrentView(
       citations: item.citations,
     }));
     const storedPlan = readStudyPlanRow(learner, sourceId, chapterOrd);
-    // S-272 — a chapter with no stored plan and no bound block has no plan
-    // yet, so the reader keeps the whole chapter range until a block is bound.
-    const plan: StudyPlanRow | null =
-      storedPlan ??
-      (boundBlock !== null
-        ? {
-            origin: "auto",
-            reason: null,
-            blocks: autoPlan(chapter, planItems, readBlockFirstLines(evidence, sourceId, chapter)).blocks,
-            readThroughPage: 0,
-          }
-        : null);
-    if (plan !== null) {
-      planInfo = { origin: plan.origin, reason: plan.reason };
+    const plan: StudyPlanRow = storedPlan ?? {
+      origin: "auto",
+      reason: null,
+      blocks: autoPlan(chapter, planItems, readBlockFirstLines(evidence, sourceId, chapter)).blocks,
+      readThroughPage: 0,
+    };
+    planInfo = { origin: plan.origin, reason: plan.reason };
 
-      const assignment = assignItems({ blocks: plan.blocks }, planItems);
-      const itemsById = new Map(items.map((item) => [item.itemId, item] as const));
-      const progress = readAttemptProgress(learner);
-      const done = assignment.blocks.map((block) =>
-        block.readOnly ? block.endPage <= plan.readThroughPage : blockIsDone(block.itemIds, itemsById, progress),
-      );
-      const currentIndex =
-        boundBlock !== null ? boundBlock.index : assignment.blocks.findIndex((_block, index) => done[index] !== true);
+    const assignment = assignItems({ blocks: plan.blocks }, planItems);
+    const itemsById = new Map(items.map((item) => [item.itemId, item] as const));
+    const progress = readAttemptProgress(learner);
+    const done = assignment.blocks.map((block) =>
+      block.readOnly ? block.endPage <= plan.readThroughPage : blockIsDone(block.itemIds, itemsById, progress),
+    );
+    const currentIndex =
+      boundBlock !== null ? boundBlock.index : assignment.blocks.findIndex((_block, index) => done[index] !== true);
 
-      blockLines = assignment.blocks.map((block, index) => {
-        const itemIds = block.itemIds;
-        let answered = 0;
-        let correct = 0;
-        for (const itemId of itemIds) {
-          const itemProgress = progress.get(itemId);
-          if ((itemProgress?.attempted ?? 0) > 0) answered += 1;
-          if (itemProgress?.correct === true) correct += 1;
-        }
-        const state: StudyBlockLine["state"] =
-          done[index] === true ? "done" : index === currentIndex ? "current" : "next";
-        const planned = plan.blocks[index];
-        return {
-          index,
-          startPage: block.startPage,
-          endPage: block.endPage,
-          title: planned?.title ?? block.title,
-          questions: itemIds.length,
-          answered,
-          correct,
-          state,
-        };
-      });
-
-      if (boundBlock !== null) {
-        const closing = boundBlock.index >= plan.blocks.length;
-        const planned = plan.blocks[boundBlock.index];
-        blockView = {
-          index: boundBlock.index,
-          count: plan.blocks.length,
-          startPage: boundBlock.startPage,
-          endPage: boundBlock.endPage,
-          title: closing ? null : (planned?.title ?? null),
-          readOnly: boundBlock.readOnly,
-          closing,
-        };
-        viewChapter = {
-          ...chapter,
-          startPage: boundBlock.startPage,
-          endPage: boundBlock.endPage,
-        };
+    blockLines = assignment.blocks.map((block, index) => {
+      const itemIds = block.itemIds;
+      let answered = 0;
+      let correct = 0;
+      for (const itemId of itemIds) {
+        const itemProgress = progress.get(itemId);
+        if ((itemProgress?.attempted ?? 0) > 0) answered += 1;
+        if (itemProgress?.correct === true) correct += 1;
       }
+      const state: StudyBlockLine["state"] =
+        done[index] === true ? "done" : index === currentIndex ? "current" : "next";
+      const planned = plan.blocks[index];
+      return {
+        index,
+        startPage: block.startPage,
+        endPage: block.endPage,
+        title: planned?.title ?? block.title,
+        questions: itemIds.length,
+        answered,
+        correct,
+        state,
+      };
+    });
+
+    if (boundBlock !== null) {
+      const closing = boundBlock.index >= plan.blocks.length;
+      const planned = plan.blocks[boundBlock.index];
+      blockView = {
+        index: boundBlock.index,
+        count: plan.blocks.length,
+        startPage: boundBlock.startPage,
+        endPage: boundBlock.endPage,
+        title: closing ? null : (planned?.title ?? null),
+        readOnly: boundBlock.readOnly,
+        closing,
+      };
+      viewChapter = {
+        ...chapter,
+        startPage: boundBlock.startPage,
+        endPage: boundBlock.endPage,
+      };
     }
   }
 
