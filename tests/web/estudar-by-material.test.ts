@@ -538,7 +538,17 @@ describe("S-211 — Estudar by material", () => {
       const attempts = allNodes(body).filter((node) =>
         node.className.split(/\s+/).includes("estudar-material-attempt"),
       );
-      assert.equal(attempts.length, 5, "the side column keeps the last five attempts");
+      assert.ok(attempts.length <= 3, "the side column shows at most three attempt lines");
+      assert.equal(attempts.length, 1, "the repeated wrong attempts collapse into one line");
+      assert.ok(
+        attempts.some((node) => node.textContent === "Pergunta do material A · errado · 5×"),
+        "repeated attempts keep their count on one line",
+      );
+      assert.equal(
+        allNodes(body).some((node) => node.className.split(/\s+/).includes("estudar-material-attempt-extra")),
+        false,
+        "no hidden placeholder rows are kept for old row counts",
+      );
 
       const link = allNodes(body).find((node) => node.tag === "a" && node.textContent === "ver histórico completo");
       assert.ok(link !== undefined, "the side column links to the full history");

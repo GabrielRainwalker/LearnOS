@@ -251,6 +251,28 @@ export function createMaterialController(runtime) {
   let studyPagesKey = null;
   let loadStudyRequest = 0;
   let observedVisibility = runtime.state?.sourceVisibility ?? null;
+  let readingMode = false;
+
+  const setReadingMode = (next) => {
+    const reading = next === true;
+    const changed = reading !== readingMode;
+    readingMode = reading;
+    const body = document?.body;
+    if (body !== null && body !== undefined) {
+      if (typeof body.classList?.toggle === "function") {
+        body.classList.toggle("estudar-reading", reading);
+      } else {
+        const tokens = String(body.className ?? "")
+          .split(/\s+/u)
+          .filter((token) => token.length > 0 && token !== "estudar-reading");
+        if (reading) tokens.push("estudar-reading");
+        body.className = tokens.join(" ");
+      }
+    }
+    if (!changed) return;
+    if (reading && typeof runtime.hideCancelForReading === "function") runtime.hideCancelForReading();
+    if (typeof runtime.updateHeaderChrome === "function") runtime.updateHeaderChrome();
+  };
 
   /**
    * S-249 — paints the S-144 source column on the material screen. The render
@@ -294,6 +316,8 @@ export function createMaterialController(runtime) {
       chapter !== null &&
       typeof chapter === "object" &&
       (typeof source.sourceId !== "string" || sourceId === null || source.sourceId === sourceId);
+    const reading = usable && view.sourceVisible === true && currentVisibility === "visible";
+    setReadingMode(reading);
 
     const block =
       view !== null && typeof view === "object" && view.block !== null && typeof view.block === "object"
@@ -712,9 +736,15 @@ export function createMaterialController(runtime) {
     runtime.studyMaterialId = plan.sourceId;
     runtime.materialIndex = null;
     if (switchedSource) {
-      studyCurrent = null;
-      studyPagesKey = null;
-      loadStudyRequest += 1;
+      const loadedSourceId =
+        studyCurrent !== null && typeof studyCurrent === "object" && typeof studyCurrent.source?.sourceId === "string"
+          ? studyCurrent.source.sourceId
+          : null;
+      if (loadedSourceId !== plan.sourceId) {
+        studyCurrent = null;
+        studyPagesKey = null;
+        loadStudyRequest += 1;
+      }
     }
     if (plan.clearStream || materialStream(runtime.materialStreams, plan.sourceId) === null) {
       runtime.materialStreams = clearMaterialStream(runtime.materialStreams, plan.sourceId);

@@ -686,8 +686,11 @@ function renderReadingCard(view, documentRef, options) {
   const block = view.block;
   const sourceId = typeof view?.source?.sourceId === "string" ? view.source.sourceId : "";
   const card = domElement(doc, "section", "study-reading-card");
-  card.append(domElement(doc, "p", "study-reading-label", blockLabel(block)));
-  card.append(domElement(doc, "h2", "study-reading-heading", readingHeading(block)));
+  const copy = domElement(doc, "div", "study-reading-copy");
+  copy.append(domElement(doc, "span", "study-reading-label", blockLabel(block)));
+  copy.append(domElement(doc, "span", "study-reading-separator", " · "));
+  copy.append(domElement(doc, "span", "study-reading-heading", readingHeading(block)));
+  card.append(copy);
   const instruction = readingInstruction(view, options);
   if (instruction !== null) {
     card.append(domElement(doc, "p", "study-reading-instruction", instruction));
@@ -1076,18 +1079,6 @@ export function renderMaterialSide(history, container, documentRef) {
       list.append(domElement(doc, "li", "estudar-material-attempt", line));
     }
     attemptBlock.append(list);
-    // Keep the last-five list capacity for callers that count attempt rows;
-    // only the first three collapsed lines are shown.
-    if (visible.length < attempts.length) {
-      const extra = domElement(doc, "div", "estudar-material-attempt-extra");
-      extra.hidden = true;
-      for (let index = visible.length; index < attempts.length; index += 1) {
-        const hidden = domElement(doc, "li", "estudar-material-attempt", "");
-        hidden.hidden = true;
-        extra.append(hidden);
-      }
-      attemptBlock.append(extra);
-    }
   }
   section.append(attemptBlock);
 

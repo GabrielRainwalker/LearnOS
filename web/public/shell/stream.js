@@ -1058,6 +1058,44 @@ export function mountInput(runtime) {
   const { document, token, form } = runtime;
   let pendingAction = null;
   const composer = { pending: false };
+  const field =
+    runtime.field ?? (typeof document?.getElementById === "function" ? document.getElementById("text") : null);
+  let composerFocused = false;
+  let userTurnRunning = false;
+
+  const setClassToken = (node, token, on) => {
+    if (node === null || node === undefined) return;
+    if (typeof node.classList?.toggle === "function") {
+      node.classList.toggle(token, on === true);
+      return;
+    }
+    const tokens = String(node.className ?? "")
+      .split(/\s+/u)
+      .filter((part) => part.length > 0 && part !== token);
+    if (on === true) tokens.push(token);
+    node.className = tokens.join(" ");
+  };
+
+  const syncComposerState = () => {
+    if (form === null || form === undefined) return;
+    const filled = field !== null && field !== undefined && typeof field.value === "string" && field.value.length > 0;
+    setClassToken(form, "composer--focused", composerFocused);
+    setClassToken(form, "composer--filled", filled);
+  };
+
+  if (field !== null && field !== undefined && typeof field.addEventListener === "function") {
+    field.addEventListener("focus", () => {
+      composerFocused = true;
+      syncComposerState();
+    });
+    field.addEventListener("blur", () => {
+      composerFocused = false;
+      syncComposerState();
+    });
+    field.addEventListener("input", syncComposerState);
+    field.addEventListener("change", syncComposerState);
+  }
+  syncComposerState();
 
   // S-250 — any button created in this document reports its label before its
   // click handler runs; send() turns that into a quiet action line.
@@ -1103,9 +1141,10 @@ export function mountInput(runtime) {
     form.addEventListener("submit", () => {
       composer.pending = true;
       pendingAction = null;
-      Promise.resolve().then(() => {
+      setTimeout(() => {
         composer.pending = false;
-      });
+        syncComposerState();
+      }, 0);
     });
   }
 
@@ -1133,6 +1172,14 @@ export function mountInput(runtime) {
   cancelButton.hidden = true;
   form.append(cancelButton);
   runtime.cancelButton = cancelButton;
+  const resetCancel = () => {
+    userTurnRunning = false;
+    cancelButton.hidden = true;
+  };
+  runtime.resetCancel = resetCancel;
+  runtime.hideCancelForReading = () => {
+    if (!userTurnRunning) cancelButton.hidden = true;
+  };
 
   const abortRun = async () => {
     cancelButton.disabled = true;
@@ -1172,6 +1219,7 @@ export function mountInput(runtime) {
     // is a quiet action line before the result (S-250).
     // S-192 — answering, resuming or closing a stale session is activity again.
     if (runtime.idleSessionView !== null) runtime.session.rememberSession(runtime.idleSessionView);
+    userTurnRunning = fromComposer || action !== null;
     const echoFor = (state) => {
       if (fromComposer) return echoLearnerCommand(state, text);
       if (action !== null) return echoActionCommand(state, action.label, text);
@@ -1196,7 +1244,8 @@ export function mountInput(runtime) {
       runtime.noteExamEvent();
     }
     runtime.render();
-    cancelButton.hidden = false;
+    const reading = document?.body?.classList?.contains?.("estudar-reading") === true;
+    cancelButton.hidden = reading && !userTurnRunning;
     try {
       const response = await fetch("/api/input", {
         method: "POST",
@@ -1217,11 +1266,11 @@ export function mountInput(runtime) {
           noticeFormat.clientErrorNotice("Não consegui enviar sua mensagem. Tente de novo.", detail),
           "error",
         );
-        cancelButton.hidden = true;
+        resetCancel();
       }
     } catch (error) {
       notifyLocally(noticeFormat.clientErrorNotice("Não consegui enviar sua mensagem. Tente de novo.", error), "error");
-      cancelButton.hidden = true;
+      resetCancel();
     }
   };
   runtime.send = send;
@@ -1339,7 +1388,10 @@ export function attachStream(runtime) {
       runtime.awaitingScan = false;
       if (record.notifyType !== "error") runtime.showScanCard(record.message);
     }
-    if (record.type === "agent_settled") runtime.cancelButton.hidden = true;
+    if (record.type === "agent_settled") {
+      if (typeof runtime.resetCancel === "function") runtime.resetCancel();
+      else runtime.cancelButton.hidden = true;
+    }
     if (runtime.studyMaterialId !== null) {
       // S-211 — the record lands in the open material's stream; the widget,
       // status and visibility it carries still belong to the one Pi session, so
@@ -1433,7 +1485,8 @@ export function attachStream(runtime) {
   stream.addEventListener("pi_exit", () => {
     stream.close();
     runtime.dialogs.close();
-    runtime.cancelButton.hidden = true;
+    if (typeof runtime.resetCancel === "function") runtime.resetCancel();
+    else runtime.cancelButton.hidden = true;
     runtime.state = estudar.reduce(runtime.state, { type: "pi_exit" });
     runtime.setConnection("Pi encerrou");
     runtime.render();
