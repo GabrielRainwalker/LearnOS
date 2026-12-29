@@ -267,7 +267,7 @@
 | S-272 | A resumed reading session is always bound to a block; the reader never shows the whole chapter (works without the tutor) | done |  | false |
 | S-273 | Estudar with a material open fits the window; [hidden] really hides; side column says each thing once | done | S-272 | false |
 | S-274 | A real browser in the pipeline: Playwright + Chromium in the sandbox image and CI, smoke test of every screen | done |  | false |
-| S-275 | Layout checks in a real browser: nothing overlaps, overflows or shows when hidden | pending | S-273, S-274 | false |
+| S-275 | Layout checks in a real browser: nothing overlaps, overflows or shows when hidden | running | S-273, S-274 | false |
 | S-276 | Leftovers seen in Chromium: Caderno repeats notes, glued buttons, wrong settings menu values | pending | S-273 | false |
 | S-277 | Reading gets the room: with a material open, the reader takes most of the window | pending | S-273 | false |
 
