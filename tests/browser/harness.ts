@@ -18,6 +18,8 @@ import {
   STUDY_CURRENT_NO_BLOCK,
 } from "../web/fixtures/polish/routes.ts";
 
+export { SOURCE_ID };
+
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const BROWSER_SHOTS_DIR = join(REPO_ROOT, "browser-shots");
 const LONG_IDLE_EXIT_MS = "600000";
@@ -332,6 +334,115 @@ export async function openEstudarMaterial(
     studyCurrent: variant === "no-block" ? STUDY_CURRENT_NO_BLOCK : STUDY_CURRENT_BOUND,
     waitForReader: true,
   });
+}
+
+export const TALL_PAGE = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100"><rect width="800" height="1100" fill="#fff"/></svg>`;
+
+export function readingView(sourceVisible: boolean): Record<string, unknown> {
+  return {
+    area: "study.current",
+    target: {
+      targetId: `${SOURCE_ID}-cap2-reconhecer`,
+      statement: "Reconhecer os vetores",
+      category: "reconhecer",
+    },
+    source: { sourceId: SOURCE_ID, title: "An Introduction to Mechanics" },
+    chapter: { ord: 2, title: "Vetores e cinemática", startPage: 1, endPage: 32 },
+    phase: sourceVisible ? "Input" : "ClosedAttempt",
+    sourceVisible,
+    item: null,
+    slots: [],
+    fim: null,
+    block: sourceVisible
+      ? {
+          index: 0,
+          count: 4,
+          startPage: 1,
+          endPage: 8,
+          title: "Vetores",
+          readOnly: false,
+          closing: false,
+        }
+      : null,
+    blocks: [1, 9, 17, 25].map((start, index) => ({
+      index,
+      startPage: start,
+      endPage: start + 7,
+      title: `Bloco ${index + 1}`,
+      questions: 2,
+      answered: 0,
+      correct: 0,
+      state: index === 0 ? "current" : "next",
+    })),
+    plan: { origin: "auto", reason: null },
+  };
+}
+
+export const READING_EVENT_SOURCE = `(() => {
+  class ReadingEventSource {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+      window.__readingEventSource = this;
+      setTimeout(() => {
+        this.dispatch("open", {});
+        this.dispatch("visibility", { sourceVisibility: "visible" });
+      }, 0);
+    }
+    addEventListener(type, listener) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(listener);
+      this.listeners.set(type, list);
+    }
+    close() {}
+    dispatch(type, payload) {
+      for (const listener of this.listeners.get(type) ?? []) {
+        listener({ data: JSON.stringify(payload) });
+      }
+    }
+  }
+  window.EventSource = ReadingEventSource;
+  window.__emitReadingEvent = (type, payload) => window.__readingEventSource?.dispatch(type, payload);
+})();`;
+
+export interface ReadingPage {
+  page: Page;
+  errors: string[];
+  setSourceVisible(visible: boolean): void;
+  emit(type: string, payload: unknown): Promise<void>;
+}
+
+export async function openReading(viewport: ScreenViewport): Promise<ReadingPage> {
+  const { page, errors } = await openScreen("#/estudar", viewport);
+  let sourceVisible = true;
+  await page.addInitScript(READING_EVENT_SOURCE);
+  await page.route("**/api/view/study.current*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json; charset=utf-8",
+      body: JSON.stringify(readingView(sourceVisible)),
+    });
+  });
+  await page.route("**/api/input*", async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", body: "{}" });
+  });
+  await page.route("**/api/source/**", async (route) => {
+    await route.fulfill({ status: 200, contentType: "image/svg+xml", body: TALL_PAGE });
+  });
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(
+    `document.body.classList.contains("estudar-reading") && document.querySelector(".study-reading-card") !== null`,
+  );
+  return {
+    page,
+    errors,
+    setSourceVisible(visible: boolean): void {
+      sourceVisible = visible;
+    },
+    async emit(type: string, payload: unknown): Promise<void> {
+      await page.evaluate(`window.__emitReadingEvent(${JSON.stringify(type)}, ${JSON.stringify(payload)})`);
+    },
+  };
 }
 
 /** Writes `browser-shots/<width>-<name>.png` and returns its path. */

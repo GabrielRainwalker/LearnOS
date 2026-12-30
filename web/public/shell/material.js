@@ -252,6 +252,25 @@ export function createMaterialController(runtime) {
   let loadStudyRequest = 0;
   let observedVisibility = runtime.state?.sourceVisibility ?? null;
   let readingMode = false;
+  // S-279 — Pi records that arrive between opening a material and the server's
+  // answer keep showing live in the conversation on screen. The snapshot lets
+  // the answer settle which of them stay in the previous conversation and
+  // which move to the material being opened.
+  let pendingOpen = null;
+  const conversationSnapshot = (materialId) => {
+    if (materialId !== null && materialId !== undefined) {
+      return { ...(materialStream(runtime.materialStreams, materialId) ?? initialState()) };
+    }
+    return runtime.state !== null && typeof runtime.state === "object" ? { ...runtime.state } : initialState();
+  };
+  runtime.capturePiRecordForMaterialOpen = (record) => {
+    if (pendingOpen === null) return false;
+    if (pendingOpen.before === null) {
+      pendingOpen.before = conversationSnapshot(pendingOpen.previousMaterialId);
+    }
+    pendingOpen.records.push(record);
+    return true;
+  };
 
   const setReadingMode = (next) => {
     const reading = next === true;
@@ -693,21 +712,27 @@ export function createMaterialController(runtime) {
       if (body !== null && typeof body === "object" && body.cancelled === true) {
         return {
           cancelled: true,
+          newSession: false,
           notice: typeof body.error === "string" ? body.error : SWITCH_CANCELLED_NOTICE,
         };
       }
       if (!response.ok) {
         return {
           cancelled: false,
+          newSession: false,
           notice:
             body !== null && typeof body === "object" && typeof body.error === "string"
               ? body.error
               : `não foi possível trocar de material (${response.status})`,
         };
       }
-      return { cancelled: false, notice: null };
+      return {
+        cancelled: false,
+        newSession: body !== null && typeof body === "object" && body.newSession === true,
+        notice: null,
+      };
     } catch (error) {
-      return { cancelled: false, notice: `falha ao trocar de material: ${String(error)}` };
+      return { cancelled: false, newSession: false, notice: `falha ao trocar de material: ${String(error)}` };
     }
   };
 
@@ -716,8 +741,17 @@ export function createMaterialController(runtime) {
     const plan = materialOpeningPlan(source);
     if (plan.sourceId.length === 0) return;
     const previousMaterialId = runtime.studyMaterialId;
-    const session = await requestMaterialSession(plan.sourceId);
+    const opening = { sourceId: plan.sourceId, previousMaterialId, records: [], before: null };
+    pendingOpen = opening;
+    let session;
+    try {
+      session = await requestMaterialSession(plan.sourceId);
+    } finally {
+      if (pendingOpen === opening) pendingOpen = null;
+    }
     if (session.cancelled || session.notice !== null) {
+      // S-279 — a cancelled or failed switch keeps the records live in the
+      // conversation that was already open.
       const notice = session.notice ?? SWITCH_CANCELLED_NOTICE;
       if (typeof runtime.notifyLocally === "function") runtime.notifyLocally(notice, "error");
       // S-232 — the cancelled switch stays on the current material's screen.
@@ -732,6 +766,29 @@ export function createMaterialController(runtime) {
       if (typeof runtime.render === "function") runtime.render();
       return;
     }
+    // S-279 — the records were shown live in the previous conversation while
+    // the request was pending. The answer settles their final conversation.
+    // With newSession true, records up to and including the last agent_settled
+    // remain in the material that was open; later records belong to the new one.
+    const records = Array.isArray(opening.records) ? opening.records.slice() : [];
+    let keptCount = 0;
+    if (session.newSession === true) {
+      let lastSettled = -1;
+      for (let index = 0; index < records.length; index += 1) {
+        const record = records[index];
+        if (record !== null && typeof record === "object" && record.type === "agent_settled") {
+          lastSettled = index;
+        }
+      }
+      keptCount = lastSettled + 1;
+    }
+    const kept = records.slice(0, keptCount);
+    const moved = records.slice(keptCount);
+    const applyRecords = (base, list) => {
+      let next = base !== null && typeof base === "object" ? base : initialState();
+      for (const record of list) next = applyPiRecord(next, record, runtime.activeSessionView);
+      return next;
+    };
     const switchedSource = runtime.studyMaterialId !== plan.sourceId;
     runtime.studyMaterialId = plan.sourceId;
     runtime.materialIndex = null;
@@ -746,8 +803,40 @@ export function createMaterialController(runtime) {
         loadStudyRequest += 1;
       }
     }
+    const sameConversation =
+      previousMaterialId !== null && previousMaterialId !== undefined && previousMaterialId === plan.sourceId;
+    if (!sameConversation && records.length > 0) {
+      const restoredPrevious = applyRecords(opening.before ?? initialState(), kept);
+      if (previousMaterialId !== null && previousMaterialId !== undefined) {
+        runtime.materialStreams = storeMaterialStream(runtime.materialStreams, previousMaterialId, restoredPrevious);
+      } else if (runtime.state !== null && typeof runtime.state === "object") {
+        runtime.state = {
+          ...runtime.state,
+          messages: Array.isArray(restoredPrevious.messages) ? restoredPrevious.messages : [],
+        };
+      } else {
+        runtime.state = restoredPrevious;
+      }
+    }
     if (plan.clearStream || materialStream(runtime.materialStreams, plan.sourceId) === null) {
       runtime.materialStreams = clearMaterialStream(runtime.materialStreams, plan.sourceId);
+    }
+    if (sameConversation) {
+      if (plan.clearStream && records.length > 0) {
+        runtime.materialStreams = storeMaterialStream(
+          runtime.materialStreams,
+          plan.sourceId,
+          applyRecords(initialState(), records),
+        );
+      }
+    } else if (moved.length > 0) {
+      const existingTarget = materialStream(runtime.materialStreams, plan.sourceId);
+      const targetBase = plan.clearStream || existingTarget === null ? initialState() : existingTarget;
+      runtime.materialStreams = storeMaterialStream(
+        runtime.materialStreams,
+        plan.sourceId,
+        applyRecords(targetBase, moved),
+      );
     }
     // The hash change this call causes is already routed; the picker must not
     // open the same material a second time.

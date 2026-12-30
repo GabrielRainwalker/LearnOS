@@ -257,9 +257,17 @@ function isSourceElement(element) {
 }
 
 function addSourceElements(state, elements) {
+  // S-279 — source elements only exist while the source is visible; a hidden
+  // state drops them instead of keeping stale pages around.
+  if (state.sourceVisibility !== "visible") {
+    return Array.isArray(state.sourceElements) && state.sourceElements.length === 0
+      ? state
+      : { ...state, sourceElements: [] };
+  }
   if (!Array.isArray(elements)) return state;
   const accepted = elements.filter(isSourceElement);
-  return accepted.length === 0 ? state : { ...state, sourceElements: [...state.sourceElements, ...accepted] };
+  const existing = Array.isArray(state.sourceElements) ? state.sourceElements : [];
+  return accepted.length === 0 ? state : { ...state, sourceElements: [...existing, ...accepted] };
 }
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
