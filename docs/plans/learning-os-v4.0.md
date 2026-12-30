@@ -1,8 +1,8 @@
 # Learning_OS V4.0 — plano: migrar a interface para React, uma área por vez
 
-**Data:** 2026-12-29. **Status:** proposto; nenhuma spec de migração entra na fila antes do aceite do Gabriel. **Pesquisa:** relatório "Learning_OS: spec do navegador do CI e se vale trocar de stack" (29/12).
+**Data:** 2026-12-29. **Status:** aceito pelo Gabriel em 29/12, com Revisões como piloto e Estudar em seguida (ADR-024). Nenhuma spec de migração entra na fila antes do portão de entrada (seção 2). **Pesquisa:** relatório "Learning_OS: spec do navegador do CI e se vale trocar de stack" (29/12).
 
-## 1. Decisão proposta
+## 1. Decisão
 
 Chegar aos poucos em React + Vite + Tailwind + shadcn/Base UI, uma área por vez, com o servidor, a extensão do Pi e o `src/` intactos. Nunca uma reescrita total.
 
@@ -15,7 +15,7 @@ Chegar aos poucos em React + Vite + Tailwind + shadcn/Base UI, uma área por vez
 ## 2. Portão de entrada
 
 A migração só começa com tudo isto pronto:
-1. S-272 a S-276 mergeadas.
+1. S-272 a S-278 mergeadas. **Feito em 29/12.**
 2. `browser (chromium)` verde no develop e incluído em `.github/required-checks.txt`.
 3. O Gabriel usou o Estudar em dias reais, com o tutor funcionando, por cerca de uma semana. Migrar antes disso copiaria para o React um fluxo ainda não validado.
 
