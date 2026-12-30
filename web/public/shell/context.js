@@ -451,8 +451,10 @@ export function contextColumnUseful(area, state = {}) {
   if (state === null || typeof state !== "object") return false;
   if (state.sessionActive === true || state.sessionIdle === true) return true;
   if (trainingInProgress(state)) return true;
-  if (state.materialOpen === true || state.hasMaterial === true || state.materialSide === true) return true;
-  if (typeof state.studyMaterialId === "string" && state.studyMaterialId.trim().length > 0) return true;
+  if (area === "estudar") {
+    if (state.materialOpen === true || state.hasMaterial === true || state.materialSide === true) return true;
+    if (typeof state.studyMaterialId === "string" && state.studyMaterialId.trim().length > 0) return true;
+  }
   if (state.contextUseful === true || state.hasContext === true) return true;
   if (Array.isArray(state.contextLines) && state.contextLines.length > 0) return true;
   const plain = plainContextForArea(area, state);
@@ -500,6 +502,14 @@ export function applyContextColumnVisibility(runtime, area, state = {}, document
   const doc = documentRef ?? globalThis.document;
   const column = doc?.getElementById?.("context-column") ?? null;
   if (column === null) return true;
+  const technical = doc?.getElementById?.("context-technical") ?? null;
+  if (technical !== null && technical !== undefined) {
+    const technicalVisible = area === "estudar";
+    technical.hidden = !technicalVisible;
+    if (typeof technical.setAttribute === "function") {
+      technical.setAttribute("aria-hidden", String(!technicalVisible));
+    }
+  }
   const storage = contextStorage(runtime);
   const stored = readContextColumnChoice(storage, area);
   const visible = stored === null ? contextColumnUseful(area, state) : stored;

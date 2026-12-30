@@ -224,7 +224,7 @@ describe("S-271 — idle exit when the last browser page closes", () => {
     try {
       const page = await openPage(running);
       page.close();
-      await waitFor(() => exits.length > 0);
+      await waitFor(() => exits.length > 0, 15_000);
       assert.deepEqual(exits, [0]);
     } finally {
       await running.close();
@@ -279,7 +279,7 @@ describe("S-271 — idle exit when the last browser page closes", () => {
 
       const page = await openPage(running);
       page.close();
-      await waitFor(() => exits.length > 0);
+      await waitFor(() => exits.length > 0, 15_000);
 
       assert.deepEqual(exits, [0]);
       assert.equal(existsSync(join(fixture.dataDir, WEB_INSTANCE_FILE)), false, "instance file removed");

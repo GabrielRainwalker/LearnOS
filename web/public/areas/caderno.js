@@ -93,27 +93,13 @@ function whenLabel(at) {
   return match === null ? textOf(at) : `${match[3]}/${match[2]} ${match[4]}:${match[5]}`;
 }
 
-const NOTE_PHASE_LABELS = {
-  Target: "lendo",
-  Input: "respondendo",
-  ClosedAttempt: "respondendo",
-  Diagnose: "treinando",
-  Intervene: "respondendo",
-  Vary: "respondendo",
-  ModelSelect: "respondendo",
-  Gate: "revisando",
-  Schedule: "revisando",
-  Advance: "seguindo",
-  Prerequisite: "estudando o pré-requisito",
-};
-
-/** `[Livro] · cap. 2 · ENADE · hoje` — the link the note carries. */
+/** `Livro · cap. 2 · ENADE · 26/12 09:05` — the origin line under the note. */
 export function noteMeta(note) {
   const parts = [];
   const target = note?.target ?? null;
   if (target !== null && typeof target === "object") {
     if (typeof target.sourceTitle === "string" && target.sourceTitle.length > 0) {
-      parts.push(`[${target.sourceTitle}]`);
+      parts.push(target.sourceTitle);
     }
     if (typeof target.chapterOrd === "number" && target.chapterOrd >= 1) {
       parts.push(`cap. ${target.chapterOrd}`);
@@ -123,10 +109,6 @@ export function noteMeta(note) {
     if (typeof target.chapterTitle === "string" && target.chapterTitle.length > 0) {
       parts.push(target.chapterTitle);
     }
-  }
-  if (typeof note?.phase === "string" && note.phase.length > 0) {
-    const phase = NOTE_PHASE_LABELS[note.phase];
-    if (typeof phase === "string") parts.push(phase);
   }
   parts.push(whenLabel(note?.at ?? ""));
   return parts.join(" · ");

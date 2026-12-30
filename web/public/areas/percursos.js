@@ -383,6 +383,10 @@ function renderCard(card, documentRef, onCommand, options = {}) {
   details.open = false;
   details.append(element("summary", undefined, "ver todos os objetivos"));
   const list = element("ul", "rule-list percursos-target-list");
+  list.hidden = true;
+  details.addEventListener("toggle", () => {
+    list.hidden = details.open !== true;
+  });
   for (const target of targets) {
     const item = element("li", "percursos-target");
     item.append(element("span", "percursos-target-statement", String(target.statement ?? "")));

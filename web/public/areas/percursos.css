@@ -84,6 +84,11 @@
   font-size: var(--text-small);
 }
 
+.percursos-targets:not([open]) > .percursos-target-list,
+.percursos-technical:not([open]) > .percursos-technical-id {
+  display: none;
+}
+
 .percursos-targets > summary::-webkit-details-marker,
 .percursos-technical > summary::-webkit-details-marker {
   display: none;
