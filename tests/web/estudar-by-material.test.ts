@@ -23,6 +23,15 @@ import { SqliteLearnerStore } from "../../src/state/learner-store.ts";
 import { ensureProfile, type ProfilePaths, profilePaths } from "../../src/state/profiles.ts";
 import { type EstudarCapitulosView, estudarCapitulos } from "../../web/views/estudar.ts";
 import { materialHistoryView } from "../../web/views/material-history.ts";
+import {
+  createDom,
+  type DomShim,
+  type ShimDocument,
+  type ShimElement,
+  ShimEventSource,
+  type ShimFetch,
+  type ShimResponse,
+} from "./dom-shim.ts";
 
 /** Readable fakes; never random-looking (S-103/S-131 notes). */
 const SOURCE_A = "livro-a";
@@ -74,6 +83,8 @@ interface EstudarModule {
 }
 
 interface AppModule {
+  initialState(): Record<string, unknown>;
+  reduce(state: Record<string, unknown>, event: Record<string, unknown>): Record<string, unknown>;
   materialOpeningPlan(source: unknown): {
     sourceId: string;
     sessionId: string | null;
@@ -105,9 +116,36 @@ interface Fixture {
 
 const ESTUDAR_URL = new URL("../../web/public/areas/estudar.js", import.meta.url).href;
 const APP_URL = new URL("../../web/public/app.js", import.meta.url).href;
+const MATERIAL_URL = new URL("../../web/public/shell/material.js", import.meta.url).href;
+const STREAM_URL = new URL("../../web/public/shell/stream.js", import.meta.url).href;
 
 let cachedEstudar: Promise<EstudarModule> | null = null;
 let cachedApp: Promise<AppModule> | null = null;
+let cachedMaterial: Promise<MaterialModule> | null = null;
+let cachedStream: Promise<StreamModule> | null = null;
+
+interface MaterialModule {
+  materialStream(streams: Map<string, unknown>, sourceId: string): Record<string, unknown> | null;
+  storeMaterialStream(
+    streams: Map<string, unknown>,
+    sourceId: string,
+    next: Record<string, unknown>,
+  ): Map<string, unknown>;
+  clearMaterialStream(streams: Map<string, unknown>, sourceId: string): Map<string, unknown>;
+  materialTranscript(streams: Map<string, unknown>, sourceId: string): { role: string; text: string }[];
+  createMaterialController(runtime: Record<string, unknown>): {
+    openMaterial(source: unknown): Promise<void>;
+  };
+}
+
+interface StreamModule {
+  attachStream(runtime: Record<string, unknown>): { stream: unknown; loadWidget(): Promise<void> };
+  applyPiRecord(state: Record<string, unknown>, record: Record<string, unknown>): Record<string, unknown>;
+  learnerTranscript(state: Record<string, unknown>): {
+    visible: { role: string; text: string }[];
+    technical: unknown[];
+  };
+}
 
 function loadEstudar(): Promise<EstudarModule> {
   if (cachedEstudar === null) cachedEstudar = import(ESTUDAR_URL) as Promise<EstudarModule>;
@@ -117,6 +155,16 @@ function loadEstudar(): Promise<EstudarModule> {
 function loadApp(): Promise<AppModule> {
   if (cachedApp === null) cachedApp = import(APP_URL) as Promise<AppModule>;
   return cachedApp;
+}
+
+function loadMaterial(): Promise<MaterialModule> {
+  if (cachedMaterial === null) cachedMaterial = import(MATERIAL_URL) as Promise<MaterialModule>;
+  return cachedMaterial;
+}
+
+function loadStream(): Promise<StreamModule> {
+  if (cachedStream === null) cachedStream = import(STREAM_URL) as Promise<StreamModule>;
+  return cachedStream;
 }
 
 function fakeNode(tag: string): FakeNode {
@@ -160,6 +208,117 @@ function fakeDocument(): FakeDocument {
 
 function allNodes(node: FakeNode): FakeNode[] {
   return [node, ...node.children.flatMap(allNodes)];
+}
+
+interface StreamRuntime extends Record<string, unknown> {
+  token: string;
+  document: ShimDocument;
+  window: DomShim["window"];
+  conversation: ShimElement;
+  currentArea: string;
+  state: Record<string, unknown>;
+  studyMaterialId: string | null;
+  materialStreams: Map<string, unknown>;
+  materialIndex: unknown;
+  routed: string | null;
+  activeSessionView: unknown;
+  requestedSources: unknown[];
+  sourceUrl(path: string): string;
+  fetch: ShimFetch;
+  render(): void;
+  renderSources(): void;
+  renderContext(): void;
+  renderWidget(): void;
+  refreshStudy(): Promise<void>;
+  refreshExam(): Promise<void>;
+  showConversation(): void;
+  send(text: string): Promise<void>;
+  notifyLocally(message: string, type?: string): void;
+  showArea(area: string): void;
+  setConnection(text: string): void;
+  loadPendingDialogs(): Promise<void>;
+  dialogs: { enqueue(record: unknown): void; close(): void };
+  header: { updateModelChip(): void };
+  headerState: Record<string, unknown>;
+  cancelButton: { hidden: boolean };
+  sessionCrumbLabel: { textContent: string };
+  sessionCrumb: { hidden: boolean };
+  backToConcursos: { hidden: boolean };
+  materialHomeHost: { hidden: boolean; replaceChildren(): void };
+  materialSideHost: { hidden: boolean; replaceChildren(): void };
+  materialStream: MaterialModule["materialStream"];
+  storeMaterialStream: MaterialModule["storeMaterialStream"];
+}
+
+function reply(status: number, payload: unknown): ShimResponse {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => payload,
+    text: async () => JSON.stringify(payload),
+  };
+}
+
+function createStreamRuntime(options: {
+  state: Record<string, unknown>;
+  studyMaterialId: string | null;
+  fetch: ShimFetch;
+  material: MaterialModule;
+}): { dom: DomShim; runtime: StreamRuntime } {
+  const dom = createDom({ href: "http://127.0.0.1:9/?t=s279-web", hash: "#/estudar" });
+  const main = dom.document.createElement("main");
+  main.id = "main-column";
+  const conversation = dom.document.createElement("section");
+  conversation.id = "conversation";
+  main.append(conversation);
+  dom.document.body.append(main);
+  const runtime: StreamRuntime = {
+    token: "s279-web",
+    document: dom.document,
+    window: dom.window,
+    conversation,
+    currentArea: "estudar",
+    state: options.state,
+    studyMaterialId: options.studyMaterialId,
+    materialStreams: new Map(),
+    materialIndex: null,
+    routed: null,
+    activeSessionView: null,
+    requestedSources: [],
+    sourceUrl: (path) => `${path}?t=s279-web`,
+    fetch: options.fetch,
+    render: () => undefined,
+    renderSources: () => undefined,
+    renderContext: () => undefined,
+    renderWidget: () => undefined,
+    refreshStudy: async () => undefined,
+    refreshExam: async () => undefined,
+    showConversation: () => undefined,
+    send: async () => undefined,
+    notifyLocally: () => undefined,
+    showArea: () => undefined,
+    setConnection: () => undefined,
+    loadPendingDialogs: async () => undefined,
+    dialogs: { enqueue: () => undefined, close: () => undefined },
+    header: { updateModelChip: () => undefined },
+    headerState: {},
+    cancelButton: { hidden: true },
+    sessionCrumbLabel: { textContent: "" },
+    sessionCrumb: { hidden: true },
+    backToConcursos: { hidden: true },
+    materialHomeHost: { hidden: true, replaceChildren: () => undefined },
+    materialSideHost: { hidden: true, replaceChildren: () => undefined },
+    materialStream: options.material.materialStream,
+    storeMaterialStream: options.material.storeMaterialStream,
+  };
+  return { dom, runtime };
+}
+
+function messageEnd(text: string): Record<string, unknown> {
+  return {
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+  };
 }
 
 function textOf(node: FakeNode): string {
@@ -556,6 +715,142 @@ describe("S-211 — Estudar by material", () => {
       assert.equal(link.attrs["data-tab"], "historico");
     } finally {
       fixture.cleanup();
+    }
+  });
+
+  it("a Pi record never changes the page's source visibility", async () => {
+    const app = await loadApp();
+    const material = await loadMaterial();
+    const stream = await loadStream();
+    let state = app.initialState();
+    state = app.reduce(state, { type: "visibility", sourceVisibility: "visible" });
+    const { dom, runtime } = createStreamRuntime({
+      state,
+      studyMaterialId: SOURCE_A,
+      fetch: async () => reply(404, {}),
+      material,
+    });
+    const globals = globalThis as unknown as Record<string, unknown>;
+    const previousEventSource = globals["EventSource"];
+    globals["EventSource"] = dom.window.EventSource;
+    try {
+      stream.attachStream(runtime);
+      const eventSource = ShimEventSource.instances.at(-1);
+      assert.ok(eventSource !== undefined);
+      eventSource.emit("visibility", { sourceVisibility: "visible" });
+      for (const text of ["PRIMEIRA", "SEGUNDA"]) {
+        eventSource.emit("pi", {
+          type: "message_start",
+          message: { role: "assistant", content: [{ type: "text", text: "" }] },
+        });
+        eventSource.emit("pi", messageEnd(text));
+      }
+      assert.equal(runtime.state["sourceVisibility"], "visible", "a Pi record never changes source visibility");
+      assert.deepEqual(
+        material.materialTranscript(runtime.materialStreams, SOURCE_A).map((entry) => entry.text),
+        ["PRIMEIRA", "SEGUNDA"],
+        "the records still reach the material's conversation",
+      );
+
+      eventSource.emit("pi", {
+        type: "source",
+        elements: [{ kind: "page", sourceId: SOURCE_A, page: 1, src: "/api/source/a/page/1.png" }],
+      });
+      assert.equal(
+        (runtime.state["sourceElements"] as unknown[]).length,
+        1,
+        "source elements still come from Pi records while visible",
+      );
+
+      eventSource.emit("visibility", { sourceVisibility: "hidden" });
+      assert.equal(runtime.state["sourceVisibility"], "hidden");
+      assert.deepEqual(runtime.state["sourceElements"], [], "closing the source drops its elements");
+      const materialState = material.materialStream(runtime.materialStreams, SOURCE_A) ?? {};
+      runtime.materialStreams = material.storeMaterialStream(runtime.materialStreams, SOURCE_A, {
+        ...materialState,
+        sourceVisibility: "visible",
+      });
+      eventSource.emit("pi", messageEnd("TERCEIRA"));
+      assert.equal(runtime.state["sourceVisibility"], "hidden", "a Pi record never reopens a source the server closed");
+      assert.deepEqual(runtime.state["sourceElements"], [], "elements stay dropped while hidden");
+    } finally {
+      if (previousEventSource === undefined) delete globals["EventSource"];
+      else globals["EventSource"] = previousEventSource;
+    }
+  });
+
+  it("messages received before the opening request do not move to the new material", async () => {
+    const app = await loadApp();
+    const material = await loadMaterial();
+    const stream = await loadStream();
+    const gates: { started: () => void; release: () => void } = {
+      started: () => undefined,
+      release: () => undefined,
+    };
+    const requestStarted = new Promise<void>((resolve) => {
+      gates.started = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      gates.release = resolve;
+    });
+    const fetchStub: ShimFetch = async (input) => {
+      const url = new URL(typeof input === "string" ? input : input.href, "http://127.0.0.1:9/");
+      if (url.pathname === "/api/session/new") {
+        gates.started();
+        await release;
+        return reply(200, { ok: true, cancelled: false, newSession: false });
+      }
+      if (url.pathname === "/api/input") return reply(200, {});
+      return reply(404, {});
+    };
+    const { dom, runtime } = createStreamRuntime({
+      state: app.initialState(),
+      studyMaterialId: null,
+      fetch: fetchStub,
+      material,
+    });
+    const globals = globalThis as unknown as Record<string, unknown>;
+    const previousEventSource = globals["EventSource"];
+    globals["EventSource"] = dom.window.EventSource;
+    try {
+      const controller = material.createMaterialController(runtime);
+      stream.attachStream(runtime);
+      const eventSource = ShimEventSource.instances.at(-1);
+      assert.ok(eventSource !== undefined);
+
+      eventSource.emit("pi", messageEnd("ANTES DO PEDIDO"));
+      assert.deepEqual(
+        stream.learnerTranscript(runtime.state).visible.map((entry) => entry.text),
+        ["ANTES DO PEDIDO"],
+        "the message before the request is in the open conversation",
+      );
+
+      const opening = controller.openMaterial({
+        sourceId: SOURCE_B,
+        title: TITLE_B,
+        resumeSessionId: null,
+      });
+      await requestStarted;
+      eventSource.emit("pi", messageEnd("DURANTE A ABERTURA"));
+      gates.release();
+      await opening;
+
+      assert.equal(runtime.studyMaterialId, SOURCE_B);
+      assert.deepEqual(
+        material.materialTranscript(runtime.materialStreams, SOURCE_B).map((entry) => entry.text),
+        ["DURANTE A ABERTURA"],
+        "messages received during the opening enter the new material once and in order",
+      );
+      const shared = stream.learnerTranscript(runtime.state).visible.map((entry) => entry.text);
+      assert.equal(
+        shared.includes("ANTES DO PEDIDO"),
+        true,
+        "the earlier message stays in the conversation that was open",
+      );
+      assert.equal(shared.includes("DURANTE A ABERTURA"), false, "the opening message does not stay in shared state");
+    } finally {
+      if (previousEventSource === undefined) delete globals["EventSource"];
+      else globals["EventSource"] = previousEventSource;
     }
   });
 });

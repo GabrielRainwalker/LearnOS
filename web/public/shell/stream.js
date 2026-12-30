@@ -604,7 +604,25 @@ export function applyPiRecord(state, record, session = null) {
     record !== null && typeof record === "object" && record.method === "notify" && typeof record.message === "string"
       ? { ...record, message: collapseQuestionNotice(record.message, session) }
       : record;
-  const next = carryMessageDetails(estudar.reduce(state, effective), effective);
+  // S-279 — a Pi record never decides source visibility. Only the visibility
+  // and pi_exit events do; source elements still come from Pi records and are
+  // dropped while the source is hidden.
+  const sourceVisibility =
+    state !== null && typeof state === "object" && state.sourceVisibility === "visible" ? "visible" : "hidden";
+  const previousElements =
+    state !== null && typeof state === "object" && Array.isArray(state.sourceElements) ? state.sourceElements : [];
+  const isSourceRecord = effective !== null && typeof effective === "object" && effective.type === "source";
+  const reduced = estudar.reduce(
+    state !== null && typeof state === "object" ? { ...state, sourceVisibility } : estudar.initialState(),
+    effective,
+  );
+  const next = carryMessageDetails(reduced, effective);
+  const elements = isSourceRecord ? next.sourceElements : previousElements;
+  const withSource = {
+    ...next,
+    sourceVisibility,
+    sourceElements: sourceVisibility === "visible" && Array.isArray(elements) ? elements : [],
+  };
   if (
     effective === null ||
     typeof effective !== "object" ||
@@ -613,15 +631,69 @@ export function applyPiRecord(state, record, session = null) {
     typeof effective.message !== "string" ||
     effective.message.length === 0
   ) {
-    return next;
+    return withSource;
   }
   const level = notifyLevel(effective.notifyType);
   return {
-    ...next,
+    ...withSource,
     // The conversation carries info and warning; only an error keeps the toast.
-    toasts: level === "error" ? next.toasts : state.toasts,
-    messages: [...next.messages, { role: "system", text: effective.message, streaming: false, error: null, level }],
+    toasts: level === "error" ? withSource.toasts : state.toasts,
+    messages: [
+      ...withSource.messages,
+      { role: "system", text: effective.message, streaming: false, error: null, level },
+    ],
   };
+}
+
+function materialStreamOf(runtime, streams, sourceId) {
+  if (typeof runtime.materialStream === "function") return runtime.materialStream(streams, sourceId);
+  if (streams instanceof Map && typeof sourceId === "string" && sourceId.length > 0)
+    return streams.get(sourceId) ?? null;
+  return null;
+}
+
+function storeMaterialStreamFor(runtime, streams, sourceId, next) {
+  if (typeof runtime.storeMaterialStream === "function") {
+    return runtime.storeMaterialStream(streams, sourceId, next);
+  }
+  const map = streams instanceof Map ? new Map(streams) : new Map();
+  if (typeof sourceId === "string" && sourceId.length > 0) map.set(sourceId, next);
+  return map;
+}
+
+/**
+ * S-279 — applies one Pi record to the open conversation (one material or the
+ * shared conversation) while the page keeps a single source state: the record
+ * never changes sourceVisibility, and source elements only survive while the
+ * source is visible.
+ */
+export function routePiRecord(runtime, record, materialId = runtime.studyMaterialId) {
+  if (materialId !== null && materialId !== undefined) {
+    const current = materialStreamOf(runtime, runtime.materialStreams, materialId) ?? estudar.initialState();
+    const next = applyPiRecord(current, record, runtime.activeSessionView);
+    runtime.materialStreams = storeMaterialStreamFor(runtime, runtime.materialStreams, materialId, next);
+    let page = runtime.state !== null && typeof runtime.state === "object" ? runtime.state : estudar.initialState();
+    if (record !== null && typeof record === "object" && record.type === "source") {
+      page = estudar.reduce({ ...page, sourceVisibility: page.sourceVisibility }, record);
+    }
+    const visibility = page.sourceVisibility === "visible" ? "visible" : "hidden";
+    runtime.state = {
+      ...page,
+      widget: next.widget,
+      status: next.status,
+      toasts: next.toasts,
+      nextToastId: next.nextToastId,
+      piExited: next.piExited,
+      sourceVisibility: visibility,
+      sourceElements: visibility === "visible" && Array.isArray(page.sourceElements) ? page.sourceElements : [],
+    };
+    return next;
+  }
+  runtime.state = applyPiRecord(runtime.state, record, runtime.activeSessionView);
+  if (runtime.state.sourceVisibility !== "visible") {
+    runtime.state = { ...runtime.state, sourceElements: [] };
+  }
+  return runtime.state;
 }
 
 /**
@@ -1392,29 +1464,13 @@ export function attachStream(runtime) {
       if (typeof runtime.resetCancel === "function") runtime.resetCancel();
       else runtime.cancelButton.hidden = true;
     }
-    if (runtime.studyMaterialId !== null) {
-      // S-211 — the record lands in the open material's stream; the widget,
-      // status and visibility it carries still belong to the one Pi session, so
-      // they are copied to the shared state and never bring the messages with them.
-      const next = applyPiRecord(
-        runtime.materialStream(runtime.materialStreams, runtime.studyMaterialId) ?? estudar.initialState(),
-        record,
-        runtime.activeSessionView,
-      );
-      runtime.materialStreams = runtime.storeMaterialStream(runtime.materialStreams, runtime.studyMaterialId, next);
-      runtime.state = {
-        ...runtime.state,
-        widget: next.widget,
-        status: next.status,
-        toasts: next.toasts,
-        nextToastId: next.nextToastId,
-        piExited: next.piExited,
-        sourceVisibility: next.sourceVisibility,
-        sourceElements: next.sourceElements,
-      };
-    } else {
-      runtime.state = applyPiRecord(runtime.state, record, runtime.activeSessionView);
+    // S-279 — a record that arrives while a material opens is kept showing
+    // live in the conversation on screen; openMaterial settles its final place
+    // when the server answers.
+    if (typeof runtime.capturePiRecordForMaterialOpen === "function") {
+      runtime.capturePiRecordForMaterialOpen(record);
     }
+    routePiRecord(runtime, record);
     runtime.render();
     void runtime.refreshExam();
     void runtime.refreshStudy();
