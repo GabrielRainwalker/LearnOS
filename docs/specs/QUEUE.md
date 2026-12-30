@@ -271,7 +271,7 @@
 | S-276 | Leftovers seen in Chromium: Caderno repeats notes, glued buttons, wrong settings menu values | done | S-273 | false |
 | S-277 | Reading gets the room: with a material open, the reader takes most of the window | done | S-273 | false |
 | S-278 | Last layout leftovers: side column closes outside Estudar (S-273 regression), layout checks with no exceptions, Windows idle-exit wait | done | S-275, S-276, S-277 | false |
-| S-279 | Study stream: a tutor message no longer turns the reading room off, and a message received while the material opens is kept | pending | S-277, S-278 | false |
+| S-279 | Study stream: a tutor message no longer turns the reading room off, and a message received while the material opens is kept | running | S-277, S-278 | false |
 
 V2.1 (2026-11-18, `docs/plans/learning-os-v2.1.md`): S-53…S-65 in five waves, written for parallel workers. Wave 0 (S-53, S-54, S-55) shares no file. S-54 gives each command its own module plus one registry per lane (`commands/{data,sources,course}/index.ts`), and S-55 turns migrations into files. Every file overlap left between V2.1 specs is between specs already chained by `deps`. Reserved migration numbers: learner 0005 = S-62; evidence 0002 = S-59, 0003 = S-60. S-59 needs infra PR #70 (Poppler in the sandbox image and CI) merged first. S-53, S-57 and S-65 are `auto-merge: false`. Suggested runs: wave 0 with `--workers 3`; merge S-53; then `--workers 4`.
 
