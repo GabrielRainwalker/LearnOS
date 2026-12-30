@@ -6,3 +6,4 @@ check + test (windows)
 runtime (pi)
 secrets scan
 workflow lint
+browser (chromium)
