@@ -1464,16 +1464,11 @@ export function attachStream(runtime) {
       if (typeof runtime.resetCancel === "function") runtime.resetCancel();
       else runtime.cancelButton.hidden = true;
     }
-    if (
-      typeof runtime.capturePiRecordForMaterialOpen === "function" &&
-      runtime.capturePiRecordForMaterialOpen(record) === true
-    ) {
-      // S-279 — a record that arrives while a material opens belongs to that
-      // opening; openMaterial routes it once the server answers.
-      runtime.render();
-      void runtime.refreshExam();
-      void runtime.refreshStudy();
-      return;
+    // S-279 — a record that arrives while a material opens is kept showing
+    // live in the conversation on screen; openMaterial settles its final place
+    // when the server answers.
+    if (typeof runtime.capturePiRecordForMaterialOpen === "function") {
+      runtime.capturePiRecordForMaterialOpen(record);
     }
     routePiRecord(runtime, record);
     runtime.render();

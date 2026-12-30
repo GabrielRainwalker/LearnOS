@@ -7,8 +7,15 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import type { Page, Route } from "playwright";
 
-import { browserSkipReason, closeHarness, openScreen, type ScreenViewport } from "./harness.ts";
-import { readingView, SOURCE_ID, TALL_PAGE } from "./reading-room.test.ts";
+import {
+  browserSkipReason,
+  closeHarness,
+  openScreen,
+  readingView,
+  type ScreenViewport,
+  SOURCE_ID,
+  TALL_PAGE,
+} from "./harness.ts";
 
 const OTHER_SOURCE_ID = "callister";
 const OTHER_TITLE = "Callister — Ciência e Engenharia de Materiais";
@@ -62,6 +69,20 @@ const MATERIAL_INDEX = {
   actions: [],
 };
 
+function messageStart(): Record<string, unknown> {
+  return {
+    type: "message_start",
+    message: { role: "assistant", content: [{ type: "text", text: "" }] },
+  };
+}
+
+function messageUpdate(delta: string): Record<string, unknown> {
+  return {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta },
+  };
+}
+
 function messageEnd(text: string): Record<string, unknown> {
   return {
     type: "message_end",
@@ -70,13 +91,15 @@ function messageEnd(text: string): Record<string, unknown> {
 }
 
 function assistantRecords(text: string): Record<string, unknown>[] {
-  return [
-    {
-      type: "message_start",
-      message: { role: "assistant", content: [{ type: "text", text: "" }] },
-    },
-    messageEnd(text),
-  ];
+  return [messageStart(), messageEnd(text)];
+}
+
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: (() => void) | null = null;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve: () => resolve?.() };
 }
 
 interface StudyPage {
@@ -84,6 +107,8 @@ interface StudyPage {
   errors: string[];
   emit(type: string, payload: unknown): Promise<void>;
   waitForReading(): Promise<void>;
+  inputCount(): number;
+  waitForInput(minimum: number): Promise<void>;
 }
 
 interface OpenStudyOptions {
@@ -94,8 +119,19 @@ interface OpenStudyOptions {
 async function openStudyPage(options: OpenStudyOptions = {}): Promise<StudyPage> {
   const hash = options.hash ?? "#/estudar";
   const { page, errors } = await openScreen(hash, VIEWPORT, { markers: [] });
-  let sourceVisible = true;
+  const sourceVisible = true;
   let sessionNewCalls = 0;
+  let inputCalls = 0;
+  const inputWaiters: { minimum: number; resolve: () => void }[] = [];
+  const resolveInputWaiters = () => {
+    for (let index = inputWaiters.length - 1; index >= 0; index -= 1) {
+      const waiter = inputWaiters[index];
+      if (waiter !== undefined && inputCalls >= waiter.minimum) {
+        waiter.resolve();
+        inputWaiters.splice(index, 1);
+      }
+    }
+  };
   await page.addInitScript(STUDY_EVENT_SOURCE);
   await page.route("**/api/view/study.current*", async (route) => {
     await route.fulfill({
@@ -124,6 +160,8 @@ async function openStudyPage(options: OpenStudyOptions = {}): Promise<StudyPage>
     });
   });
   await page.route("**/api/input*", async (route) => {
+    inputCalls += 1;
+    resolveInputWaiters();
     await route.fulfill({ status: 200, contentType: "application/json; charset=utf-8", body: "{}" });
   });
   await page.route("**/api/source/**", async (route) => {
@@ -140,6 +178,15 @@ async function openStudyPage(options: OpenStudyOptions = {}): Promise<StudyPage>
       await page.waitForFunction(
         `document.body.classList.contains("estudar-reading") && document.querySelector(".study-reading-card") !== null`,
       );
+    },
+    inputCount(): number {
+      return inputCalls;
+    },
+    waitForInput(minimum: number): Promise<void> {
+      if (inputCalls >= minimum) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        inputWaiters.push({ minimum, resolve });
+      });
     },
   };
 }
@@ -239,6 +286,7 @@ describe("S-279 — study stream", () => {
         },
       });
       try {
+        await opened.waitForInput(1);
         await opened.page.waitForFunction(`(() => {
           const text = document.getElementById("conversation")?.innerText ?? "";
           return text.includes(${JSON.stringify(first)}) && text.includes(${JSON.stringify(second)});
@@ -317,6 +365,145 @@ describe("S-279 — study stream", () => {
       assert.equal(state.crumb.includes(OTHER_TITLE), false, "the cancelled material is not shown");
       assert.deepEqual(opened.errors, [], "the reading screen has no page or console errors");
     } finally {
+      await opened.page.close();
+    }
+  });
+
+  it("switching material while the tutor answers keeps that answer out of the new material", { skip }, async () => {
+    const answerA = "Resposta sobre o LIVRO A";
+    const newMessage = "Resposta sobre o LIVRO B";
+    const opened = await openStudyPage({
+      hash: `#/estudar/${SOURCE_ID}`,
+      sessionNew: async (route, call, page) => {
+        if (call === 1) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json; charset=utf-8",
+            body: JSON.stringify({ ok: true, cancelled: false, newSession: false }),
+          });
+          return;
+        }
+        if (call === 2) {
+          const records = [messageEnd(answerA), { type: "agent_settled" }, ...assistantRecords(newMessage)];
+          await page.evaluate(`(() => {
+            for (const record of ${JSON.stringify(records)}) {
+              window.__emitStudyEvent("pi", record);
+            }
+          })()`);
+          await new Promise<void>((resolve) => setTimeout(resolve, 20));
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json; charset=utf-8",
+            body: JSON.stringify({ ok: true, cancelled: false, newSession: true }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({ ok: true, cancelled: false, newSession: false }),
+        });
+      },
+    });
+    try {
+      await opened.waitForReading();
+      await opened.page.waitForFunction(
+        `(document.getElementById("session-crumb")?.textContent ?? "").includes("An Introduction to Mechanics")`,
+      );
+      const before = opened.inputCount();
+      await opened.emit("pi", messageStart());
+      await opened.page.evaluate(`(() => {
+        window.location.hash = ${JSON.stringify(`#/estudar/${OTHER_SOURCE_ID}`)};
+      })()`);
+      await opened.waitForInput(before + 1);
+      await opened.page.waitForFunction(
+        `(document.getElementById("conversation")?.innerText ?? "").includes(${JSON.stringify(newMessage)})`,
+      );
+      const state = (await opened.page.evaluate(`(() => ({
+        conversation: document.getElementById("conversation")?.innerText ?? "",
+        crumb: document.getElementById("session-crumb")?.textContent ?? "",
+      }))()`)) as { conversation: string; crumb: string };
+      assert.match(state.crumb, /Callister/u);
+      assert.equal(state.conversation.includes(answerA), false, "A's answer never appears in B's conversation");
+      assert.equal(
+        state.conversation.split(newMessage).length - 1,
+        1,
+        "the new session's message appears once in B's conversation",
+      );
+      assert.deepEqual(opened.errors, [], "the reading screen has no page or console errors");
+    } finally {
+      await opened.page.close();
+    }
+  });
+
+  it("the running answer keeps showing live while the switch waits", { skip }, async () => {
+    const liveText = "Resposta ao vivo enquanto a troca espera";
+    const gate = deferred();
+    const started = deferred();
+    const opened = await openStudyPage({
+      hash: `#/estudar/${SOURCE_ID}`,
+      sessionNew: async (route, call, page) => {
+        if (call === 1) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json; charset=utf-8",
+            body: JSON.stringify({ ok: true, cancelled: false, newSession: false }),
+          });
+          return;
+        }
+        if (call === 2) {
+          await page.evaluate(`(() => {
+            window.__emitStudyEvent("pi", ${JSON.stringify(messageStart())});
+            window.__emitStudyEvent("pi", ${JSON.stringify(messageUpdate(liveText))});
+            window.__emitStudyEvent("pi", ${JSON.stringify(messageEnd(liveText))});
+          })()`);
+          started.resolve();
+          await gate.promise;
+          await route
+            .fulfill({
+              status: 200,
+              contentType: "application/json; charset=utf-8",
+              body: JSON.stringify({ ok: true, cancelled: false, newSession: true }),
+            })
+            .catch(() => undefined);
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json; charset=utf-8",
+          body: JSON.stringify({ ok: true, cancelled: false, newSession: false }),
+        });
+      },
+    });
+    try {
+      await opened.waitForReading();
+      await opened.page.waitForFunction(
+        `(document.getElementById("session-crumb")?.textContent ?? "").includes("An Introduction to Mechanics")`,
+      );
+      const before = opened.inputCount();
+      await opened.page.evaluate(`(() => {
+        window.location.hash = ${JSON.stringify(`#/estudar/${OTHER_SOURCE_ID}`)};
+      })()`);
+      await started.promise;
+      await opened.page.waitForFunction(
+        `(document.getElementById("conversation")?.innerText ?? "").includes(${JSON.stringify(liveText)})`,
+      );
+      const live = (await opened.page.evaluate(`(() => ({
+        conversation: document.getElementById("conversation")?.innerText ?? "",
+        crumb: document.getElementById("session-crumb")?.textContent ?? "",
+      }))()`)) as { conversation: string; crumb: string };
+      assert.match(live.crumb, /An Introduction to Mechanics/u, "the switch is still waiting on the server");
+      assert.match(live.conversation, /Resposta ao vivo enquanto a troca espera/u);
+      gate.resolve();
+      await opened.waitForInput(before + 1);
+      await opened.page.waitForFunction(
+        `(document.getElementById("conversation")?.innerText ?? "").includes(${JSON.stringify(liveText)})`,
+      );
+      const final = (await opened.page.evaluate(`document.getElementById("conversation")?.innerText ?? ""`)) as string;
+      assert.equal(final.split(liveText).length - 1, 1, "the answer settles in the new material's conversation once");
+      assert.deepEqual(opened.errors, [], "the reading screen has no page or console errors");
+    } finally {
+      gate.resolve();
       await opened.page.close();
     }
   });
