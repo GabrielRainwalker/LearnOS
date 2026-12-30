@@ -252,6 +252,14 @@ export function createMaterialController(runtime) {
   let loadStudyRequest = 0;
   let observedVisibility = runtime.state?.sourceVisibility ?? null;
   let readingMode = false;
+  // S-279 — Pi messages that arrive between opening a material and the
+  // server's answer belong to the material being opened.
+  let pendingOpen = null;
+  runtime.capturePiRecordForMaterialOpen = (record) => {
+    if (pendingOpen === null) return false;
+    pendingOpen.records.push(record);
+    return true;
+  };
 
   const setReadingMode = (next) => {
     const reading = next === true;
@@ -716,8 +724,22 @@ export function createMaterialController(runtime) {
     const plan = materialOpeningPlan(source);
     if (plan.sourceId.length === 0) return;
     const previousMaterialId = runtime.studyMaterialId;
-    const session = await requestMaterialSession(plan.sourceId);
+    const opening = { sourceId: plan.sourceId, previousMaterialId, records: [] };
+    pendingOpen = opening;
+    let session;
+    try {
+      session = await requestMaterialSession(plan.sourceId);
+    } finally {
+      if (pendingOpen === opening) pendingOpen = null;
+    }
+    const replayPending = (targetMaterialId) => {
+      for (const record of opening.records) stream.routePiRecord(runtime, record, targetMaterialId);
+      opening.records.length = 0;
+    };
     if (session.cancelled || session.notice !== null) {
+      // S-279 — a cancelled or failed switch keeps the messages in the
+      // conversation that was already open.
+      replayPending(previousMaterialId);
       const notice = session.notice ?? SWITCH_CANCELLED_NOTICE;
       if (typeof runtime.notifyLocally === "function") runtime.notifyLocally(notice, "error");
       // S-232 — the cancelled switch stays on the current material's screen.
@@ -749,6 +771,9 @@ export function createMaterialController(runtime) {
     if (plan.clearStream || materialStream(runtime.materialStreams, plan.sourceId) === null) {
       runtime.materialStreams = clearMaterialStream(runtime.materialStreams, plan.sourceId);
     }
+    // S-279 — the messages received while the opening request was in flight
+    // enter this material's stream, in order and once.
+    replayPending(plan.sourceId);
     // The hash change this call causes is already routed; the picker must not
     // open the same material a second time.
     runtime.routed = `estudar/${plan.sourceId}`;

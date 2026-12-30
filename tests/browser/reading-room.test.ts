@@ -9,14 +9,14 @@ import type { Page } from "playwright";
 
 import { browserSkipReason, closeHarness, openScreen, type ScreenViewport } from "./harness.ts";
 
-const SOURCE_ID = "an-introduction-to-mechanics";
+export const SOURCE_ID = "an-introduction-to-mechanics";
 const VIEWPORTS: ScreenViewport[] = [
   { width: 1366, height: 768 },
   { width: 1440, height: 900 },
 ];
-const TALL_PAGE = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100"><rect width="800" height="1100" fill="#fff"/></svg>`;
+export const TALL_PAGE = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100"><rect width="800" height="1100" fill="#fff"/></svg>`;
 
-function readingView(sourceVisible: boolean): Record<string, unknown> {
+export function readingView(sourceVisible: boolean): Record<string, unknown> {
   return {
     area: "study.current",
     target: {
@@ -56,7 +56,7 @@ function readingView(sourceVisible: boolean): Record<string, unknown> {
   };
 }
 
-const READING_EVENT_SOURCE = `(() => {
+export const READING_EVENT_SOURCE = `(() => {
   class ReadingEventSource {
     constructor(url) {
       this.url = url;
@@ -83,14 +83,14 @@ const READING_EVENT_SOURCE = `(() => {
   window.__emitReadingEvent = (type, payload) => window.__readingEventSource?.dispatch(type, payload);
 })();`;
 
-interface ReadingPage {
+export interface ReadingPage {
   page: Page;
   errors: string[];
   setSourceVisible(visible: boolean): void;
   emit(type: string, payload: unknown): Promise<void>;
 }
 
-async function openReading(viewport: ScreenViewport): Promise<ReadingPage> {
+export async function openReading(viewport: ScreenViewport): Promise<ReadingPage> {
   const { page, errors } = await openScreen("#/estudar", viewport);
   let sourceVisible = true;
   await page.addInitScript(READING_EVENT_SOURCE);
