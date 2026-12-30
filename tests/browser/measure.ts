@@ -314,9 +314,12 @@ export function measureLayoutPage(options: MeasureOptions): LayoutReport {
     }
   }
 
-  /* 6 — sibling buttons do not touch. */
+  /* 6 — sibling buttons do not touch. Segmented controls inside a
+     role="radiogroup" are one control and keep their own 2 px gap. */
   const BUTTON_SELECTOR = 'button, a.btn, a.area-action, [role="button"]';
-  const buttons = Array.from(doc.querySelectorAll(BUTTON_SELECTOR)).filter((button) => displayed(button));
+  const buttons = Array.from(doc.querySelectorAll(BUTTON_SELECTOR)).filter(
+    (button) => displayed(button) && button.closest('[role="radiogroup"]') === null,
+  );
   const byParent = new Map<ElementLike, ElementLike[]>();
   for (const button of buttons) {
     const parent = button.parentElement;

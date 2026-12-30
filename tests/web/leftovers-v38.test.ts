@@ -38,13 +38,14 @@ const CONFIG_URL = new URL("../../web/public/areas/config.js", import.meta.url).
 const INICIO_URL = new URL("../../web/public/areas/inicio.js", import.meta.url).href;
 const PROGRESSO_URL = new URL("../../web/public/areas/progresso.js", import.meta.url).href;
 const CADERNO_CSS = new URL("../../web/public/areas/caderno.css", import.meta.url);
+const COMPONENTS_CSS = new URL("../../web/public/components.css", import.meta.url);
 const CONFIG_CSS = new URL("../../web/public/areas/config.css", import.meta.url);
 const REVISOES_CSS = new URL("../../web/public/areas/revisoes.css", import.meta.url);
 const INICIO_CSS = new URL("../../web/public/areas/inicio.css", import.meta.url);
 const PAGE_HREF = "http://127.0.0.1:9/?t=leftovers-v38";
 
 const NOTE_TEXT = "Lei de Bragg: os planos difratam o feixe.";
-const META_TEXT = "[Cristalografia] · cap. 2 · Difração · 04/03 09:05";
+const META_TEXT = "Cristalografia · cap. 2 · Difração · 04/03 09:05";
 
 let caderno: CadernoModule;
 let config: ConfigModule;
@@ -341,10 +342,15 @@ describe("S-276 — Chromium leftovers", () => {
     assert.ok(shared !== undefined && shared.length > 0, "the three groups share a class");
     const groupClass = shared[0];
     assert.ok(groupClass !== undefined);
+    const rule = cssBlock(readFileSync(COMPONENTS_CSS, "utf8"), `.${groupClass}`);
+    assert.match(rule, /gap:\s*var\(--space-2\)/u, "components.css gives the group a gap");
+    assert.match(rule, /flex-wrap:\s*wrap/u, "components.css lets the group wrap");
     for (const cssPath of [CADERNO_CSS, CONFIG_CSS, REVISOES_CSS]) {
-      const rule = cssBlock(readFileSync(cssPath, "utf8"), `.${groupClass}`);
-      assert.match(rule, /gap:\s*var\(--space-2\)/u, `${cssPath.pathname} gives the group a gap`);
-      assert.match(rule, /flex-wrap:\s*wrap/u, `${cssPath.pathname} lets the group wrap`);
+      assert.doesNotMatch(
+        readFileSync(cssPath, "utf8"),
+        new RegExp(`\\.${groupClass}\\s*\\{`, "u"),
+        `${cssPath.pathname} does not define a second .${groupClass}`,
+      );
     }
   });
 

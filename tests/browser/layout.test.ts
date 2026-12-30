@@ -28,43 +28,7 @@ interface KnownFailure {
  * names the screen, the check and why it is still failing; remove an entry as
  * soon as its fix lands.
  */
-const KNOWN: KnownFailure[] = [
-  {
-    screen: "#/caderno",
-    check: "gaps",
-    reason: "S-276: Nova nota, Anexar and Exportar touch until the shared gap lands",
-  },
-  {
-    screen: "#/config/backup",
-    check: "gaps",
-    reason: "S-276: Fazer backup agora and Trocar pasta touch until the shared gap lands",
-  },
-  {
-    screen: "#/revisoes",
-    check: "gaps",
-    reason: "S-276: Lembretes buttons Baixar calendário and Ver estado touch until the shared gap lands",
-  },
-  {
-    screen: "#/revisoes",
-    check: "rows",
-    reason: "the Revisar action is 13 px above the row and title centres while reviews rows align to the top",
-  },
-  {
-    screen: "#/config/dois-computadores",
-    check: "gaps",
-    reason: "sync toolbar buttons Salvar, Exportar agora, Trazer and Ver estado render with no gap",
-  },
-  {
-    screen: "#/config/recursos",
-    check: "gaps",
-    reason: "appearance segmented buttons claro, escuro and igual ao sistema keep only 2 px between them",
-  },
-  {
-    screen: "#/percursos",
-    check: "reachable",
-    reason: "closed percursos-targets still lays out its list; its estudar button is covered by Detalhes técnicos",
-  },
-];
+const KNOWN: KnownFailure[] = [];
 
 interface Observation {
   label: string;
@@ -114,6 +78,13 @@ function isKnown(observation: Observation, check: CheckKey, _violation: Violatio
   return KNOWN.some((entry) => entry.screen === observation.label && entry.check === check);
 }
 
+function staleKnownEntries(entries: KnownFailure[], list: Observation[]): KnownFailure[] {
+  return entries.filter(
+    (entry) =>
+      !list.some((observation) => observation.label === entry.screen && observation.report[entry.check].length > 0),
+  );
+}
+
 function failuresFor(check: CheckKey, materialOnly = false): string[] {
   const failures: string[] = [];
   for (const observation of observations) {
@@ -134,6 +105,26 @@ function assertNoUnexpected(check: CheckKey, materialOnly = false): void {
 }
 
 describe("S-275 — layout checks in Chromium", () => {
+  it("the KNOWN list has no entry that no longer fails", { skip }, () => {
+    const stale = staleKnownEntries(KNOWN, observations);
+    assert.deepEqual(
+      stale.map((entry) => `${entry.screen} ${entry.check}`),
+      [],
+      "every KNOWN entry still matches at least one measured violation",
+    );
+    const unmatched = staleKnownEntries(
+      [{ screen: "#/nao-existe", check: "gaps", reason: "defect that no longer fails" }],
+      observations,
+    );
+    assert.equal(unmatched.length, 1, "a KNOWN entry that matches no violation is reported as stale");
+  });
+
+  it("the layout checks run with no known exceptions", { skip }, () => {
+    assert.deepEqual(KNOWN, [], "the layout checks run with an empty KNOWN list");
+    assert.equal(staleKnownEntries(KNOWN, observations).length, 0);
+    assert.ok(observations.length > 0, "the screens were measured");
+  });
+
   it("no screen is taller or wider than the window", { skip }, () => {
     assertNoUnexpected("overflow");
   });

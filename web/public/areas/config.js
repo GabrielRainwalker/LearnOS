@@ -2106,7 +2106,7 @@ export function renderSyncSection(view, container, documentRef, handlers = {}) {
   });
   container.append(autoExportInput);
 
-  const toolbar = domElement(documentRef, "div", "sync-toolbar");
+  const toolbar = domElement(documentRef, "div", "sync-toolbar button-group");
   const saveButton = ui.button(documentRef, { label: "Salvar", className: "sync-save" });
   const save = () => {
     const settings = {
