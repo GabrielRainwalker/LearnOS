@@ -15,8 +15,8 @@ Chegar aos poucos em React + Vite + Tailwind + shadcn/Base UI, uma área por vez
 ## 2. Portão de entrada
 
 A migração só começa com tudo isto pronto:
-1. S-272 a S-278 mergeadas. **Feito em 29/12.**
-2. `browser (chromium)` verde no develop e incluído em `.github/required-checks.txt`.
+1. S-272 a S-279 mergeadas. **Feito em 30/12.**
+2. `browser (chromium)` verde no develop e incluído em `.github/required-checks.txt`. **Feito em 30/12 (#315).**
 3. O Gabriel usou o Estudar em dias reais, com o tutor funcionando, por cerca de uma semana. Migrar antes disso copiaria para o React um fluxo ainda não validado.
 
 ## 3. Ordem
